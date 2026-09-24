@@ -18,6 +18,8 @@ class StorageUnit(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    list_name: ClassVar[str] = "storage_units"
+
     series_fields: ClassVar[frozenset[str]] = frozenset(
         {
             "efficiency_dispatch",
@@ -318,7 +320,3 @@ class StorageUnit(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-
-    @classmethod
-    def list_name(cls) -> str:
-        return "storage_units"

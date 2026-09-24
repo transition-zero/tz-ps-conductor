@@ -22,8 +22,8 @@ def test_the_class_form_narrows_to_the_class_it_was_given() -> None:
     network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.add_component(Bus(name="zone_1", v_nom=380))
 
-    buses: list[Bus] = network.of_type(Bus)
-    found: Bus | None = network.get(Bus, "zone_1")
+    buses: list[Bus] = network.list_components_of_type(Bus)
+    found: Bus | None = network.find_component(Bus, "zone_1")
 
     assert [bus.v_nom for bus in buses] == [380]
     assert found is not None and found.v_nom == 380
@@ -34,6 +34,6 @@ def test_a_foreign_component_class_fails_at_runtime_not_at_type_check() -> None:
     undeclared_type = "Invalid component type Technology"
 
     with pytest.raises(ValueError, match=undeclared_type):
-        network.get(_ForeignComponent, "t1")
+        network.find_component(_ForeignComponent, "t1")
     with pytest.raises(ValueError, match=undeclared_type):
-        network.of_type(_ForeignComponent)
+        network.list_components_of_type(_ForeignComponent)

@@ -169,7 +169,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   nothing has to guess by taking the most recent row. Results key to the run, which is
   also what the API's `/runs/{id}` carries. The run's most recent attempt is what
   `Runner.status`/`outcome` report.
-- **A run is read with the attempt that reports its state.** `RunStore.latest_job`
+- **A run is read with the attempt that reports its state.** `RunStore.get_latest_job`
   answers one run's most recent attempt in one statement, and `RunStore.list` answers
   `RunView` (tz_ps_models: a `Run` with its `latest_attempt`) rather than `Run`. Both
   exist because a run's reported state is its latest attempt's, so a read answering runs
@@ -284,7 +284,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   solved output value is a parameter on a component, stored the way an input is, which is
   why nothing holds results separately. `Runner.result` reads the version
   `Run.output_version_id` names and projects it back through
-  `tz_ps_runner.fold.results_of`. Reading results
+  `tz_ps_runner.fold.build_run_result`. Reading results
   therefore needs the framework registered, because only a `ComponentType` can say which
   parameters are outputs. A run whose authored version has been deleted reports
   `UnknownResultError`, which is the 409 `results-expired`.
@@ -431,14 +431,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   The git adapter passes the expected old value to `git update-ref --stdin`, then
   re-reads the ref to tell a lost update from git failing for its own reasons — it does
   not parse git's message. The JSON adapters hold `_paths.record_lock` across the read
-  and the write: a `threading.RLock` (re-entrant, because `atomic_write` takes it again)
+  and the write: a `threading.RLock` (re-entrant, because `write_atomically` takes it again)
   outside a `filelock.FileLock`, in that order, because filelock is thread-local by
   default and an OS file lock is held per process, so two threads of one process would
   each take it and neither would exclude the other. The lock file is `<record>.lock`,
   which is why `_paths._LONGEST_SUFFIX` is `.json.lock` rather than `.json.tmp`.
 
   **A read of a JSON record takes that same record lock**, including the `exists` check
-  in front of it, so a read excludes `atomic_write`'s rename. On Windows an open of a
+  in front of it, so a read excludes `write_atomically`'s rename. On Windows an open of a
   delete-pending file fails and `Path.exists` answers `False`, so an unguarded read of a
   network being written raises a raw `PermissionError` or reports the network as
   unknown; on Linux and macOS the reader keeps the old file open and neither happens.
@@ -455,7 +455,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   caller fill the storage root with lock files for records nobody created.
   `_paths.record_lock_if_present` is what every `exists` and every `_existing` guard goes
   through: neither the record nor its `<record>.lock` file present means absent, and
-  nothing is taken. That keeps the Windows guarantee, because `atomic_write` takes the
+  nothing is taken. That keeps the Windows guarantee, because `write_atomically` takes the
   same lock, so the lock file is there for the whole of the rename a read has to be
   excluded from.
 
@@ -466,7 +466,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   unexplained 500 reach the client. Only the acquire is guarded — an `OSError` out of the
   read itself is the read's own failure.
 
-  **`atomic_write` waits out a rename Windows refuses.** Windows refuses a rename while
+  **`write_atomically` waits out a rename Windows refuses.** Windows refuses a rename while
   any handle is open on either file, and a virus scanner opens a file it has just seen
   written, so `Path.replace` can raise `PermissionError` with no other writer of ours
   involved. The record lock cannot exclude a process outside the application, so
@@ -503,7 +503,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   guarding it in git alone would fail a write the JSON adapter accepts.
 - **A record the models cannot read costs its own row, not the query.** The stored
   models forbid unknown fields and unknown enum members, so a row written by a newer
-  vocabulary fails to validate; `_sqlite_records.load_model` logs it with the stored
+  vocabulary fails to validate; `_sqlite_records.parse_model_or_none` logs it with the stored
   value and reports it as absent, rather than letting one row fail a listing of every
   job. The status column is authoritative for what replaces an unreadable outcome: a
   FAILED row still reports a failure, with `UNKNOWN` and fixed wording, and a SUCCEEDED
@@ -603,7 +603,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   - `instance` is `urn:uuid:<uuid>`, the correlation id `CorrelationIdMiddleware` stamps
     on the request. Absolute and opaque, so it implies no `/requests/{id}` resource. The
     same id is logged with the failure and recorded in the description of any warehouse
-    version the request wrote, so a client quoting it reaches both. `correlation_id_of`
+    version the request wrote, so a client quoting it reaches both. `get_correlation_id`
     raises rather than minting one when the middleware did not run: a fresh id would put
     a different value on the wire from the one in the log, which is what the id exists to
     prevent. Each handler reads it once and passes it to both.
@@ -614,7 +614,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
   FastAPI's own failures — a body that fails validation, an unrouted path, a method the
   path does not serve, anything unmapped — do not pass through `_PROBLEM_BY_ERROR`, so
-  `create_app` registers a handler for each. Per-field validation failures go in an
+  `build_app` registers a handler for each. Per-field validation failures go in an
   `errors` extension member, one `FieldError` each; the `Error` schema stays open to
   extension members because RFC 9457 requires a client to ignore what it does not
   recognise. A `Problem` adds extension members with its `members` callable, which is
@@ -622,7 +622,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   one client-side shape whether the schema or the framework refused the field.
 
   **A library error a transport cannot map is a 500.** Two boundaries hold the line.
-  `Network._create_component` turns the framework's `pydantic.ValidationError` into
+  `Network._build_component` turns the framework's `pydantic.ValidationError` into
   `InvalidComponentAttributesError`, carrying an `AttributeFailure` per field with the
   attribute path and no transport prefix — the composer does not know the attributes
   arrived in a request body. `Framework.get` and `is_registered` treat a name that is
@@ -643,7 +643,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   A route documents its error responses with `problem_responses(...)`, which emits a
   `$ref` into `components/schemas`. FastAPI only files a schema there when a route names
   it as `model`, and that would file it under the route's own media type rather than
-  problem+json — so `create_app` wraps `app.openapi()` to add `problem_schemas()` itself.
+  problem+json — so `build_app` wraps `app.openapi()` to add `build_problem_schemas()` itself.
   Do not inline `Error.model_json_schema()` instead: it emits `#/$defs/...` references
   for anything `Error` names, and nothing resolves those in an OpenAPI document.
 
@@ -678,7 +678,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   off the stored document), `get_record` for the record-level facts without the model,
   and `list_records` for those across a project. `get_summary` is what the network
   endpoint reads to report a status without building a whole model, through
-  `Project.network_summary`. An implementer may not build a `NetworkModel` or touch a
+  `Project.get_network_summary`. An implementer may not build a `NetworkModel` or touch a
   partition to answer it. There is no plain `get`: it returned a strict subset of `get_version`,
   so every implementer carried a method the port did not need. An adapter wanting the
   model alone internally — the git adapter's `diff`, which would otherwise pay a
@@ -713,7 +713,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `Vocabulary` on a framework name: tests register stub frameworks against the same
   registry.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
-  `RunResult`'s result parameters into `SolvedSeries` values — url token, field,
+  `RunResult`'s result parameters into `OutputSeries` values — url token, field,
   component, one number per snapshot — and nests them into the wire mapping once, at
   the boundary. A parameter whose kind is `CONSTANT` covers the whole horizon and is
   repeated to the snapshot count. Only fields that are both `is_output_field` and
@@ -723,7 +723,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   by its sentinel string, because that sentinel is another package's guarantee. The component types are read
   through the framework the `RunResult` names, so a deployment that no longer registers
   it still reports the objective and the snapshots rather than failing the read. The
-  outputs mapping is keyed by the url token, which is why `SolvedSeries` names that
+  outputs mapping is keyed by the url token, which is why `OutputSeries` names that
   field rather than `component_type`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**
   `is_output_attribute` is a declared `is_output_field`, or a name matching
@@ -733,19 +733,19 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   because a stored result has no component object to read names off.
 - **Reaching a dependency:** `src/tz_ps_composer/dependencies.py` is the composition
   root. Everything shared is built there, once per process, behind a `get_x()` accessor
-  rather than a module-level instance. `reset_dependencies()` is the only way to start
+  rather than a module-level instance. `clear_dependencies()` is the only way to start
   over and exists for tests. A new dependency gets a `build_x()` and a `get_x()` there.
   The API builds them all in its FastAPI lifespan, so a bad config or an unopenable
   storage root stops the process starting rather than failing the first request that
   needs one; the warehouse goes first so an unopenable storage root stops startup
   before the runner recovers in-flight jobs against it.
   A dependency that starts something process-wide also gets a `stop_x()`, called from
-  the transport's shutdown path and from `reset_dependencies()` — `stop_runner()` is
+  the transport's shutdown path and from `clear_dependencies()` — `clear_runner()` is
   the only one so far.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A caller with its own
-  instance goes through a factory holding it — `Project.using(warehouse)` — rather than
+  instance goes through a factory holding it — `Project.build_factory(warehouse)` — rather than
   passing it to every call. Everything deeper takes what it needs as constructor
   arguments and keeps it, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** Being a deployment
@@ -855,7 +855,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `_unassigned`; every other name goes through the digest, so a project actually
   named `_unassigned` cannot collide with it. Ports stay fixed, adapters conform.
 - **A project or network name must fit in a URL path segment.**
-  `require_addressable_name` (tz_ps_models `types.py`) refuses `/`, `?`, `#`, a control
+  `validate_addressable_name` (tz_ps_models `types.py`) refuses `/`, `?`, `#`, a control
   character, and the names `.` and `..`; `ProjectModel` and `NetworkModel` apply it, and
   `NamedModel` itself does not. The ASGI path is decoded before routing, so no encoding
   reaches a name holding one of these: the resource is created, stays in the listing,
@@ -884,10 +884,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   lives at `<root>/projects/<project>/networks/<name>/`, holding `network.json` and a
   `series-<hex>` directory of parquet; a project lives at
   `<root>/projects/<project>/project.json`. A save writes a *fresh* partition directory
-  and then the document naming it, so `atomic_write` is the only step that can publish
+  and then the document naming it, so `write_atomically` is the only step that can publish
   new numbers — the previous document goes on naming the previous partitions until it is
   replaced, and nothing removes those until it has been. Do not write the partitions in
-  place: `SeriesDataset.write` clears its location first, so a document write that then
+  place: `StoredSeries.write` clears its location first, so a document write that then
   fails would leave the old document reading the failed save's numbers.
 
 - **A network's stored JSON file carries no version metadata at all** —
@@ -982,8 +982,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   which is where any decision to write is still made.
 
 - **Whether the mirror holds what git holds is reconciled in the other direction**, by
-  `GitJSONNetworkWarehouse._reconcile_a_missing_mirror` and its project twin, run at
-  construction after `ensure_repo`'s scan. The two passes ask different questions and
+  `GitJsonNetworkWarehouse._reconcile_a_missing_mirror` and its project twin, run at
+  construction after `create_repository_if_absent`'s scan. The two passes ask different questions and
   neither can answer the other's: the forward scan asks whether the mirror *file* has
   moved since the last publish, and this one asks whether the mirror holds git's
   current version at all. The publish marker separates three cases.
@@ -1027,11 +1027,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   edit as a new version, and refreshes the marker to it, so this pass then finds a
   marker naming current and does nothing.
 
-  It lives in the adapters rather than in `ensure_repo` because publishing a mirror
+  It lives in the adapters rather than in `create_repository_if_absent` because publishing a mirror
   needs the adapter's own `max_inline_length` and `DuckdbLimits`; built from `root`
   alone, a backfilled record would be split differently from every later write to it.
   The project pass therefore runs after the network one, which the constructor
-  signature already forces — `GitJSONProjectWarehouse` takes the network warehouse as
+  signature already forces — `GitJsonProjectWarehouse` takes the network warehouse as
   an argument, so the network count it reads is current. A project whose networks git
   still holds is kept with a warning instead of deleted: `ProjectHasNetworksError` is
   the rule both adapters' `delete()` enforce, so a `NON_VERSIONED` delete cannot have
@@ -1075,7 +1075,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   interactive edit while it does — but that reasoning covers the commit, not everything
   the lock now holds. An advancing write reads the version straight back from git before
   publishing the mirror, rather than mirroring `save.network`: a solve's per-timestep
-  series reach the stored document through `add_handover_series` and never touch the
+  series reach the stored document through `build_split_with_handover` and never touch the
   caller's model, so mirroring what was passed in would publish a solved network with
   none of its series. `_version_sha_of` stays outside as well, so a parent version a
   concurrent delete removed still reports `VersionNotFoundError` rather than being
@@ -1094,7 +1094,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   absent must not delete anything, and the import that follows is the documented
   answer for a file git holds no ref for.
 
-  `GitJSONProjectWarehouse.update` holds that same lock across its own existence check
+  `GitJsonProjectWarehouse.update` holds that same lock across its own existence check
   and its call into `_commit_project`, for a reason specific to projects:
   `ProjectWarehouse.update` writes unguarded (last-writer-wins, matching the JSON
   adapter), so unlike a network update — whose write is always guarded by the tip it
@@ -1124,7 +1124,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **Durability is the only execution path:** `tz_ps_durable_runner` holds a DBOS
   `Executor` behind the existing ports, is the only package that declares `dbos`, and
   owns both its `durable` config section and the location of the DBOS system database
-  (`workflows_url`). See [Durable jobs](README.md#durable-jobs). Where the databases
+  (`build_workflows_url`). See [Durable jobs](README.md#durable-jobs). Where the databases
   live is a separate decision, owned by `tz_ps_datawarehouse.StorageConfig` (`storage`
   section, a single `root_path` for both the job store and DBOS's checkpoints; a caller
   needing its own database asks `url_for()` for the URL rather than composing the
@@ -1134,10 +1134,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   workflow only when its application version matches, and `runtime.py` pins that version
   rather than letting DBOS derive it from the workflow source — derived, any unrelated
   edit would strand every in-flight job. Recovery replays by step position, so adding,
-  removing or reordering a step in `run_solve` without bumping the constant would let a
+  removing or reordering a step in `solve_durably` without bumping the constant would let a
   recovered workflow read another step's recorded result. Bumping it strands whatever is
-  in flight at that moment; `fail_stranded_jobs` fails those rather than leaving them in
-  RUNNING for good. A parameter added to or removed from `run_solve` is the same class of
+  in flight at that moment; `mark_stranded_jobs_failed` fails those rather than leaving them in
+  RUNNING for good. A parameter added to or removed from `solve_durably` is the same class of
   change: recovery deserializes the recorded arguments, so a stored three-argument input
   replayed into a four-argument function is a `TypeError`.
 - **The retry loop lives in the workflow body, not in the step.** Each attempt is a
@@ -1165,8 +1165,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   keeps the key in a unique column, so a claim survives a restart and is shared by
   whatever shares the database, and that uniqueness — not a lock — is what settles two
   concurrent claims.
-- **Looking a component up by its class:** `network.get(Bus, "b1")` and
-  `network.of_type(Bus)` sit alongside the string forms as overloads, and return the
+- **Looking a component up by its class:** `network.find_component(Bus, "b1")` and
+  `network.list_components_of_type(Bus)` sit alongside the string forms as overloads, and return the
   concrete class. They match on `isinstance`, so a component stored as a plain
   `ComponentModel` is invisible to them; the string form still returns it. The write
   path follows the same rule: `remove_component` and `remove_component_if_present`
@@ -1196,12 +1196,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the only arguments are the ones that narrow the search — `run_id` and
   `parent_version_id` on `Project`, nothing at all on `Network`. A version that went
   another way is found with `list_versions(name, status=...)` and one version in
-  particular is read with `network_version(name, version_id=...)`; those are what they are
+  particular is read with `get_network_version(name, version_id=...)`; those are what they are
   for, and having a second spelling on `get_results` put an output version and an input
   version on one signature, where nothing tells a reader which is which.
 - **`Project` owns the by-name method; `Network` offers the self-named call over it.**
   `Network.save` delegates to `Project.save_network`, `_store_before_solving` to
-  `file_network`, and `get_results`/`has_results`/`list_versions`/`get_latest` follow.
+  `save_network_version`, and `get_results`/`has_results`/`list_versions`/
+  `get_current_network` follow.
 - **A `Network` answers for the version it holds.** `solve` solves it and `save` writes
   it, so `get_results` answers for it too: the solve that ran against it, or the version
   itself when a solve wrote it. `list_versions` is the exception, because a history has
@@ -1221,7 +1222,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `network-not-solved`, because the composer is where "this network has no results" is
   now decided. It carries the project, the network and the status that stands in place
   of results; its `remedy` is Python-only, so the problem detail reads `summary`.
-- **A stale `Network` is refreshed by rebinding, not by mutating.** `get_latest` answers a
+- **A stale `Network` is refreshed by rebinding, not by mutating.**
+  `get_current_network` answers a
   new object, so a read never silently drops unsaved edits.
 - **A `Network` carries the `VersionInfo` it was read at**, so a caller needing both the
   model and its version metadata does not read twice.
@@ -1313,7 +1315,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   solver and not what git stores, where `DEFAULT_MAX_INLINE_SERIES_LENGTH` still governs
   a short series.
 - **A handover crosses a checkpoint as a `NetworkHandoverRecord`.** `as_record` and
-  `from_record(record, object_store)` are the only code that reads a key or builds one,
+  `build_from_record(record, object_store)` are the only code that reads a key or builds one,
   so `SolveAttempt` carries a `NetworkHandoverRecord` and no id, never a live store. Do
   not pickle the handover instead: the stored value would carry the storage root, so a
   replay would inherit the dead process's storage rather than reading through its own,
@@ -1323,11 +1325,11 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   ever creates one.** `SolverRegistry` loads each solver from the `tz_ps_runner.solvers`
   entry-point group and calls its factory once, giving it the one `SolverDependencies`
   that `tz_ps_composer` built. That value holds an `ObjectStore` and an optional
-  `ComputeLimits`, and the runner passes neither: a runner hands a solver the work and
-  never the machine it runs on. Split by what a value is a fact about: `ComputeLimits` is
+  `SolveLimits`, and the runner passes neither: a runner hands a solver the work and
+  never the machine it runs on. Split by what a value is a fact about: `SolveLimits` is
   a fact about the machine and goes in at creation, and `SolveRequest` is a fact about
   this piece of work and goes in with the call. A caller of `tz_ps_runner` must never need
-  to know a solver's memory limit. `ComputeLimits` names no DuckDB: it names a memory
+  to know a solver's memory limit. `SolveLimits` names no DuckDB: it names a memory
   budget and a spill directory, and the solver maps them onto DuckDB settings itself;
   `spill_directory` is local scratch space and never a storage address. `limits` is
   optional because a limit binds only a solve that runs in this process: a solver that
@@ -1356,7 +1358,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **The objective and the solve time are network metadata, not an outcome.** A solver
   writes them into the output document's `metadata` under the `tz_ps_models` names
   `OBJECTIVE` and `SOLVE_TIME`. `build_authored_document` copies that mapping onto the
-  version the run authors and `tz_ps_runner.fold.results_of` reads it back as
+  version the run authors and `tz_ps_runner.fold.build_run_result` reads it back as
   `RunAttribute` values, so the read path finds them where it always did. The runner never
   reads either number off the solve.
 - **A solver writes the status `succeeded` and no other.** A failed solve raises and
@@ -1379,10 +1381,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the same for all three content forms, so the content is a field on one value rather than
   a strategy per form. `_document_for` is the single place the three forms differ.
 - **`HandoverSpace` answers one handover for each direction, through two methods.**
-  `input_handover_for(job_id, attempt)` and `output_handover_for(job_id, attempt)`. The
+  `build_input_handover(job_id, attempt)` and `build_output_handover(job_id, attempt)`. The
   worker names each direction where it uses it, and the runner grows no type whose only
   job is to hold two values that one call site takes apart again.
-  `live_handover_for(record)` is the way back from a checkpointed
+  `build_handover_from_record(record)` is the way back from a checkpointed
   `NetworkHandoverRecord`, so `HandoverSpace` stays the one holder of the object store in
   this package. It holds no `DuckdbLimits`: a memory budget is a fact about the machine,
   and it reaches a solver at creation, inside `SolverDependencies`.
@@ -1461,7 +1463,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   inside one directory is atomic and a copy is not. The listing filter is not tidiness: a
   caller lists the store while a solve writes to it, so a key that reports as an object but
   is not one is a key that the caller then deletes. The rename does not repeat after a
-  refusal; `_paths.atomic_write` waits one out because Windows refuses a rename while a
+  refusal; `_paths.write_atomically` waits one out because Windows refuses a rename while a
   scanner holds the file, and the layers contract puts the two packages in one layer, so
   this adapter cannot reach that helper.
 - **Every "no object here" reaches a caller as `ObjectNotFoundError`.** A local read maps
@@ -1517,11 +1519,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
 - **The warehouse names no solve.** A handover is how bulk numbers arrive, and who produced
   them is a `RunAttempt`. `HandoverReader` reads a handover's parquet and
-  `add_handover_series` appends it, which are the names the `The series nouns` table below
-  already gave and that no code had applied. The warehouse does still name a *run*, through
-  `RunAttempt` and `VersionInfo.authoring_run_id`, and that is deliberate: the run-to-version
-  edge is held on both sides on purpose. `StoredSeries`, the other name that table gives and
-  that no code applies, is still `SeriesDataset`.
+  `build_split_with_handover` appends it, which are the names the `The series nouns` table
+  below already gave. The warehouse does still name a *run*, through `RunAttempt` and
+  `VersionInfo.authoring_run_id`, and that is deliberate: the run-to-version edge is held
+  on both sides on purpose.
 - **The warehouse writes an input handover with `write_handover(key, handover, version_id)`,
   and never builds a key.** The caller owns where a handover sits, because the location
   comes from the job id and the attempt number and from nothing else. The warehouse reads
@@ -1559,34 +1560,34 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   answer needs that carry, which is the transfer #208 exists to delete. The cost is the
   other way round: results can now be written onto inputs they do not answer for. Only the
   git adapter reads the version the run actually named, so only it pairs the two correctly.
-- **A version's own parquet stays on local disk.** `SeriesDataset` keeps its `location:
+- **A version's own parquet stays on local disk.** `StoredSeries` keeps its `location:
   Path`. The object store is the wire between the warehouse and the solver, and it is not
   where a stored version lives: the git adapter stores its parquet as blobs in a commit,
   and the JSON adapter stores partitions under the warehouse root.
 - **The split reads the `form` tag before it counts anything.** A stored document holds no
   values for a series it sent to parquet: it holds `"form": "parquet"` and a `length`. Both
-  handover methods run `split_long_series` over such a document, so a split that counted
+  handover methods run `build_split_document` over such a document, so a split that counted
   first would find nothing, retag the parameter `inline`, and leave a document claiming a
   length it has no numbers for. A parameter that already says `parquet` keeps its tag and
   its length, produces no row, and is named in `SplitDocument.carried`. The tag is the rule
   and not a `length` with no `values` beside it: it is the field whose one job is to say
-  where a series lives, and `restore_long_series` already treats it as authoritative.
+  where a series lives, and `build_restored_document` already treats it as authoritative.
 
 - **A version authored from a stored document copies the parent's parquet, by name.**
   `SplitDocument.carried` names series with no numbers anywhere in the new write.
   `_write_record` writes a fresh partition directory and then discards the parent's, so the
-  write is the only moment they can cross. `SeriesDataset.write` takes a third source,
+  write is the only moment they can cross. `StoredSeries.write` takes a third source,
   `CarriedSelection`, which joins the statement that already copies the handover's numbers
   as one more `UNION ALL BY NAME` with a `SEMI JOIN`. Parquet to parquet, so no carried
   number becomes a Python object.
 
-  **The caller supplies the parent's `SeriesDataset`; the codec never derives one.** Git
+  **The caller supplies the parent's `StoredSeries`; the codec never derives one.** Git
   keeps its partitions as blobs in a commit rather than as a directory, so only the adapter
   knows how to reach them.
 
   **Never take the parent's directory whole.** It also holds the parent's own results,
   which the merge deliberately dropped, and taking everything would restore numbers the
-  document no longer mentions. `add_handover_series` also drops a name the handover
+  document no longer mentions. `build_split_with_handover` also drops a name the handover
   supplies from both the carried list and the document: kept from both sides, the document
   would hold one identity twice, which saves and then fails to load.
 
@@ -1625,7 +1626,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   31 MB for ten generators over a year of hours, and it runs once per record needing repair
   at construction. It now copies the commit's own document and unpacks the commit's own
   parquet, in the shape a handover write already uses.
-  `test_the_backfill_decodes_no_partition` refuses `SeriesDataset.read`, which is the only
+  `test_the_backfill_decodes_no_partition` refuses `StoredSeries.read`, which is the only
   route a stored number takes into Python.
 
 - **The git adapter's `_Save` carries a document and never a `NetworkModel`.** Both readers
@@ -1636,14 +1637,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
 - **`CarriedSelection.of(dataset, identities)` builds the selection, beside
   `HandoverReader.of`.** Two writers pair a `SplitDocument` with the parent's parquet, the
-  JSON adapter through `dump_document` and the git adapter through `write_network_tree`,
+  JSON adapter through `build_split_record` and the git adapter through `write_network_tree`,
   and the rule answers `None` for two separate reasons. It sits on the type rather than in
   either writer.
 
 - **A handover's format is fixed and a stored version's is not.**
   `_handover_codec.HANDOVER_INLINE_LIMIT` is 0, so every series leaves the handover's
   document whatever its length, while `DEFAULT_MAX_INLINE_SERIES_LENGTH` still governs what
-  a stored version keeps inline. `split_long_series(document, 0)` does all of that split:
+  a stored version keeps inline. `build_split_document(document, 0)` does all of that split:
   `_is_a_series` answers `False` for a constant and for a curve, so both stay in the
   document. **Write no new code that splits a series** (#208 §6).
 - **`tz_ps_ports` is a layer of its own, below `tz_ps_datawarehouse`** (#208 §9 decision
@@ -1668,7 +1669,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   `tz_ps_composer.dependencies.build_object_store(storage)` answers a `LocalObjectStore`
   rooted at `StorageConfig.object_store_path`. Every other package holds the port. One
   store serves the whole process: `build_runner` builds it once and gives it to
-  `build_solvers` and to `DurableRunnerRequest`, and `start_durable_runner` builds one
+  `build_solvers` and to `DurableRunnerDependencies`, and `start_durable_runner` builds one
   `HandoverSpace` over it for the `Runner` and for `discard_orphan_handovers`.
 - **The object store root is `<root_path>/objects`, and `StorageConfig` owns it.**
   `handover_path()` is gone. `handover` is a key prefix that `tz_ps_runner` owns and that
@@ -1687,12 +1688,12 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   than importing its constant, so that a deployment can move one and not the other.
   `tz_ps_runner` was the other candidate and reads no config at all; the composition root
   is what reads config and what builds the value.
-- **The composition root always gives a solver a `ComputeLimits`, never `None`.** DuckDB
+- **The composition root always gives a solver a `SolveLimits`, never `None`.** DuckDB
   left alone takes about 80% of the machine, so a large query grows until the operating
   system stops the process. `None` stays on the port for the two cases that mean it:
   `Runner`'s default registry, and a solver that submits its work to a service.
 - **A handover series naming a component the network does not hold is left out.**
-  `add_handover_series` keeps the series of the components the document holds and no
+  `build_split_with_handover` keeps the series of the components the document holds and no
   others. Kept, the version names a component it has not got, and every later read of that
   network answers a refusal that no edit takes back out. Nothing above the warehouse
   filters a solver's series, so this is what stops a solver that breaks the reporting
@@ -1740,7 +1741,8 @@ JSON key all stay until a decision moves them.
 | `open_` | A stream onto one named source, which the caller reads or writes through | raises on a read | a call that answers the content itself, which is `read_` |
 | `load_` | A whole model from a source, parsed and checked | raises | raw bytes, which is `read_` |
 | `parse_` | Text or a raw mapping into an object | raises | anything that touches a source |
-| `build_` | Assemble a new value or a wired object, in memory | no absent case | anything that writes to storage, which is `create_` |
+| `build_` | Assemble a new value or a wired object, in memory | no absent case | anything that writes to storage, which is `create_`; a number worked out by arithmetic, which is `calculate_` |
+| `calculate_` | Work a number out by arithmetic | no absent case | a number read from a source or looked up, which is `read_`, `get_` or `find_` |
 | `create_` | Write a new record to storage | raises when it exists | a value built in memory, which is `build_` |
 | `save_` | Write the whole current state of a record | creates it | a change to one field, which is `update_` |
 | `write_` | Persist bytes or an object to a named place | no absent case | an in-memory change, which is `set_` |
@@ -1753,8 +1755,7 @@ JSON key all stay until a decision moves them.
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |
 | `record_` | Write a fact about work that already ran | reports a disposition | a path where a repeat is a fault |
 | `mark_` | Advance a stored record to a named state | raises | an in-memory flag |
-| `require_` | **Return the thing**, or raise | raises | a guard that returns nothing, which is `validate_` |
-| `validate_` | A guard. Raises when the thing it names is not valid | no absent case | anything that returns a value |
+| `validate_` | A guard. Raises when the thing it names is not valid, and answers that thing or nothing | no absent case | a read whose absence is a fault, which is `get_` |
 | `is_` / `has_` / `can_` / `holds_` | A predicate, returning `bool` | answers `False` | anything that raises |
 | `normalise_` | The canonical form of a value | raises | a check that returns nothing |
 | `serialize_` | A model into its wire or storage shape | no absent case | reading one back, which is `parse_` |
@@ -1763,13 +1764,19 @@ JSON key all stay until a decision moves them.
 | `hash_` | A digest | no absent case | a value a caller must read back |
 | `import_` | Ingest an external format into a domain model | raises | internal conversion |
 | `migrate_` | Move stored data to a newer layout | raises | a data change with no revision behind it |
+| `configure_` | Apply settings to a process-wide resource | no absent case | a value a caller holds, which is `set_` |
+| `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
+| `stop_` | End a process-wide resource | returns, never raises | an in-memory slot, which is `clear_` |
+| `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
+| `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
+| `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
 there is nothing that can be absent. The column answers one question only: what the call
 does when the thing it names is not there. It does not say whether the call can fail for
 some other reason, and any call that touches the disk can still raise.
 
-Three notes on the table.
+Four notes on the table.
 
 - **`record` is also a noun here.** `NetworkRecord` and `_paths.record_lock` hold the noun.
   The verb row applies to a method that writes an outcome, such as
@@ -1781,6 +1788,10 @@ Three notes on the table.
 - **A domain verb is not in the table.** A name may use a domain verb when it names an
   action of the domain: `solve`, `publish`, `commit`, `submit`, `discover`. Every other
   verb must come from the table. **Adding a verb** below says what to do when none fits.
+- **`calculate_` says the brackets are earned.** A property promises a cheap read of what
+  the object already holds, so a number a reader could mistake for one must say that it is
+  worked out. `RetryPolicy.calculate_backoff_seconds(attempt)` raises a number to a power;
+  `RetryPolicy.backoff_seconds` is the field it starts from.
 
 ### Making a new thing: `build_`, `create_`, `add_`
 
@@ -1813,17 +1824,50 @@ is the question form. `Network` carries the same pair, scoped to the version it 
 
 ### One word for a guard
 
-A call that checks a condition, raises, and returns nothing is `validate_`. Do not spell
-it `refuse_`, `reject_` or `verify_`. Name the thing it checks, so
+A call that checks a condition and raises is `validate_`. Do not spell it `refuse_`,
+`reject_`, `verify_` or `require_`. Name the thing it checks, so
 `_validate_attribute_spelling` reads as one sentence.
 
-A call that checks a condition and returns the checked thing is `require_`.
+A `validate_` may answer the thing it checked, or nothing. `validate_addressable_name`
+answers the name it was given, and `_validate_attribute_spelling` answers nothing. The
+name of the thing is the same either way, so a reader does not have to learn a second
+verb for the second shape.
 
-A call that checks a condition and answers a value that is not the checked thing is
-neither. Name it for the value it answers.
+A call that checks a condition and answers a value that is not the checked thing is not a
+guard. Name it for the value it answers.
+
+A read that raises when the thing is absent is not a guard either, however much checking
+it does to decide that. That is `get_`, and `Framework.get_component_type` is one.
 
 A pydantic validator takes the same word with a leading underscore. The underscore is what
 separates the two: a reader calls `validate_...`, and only pydantic calls `_validate_...`.
+
+### A preposition goes after the verb, never in front of it
+
+A call takes a verb from the table at the front of its name. A preposition can follow the
+verb and its object, and only when the preposition names the relation:
+`list_paths_under(root, commit)`, `iterate_keys_under(prefix)`, `get_run_of_job(job_id)`.
+
+A name that is a noun and a trailing preposition takes a verb. The preposition on its own
+says nothing about what the call does, or about what happens when the thing is absent:
+
+- `results_of(network)` becomes `build_run_result(network)`.
+- `values_of(identities)` becomes `read_values(identities)`.
+- `backoff_for(attempt)` becomes `build_backoff_seconds(attempt)`.
+- `network_record_at(root, project, name)` becomes
+  `build_network_record_path(root, project, name)`.
+
+`_at` is the word that fails hardest. One module used it for a path built from encoded
+segments and, fourteen lines later, for the segments pulled back out of a path. The two
+calls read the same and do the opposite. A leading verb separates them: the first is
+`build_`, and the second is `parse_`.
+
+### An error type ends in `Error`
+
+Every exception class takes the suffix `Error`. Do not spell it `Failure`, `Fault` or
+`Problem`. A reader who catches one type must not have to learn a second suffix to find
+the other. `SolveError` and `TransientSolveError` are the pair a solver author reads
+together, so they end in the same word.
 
 ### The series nouns
 
@@ -1842,9 +1886,6 @@ Each noun reuses a word this backend already uses. `SeriesHandover` is the hando
 `HandoverSpace` and `HandoverSelection` name. `StoredSeries` matches `StoredNetwork`.
 `OutputSeries` matches the wire alias `OutputsByType`. `HandoverReader` reads the parquet
 that a `NetworkHandover` holds.
-
-**Two of these names are not in the code yet.** `StoredSeries` is `SeriesDataset` today.
-Apply the name with the next change that touches it, rather than writing a third one.
 
 `SeriesRemovalMode` (tz_ps_models) is not one of them. It carries no numbers and it sits at
 no step. It is the policy a caller picks when a field loses its series, so its name ends in
@@ -1874,6 +1915,11 @@ Do not name a type `...Set` unless it holds a set.
   intended. On a pydantic model use a plain `@property`, never `@computed_field`, unless
   the value belongs in the response body: a `computed_field` is part of the wire contract
   and changes `contracts/openapi`.
+
+- **A pytest fixture takes a noun name.** A test addresses a fixture by its parameter
+  name and never calls it, so it reads as a value: `isolated_home`, `object_store`,
+  `run_store`, `networks`, `projects`. A fixture that answers a callable takes a verb,
+  because the test does call that: `build_durable_runner`.
 
 ### A name must not abbreviate
 
@@ -1914,7 +1960,7 @@ A new verb must earn its row. Two questions decide it.
 1. **Does a verb in the table already hold this meaning?** If one does, use that verb. A
    second word for one meaning is the problem this vocabulary exists to remove. `fetch_`,
    `retrieve_` and `lookup_` are all `get_` or `find_`. `make_` and `construct_` are
-   `build_`. `verify_`, `reject_` and `refuse_` are all `validate_`.
+   `build_`. `verify_`, `reject_`, `refuse_` and `require_` are all `validate_`.
 2. **Can the new row answer both questions the vocabulary asks?** Say what the call does,
    and say what happens when the thing is absent. A verb that cannot answer the second
    question is too vague to name anything.
@@ -1927,7 +1973,7 @@ series nouns** above.
 
 ### The exceptions to every rule above
 
-A rule with no written exception gets broken quietly. These six cases disagree with the
+A rule with no written exception gets broken quietly. These five cases disagree with the
 rules above and are correct as they stand.
 
 - **A storage contract keeps `exists`** as its question form, rather than `has_...`.
@@ -1941,9 +1987,6 @@ rules above and are correct as they stand.
   raising, so the table makes it neither `get_` nor `find_`. The name says the fallback, so
   no caller is surprised. Do not read it as licence for a second `get_` that answers
   `None`.
-- **A pydantic validator keeps `_validate_...` even when it returns a value.** The table
-  refuses a `validate_` that returns something, and a pydantic validator returns the value
-  it checked.
 - **`RunResult.attribute(name)` keeps a noun name.** It reads one solved scalar and raises
   `UnknownAttributeError` when the run produced none, so it behaves as a `get_`. Do not
   read it as licence for a second noun-named call.

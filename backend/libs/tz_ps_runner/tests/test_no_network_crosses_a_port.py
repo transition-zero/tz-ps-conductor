@@ -6,7 +6,7 @@ that ignores its argument reports nothing about what the port permits.
 ``NetworkWarehouse.update`` is not among them, and names a ``NetworkModel`` on purpose:
 a person's save still hands one over, and the last test here is what proves the check
 would fail rather than pass over an annotation it cannot read. What must never hold one
-is the publish, which is why ``LocalSolveWorker._authored`` stands in its place.
+is the publish, which is why ``LocalSolveWorker._update_the_network`` stands in its place.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ def _annotations_of(function: Callable[..., object]) -> list[str]:
     [
         Solver.solve,
         NetworkWarehouse.write_handover,
-        LocalSolveWorker._authored,
+        LocalSolveWorker._update_the_network,
     ],
     ids=["solve", "write_handover", "publish"],
 )

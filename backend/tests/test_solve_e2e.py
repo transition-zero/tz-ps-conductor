@@ -29,11 +29,11 @@ def dispatch_network() -> Network:
     Solving it dispatches ``gen_1`` to 500 MW to meet the load.
     """
     network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="example-1")
-    network.add("Bus", "zone_1")
-    network.add("Bus", "zone_2")
-    network.add("Load", "load_1", bus="zone_1", p_set=500)
-    network.add("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
-    network.add("Line", "line_1", bus0="zone_1", bus1="zone_2", x=0.01, s_nom=400)
+    network.add_component_by_name("Bus", "zone_1")
+    network.add_component_by_name("Bus", "zone_2")
+    network.add_component_by_name("Load", "load_1", bus="zone_1", p_set=500)
+    network.add_component_by_name("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
+    network.add_component_by_name("Line", "line_1", bus0="zone_1", bus1="zone_2", x=0.01, s_nom=400)
     return network
 
 
@@ -57,10 +57,10 @@ def _assert_gen_1_dispatches_500(result: object) -> None:
 def test_unawaited_solve_is_a_passive_job_polled_to_completion(dispatch_network: Network) -> None:
     job = dispatch_network.solve()  # solve is already dispatched; the job is a passive view we poll
 
-    _wait_until(lambda: job.outcome() is not None)  # runs on a real thread
-    assert job.status() is JobStatus.SUCCEEDED, job.outcome()
+    _wait_until(lambda: job.find_outcome() is not None)  # runs on a real thread
+    assert job.get_status() is JobStatus.SUCCEEDED, job.find_outcome()
 
-    _assert_gen_1_dispatches_500(job.result())
+    _assert_gen_1_dispatches_500(job.get_result())
 
 
 def test_awaited_solve_suspends_until_the_outcome_is_recorded(dispatch_network: Network) -> None:
@@ -69,5 +69,5 @@ def test_awaited_solve_suspends_until_the_outcome_is_recorded(dispatch_network: 
 
     job = asyncio.run(asyncio.wait_for(solve_and_await(), timeout=_SOLVE_TIMEOUT_SECONDS))
 
-    assert job.status() is JobStatus.SUCCEEDED, job.outcome()
-    _assert_gen_1_dispatches_500(job.result())
+    assert job.get_status() is JobStatus.SUCCEEDED, job.find_outcome()
+    _assert_gen_1_dispatches_500(job.get_result())

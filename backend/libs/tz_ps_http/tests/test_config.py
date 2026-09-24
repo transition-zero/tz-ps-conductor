@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from tz_ps_http.config import DEFAULT_HOST, DEFAULT_PORT, HttpServerConfig
 
-from tz_ps_composer.dependencies import ENV_VAR, get_config, reset_dependencies
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_config
 
 
 def _use_config(
@@ -15,7 +15,7 @@ def _use_config(
     config_file = directory / "config.json"
     config_file.write_text(json.dumps(sections), encoding="utf-8")
     monkeypatch.setenv(ENV_VAR, str(config_file))
-    reset_dependencies()
+    clear_dependencies()
 
 
 def test_defaults_when_its_key_is_absent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

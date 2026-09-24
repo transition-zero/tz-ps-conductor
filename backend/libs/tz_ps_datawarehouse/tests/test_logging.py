@@ -20,7 +20,7 @@ from tz_ps_datawarehouse import (
     UnknownJobError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import UnusableSqliteUrlError
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
@@ -78,7 +78,7 @@ class TestNetworkActivityLogging:
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         with caplog.at_level(logging.INFO, logger=_NETWORK_LOGGER):
-            network_warehouse._insert(_network(), title="v1")
+            network_warehouse._create_the_first_version(_network(), title="v1")
         assert any(
             record.levelno == logging.INFO and "created network" in record.message
             for record in caplog.records
@@ -87,7 +87,7 @@ class TestNetworkActivityLogging:
     def test_update_logs_info(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with caplog.at_level(logging.INFO, logger=_NETWORK_LOGGER):
             network_warehouse.update(KEY, _network(), "v2")
         assert any(
@@ -98,7 +98,7 @@ class TestNetworkActivityLogging:
     def test_delete_logs_info(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with caplog.at_level(logging.INFO, logger=_NETWORK_LOGGER):
             network_warehouse.delete(_network().network_key)
         assert any(
@@ -109,7 +109,7 @@ class TestNetworkActivityLogging:
     def test_get_logs_debug(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with caplog.at_level(logging.DEBUG, logger=_NETWORK_LOGGER):
             network_warehouse.get_version(_network().network_key)
         assert any(
@@ -120,9 +120,9 @@ class TestNetworkActivityLogging:
     def test_diff_logs_debug(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with caplog.at_level(logging.DEBUG, logger=_NETWORK_LOGGER):
-            network_warehouse.diff(_network())
+            network_warehouse.build_diff(_network())
         assert any(
             record.levelno == logging.DEBUG and "diffed network" in record.message
             for record in caplog.records
@@ -141,7 +141,7 @@ class TestNetworkActivityLogging:
     def test_list_versions_logs_debug(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with caplog.at_level(logging.DEBUG, logger=_NETWORK_LOGGER):
             network_warehouse.list_versions(_network().network_key)
         assert any(
@@ -164,12 +164,12 @@ class TestNetworkErrorLogging:
     def test_insert_twice_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(NetworkAlreadyExistsError),
         ):
-            network_warehouse._insert(_network(), title="v1")
+            network_warehouse._create_the_first_version(_network(), title="v1")
         _assert_warning_logged(caplog)
 
     def test_update_unknown_network_logs_warning(
@@ -195,7 +195,7 @@ class TestNetworkErrorLogging:
     def test_get_unknown_version_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(VersionNotFoundError),
@@ -226,7 +226,7 @@ class TestNetworkErrorLogging:
     def test_delete_version_unknown_version_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        network_warehouse._insert(_network(), title="v1")
+        network_warehouse._create_the_first_version(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(VersionNotFoundError),
@@ -237,7 +237,7 @@ class TestNetworkErrorLogging:
     def test_delete_version_last_version_logs_warning(
         self, caplog: pytest.LogCaptureFixture, network_warehouse: JsonNetworkWarehouse
     ) -> None:
-        info = network_warehouse._insert(_network(), title="v1")
+        info = network_warehouse._create_the_first_version(_network(), title="v1")
         with (
             caplog.at_level(logging.WARNING, logger=_NETWORK_LOGGER),
             pytest.raises(LastVersionError),
@@ -456,7 +456,7 @@ class TestRunStoreLogging:
     def test_a_refused_conflicting_outcome_stays_at_error(
         self, caplog: pytest.LogCaptureFixture, run_store: RunStore
     ) -> None:
-        """A refusal that does not raise cannot go through log_and_raise, and it is a
+        """A refusal that does not raise cannot go through raise_logged, and it is a
         genuine fault rather than an expected miss, so it keeps its own ERROR record."""
         job_id = run_store.create_job(RUN)
         run_store.record_outcome(job_id, Outcome.build_success())
@@ -472,14 +472,14 @@ class TestPackageLogger:
 
 
 class TestExceptionChaining:
-    """log_and_raise moves the raise out of the caller's except block, where ruff's
+    """raise_logged moves the raise out of the caller's except block, where ruff's
     B904 cannot see it, so these stand in for the rule."""
 
     def test_a_cause_is_recorded_as_the_direct_cause(self) -> None:
         cause = ValueError("underlying")
 
         with pytest.raises(RuntimeError) as raised:
-            log_and_raise(logging.getLogger(__name__), RuntimeError("wrapper"), cause)
+            raise_logged(logging.getLogger(__name__), RuntimeError("wrapper"), cause)
 
         assert raised.value.__cause__ is cause
 
@@ -488,7 +488,7 @@ class TestExceptionChaining:
             try:
                 raise ValueError("underlying")
             except ValueError:
-                log_and_raise(logging.getLogger(__name__), RuntimeError("wrapper"))
+                raise_logged(logging.getLogger(__name__), RuntimeError("wrapper"))
 
         assert raised.value.__suppress_context__ is False
         assert isinstance(raised.value.__context__, ValueError)

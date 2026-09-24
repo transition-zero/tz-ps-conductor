@@ -12,11 +12,13 @@ logger = logging.getLogger(__name__)
 ModelType = TypeVar("ModelType", bound=BaseModel)
 
 
-def dump_model(model: BaseModel | None) -> str | None:
+def serialize_model(model: BaseModel | None) -> str | None:
     return None if model is None else model.model_dump_json()
 
 
-def load_model(model_type: type[ModelType], raw: str | None, record: str) -> ModelType | None:
+def parse_model_or_none(
+    model_type: type[ModelType], raw: str | None, record: str
+) -> ModelType | None:
     """A record written by a newer vocabulary must not fail every other row in a listing,
     so an unreadable one is logged and reported as absent."""
     if raw is None:

@@ -4,7 +4,7 @@ so the parent can kill this process mid-flight.
 Run: python durable_child.py <state_dir>
 
 Composed by hand rather than through build_runner() so the test solver is
-registered before launch() — DBOS starts recovering as soon as it launches, and a
+registered before start_durable_runtime() — DBOS starts recovering as soon as it launches, and a
 solver registered afterwards could lose that race.
 """
 
@@ -16,7 +16,13 @@ from pathlib import Path
 
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_durable_runner import DbosExecutor, DurableConfig, DurableRuntime, launch, workflows_url
+from tz_ps_durable_runner import (
+    DbosExecutor,
+    DurableConfig,
+    DurableRuntime,
+    build_workflows_url,
+    start_durable_runtime,
+)
 from tz_ps_models import NetworkModel, NetworkRef
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
@@ -53,7 +59,7 @@ def _stored() -> NetworkRef:
 
     warehouse = get_warehouse()
     if not warehouse.projects.exists("acme"):
-        Project.using(warehouse).create("acme")
+        Project.build_factory(warehouse).create_project("acme")
     network = NetworkModel(project_name="acme", name="crash-me", framework_name=FRAMEWORK)
     version = warehouse.networks.add(network, "create network")
     return NetworkRef(project="acme", name="crash-me", version_id=version.version_id)
@@ -63,19 +69,19 @@ def main(state_dir: Path) -> None:
     storage = StorageConfig(root_path=str(state_dir))
     store = build_object_store(storage)
     solvers = SolverRegistry(SolverDependencies(store))
-    solvers.register(BlockingSolver(state_dir))
-    runs = SqliteRunStore(storage.jobs_url())
+    solvers.add_solver(BlockingSolver(state_dir))
+    runs = SqliteRunStore(storage.jobs_url)
     config = DurableConfig()
     runner = Runner(
         run_store=runs,
         networks=get_warehouse().networks,
         solvers=solvers,
-        executor=DbosExecutor(runs, config.retry_policy(), config.storage_retry_policy()),
+        executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
         handover=HandoverSpace(store),
     )
-    launch(
+    start_durable_runtime(
         DurableRuntime(
-            system_database_url=workflows_url(storage),
+            system_database_url=build_workflows_url(storage),
             work=runner.worker,
             config=config,
         )

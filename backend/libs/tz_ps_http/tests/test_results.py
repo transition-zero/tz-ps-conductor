@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from tz_ps_http.results import outputs_of
+from tz_ps_http.results import build_outputs
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -79,10 +79,10 @@ def test_a_result_on_an_unregistered_framework_reports_no_outputs(
         result_parameters={_WIDGET: (_constant("capacity_opt", 7.0),)},
     )
 
-    assert outputs_of(result) == {}
+    assert build_outputs(result) == {}
 
 
 def test_a_whole_horizon_output_is_repeated_across_the_snapshots(widget_framework: None) -> None:
     result = _widget_ran(_constant("capacity_opt", 7.0))
 
-    assert outputs_of(result) == {"widgets": {"capacity_opt": {"w1": [7.0, 7.0]}}}
+    assert build_outputs(result) == {"widgets": {"capacity_opt": {"w1": [7.0, 7.0]}}}

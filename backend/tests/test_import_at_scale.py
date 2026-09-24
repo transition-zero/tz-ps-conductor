@@ -45,12 +45,12 @@ def network_file(request: pytest.FixtureRequest) -> Path:
 def from_the_working_fixture() -> Network:
     if not WORKING_FIXTURE.is_file():
         pytest.skip(f"the working import fixture is not at {WORKING_FIXTURE}")
-    return Network.import_file("pypsa", WORKING_FIXTURE)
+    return Network.load_network_file("pypsa", WORKING_FIXTURE)
 
 
 @pytest.fixture(scope="module")
 def imported(network_file: Path) -> Network:
-    return Network.import_file("pypsa", network_file)
+    return Network.load_network_file("pypsa", network_file)
 
 
 @pytest.fixture(scope="module")
@@ -76,8 +76,8 @@ class TestClassifiedOmissions:
             if not len(component.static) or name == "sub_networks":
                 continue
             if name in {"line_types", "transformer_types"}:
-                continue  # the shipped type catalogues, covered by classify_types tests
-            assert imported.of_type(component.name), f"{name} imported nothing"
+                continue  # the shipped type catalogues, covered by build_type_names_to_keep tests
+            assert imported.list_components_of_type(component.name), f"{name} imported nothing"
 
     def test_no_output_attribute_is_present_on_any_component(self, result: Any) -> None:
         leaked = [f for f in result.unexplained if f.detail == "output attribute present"]
@@ -139,7 +139,7 @@ class TestAnUnexplainedOmission:
         source.add("Bus", "b0")
         source.add("Generator", "g0", bus="b0", p_nom=123.0)
         imported = Network.import_network("pypsa", source)
-        generator = imported.get("Generator", "g0")
+        generator = imported.find_component("Generator", "g0")
         assert generator is not None
         stripped = generator.model_copy(update={"p_nom": None})
         imported.model.add_or_replace(stripped)

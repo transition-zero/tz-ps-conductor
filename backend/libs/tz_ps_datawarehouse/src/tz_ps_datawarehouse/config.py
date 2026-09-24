@@ -1,5 +1,5 @@
 """Where stored state lives: one root path, from which every database under it
-derives. A caller needing its own database under the same root asks ``url_for()``
+derives. A caller needing its own database under the same root asks ``build_url()``
 for it rather than composing a URL itself, since the scheme follows ``kind``."""
 
 from __future__ import annotations
@@ -52,24 +52,28 @@ class StorageConfig(Config):
     disk instead. Lower it on a small machine; a query then takes longer rather than
     failing."""
 
+    @property
     def duckdb_limits(self) -> DuckdbLimits:
-        temp_directory = self.resolved_root_path() / DUCKDB_TEMP_DIRECTORY
+        temp_directory = self.resolved_root_path / DUCKDB_TEMP_DIRECTORY
         return DuckdbLimits(self.duckdb_memory_limit_bytes, temp_directory)
 
+    @property
     def resolved_root_path(self) -> Path:
         return Path(self.root_path).expanduser()
 
+    @property
     def state_path(self) -> Path:
-        return self.resolved_root_path() / STATE_DIRECTORY
+        return self.resolved_root_path / STATE_DIRECTORY
 
     @property
     def object_store_path(self) -> Path:
         """Not the storage root itself: a key would then address the jobs database."""
-        return self.resolved_root_path() / OBJECT_STORE_DIRECTORY
+        return self.resolved_root_path / OBJECT_STORE_DIRECTORY
 
+    @property
     def jobs_url(self) -> str:
-        return self.url_for(JOBS_DATABASE)
+        return self.build_url(JOBS_DATABASE)
 
-    def url_for(self, database: str) -> str:
+    def build_url(self, database: str) -> str:
         # as_posix, or the url carries backslashes on Windows.
-        return f"sqlite:///{(self.state_path() / f'{database}.sqlite').as_posix()}"
+        return f"sqlite:///{(self.state_path / f'{database}.sqlite').as_posix()}"

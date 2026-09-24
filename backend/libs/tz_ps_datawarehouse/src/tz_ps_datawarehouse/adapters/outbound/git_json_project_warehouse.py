@@ -1,5 +1,5 @@
 """Git-backed ProjectWarehouse adapter: one git repository per warehouse
-root (shared with a GitJSONNetworkWarehouse passed in at construction),
+root (shared with a GitJsonNetworkWarehouse passed in at construction),
 one ref per project (refs/tz-ps-warehouse/projects/<name>/current).
 
 Projects have no version-history Protocol surface (matching the JSON
@@ -20,20 +20,20 @@ from pathlib import Path
 
 from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel
 
-from tz_ps_datawarehouse._logging import log_and_raise
+from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound import _git, _project_gate
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
-    project_directory_at,
-    project_record_at,
-    project_segment,
+    build_project_directory_from_segment,
+    build_project_record_path_from_segment,
+    encode_project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
-    require_existing_project,
+    get_existing_project_name,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.errors import (
     GitCommandError,
@@ -46,17 +46,17 @@ from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 logger = logging.getLogger(__name__)
 
 
-class GitJSONProjectWarehouse(ProjectWarehouse):
-    def __init__(self, root: Path, networks: GitJSONNetworkWarehouse) -> None:
-        _git.assert_git_installed()
-        _git.ensure_repo(root)
+class GitJsonProjectWarehouse(ProjectWarehouse):
+    def __init__(self, root: Path, networks: GitJsonNetworkWarehouse) -> None:
+        _git.validate_git_installed()
+        _git.create_repository_if_absent(root)
         self._root = root
         self._networks = networks
         self._mirror = ProjectMirror(root)
         self._reconcile_a_missing_mirror()
 
     def _reconcile_a_missing_mirror(self) -> None:
-        """See ``GitJSONNetworkWarehouse._reconcile_a_missing_mirror``, which this
+        """See ``GitJsonNetworkWarehouse._reconcile_a_missing_mirror``, which this
         mirrors for projects - including running after it, since the network
         warehouse this takes as an argument has already reconciled its own records
         by the time this is reached, so the network count read below is current.
@@ -68,9 +68,9 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         it would leave those networks under a project that no longer exists, which
         ``NetworkWarehouse.add`` itself refuses to create.
         """
-        held_refs = _git.project_refs(self._root)
+        held_refs = _git.read_project_refs(self._root)
         mirror_root = self._root / PROJECTS_DIRECTORY
-        # See GitJSONNetworkWarehouse: operator signal only, since by the time this
+        # See GitJsonNetworkWarehouse: operator signal only, since by the time this
         # runs the network pass may have recreated the root by publishing a record of
         # its own. What each record is judged on is its own directory, below.
         if held_refs and not mirror_root.is_dir():
@@ -79,47 +79,45 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
                 "record that was mirrored before rather than reading its absence as a deletion",
                 mirror_root,
             )
-        markers = _git.published_mirror_markers(
+        markers = _git.read_published_mirror_markers(
             self._root, [((segment,), refs) for segment, refs in held_refs.items()]
         )
         for segment, refs in held_refs.items():
             if refs.current is None:
                 continue
-            held = project_record_at(self._root, segment).exists()
+            held = build_project_record_path_from_segment(self._root, segment).exists()
             marker = markers.get((segment,))
             if held and (marker is None or marker.commit_sha == refs.current):
                 continue
             if (
                 not held
                 and marker is not None
-                and not project_directory_at(self._root, segment).is_dir()
+                and not build_project_directory_from_segment(self._root, segment).is_dir()
             ):
                 # This project's own directory, and before the lock - see
-                # GitJSONNetworkWarehouse for both reasons. `JsonProjectWarehouse`
+                # GitJsonNetworkWarehouse for both reasons. `JsonProjectWarehouse`
                 # unlinks the document and leaves the directory, so its absence means
                 # the tree went rather than the project.
                 continue
-            project = self._project_at(segment, refs.current)
-            with self._mirror.held(project.name):
+            project = self._read_project_at_commit(segment, refs.current)
+            with self._mirror.hold(project.name):
                 if not self.exists(project.name):
                     continue
-                if project_record_at(self._root, segment).exists() != held:
+                if build_project_record_path_from_segment(self._root, segment).exists() != held:
                     continue
                 if held or marker is None:
                     self._publish(project, segment, refs.current)
                 else:
-                    self._carry_the_deletion_into_git(project, segment, refs.current)
+                    self._commit_the_deletion(project, segment, refs.current)
 
     def _publish(self, project: ProjectModel, segment: str, commit_sha: str) -> None:
-        mtime_ns = self._mirror.put(project)
+        mtime_ns = self._mirror.save_project(project)
         _git.record_mirror_publish(
-            self._root, _git.project_mirror_ref(segment), mtime_ns, commit_sha
+            self._root, _git.build_project_mirror_ref(segment), mtime_ns, commit_sha
         )
         logger.info("published project %r where NON_VERSIONED reads it", project.name)
 
-    def _carry_the_deletion_into_git(
-        self, project: ProjectModel, segment: str, commit_sha: str
-    ) -> None:
+    def _commit_the_deletion(self, project: ProjectModel, segment: str, commit_sha: str) -> None:
         name = project.name
         remaining = self._networks.list(name)
         if remaining:
@@ -144,18 +142,18 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         _git.delete_refs(
             self._root,
             [
-                GitJSONProjectWarehouse.project_current_ref(segment),
-                _git.project_mirror_ref(segment),
+                GitJsonProjectWarehouse.build_project_current_ref(segment),
+                _git.build_project_mirror_ref(segment),
             ],
         )
 
     @classmethod
-    def projects_ref(cls) -> str:
-        return _project_gate.projects_ref()
+    def build_projects_ref(cls) -> str:
+        return _project_gate.build_projects_ref()
 
     @classmethod
-    def project_current_ref(cls, name_segment: str) -> str:
-        return _project_gate.project_current_ref(name_segment)
+    def build_project_current_ref(cls, name_segment: str) -> str:
+        return _project_gate.build_project_current_ref(name_segment)
 
     def _commit_project(self, project: ProjectModel, *, title: str, expected: str | None) -> None:
         """``expected`` is the sha the ref must still hold, or None to write unguarded.
@@ -170,21 +168,21 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         publishes: held across the ref transaction and the mirror write, so the two
         move together for this record.
         """
-        segment = project_segment(project.name)
+        segment = encode_project_segment(project.name)
         content = project.model_dump_json(indent=2) + "\n"
-        blob_sha = _git.hash_object(self._root, content.encode("utf-8"))
+        blob_sha = _git.write_object(self._root, content.encode("utf-8"))
         tree_sha = _git.write_tree(self._root, {f"{segment}.json": blob_sha})
-        ref = GitJSONProjectWarehouse.project_current_ref(segment)
-        with self._mirror.held(project.name):
-            commit_sha = self._commit_onto(ref, tree_sha, title)
+        ref = GitJsonProjectWarehouse.build_project_current_ref(segment)
+        with self._mirror.hold(project.name):
+            commit_sha = self._commit_project_onto(ref, tree_sha, title)
             self._point_ref_at(project, ref, commit_sha, expected if expected is not None else "")
-            mtime_ns = self._mirror.put(project)
+            mtime_ns = self._mirror.save_project(project)
             _git.record_mirror_publish(
-                self._root, _git.project_mirror_ref(segment), mtime_ns, commit_sha
+                self._root, _git.build_project_mirror_ref(segment), mtime_ns, commit_sha
             )
 
-    def _commit_onto(self, ref: str, tree_sha: str, title: str) -> str:
-        parent_sha = _git.resolve_ref(self._root, ref)
+    def _commit_project_onto(self, ref: str, tree_sha: str, title: str) -> str:
+        parent_sha = _git.find_ref_sha(self._root, ref)
         version_number = 1
         if parent_sha is not None:
             version_number = _git.read_commit_metadata(self._root, parent_sha).version_number + 1
@@ -205,16 +203,18 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         """Read the ref back rather than parse git's message. Returning means git failed
         for its own reasons, and the caller rethrows.
         """
-        found = _git.resolve_ref(self._root, ref) or _git.UNBORN
+        found = _git.find_ref_sha(self._root, ref) or _git.UNBORN
         # The caller asserted the project was absent and it is now present, so another
         # writer created it. Without this the race is a 500 rather than a 409.
         if found != expected and expected == _git.UNBORN:
-            log_and_raise(logger, ProjectAlreadyExistsError(project.name))
+            raise_logged(logger, ProjectAlreadyExistsError(project.name))
 
     def create(self, project: ProjectModel) -> None:
-        ref = GitJSONProjectWarehouse.project_current_ref(project_segment(project.name))
-        if _git.resolve_ref(self._root, ref) is not None:
-            log_and_raise(logger, ProjectAlreadyExistsError(project.name))
+        ref = GitJsonProjectWarehouse.build_project_current_ref(
+            encode_project_segment(project.name)
+        )
+        if _git.find_ref_sha(self._root, ref) is not None:
+            raise_logged(logger, ProjectAlreadyExistsError(project.name))
         self._commit_project(project, title="Create project", expected=_git.UNBORN)
         logger.info("created project %r", project.name)
 
@@ -223,17 +223,19 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
         # existence check is the only thing standing between it and recreating a
         # project a concurrent delete just removed - held in the same lock
         # _commit_project reenters, so a delete cannot land between the two.
-        ref = GitJSONProjectWarehouse.project_current_ref(project_segment(project.name))
-        with self._mirror.held(project.name):
-            if _git.resolve_ref(self._root, ref) is None:
-                log_and_raise(logger, ProjectNotFoundError(project.name))
+        ref = GitJsonProjectWarehouse.build_project_current_ref(
+            encode_project_segment(project.name)
+        )
+        with self._mirror.hold(project.name):
+            if _git.find_ref_sha(self._root, ref) is None:
+                raise_logged(logger, ProjectNotFoundError(project.name))
             self._commit_project(project, title="Update project", expected=None)
         logger.info("updated project %r", project.name)
 
     def get(self, name: str) -> ProjectModel:
-        segment = project_segment(name)
-        current_sha = _git.resolve_ref(
-            self._root, GitJSONProjectWarehouse.project_current_ref(segment)
+        segment = encode_project_segment(name)
+        current_sha = _git.find_ref_sha(
+            self._root, GitJsonProjectWarehouse.build_project_current_ref(segment)
         )
         if current_sha is None:
             if name == "":
@@ -243,59 +245,61 @@ class GitJSONProjectWarehouse(ProjectWarehouse):
                 self._commit_project(model, title="Materialize unassigned project", expected=None)
                 logger.info("materialized the reserved unassigned project")
                 return model
-            log_and_raise(logger, ProjectNotFoundError(name))
+            raise_logged(logger, ProjectNotFoundError(name))
         logger.debug("read project %r", name)
-        return self._project_at(segment, current_sha)
+        return self._read_project_at_commit(segment, current_sha)
 
-    def _project_at(self, segment: str, commit_sha: str) -> ProjectModel:
+    def _read_project_at_commit(self, segment: str, commit_sha: str) -> ProjectModel:
         content = _git.read_blob_at_path(self._root, commit_sha, f"{segment}.json")
         return ProjectModel.model_validate_json(content)
 
     def delete(self, name: str) -> None:
-        # See GitJSONNetworkWarehouse.delete: held across the whole of this so a
+        # See GitJsonNetworkWarehouse.delete: held across the whole of this so a
         # concurrent create/update cannot move current in between this deciding
         # what to remove and this removing it.
-        with self._mirror.held(name):
-            ref = GitJSONProjectWarehouse.project_current_ref(project_segment(name))
-            if _git.resolve_ref(self._root, ref) is None:
-                log_and_raise(logger, ProjectNotFoundError(name))
+        with self._mirror.hold(name):
+            ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
+            if _git.find_ref_sha(self._root, ref) is None:
+                raise_logged(logger, ProjectNotFoundError(name))
             remaining = self._networks.list(name)
             if remaining:
-                log_and_raise(logger, ProjectHasNetworksError(name, len(remaining)))
-            # Removed before git's refs, not after: see GitJSONNetworkWarehouse.delete
+                raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
+            # Removed before git's refs, not after: see GitJsonNetworkWarehouse.delete
             # - a failed removal here must not leave git with no ref for a file the
             # mirror never actually lost.
-            self._mirror.remove(name)
-            _git.delete_refs(self._root, [ref, _git.project_mirror_ref(project_segment(name))])
+            self._mirror.discard_project(name)
+            _git.delete_refs(
+                self._root, [ref, _git.build_project_mirror_ref(encode_project_segment(name))]
+            )
         logger.info("deleted project %r", name)
 
     def exists(self, name: str) -> bool:
         if name == "":
             return True
-        ref = GitJSONProjectWarehouse.project_current_ref(project_segment(name))
-        found = _git.resolve_ref(self._root, ref) is not None
+        ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
+        found = _git.find_ref_sha(self._root, ref) is not None
         logger.debug("exists check for project %r: %s", name, found)
         return found
 
     def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
-        name = require_existing_project(self.exists, project, log=logger)
+        name = get_existing_project_name(self.exists, project, log=logger)
         keys = self._networks.list(name)
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
-        name = require_existing_project(self.exists, project, log=logger)
+        name = get_existing_project_name(self.exists, project, log=logger)
         records = self._networks.list_records(name)
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
 
     def list(self) -> list[ProjectModel]:
-        refs = _git.list_refs(self._root, GitJSONProjectWarehouse.projects_ref())
+        refs = _git.list_refs(self._root, GitJsonProjectWarehouse.build_projects_ref())
         projects = []
         for ref, sha in refs:
             if not ref.endswith("/current"):
                 continue
-            projects.append(self._project_at(ref.split("/")[-2], sha))
+            projects.append(self._read_project_at_commit(ref.split("/")[-2], sha))
         sorted_projects = sorted(projects, key=lambda project: project.name)
         logger.debug("listed projects: %d found", len(sorted_projects))
         return sorted_projects

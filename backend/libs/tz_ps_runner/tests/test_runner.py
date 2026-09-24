@@ -35,7 +35,7 @@ class _RecordingExecutor:
         self._store = store
         self._lock = threading.Lock()
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         if self._store.record_dispatch(job_id, f"workflow-{job_id}") is not RecordResult.APPLIED:
             return
         with self._lock:
@@ -43,7 +43,7 @@ class _RecordingExecutor:
 
 
 class _CompletingDuringTheRead(SqliteRunStore):
-    """Completes the job from a second thread while ``latest_job`` is answering, which is
+    """Completes the job from a second thread while ``get_latest_job`` is answering, which is
     the window a waiter registered after the read would be lost in."""
 
     def __init__(self, url: str) -> None:
@@ -51,8 +51,8 @@ class _CompletingDuringTheRead(SqliteRunStore):
         self.complete: Callable[[], None] = lambda: None
         self._has_completed = False
 
-    def latest_job(self, run_id: str) -> Job:
-        attempt = super().latest_job(run_id)
+    def get_latest_job(self, run_id: str) -> Job:
+        attempt = super().get_latest_job(run_id)
         if not self._has_completed:
             self._has_completed = True
             completion = threading.Thread(target=self.complete)
@@ -83,7 +83,7 @@ def test_solve_creates_a_job_and_delegates_to_the_executor(
 
     run_id = runner.solve(BASELINE, {})
 
-    assert executor.calls == [runner.latest_attempt(run_id).job_id]
+    assert executor.calls == [runner.get_latest_job(run_id).job_id]
 
 
 def test_solve_records_the_run_the_job_attempts(
@@ -118,7 +118,7 @@ def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
     run_id = runner.solve(BASELINE, {}, idempotency_key="retry-me")
     runner.solve(BASELINE, {}, idempotency_key="retry-me")
 
-    assert executor.calls == [runner.latest_attempt(run_id).job_id]
+    assert executor.calls == [runner.get_latest_job(run_id).job_id]
 
 
 def test_a_replayed_submission_dispatches_a_job_nothing_ran(
@@ -153,19 +153,19 @@ def test_concurrent_replays_of_one_submission_start_one_workflow(
         run_ids = {each.result() for each in replayed}
 
     assert len(run_ids) == 1
-    assert executor.calls == [runner.latest_attempt(run_ids.pop()).job_id]
+    assert executor.calls == [runner.get_latest_job(run_ids.pop()).job_id]
 
 
-def test_the_latest_attempt_is_the_run_s_most_recent_job(runner: Runner, run_id: str) -> None:
+def test_the_latest_job_is_the_run_s_most_recent_job(runner: Runner, run_id: str) -> None:
     runner.runs.create_job(run_id)
     retried = runner.runs.create_job(run_id)
 
-    assert runner.latest_attempt(run_id).job_id == retried
+    assert runner.get_latest_job(run_id).job_id == retried
 
 
 def test_reading_an_unknown_run_raises(runner: Runner) -> None:
     with pytest.raises(RunNotFoundError):
-        runner.status("nope")
+        runner.get_status("nope")
 
 
 def test_a_listed_run_carries_its_latest_attempt(runner: Runner, run_id: str) -> None:
@@ -174,22 +174,22 @@ def test_a_listed_run_carries_its_latest_attempt(runner: Runner, run_id: str) ->
     assert [view.latest_attempt.job_id for view in runner.list_runs()] == [retried]
 
 
-def test_update_job_status_records_the_outcome(runner: Runner, run_id: str) -> None:
+def test_record_outcome_records_the_outcome(runner: Runner, run_id: str) -> None:
     job_id = runner.runs.create_job(run_id)
 
-    runner.update_job_status(job_id, Outcome.build_failure(FailureReason.INFEASIBLE))
+    runner.record_outcome(job_id, Outcome.build_failure(FailureReason.INFEASIBLE))
 
     job = runner.runs.get_job(job_id)
     assert job.status is JobStatus.FAILED
 
 
-def test_update_job_status_is_idempotent(runner: Runner, run_id: str) -> None:
+def test_record_outcome_is_idempotent(runner: Runner, run_id: str) -> None:
     job_id = runner.runs.create_job(run_id)
     first = Outcome.build_success()
 
-    runner.update_job_status(job_id, first)
+    runner.record_outcome(job_id, first)
     # A redelivery of the same terminal status is a no-op; first write wins.
-    runner.update_job_status(job_id, Outcome.build_success())
+    runner.record_outcome(job_id, Outcome.build_success())
 
     job = runner.runs.get_job(job_id)
     assert job.outcome == first
@@ -198,7 +198,7 @@ def test_update_job_status_is_idempotent(runner: Runner, run_id: str) -> None:
 def test_a_successful_completion_finishes_the_run(runner: Runner, run_id: str) -> None:
     job_id = runner.runs.create_job(run_id)
 
-    runner.update_job_status(job_id, Outcome.build_success())
+    runner.record_outcome(job_id, Outcome.build_success())
 
     assert runner.get_run(run_id).finished_at is not None
 
@@ -213,11 +213,11 @@ def test_a_completion_during_the_read_still_resolves_the_waiter(
     submission = store.submit(RunRequest())
 
     def complete() -> None:
-        runner.update_job_status(submission.job_id, Outcome.build_success())
+        runner.record_outcome(submission.job_id, Outcome.build_success())
 
     store.complete = complete
 
-    completion = runner.completion_of(submission.run_id)
+    completion = runner.build_attempt_completion(submission.run_id)
 
     assert completion.future.result(timeout=_TIMEOUT_SECONDS) == Outcome.build_success()
 
@@ -225,10 +225,10 @@ def test_a_completion_during_the_read_still_resolves_the_waiter(
 def test_discarding_a_waiter_drops_the_attempt_it_was_keyed_on(runner: Runner, run_id: str) -> None:
     """A discard that re-read the run would pop the newer attempt's key and leave the
     original waiter for a completion nothing awaits."""
-    completion = runner.completion_of(run_id)
+    completion = runner.build_attempt_completion(run_id)
     runner.runs.create_job(run_id)
 
     runner.discard_waiter(completion.job_id)
-    runner.update_job_status(completion.job_id, Outcome.build_success())
+    runner.record_outcome(completion.job_id, Outcome.build_success())
 
     assert not completion.future.done()

@@ -36,7 +36,7 @@ from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
     NetworkStatus,
-    require_addressable_name,
+    validate_addressable_name,
 )
 from tz_ps_models.values import MetadataValue, is_metadata_value
 from tz_ps_models.version import VersionInfo
@@ -69,7 +69,7 @@ class NetworkModel(NamedModel):
     @field_validator("name")
     @classmethod
     def _validate_addressable_name(cls, name: str) -> str:
-        return require_addressable_name(name)
+        return validate_addressable_name(name)
 
     framework_name: str = Field(description="Name of the framework the network is built upon.")
 
@@ -109,7 +109,7 @@ class NetworkModel(NamedModel):
             raise ValueError(f"project {project!r} has leading/trailing whitespace")
         if project == "":
             return project
-        return require_addressable_name(project)
+        return validate_addressable_name(project)
 
     @property
     def network_key(self) -> NetworkKey:
@@ -772,7 +772,7 @@ class NetworkModel(NamedModel):
         """A no-op when the framework isn't registered, so an unvalidated network
         stays usable."""
         if Framework.is_registered(self.framework_name):
-            self.framework.require_component_type(type_name)
+            self.framework.get_component_type(type_name)
 
     def _list_components_of_type_name(
         self, component_type: str | ComponentType

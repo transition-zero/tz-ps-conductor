@@ -30,7 +30,7 @@ _NON_FINITE_SENTINELS = frozenset(("Infinity", "-Infinity", "NaN"))
 
 
 @dataclass(frozen=True)
-class SolvedSeries:
+class OutputSeries:
     url_token: str
     """The plural that addresses the collection, e.g. ``generators`` - this is what keys
     the outputs mapping, not the singular ``component_type`` a component body carries."""
@@ -40,7 +40,7 @@ class SolvedSeries:
     values: list[float]
 
 
-def objective_of(result: RunResult, subject: str) -> float:
+def get_objective(result: RunResult, subject: str) -> float:
     try:
         value = result.attribute(OBJECTIVE)
     except UnknownAttributeError:
@@ -50,46 +50,46 @@ def objective_of(result: RunResult, subject: str) -> float:
     return float(value)
 
 
-def outputs_of(result: RunResult) -> OutputsByType:
-    return _nested(_solved_series(result))
+def build_outputs(result: RunResult) -> OutputsByType:
+    return _build_nested_outputs(_build_output_series(result))
 
 
-def _solved_series(result: RunResult) -> list[SolvedSeries]:
-    vocabulary = Vocabulary.of_registered(result.framework_name)
+def _build_output_series(result: RunResult) -> list[OutputSeries]:
+    vocabulary = Vocabulary.find_for_framework(result.framework_name)
     if vocabulary is None:
         # Do not raise here instead: results are read back long after the solve, and a
         # deployment that no longer registers the framework can still report the run's
         # objective and snapshots.
         return []
-    url_tokens = _url_tokens_by_type(vocabulary, result)
+    url_tokens = _build_url_tokens_by_type(vocabulary, result)
     snapshot_count = len(result.timesteps)
     return [
         series
         for key, parameters in result.result_parameters.items()
         if (url_token := url_tokens.get(key.component_type)) is not None
-        for series in _series_of(url_token, snapshot_count, key, parameters)
+        for series in _build_series(url_token, snapshot_count, key, parameters)
     ]
 
 
-def _url_tokens_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, str]:
+def _build_url_tokens_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, str]:
     """Resolved per component type, not per component: what a Generator reports is what
     every other generator reports."""
     return {
         type_name: declared.list_name
         for type_name in {key.component_type for key in result.result_parameters}
-        if (declared := vocabulary.declared_type_named(type_name)) is not None
+        if (declared := vocabulary.find_declared_type(type_name)) is not None
     }
 
 
-def _series_of(
+def _build_series(
     url_token: str, snapshot_count: int, key: ComponentKey, parameters: Sequence[Parameter]
-) -> Iterator[SolvedSeries]:
+) -> Iterator[OutputSeries]:
     for parameter in parameters:
-        values = _aligned(parameter, snapshot_count)
+        values = _build_aligned_values(parameter, snapshot_count)
         if not values:
             _log_non_finite(parameter, url_token, key.name)
             continue
-        yield SolvedSeries(url_token, parameter.attribute, key.name, values)
+        yield OutputSeries(url_token, parameter.attribute, key.name, values)
 
 
 def _log_non_finite(parameter: Parameter, url_token: str, component_name: str) -> None:
@@ -110,7 +110,7 @@ def _is_non_finite(value: object) -> bool:
     return isinstance(value, float) and not math.isfinite(value)
 
 
-def _aligned(parameter: Parameter, snapshot_count: int) -> list[float]:
+def _build_aligned_values(parameter: Parameter, snapshot_count: int) -> list[float]:
     """Empty where there is nothing to report."""
     values = (
         parameter.values * snapshot_count
@@ -119,14 +119,14 @@ def _aligned(parameter: Parameter, snapshot_count: int) -> list[float]:
     )
     numbers = []
     for each in values:
-        number = _number_of(each)
+        number = _as_number(each)
         if number is None:
             return []
         numbers.append(number)
     return numbers
 
 
-def _number_of(value: object) -> float | None:
+def _as_number(value: object) -> float | None:
     """A non-finite value reaches here as a float or as its sentinel string, and both
     read as None: JSONResponse refuses inf and nan."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -135,7 +135,7 @@ def _number_of(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _nested(series: Sequence[SolvedSeries]) -> OutputsByType:
+def _build_nested_outputs(series: Sequence[OutputSeries]) -> OutputsByType:
     outputs: OutputsByType = {}
     for each in series:
         by_field = outputs.setdefault(each.url_token, {})

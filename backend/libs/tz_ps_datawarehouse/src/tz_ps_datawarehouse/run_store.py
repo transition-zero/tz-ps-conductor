@@ -90,9 +90,9 @@ class RunStore(Protocol):
         """Load a job by id. Raises UnknownJobError if absent."""
         ...
 
-    def job_exists(self, job_id: str) -> bool: ...
+    def has_job(self, job_id: str) -> bool: ...
 
-    def latest_job(self, run_id: str) -> Job:
+    def get_latest_job(self, run_id: str) -> Job:
         """The run's most recent attempt, whose status is the run's.
 
         Raises RunNotFoundError if the run has no attempt: ``submit`` creates a run and
@@ -168,7 +168,7 @@ class DurableRunStore(RunStore, Protocol):
         """
         ...
 
-    def pending_dispatches(self) -> list[Job]:
+    def list_pending_dispatches(self) -> list[Job]:
         """The non-terminal jobs, in creation order, each carrying the workflow
         dispatched for it, or None when no dispatch ever claimed it.
 

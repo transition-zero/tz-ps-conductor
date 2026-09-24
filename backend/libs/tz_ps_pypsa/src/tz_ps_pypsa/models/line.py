@@ -18,6 +18,8 @@ class Line(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    list_name: ClassVar[str] = "lines"
+
     series_fields: ClassVar[frozenset[str]] = frozenset({"s_max_pu"})
 
     curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost"})
@@ -216,7 +218,3 @@ class Line(ComponentModel):
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )
-
-    @classmethod
-    def list_name(cls) -> str:
-        return "lines"

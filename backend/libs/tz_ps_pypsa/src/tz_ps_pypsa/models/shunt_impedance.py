@@ -6,7 +6,7 @@
 
 """ShuntImpedance component model (input fields only)."""
 
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel
@@ -16,6 +16,8 @@ class ShuntImpedance(ComponentModel):
     """ShuntImpedance write model; exact validation happens server-side against the registry."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    list_name: ClassVar[str] = "shunt_impedances"
 
     name: str = Field(
         description="Unique name",
@@ -44,7 +46,3 @@ class ShuntImpedance(ComponentModel):
         description="Whether to consider the component as active component or not",
         json_schema_extra={"registry_default": True},
     )
-
-    @classmethod
-    def list_name(cls) -> str:
-        return "shunt_impedances"

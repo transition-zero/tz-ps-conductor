@@ -11,10 +11,10 @@ from tz_ps_durable_runner import (
     DbosExecutor,
     DurableConfig,
     SystemDatabaseMismatchError,
-    launch,
-    shutdown,
+    start_durable_runtime,
+    stop_durable_runtime,
 )
-from tz_ps_durable_runner.runtime import QUEUE_NAME, solve_queue
+from tz_ps_durable_runner.runtime import QUEUE_NAME, find_solve_queue
 from tz_ps_models import NetworkRef, RecordResult
 
 _TIMEOUT_SECONDS = 30.0
@@ -32,93 +32,95 @@ class DiscardedDispatches(SqliteRunStore):
 
 
 def test_launching_twice_is_harmless(runtime_for: Any, recording_work: WorkFactory) -> None:
-    launch(runtime_for(recording_work()))
+    start_durable_runtime(runtime_for(recording_work()))
     try:
-        launch(runtime_for(recording_work()))
+        start_durable_runtime(runtime_for(recording_work()))
     finally:
-        shutdown()
+        stop_durable_runtime()
 
 
 def test_a_second_launch_rebinds_the_worker(
     runtime_for: Any, network: NetworkRef, recording_work: WorkFactory, jobs_url: str
 ) -> None:
     stale = recording_work()
-    launch(runtime_for(stale))
+    start_durable_runtime(runtime_for(stale))
     rebuilt = recording_work()
 
-    launch(runtime_for(rebuilt))
+    start_durable_runtime(runtime_for(rebuilt))
     try:
         DbosExecutor(
             DiscardedDispatches(jobs_url),
-            DurableConfig().retry_policy(),
-            DurableConfig().storage_retry_policy(),
-        ).solve("job-rebind", network, {})
+            DurableConfig().retry_policy,
+            DurableConfig().storage_retry_policy,
+        ).submit_solve("job-rebind", network, {})
         assert rebuilt.called.wait(timeout=_TIMEOUT_SECONDS)
         assert stale.calls == []
     finally:
-        shutdown()
+        stop_durable_runtime()
 
 
 def test_relaunching_against_a_different_database_is_refused(
     runtime_for: Any, tmp_path: Path, recording_work: WorkFactory
 ) -> None:
-    launch(runtime_for(recording_work()))
+    start_durable_runtime(runtime_for(recording_work()))
     try:
         with pytest.raises(SystemDatabaseMismatchError):
-            launch(runtime_for(recording_work(), url=f"sqlite:///{tmp_path / 'elsewhere.sqlite'}"))
+            start_durable_runtime(
+                runtime_for(recording_work(), url=f"sqlite:///{tmp_path / 'elsewhere.sqlite'}")
+            )
     finally:
-        shutdown()
+        stop_durable_runtime()
 
 
-def test_shutdown_allows_a_later_launch(runtime_for: Any, recording_work: WorkFactory) -> None:
-    launch(runtime_for(recording_work()))
-    shutdown()
+def test_stopping_allows_a_later_start(runtime_for: Any, recording_work: WorkFactory) -> None:
+    start_durable_runtime(runtime_for(recording_work()))
+    stop_durable_runtime()
 
-    launch(runtime_for(recording_work()))
-    shutdown()
+    start_durable_runtime(runtime_for(recording_work()))
+    stop_durable_runtime()
 
 
 def test_shutdown_without_launch_is_harmless() -> None:
-    shutdown()
+    stop_durable_runtime()
 
 
 def test_the_queue_takes_its_concurrency_from_the_config(
     runtime_for: Any, recording_work: WorkFactory
 ) -> None:
-    launch(runtime_for(recording_work()))
+    start_durable_runtime(runtime_for(recording_work()))
     try:
-        queue = solve_queue()
+        queue = find_solve_queue()
         assert queue is not None
         assert queue.name == QUEUE_NAME
         # Not None, which is what an unconfigured queue would carry.
         assert queue.worker_concurrency == DurableConfig().worker_concurrency
     finally:
-        shutdown()
+        stop_durable_runtime()
 
 
 def test_a_later_launch_cannot_change_the_concurrency(
     runtime_for: Any, recording_work: WorkFactory
 ) -> None:
     """An in-memory queue is declared once per process and refuses a second
-    declaration, so the first launch fixes the cap for the whole process. Anything
+    declaration, so the first start_durable_runtime fixes the cap for the whole process. Anything
     needing a different one needs its own process."""
-    launch(runtime_for(recording_work()))
-    shutdown()
+    start_durable_runtime(runtime_for(recording_work()))
+    stop_durable_runtime()
 
-    launch(runtime_for(recording_work(), config=DurableConfig(worker_concurrency=2)))
+    start_durable_runtime(runtime_for(recording_work(), config=DurableConfig(worker_concurrency=2)))
     try:
-        queue = solve_queue()
+        queue = find_solve_queue()
         assert queue is not None
         assert queue.worker_concurrency == DurableConfig().worker_concurrency
     finally:
-        shutdown()
+        stop_durable_runtime()
 
 
 def test_the_application_version_is_pinned(runtime_for: Any, recording_work: WorkFactory) -> None:
     # Left derived it is a hash of the workflow source, so any edit would strand every
     # in-flight job.
-    launch(runtime_for(recording_work()))
+    start_durable_runtime(runtime_for(recording_work()))
     try:
         assert DBOS.application_version == APPLICATION_VERSION
     finally:
-        shutdown()
+        stop_durable_runtime()

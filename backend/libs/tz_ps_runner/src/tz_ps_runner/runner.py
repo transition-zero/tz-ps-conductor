@@ -33,7 +33,7 @@ from tz_ps_models import (
 from tz_ps_ports import Executor, SolverDependencies
 
 from tz_ps_runner.errors import RunNotFinishedError
-from tz_ps_runner.fold import results_of
+from tz_ps_runner.fold import build_run_result
 from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.worker import LocalSolveWorker
@@ -89,11 +89,11 @@ class Runner:
         and starts no further attempt: submit again with no key for a fresh run."""
         request = RunRequest(network=network, solve_params=dict(params))
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
-        if submission.is_new or self._awaits_dispatch(submission.job_id):
+        if submission.is_new or self._is_awaiting_dispatch(submission.job_id):
             self._dispatch(submission.job_id, network, params)
         return submission.run_id
 
-    def _awaits_dispatch(self, job_id: str) -> bool:
+    def _is_awaiting_dispatch(self, job_id: str) -> bool:
         """An executor records the workflow before it enqueues, so no workflow id means
         nothing ever accepted the job."""
         attempt = self.runs.get_job(job_id)
@@ -101,19 +101,19 @@ class Runner:
 
     def _dispatch(self, job_id: str, network: NetworkRef, params: Mapping[str, JsonValue]) -> None:
         try:
-            self.executor.solve(job_id, network, params)
-        except Exception as exc:
+            self.executor.submit_solve(job_id, network, params)
+        except Exception as failure:
             # The executor couldn't even accept the work; record it and move on.
             logger.exception("executor failed to accept job %r", job_id)
-            self.update_job_status(
+            self.record_outcome(
                 job_id,
                 Outcome.build_failure(
-                    FailureReason.DISPATCH_ERROR, detail=f"{type(exc).__name__}: {exc}"
+                    FailureReason.DISPATCH_ERROR, detail=f"{type(failure).__name__}: {failure}"
                 ),
             )
 
-    def latest_attempt(self, run_id: str) -> Job:
-        return self.runs.latest_job(run_id)
+    def get_latest_job(self, run_id: str) -> Job:
+        return self.runs.get_latest_job(run_id)
 
     def get_run(self, run_id: str) -> Run:
         return self.runs.get(run_id)
@@ -121,20 +121,20 @@ class Runner:
     def list_runs(self, network: NetworkRef | None = None) -> list[RunView]:
         return self.runs.list(network)
 
-    def status(self, run_id: str) -> JobStatus:
-        return self.latest_attempt(run_id).status
+    def get_status(self, run_id: str) -> JobStatus:
+        return self.get_latest_job(run_id).status
 
-    def outcome(self, run_id: str) -> Outcome | None:
-        return self.latest_attempt(run_id).outcome
+    def find_outcome(self, run_id: str) -> Outcome | None:
+        return self.get_latest_job(run_id).outcome
 
-    def run_for(self, job_id: str) -> Run:
+    def get_run_of_job(self, job_id: str) -> Run:
         return self.runs.get(self.runs.get_job(job_id).run_id)
 
-    def result(self, run_id: str) -> RunResult:
+    def get_result(self, run_id: str) -> RunResult:
         # Results key to the run, so a further attempt must not hide them.
         run = self.get_run(run_id)
         if run.finished_at is None:
-            raise RunNotFinishedError(run_id, self.status(run_id).value)
+            raise RunNotFinishedError(run_id, self.get_status(run_id).value)
         if run.network is None:
             # It finished; there was simply no stored network for it to author.
             raise UnknownResultError(run_id)
@@ -146,7 +146,7 @@ class Runner:
             authored = self.networks.get_version(key, version_id=version)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run_id) from gone
-        return results_of(authored.network)
+        return build_run_result(authored.network)
 
     def _authored(self, key: NetworkKey, run_id: str) -> VersionId | None:
         """A redelivered completion carries an outcome and no version, so the run names
@@ -154,27 +154,27 @@ class Runner:
         found = self.networks.list_versions(key, run_id=run_id)
         return found[-1].version_id if found else None
 
-    def completion_of(self, run_id: str) -> AttemptCompletion:
+    def build_attempt_completion(self, run_id: str) -> AttemptCompletion:
         """A thread-safe future resolved with the run's terminal outcome by the
-        completion seam (``update_job_status``); pre-resolved if it already finished.
+        completion seam (``record_outcome``); pre-resolved if it already finished.
 
         Keyed by the attempt, because that is what a completion reports. The store read
         is inside the lock, which is what stops a completion landing between the read and
         the registration and resolving nothing.
         """
         with self._waiters_lock:
-            attempt = self.latest_attempt(run_id)
+            attempt = self.get_latest_job(run_id)
             if attempt.outcome is None:
                 waiter = self._waiters.setdefault(attempt.job_id, Future())
                 return AttemptCompletion(attempt.job_id, waiter)
-        return AttemptCompletion(attempt.job_id, _resolved(attempt.outcome))
+        return AttemptCompletion(attempt.job_id, _build_resolved_future(attempt.outcome))
 
     def discard_waiter(self, job_id: str) -> None:
         """Drop a waiter the poll fallback, not the completion event, woke."""
         with self._waiters_lock:
             self._waiters.pop(job_id, None)
 
-    def _notify_waiter(self, job_id: str) -> None:
+    def _set_waiter_result(self, job_id: str) -> None:
         with self._waiters_lock:
             waiter = self._waiters.pop(job_id, None)
         outcome = self.runs.get_job(job_id).outcome
@@ -188,7 +188,7 @@ class Runner:
         the job already finished (see RunStore.mark_running)."""
         return self.runs.mark_running(job_id)
 
-    def update_job_status(
+    def record_outcome(
         self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
     ) -> RecordResult:
         """The inbound seam's completion entry point; reports the disposition
@@ -196,11 +196,11 @@ class Runner:
         record_result = self.runs.record_outcome(
             job_id, outcome, output_version_id=output_version_id
         )
-        self._notify_waiter(job_id)
+        self._set_waiter_result(job_id)
         return record_result
 
 
-def _resolved(outcome: Outcome) -> Future[Outcome]:
+def _build_resolved_future(outcome: Outcome) -> Future[Outcome]:
     future: Future[Outcome] = Future()
     future.set_result(outcome)
     return future

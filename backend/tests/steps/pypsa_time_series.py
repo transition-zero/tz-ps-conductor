@@ -12,7 +12,7 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, ComponentType, SeriesSupport
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_pypsa.registry import registry_version
+from tz_ps_pypsa.registry import read_registry_version
 
 from tz_ps_composer.network import Network
 
@@ -45,7 +45,7 @@ def series_context() -> SeriesContext:
 
 def _series(network: Network, name: str, component_type: str, attribute: str) -> Any:
     """The per-timestep series attached to a component's attribute, or None."""
-    component = network.get(component_type, name)
+    component = network.find_component(component_type, name)
     assert component is not None
     parameter = component.find_parameter(attribute)
     return parameter.values if parameter is not None else None
@@ -53,7 +53,7 @@ def _series(network: Network, name: str, component_type: str, attribute: str) ->
 
 def _series_for(network: Network, name: str, component_type: str) -> list[str]:
     """The attributes of a component that currently carry a series."""
-    component = network.get(component_type, name)
+    component = network.find_component(component_type, name)
     assert component is not None
     return [parameter.attribute for parameter in component.parameters]
 
@@ -305,7 +305,7 @@ def given_unnamed_generator_series(series_context: SeriesContext, attribute: str
 def then_unnamed_row_not_imported(series_context: SeriesContext) -> None:
     network = series_context.network
     assert network is not None
-    assert network.get("Generator", "") is None
+    assert network.find_component("Generator", "") is None
 
 
 @given(parsers.parse('a "{type_name}" named "{name}" has a populated {attribute} series'))
@@ -336,7 +336,7 @@ def then_imported_as_generic_component(series_context: SeriesContext, name: str)
     network = series_context.network
     assert network is not None
     component_type = series_context.component_types[name]
-    component = network.get(component_type, name)
+    component = network.find_component(component_type, name)
     assert component is not None
     assert type(component) is ComponentModel
 
@@ -354,7 +354,7 @@ def then_imported_and_carries_no_series(series_context: SeriesContext, name: str
     network = series_context.network
     assert network is not None
     component_type = series_context.component_types[name]
-    assert network.get(component_type, name) is not None
+    assert network.find_component(component_type, name) is not None
     assert _series_for(network, name, component_type) == []
 
 
@@ -407,14 +407,14 @@ def then_reports_unattachable_type(series_context: SeriesContext, type_name: str
 @then("the report names the version the registry was generated from")
 def then_report_names_registry_version(series_context: SeriesContext) -> None:
     reported = " ".join(record.getMessage() for record in series_context.log_records)
-    assert registry_version() in reported
+    assert read_registry_version() in reported
 
 
 @when("it is dumped and re-validated")
 def when_dumped_and_revalidated(series_context: SeriesContext) -> None:
     assert series_context.network is not None
     series_context.dumped = series_context.network.model_dump()
-    series_context.restored = Network.load_model(series_context.dumped)
+    series_context.restored = Network.parse_model(series_context.dumped)
 
 
 @then("network.timesteps has 3 entries")
@@ -438,7 +438,7 @@ def then_timesteps_is_now(series_context: SeriesContext) -> None:
 @then("the network has no Generator components")
 def then_no_generator_components(series_context: SeriesContext) -> None:
     assert series_context.network is not None
-    assert series_context.network.of_type("Generator") == []
+    assert series_context.network.list_components_of_type("Generator") == []
 
 
 @then(parsers.parse('"{name}" carries the {attribute} series'))
@@ -458,7 +458,7 @@ def then_keeps_its_scalar(
     component_type = series_context.component_types[name]
     assert _series(network, name, component_type, attribute) is None
     assert _series_for(network, name, component_type) == []
-    component = network.get(component_type, name)
+    component = network.find_component(component_type, name)
     assert component is not None
     assert component.metadata[attribute] == value
 
@@ -510,7 +510,7 @@ def when_asked_which_attributes_may_be_set_per_timestep(
 ) -> None:
     network = series_context.network
     assert network is not None
-    series_context.component_type_result = network.framework.require_component_type(component_type)
+    series_context.component_type_result = network.framework.get_component_type(component_type)
 
 
 @then(parsers.parse('"{attribute}" may be set per timestep'))
@@ -553,7 +553,7 @@ def then_removing_series_reveals_static(
     network = series_context.network
     assert network is not None
     name = next(n for (n, attr) in series_context.attached if attr == attribute)
-    component = network.get(series_context.component_types[name], name)
+    component = network.find_component(series_context.component_types[name], name)
     assert component is not None
     component.remove_series(attribute)
     assert component.metadata[attribute] == value

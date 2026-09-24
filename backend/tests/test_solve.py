@@ -19,7 +19,7 @@ from tz_ps_runner import (
     HandoverSpace,
     JobStatus,
     Runner,
-    SolveFailure,
+    SolveError,
     SolverRegistry,
 )
 from tz_ps_runner.solve_run import SolveRun
@@ -44,12 +44,12 @@ class _Solver:
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         if self._behaviour == "infeasible":
-            raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
+            raise SolveError(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         return write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1.23})
 
 
 class _RaisingExecutor:
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         raise RuntimeError("broker unavailable")
 
 
@@ -61,7 +61,7 @@ def _durable_runner(build: BuildDurableRunner, behaviour: str = "ok") -> Runner:
     # Its own registry: SolverRegistry is first-registration-wins, so a stub added to
     # the shared runner would lose to the discovered PyPSA solver.
     solvers = SolverRegistry(_dependencies())
-    solvers.register(_Solver(behaviour))
+    solvers.add_solver(_Solver(behaviour))
     return build(solvers)
 
 
@@ -77,7 +77,7 @@ def _unused_object_store() -> ObjectStore:
 
 def _settled(job: SolveRun) -> SolveRun:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    job.runner.completion_of(job.run_id).future.result(timeout=_TIMEOUT_SECONDS)
+    job.runner.build_attempt_completion(job.run_id).future.result(timeout=_TIMEOUT_SECONDS)
     return job
 
 
@@ -89,8 +89,8 @@ def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception(
 
     job = _settled(Network(name="n", framework="osemosys").solve(runner=runner))
 
-    assert job.status() is JobStatus.FAILED
-    outcome = job.outcome()
+    assert job.get_status() is JobStatus.FAILED
+    outcome = job.find_outcome()
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
 
@@ -100,8 +100,8 @@ def test_successful_solve_reads_back_results_through_the_job(
 ) -> None:
     job = _settled(_network().solve(runner=_durable_runner(build_durable_runner)))
 
-    assert job.status() is JobStatus.SUCCEEDED
-    assert job.result().attribute(OBJECTIVE) == 1.23
+    assert job.get_status() is JobStatus.SUCCEEDED
+    assert job.get_result().attribute(OBJECTIVE) == 1.23
 
 
 def test_job_failure_is_a_failed_job_not_an_exception(
@@ -109,8 +109,8 @@ def test_job_failure_is_a_failed_job_not_an_exception(
 ) -> None:
     job = _settled(_network().solve(runner=_durable_runner(build_durable_runner, "infeasible")))
 
-    assert job.status() is JobStatus.FAILED
-    outcome = job.outcome()
+    assert job.get_status() is JobStatus.FAILED
+    outcome = job.find_outcome()
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.INFEASIBLE
 
@@ -127,8 +127,8 @@ def test_dispatch_failure_records_a_failed_job(run_store: DurableRunStore, tmp_p
 
     job = _network().solve(runner=runner)
 
-    assert job.status() is JobStatus.FAILED
-    outcome = job.outcome()
+    assert job.get_status() is JobStatus.FAILED
+    outcome = job.find_outcome()
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.DISPATCH_ERROR
 
@@ -161,7 +161,7 @@ def test_an_edit_since_the_last_save_is_stored_before_it_is_solved(
     network = _network()
     first = _solved_ref(runner, _settled(network.solve(runner=runner)))
 
-    network.add("Bus", "b1")
+    network.add_component_by_name("Bus", "b1")
     second = _solved_ref(runner, _settled(network.solve(runner=runner)))
 
     solved = get_warehouse().networks.get_version(
@@ -235,7 +235,7 @@ def test_an_edit_since_the_last_save_is_stored_before_the_solve(
     _settled(n.solve(runner=runner))
     as_first_solved = n.version
 
-    n.add("Bus", "b0")
+    n.add_component_by_name("Bus", "b0")
     _settled(n.solve(runner=runner))
 
     assert n.version != as_first_solved

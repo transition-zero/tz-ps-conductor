@@ -14,8 +14,8 @@ from pydantic import ValidationError
 from tz_ps_composer.logging_config import (
     FileLoggingConfig,
     LoggingConfig,
+    clear_logging_handlers,
     configure_logging,
-    reset_for_tests,
 )
 
 _LOGGER_NAME = "tz_ps_datawarehouse"
@@ -126,7 +126,7 @@ class TestConfigureLogging:
         assert not stream_before.closed
 
         # Reset for tests
-        reset_for_tests()
+        clear_logging_handlers()
 
         # Old file handler's stream should be closed or None
         stream_after = old_file_handler.stream

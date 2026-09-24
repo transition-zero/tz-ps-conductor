@@ -21,35 +21,35 @@ from tz_ps_pypsa.registry.vocabulary import (
     Attribute,
     FieldType,
     Status,
-    interpret_default,
     parse_attributes,
     parse_curve_capacities,
     parse_curve_fields,
+    parse_default,
     parse_one_sign_curves,
 )
 
-_ARTEFACT = Path(__file__).parent / "pypsa.gen.json"
+_ARTEFACT_PATH = Path(__file__).parent / "pypsa.gen.json"
 
 
 @lru_cache(maxsize=1)
-def _artefact() -> dict[str, Any]:
-    with _ARTEFACT.open(encoding="utf-8") as stream:
+def _load_artefact() -> dict[str, Any]:
+    with _ARTEFACT_PATH.open(encoding="utf-8") as stream:
         loaded: dict[str, Any] = json.load(stream)
     return loaded
 
 
-def document() -> dict[str, Any]:
+def load_registry_document() -> dict[str, Any]:
     """The artefact as stored, for a consumer that reads it whole rather than asking
     the registry a question.
 
     The cached document itself, not a copy: it is 155 KB and every caller so far only
-    reads it. Treat it as read-only, as ``standard_type_table``'s frame already is.
+    reads it. Treat it as read-only, as ``build_standard_type_table``'s frame already is.
     """
-    return _artefact()
+    return _load_artefact()
 
 
 @cache
-def standard_type_table(component_type: str) -> pd.DataFrame:
+def build_standard_type_table(component_type: str) -> pd.DataFrame:
     """The catalogue of types the framework ships for ``component_type``, by name.
 
     An import compares a file's own type rows against this to tell a standard row from
@@ -59,8 +59,8 @@ def standard_type_table(component_type: str) -> pd.DataFrame:
 
     Empty for a component type that has no catalogue, which is all but two of them.
     """
-    entry = _artefact()["components"].get(component_type)
-    rows = _artefact()["standard_types"].get(entry["list_name"]) if entry else None
+    entry = _load_artefact()["components"].get(component_type)
+    rows = _load_artefact()["standard_types"].get(entry["list_name"]) if entry else None
     if not rows:
         return pd.DataFrame()
     table = pd.DataFrame(rows).set_index("name")
@@ -69,7 +69,7 @@ def standard_type_table(component_type: str) -> pd.DataFrame:
     # the framework fills a blank with the attribute's declared default when it reads
     # the same file, so a caller comparing against the raw text would read a pristine
     # row as edited, and one comparing "0.642" against 0.642 would read every row so.
-    declared = _declared_defaults(component_type)
+    declared = _read_declared_defaults(component_type)
     for column in table.columns:
         filled = table[column].replace("", declared.get(column, ""))
         numeric = pd.to_numeric(filled, errors="coerce")
@@ -77,14 +77,14 @@ def standard_type_table(component_type: str) -> pd.DataFrame:
     return table
 
 
-def _declared_defaults(component_type: str) -> dict[str, str]:
+def _read_declared_defaults(component_type: str) -> dict[str, str]:
     """Each attribute's declared default for a component type, as written upstream."""
-    entry = _artefact()["components"].get(component_type) or {}
+    entry = _load_artefact()["components"].get(component_type) or {}
     return {row["attribute"]: row["default"] for row in entry.get("attributes", [])}
 
 
 @lru_cache(maxsize=1)
-def registry_version() -> str:
+def read_registry_version() -> str:
     """The upstream version the shipped artefact was generated from, e.g. ``1.3.0``.
 
     Read from the artefact rather than recorded a second time in Python, so there is
@@ -92,7 +92,7 @@ def registry_version() -> str:
     warning raised when a component type is missing from the registry, so a normal
     import never opens the file.
     """
-    return str(_artefact()["source"]["pypsa_version"])
+    return str(_load_artefact()["source"]["pypsa_version"])
 
 
 __all__ = [
@@ -102,12 +102,12 @@ __all__ = [
     "Attribute",
     "FieldType",
     "Status",
-    "interpret_default",
+    "parse_default",
     "parse_curve_fields",
     "parse_curve_capacities",
     "parse_one_sign_curves",
     "parse_attributes",
-    "document",
-    "registry_version",
-    "standard_type_table",
+    "load_registry_document",
+    "read_registry_version",
+    "build_standard_type_table",
 ]

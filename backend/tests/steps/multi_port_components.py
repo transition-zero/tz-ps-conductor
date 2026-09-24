@@ -38,10 +38,12 @@ def multi_port_context() -> MultiPortContext:
     return MultiPortContext()
 
 
-def _attach(context: MultiPortContext, component_type: str, name: str, **attributes: Any) -> None:
+def _add_component(
+    context: MultiPortContext, component_type: str, name: str, **attributes: Any
+) -> None:
     assert context.network is not None
     try:
-        context.attached = context.network.add(component_type, name, **attributes)
+        context.attached = context.network.add_component_by_name(component_type, name, **attributes)
     except Exception as refusal:  # noqa: BLE001 - the refusal is what a scenario asserts
         context.refusal = refusal
 
@@ -50,7 +52,7 @@ def _attach(context: MultiPortContext, component_type: str, name: str, **attribu
 def _(multi_port_context: MultiPortContext, first: str, second: str, third: str) -> None:
     network = Network(name="sector-coupling", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     for bus in (first, second, third):
-        network.add("Bus", bus)
+        network.add_component_by_name("Bus", bus)
     multi_port_context.network = network
     multi_port_context.buses = (first, second, third)
 
@@ -73,7 +75,7 @@ def _(multi_port_context: MultiPortContext) -> None:
 )
 @when(parsers.parse('a link "{name}" is attached from "{source}" to "{sink}" and on to "{extra}"'))
 def _(multi_port_context: MultiPortContext, name: str, source: str, sink: str, extra: str) -> None:
-    _attach(
+    _add_component(
         multi_port_context,
         "Link",
         name,
@@ -89,7 +91,7 @@ def _(multi_port_context: MultiPortContext, name: str, source: str, sink: str, e
     parsers.parse('a process "{name}" is attached from "{source}" to "{sink}" and on to "{extra}"')
 )
 def _(multi_port_context: MultiPortContext, name: str, source: str, sink: str, extra: str) -> None:
-    _attach(
+    _add_component(
         multi_port_context,
         "Process",
         name,
@@ -116,7 +118,7 @@ _STATIC_COMPANION: dict[str, dict[str, float]] = {
 def _(multi_port_context: MultiPortContext, noun: str, name: str, attribute: str) -> None:
     first, second, third = multi_port_context.buses
     multi_port_context.series_values = _PER_TIMESTEP_VALUES
-    _attach(
+    _add_component(
         multi_port_context,
         noun.capitalize(),
         name,
@@ -145,12 +147,14 @@ def _(multi_port_context: MultiPortContext, attribute: str, name: str) -> None:
 @when(parsers.parse('a link is attached with an attribute named "{attribute}"'))
 def _(multi_port_context: MultiPortContext, attribute: str) -> None:
     multi_port_context.last_attribute = attribute
-    _attach(multi_port_context, "Link", "candidate", bus0="elec", bus1="h2", **{attribute: "heat"})
+    _add_component(
+        multi_port_context, "Link", "candidate", bus0="elec", bus1="h2", **{attribute: "heat"}
+    )
 
 
 @when(parsers.parse('a link "{name}" is attached with an empty bus2'))
 def _(multi_port_context: MultiPortContext, name: str) -> None:
-    _attach(multi_port_context, "Link", name, bus0="elec", bus1="h2", bus2="")
+    _add_component(multi_port_context, "Link", name, bus0="elec", bus1="h2", bus2="")
 
 
 _PAYLOADS = {"multi-port": _MULTI_PORT, "mistyped": _MISTYPED}

@@ -44,7 +44,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from tz_ps_pypsa.registry import UNSET, Status, interpret_default
+from tz_ps_pypsa.registry import UNSET, Status, parse_default
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ARTEFACT = Path("backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/registry/pypsa.gen.json")
@@ -146,7 +146,7 @@ def _standard_type_names(raw: dict[str, Any]) -> set[tuple[str, str]]:
 def _required_without_default(status: str, default: str) -> bool:
     """A write must now supply this field. Matches ``Attribute.is_required_input``:
     a required attribute carrying a default is still omittable."""
-    return status == Status.INPUT_REQUIRED and interpret_default(default) is UNSET
+    return status == Status.INPUT_REQUIRED and parse_default(default) is UNSET
 
 
 def compare(before: dict[str, Any], after: dict[str, Any]) -> list[str]:

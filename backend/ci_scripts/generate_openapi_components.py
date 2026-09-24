@@ -63,9 +63,9 @@ from tz_ps_pypsa.registry import (
     UNSET,
     Attribute,
     FieldType,
-    interpret_default,
     parse_attributes,
     parse_curve_fields,
+    parse_default,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -128,7 +128,7 @@ def _base_schema(
     """Return the type skeleton for one registry field type.
 
     The match is exhaustive over :class:`FieldType` with no catch-all: a new
-    registry type token fails at :meth:`Attribute.from_row`, and an
+    registry type token fails at :meth:`Attribute.parse_row`, and an
     unprojected member fails here -- never a silent ``string`` fallback.
 
     Curve capability is separate from the type token and cannot be read off it:
@@ -185,7 +185,7 @@ def _description(attr: Attribute, *, takes_a_curve: bool = False) -> str:
 
 def prop_schema(attr: Attribute, *, takes_a_curve: bool = False) -> dict[str, Any]:
     """Project one registry attribute onto an OpenAPI property schema."""
-    default = interpret_default(attr.default)
+    default = parse_default(attr.default)
     schema = _base_schema(attr.type, default, takes_a_curve=takes_a_curve)
     if default is not UNSET and default != "":
         schema["default"] = default

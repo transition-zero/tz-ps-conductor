@@ -61,7 +61,7 @@ def _expected_curve(points: str) -> tuple[tuple[float, ...], tuple[float, ...]]:
 def _attach(context: CurveContext, component_type: str, name: str, **attributes: Any) -> None:
     assert context.network is not None
     try:
-        context.attached = context.network.add(component_type, name, **attributes)
+        context.attached = context.network.add_component_by_name(component_type, name, **attributes)
     except Exception as refusal:  # noqa: BLE001 - the refusal is what a scenario asserts
         context.refusal = refusal
 
@@ -69,8 +69,8 @@ def _attach(context: CurveContext, component_type: str, name: str, **attributes:
 @given(parsers.parse('a PyPSA network with buses "{first}" and "{second}"'))
 def _(curve_context: CurveContext, first: str, second: str) -> None:
     network = Network(name="curves", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-    network.add("Bus", first)
-    network.add("Bus", second)
+    network.add_component_by_name("Bus", first)
+    network.add_component_by_name("Bus", second)
     curve_context.network = network
     curve_context.buses = (first, second)
 
@@ -314,7 +314,9 @@ def _(curve_context: CurveContext, caplog: pytest.LogCaptureFixture) -> None:
     # PyPSA warns when it writes a curve whose first breakpoint spans zero width, and
     # that happens in the Given. A scenario asserts on what the import reported.
     caplog.clear()
-    curve_context.network = Network.import_file(tz_ps_pypsa.FRAMEWORK_NAME, curve_context.path)
+    curve_context.network = Network.load_network_file(
+        tz_ps_pypsa.FRAMEWORK_NAME, curve_context.path
+    )
     curve_context.log_records = list(caplog.records)
 
 
@@ -322,7 +324,7 @@ def _(curve_context: CurveContext, caplog: pytest.LogCaptureFixture) -> None:
 def _(curve_context: CurveContext, name: str, attribute: str) -> None:
     network = curve_context.network
     assert network is not None
-    component = network.get("Generator", name)
+    component = network.find_component("Generator", name)
     assert component is not None
     parameter = component.find_parameter(attribute)
     assert parameter is not None
@@ -335,7 +337,7 @@ def _(curve_context: CurveContext, name: str, attribute: str) -> None:
 def _(curve_context: CurveContext, name: str, attribute: str) -> None:
     network = curve_context.network
     assert network is not None
-    component = network.get("Generator", name)
+    component = network.find_component("Generator", name)
     assert component is not None
     assert getattr(component, attribute) is None
 
@@ -344,7 +346,7 @@ def _(curve_context: CurveContext, name: str, attribute: str) -> None:
 def _(curve_context: CurveContext, name: str, attribute: str, count: int) -> None:
     network = curve_context.network
     assert network is not None
-    component = network.get("Generator", name)
+    component = network.find_component("Generator", name)
     assert component is not None
     parameter = component.find_parameter(attribute)
     assert parameter is not None
@@ -375,7 +377,7 @@ def _(curve_context: CurveContext, name: str, attribute: str, tmp_path: Path) ->
 def _(curve_context: CurveContext, name: str, attribute: str) -> None:
     network = curve_context.network
     assert network is not None
-    component = network.get("Generator", name)
+    component = network.find_component("Generator", name)
     assert component is not None
     assert component.find_parameter(attribute) is None
 

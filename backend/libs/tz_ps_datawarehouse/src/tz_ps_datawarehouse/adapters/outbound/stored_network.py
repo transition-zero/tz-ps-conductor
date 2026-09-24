@@ -18,8 +18,8 @@ from tz_ps_models import (
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     SERIES_DIRECTORY,
     MalformedSeriesNameError,
+    build_series_directory,
     record_lock,
-    series_directory,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     CarriedSelection,
@@ -27,11 +27,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     HandoverSelection,
     IncompleteSeriesError,
     Row,
-    SeriesDataset,
-    add_handover_series,
+    StoredSeries,
+    build_restored_document,
+    build_split_document,
+    build_split_with_handover,
     holds_a_partition,
-    restore_long_series,
-    split_long_series,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError
@@ -54,18 +54,18 @@ class SplitRecord:
     """The parent version's parquet, and which of its series this version keeps. Without
     it a version authored from a stored document names numbers that nothing holds."""
 
-    def text(self, series_name: str) -> str:
+    def serialize(self, series_name: str) -> str:
         """The document as it is written, naming the directory that holds its
         partitions."""
         return json.dumps({**self.payload, SERIES_KEY: series_name}, indent=2) + "\n"
 
 
-def dump_document(
+def build_split_record(
     document: dict[str, Any],
     created_at: datetime,
     max_inline_length: int | None = None,
     handover: HandoverReader | None = None,
-    carried_from: SeriesDataset | None = None,
+    carried_from: StoredSeries | None = None,
 ) -> SplitRecord:
     """The same split a ``StoredNetwork`` dump makes, for a caller holding the document
     itself: the warehouse authors a run's version without ever building the model.
@@ -74,13 +74,16 @@ def dump_document(
     holds a fresh ``NetworkModel`` dump passes none, because such a document holds every
     one of its numbers.
     """
-    split = add_handover_series(split_long_series(document, max_inline_length), handover)
+    split = build_split_with_handover(build_split_document(document, max_inline_length), handover)
     payload: dict[str, Any] = {
         "created_at": created_at.isoformat(),
         "network": split.document,
     }
     return SplitRecord(
-        payload, split.rows, split.handover, CarriedSelection.of(carried_from, split.carried)
+        payload,
+        split.rows,
+        split.handover,
+        CarriedSelection.build_if_any(carried_from, split.carried),
     )
 
 
@@ -89,12 +92,12 @@ class StoredNetwork:
     network: NetworkModel
     created_at: datetime
 
-    def dump(
+    def serialize(
         self,
         max_inline_length: int | None = None,
         handover: HandoverReader | None = None,
     ) -> SplitRecord:
-        return dump_document(
+        return build_split_record(
             self.network.model_dump(mode="json"), self.created_at, max_inline_length, handover
         )
 
@@ -113,8 +116,8 @@ class StoredNetwork:
             MalformedTimestampError,
             MalformedSeriesNameError,
             IncompleteSeriesError,
-        ) as exc:
-            raise CorruptRecordError(path) from exc
+        ) as unreadable:
+            raise CorruptRecordError(path) from unreadable
 
     @classmethod
     def payload_in(cls, path: Path) -> dict[str, Any]:
@@ -123,15 +126,15 @@ class StoredNetwork:
             with record_lock(path):
                 raw: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
             return raw
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise CorruptRecordError(path) from exc
+        except (json.JSONDecodeError, UnicodeDecodeError) as unreadable:
+            raise CorruptRecordError(path) from unreadable
 
     @classmethod
     def created_at_in(cls, path: Path) -> datetime:
         try:
             return parse_created_at(cls.payload_in(path)["created_at"])
-        except (KeyError, TypeError, MalformedTimestampError) as exc:
-            raise CorruptRecordError(path) from exc
+        except (KeyError, TypeError, MalformedTimestampError) as unreadable:
+            raise CorruptRecordError(path) from unreadable
 
     @classmethod
     def from_json(cls, raw: Any, record: Path, limits: DuckdbLimits) -> StoredNetwork:
@@ -146,18 +149,18 @@ class StoredNetwork:
         rows: Iterable[Row] = ()
         if holds_a_partition(document):
             name = str(raw.get(SERIES_KEY, SERIES_DIRECTORY))
-            rows = SeriesDataset(series_directory(record, name), limits).read()
+            rows = StoredSeries(build_series_directory(record, name), limits).read()
         return StoredNetwork(
             created_at=parse_created_at(raw["created_at"]),
-            network=NetworkModel.model_validate(restore_long_series(document, rows)),
+            network=NetworkModel.model_validate(build_restored_document(document, rows)),
         )
 
 
 def parse_created_at(raw: Any) -> datetime:
     try:
         return datetime.fromisoformat(raw)
-    except (TypeError, ValueError) as exc:
-        raise MalformedTimestampError(raw) from exc
+    except (TypeError, ValueError) as unreadable:
+        raise MalformedTimestampError(raw) from unreadable
 
 
 class MalformedTimestampError(ValueError):
@@ -165,7 +168,7 @@ class MalformedTimestampError(ValueError):
     pydantic's ValidationError, which is a ValueError too."""
 
 
-def summary_of(document: Mapping[str, Any], version: VersionInfo) -> NetworkSummary:
+def build_summary(document: Mapping[str, Any], version: VersionInfo) -> NetworkSummary:
     """What a stored network document says about itself.
 
     Raises KeyError/TypeError/ValueError when ``document`` is not a stored network; the

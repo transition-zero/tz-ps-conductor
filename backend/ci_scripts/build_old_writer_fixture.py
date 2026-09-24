@@ -50,7 +50,7 @@ network.add(
 network.generators_t.p_max_pu["wind1"] = [0.1, 0.4, 0.9, 0.6, 0.3, 0.2]
 network.add("Load", "demand", bus="north", p_set=80.0)
 network.add("Line", "n-s", bus0="north", bus1="south", x=0.1, r=0.01, s_nom=200.0)
-# A standard type, so classify_types has a row to recognise as one PyPSA ships.
+# A standard type, so build_type_names_to_keep has a row to recognise as one PyPSA ships.
 network.add(
     "Line",
     "typed",

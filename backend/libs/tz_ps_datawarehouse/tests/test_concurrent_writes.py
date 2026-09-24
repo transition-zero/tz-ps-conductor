@@ -33,12 +33,12 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
-from tz_ps_datawarehouse.adapters.outbound._paths import encode_segment, project_segment
+from tz_ps_datawarehouse.adapters.outbound._paths import encode_project_segment, encode_segment
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJSONNetworkWarehouse,
+    GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJSONProjectWarehouse,
+    GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
@@ -107,7 +107,7 @@ def _contended_record_lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[threadin
     every read whose result decides the error has already run by then, and the only
     thing left between the two is the lock itself.
     """
-    real_held = NetworkMirror.held
+    real_held = NetworkMirror.hold
     inside: set[int] = set()
     guard = threading.Lock()
     contended = threading.Event()
@@ -125,7 +125,7 @@ def _contended_record_lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[threadin
             with guard:
                 inside.discard(threading.get_ident())
 
-    monkeypatch.setattr(NetworkMirror, "held", signalling_held)
+    monkeypatch.setattr(NetworkMirror, "hold", signalling_held)
     yield contended
 
 
@@ -135,8 +135,8 @@ class TestConcurrentWriters:
 
     @pytest.fixture
     def warehouses(self, tmp_path: Path) -> Warehouses:
-        git_networks = GitJSONNetworkWarehouse(tmp_path)
-        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+        git_networks = GitJsonNetworkWarehouse(tmp_path)
+        return Warehouses(GitJsonProjectWarehouse(tmp_path, git_networks), git_networks)
 
     def test_no_write_reported_as_done_is_discarded(self, warehouses: Warehouses) -> None:
         """The invariant, not a count: however the four interleave, a component the
@@ -177,7 +177,7 @@ class TestConcurrentWriters:
         held = _seeded(warehouses)
         entered = threading.Event()
         release = threading.Event()
-        real_put = NetworkMirror.put
+        real_put = NetworkMirror.save_network
 
         def blocking_put(
             mirror: NetworkMirror, key: NetworkKey, document: dict[str, Any], **written: Any
@@ -186,7 +186,7 @@ class TestConcurrentWriters:
             release.wait(timeout=_HELD_WRITE_SECONDS)
             return real_put(mirror, key, document, **written)
 
-        monkeypatch.setattr(NetworkMirror, "put", blocking_put)
+        monkeypatch.setattr(NetworkMirror, "save_network", blocking_put)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(_add_a_bus, warehouses, held, "zone_a")
@@ -213,7 +213,7 @@ class TestConcurrentWriters:
         # A correctly recorded publish marker means a later construction reads this
         # as unchanged, not as a divergence to reconcile - pins that blocking_put
         # above really does return the mtime the real put() produced.
-        GitJSONNetworkWarehouse(tmp_path)
+        GitJsonNetworkWarehouse(tmp_path)
         assert len(warehouses.networks.list_versions(KEY)) == history_length
 
 
@@ -227,8 +227,8 @@ class TestDeleteRacesAConcurrentWrite:
 
     @pytest.fixture
     def warehouses(self, tmp_path: Path) -> Warehouses:
-        git_networks = GitJSONNetworkWarehouse(tmp_path)
-        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+        git_networks = GitJsonNetworkWarehouse(tmp_path)
+        return Warehouses(GitJsonProjectWarehouse(tmp_path, git_networks), git_networks)
 
     def test_delete_and_a_concurrent_update_serialize_instead_of_interleaving(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
@@ -282,8 +282,8 @@ class TestARunVersionRacesADelete:
 
     @pytest.fixture
     def warehouses(self, tmp_path: Path) -> Warehouses:
-        git_networks = GitJSONNetworkWarehouse(tmp_path)
-        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+        git_networks = GitJsonNetworkWarehouse(tmp_path)
+        return Warehouses(GitJsonProjectWarehouse(tmp_path, git_networks), git_networks)
 
     def test_a_run_version_racing_a_delete_leaves_nothing_behind(
         self,
@@ -337,12 +337,14 @@ class TestARunVersionRacesADelete:
                 publishing.result(timeout=_HELD_WRITE_SECONDS)
 
         monkeypatch.undo()
-        project, name = project_segment(PROJECT), encode_segment(NETWORK)
+        project, name = encode_project_segment(PROJECT), encode_segment(NETWORK)
         assert (
-            _git.list_refs(tmp_path, GitJSONNetworkWarehouse.network_versions_prefix(project, name))
+            _git.list_refs(
+                tmp_path, GitJsonNetworkWarehouse.build_network_versions_prefix(project, name)
+            )
             == []
         )
-        assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
+        assert _git.list_refs(tmp_path, GitJsonNetworkWarehouse.build_attempt_refs_prefix()) == []
 
 
 class TestARunVersionRacesAParentDelete:
@@ -359,8 +361,8 @@ class TestARunVersionRacesAParentDelete:
 
     @pytest.fixture
     def warehouses(self, tmp_path: Path) -> Warehouses:
-        git_networks = GitJSONNetworkWarehouse(tmp_path)
-        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+        git_networks = GitJsonNetworkWarehouse(tmp_path)
+        return Warehouses(GitJsonProjectWarehouse(tmp_path, git_networks), git_networks)
 
     def _a_deletable_parent(self, warehouses: Warehouses) -> VersionId:
         """A version that is neither current nor the parent of another, the only shape
@@ -377,7 +379,7 @@ class TestARunVersionRacesAParentDelete:
     ) -> None:
         parent = self._a_deletable_parent(warehouses)
         networks = warehouses.networks
-        assert isinstance(networks, GitJSONNetworkWarehouse)
+        assert isinstance(networks, GitJsonNetworkWarehouse)
         _let_the_parent_be_deleted_mid_commit(networks, KEY, parent)
         solved = _network("solved")
         solved.status = NetworkStatus.SUCCEEDED
@@ -394,7 +396,7 @@ class TestARunVersionRacesAParentDelete:
         history = networks.list_versions(KEY)
         assert parent not in {info.version_id for info in history}
         assert all(info.parent_version_id != parent for info in history)
-        assert _git.list_refs(tmp_path, GitJSONNetworkWarehouse.attempt_refs_prefix()) == []
+        assert _git.list_refs(tmp_path, GitJsonNetworkWarehouse.build_attempt_refs_prefix()) == []
 
     def test_a_parent_delete_waits_for_a_publish_holding_the_lock(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
@@ -435,7 +437,7 @@ class TestARunVersionRacesAParentDelete:
 
 
 def _let_the_parent_be_deleted_mid_commit(
-    networks: GitJSONNetworkWarehouse, key: NetworkKey, version_id: VersionId
+    networks: GitJsonNetworkWarehouse, key: NetworkKey, version_id: VersionId
 ) -> None:
     """Delete ``version_id`` once the publish has resolved it as its parent and
     committed, and before the publish takes the record lock. Once, so the delete's own
@@ -465,8 +467,8 @@ class TestAddRacesAProjectDelete:
 
     @pytest.fixture
     def warehouses(self, tmp_path: Path) -> Warehouses:
-        git_networks = GitJSONNetworkWarehouse(tmp_path)
-        return Warehouses(GitJSONProjectWarehouse(tmp_path, git_networks), git_networks)
+        git_networks = GitJsonNetworkWarehouse(tmp_path)
+        return Warehouses(GitJsonProjectWarehouse(tmp_path, git_networks), git_networks)
 
     def test_a_project_delete_waits_for_a_network_being_added(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
@@ -475,7 +477,7 @@ class TestAddRacesAProjectDelete:
         entered = threading.Event()
         release = threading.Event()
         networks = warehouses.networks
-        assert isinstance(networks, GitJSONNetworkWarehouse)
+        assert isinstance(networks, GitJsonNetworkWarehouse)
         real_commit = networks._commit_network
 
         def blocking_commit(name_segment: str, save: Any) -> str:
@@ -518,16 +520,16 @@ class TestProjectUpdateRacesADelete:
     def test_update_and_a_concurrent_delete_serialize_instead_of_interleaving(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        networks = GitJSONNetworkWarehouse(tmp_path)
-        projects = GitJSONProjectWarehouse(tmp_path, networks)
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        projects = GitJsonProjectWarehouse(tmp_path, networks)
         projects.create(ProjectModel(name=PROJECT))
 
         entered = threading.Event()
         release = threading.Event()
-        real_commit_project = GitJSONProjectWarehouse._commit_project
+        real_commit_project = GitJsonProjectWarehouse._commit_project
 
         def blocking_commit_project(
-            self: GitJSONProjectWarehouse,
+            self: GitJsonProjectWarehouse,
             project: ProjectModel,
             *,
             title: str,
@@ -537,7 +539,7 @@ class TestProjectUpdateRacesADelete:
             release.wait(timeout=_HELD_WRITE_SECONDS)
             real_commit_project(self, project, title=title, expected=expected)
 
-        monkeypatch.setattr(GitJSONProjectWarehouse, "_commit_project", blocking_commit_project)
+        monkeypatch.setattr(GitJsonProjectWarehouse, "_commit_project", blocking_commit_project)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             updating = pool.submit(projects.update, ProjectModel(name=PROJECT, description="v2"))
@@ -562,8 +564,8 @@ class TestATipThatMovesDuringTheWrite:
     lands between reading the tip and pointing it at the new commit."""
 
     def test_the_write_is_refused(self, tmp_path: Path) -> None:
-        networks = GitJSONNetworkWarehouse(tmp_path)
-        warehouses = Warehouses(GitJSONProjectWarehouse(tmp_path, networks), networks)
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        warehouses = Warehouses(GitJsonProjectWarehouse(tmp_path, networks), networks)
         held = _seeded(warehouses)
         _let_another_writer_land_mid_commit(networks, warehouses, held)
 
@@ -571,8 +573,8 @@ class TestATipThatMovesDuringTheWrite:
             _add_a_bus(warehouses, held, "zone_1")
 
     def test_the_other_writer_keeps_its_component(self, tmp_path: Path) -> None:
-        networks = GitJSONNetworkWarehouse(tmp_path)
-        warehouses = Warehouses(GitJSONProjectWarehouse(tmp_path, networks), networks)
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        warehouses = Warehouses(GitJsonProjectWarehouse(tmp_path, networks), networks)
         held = _seeded(warehouses)
         _let_another_writer_land_mid_commit(networks, warehouses, held)
         with pytest.raises(VersionConflictError):
@@ -583,7 +585,7 @@ class TestATipThatMovesDuringTheWrite:
 
 
 def _let_another_writer_land_mid_commit(
-    networks: GitJSONNetworkWarehouse, warehouses: Warehouses, held: VersionId
+    networks: GitJsonNetworkWarehouse, warehouses: Warehouses, held: VersionId
 ) -> None:
     """Commit the caller's version, then write someone else's, once."""
     commit_network = networks._commit_network
@@ -604,8 +606,8 @@ class TestACreateThatLosesTheRace:
     """
 
     def _git(self, root: Path) -> Warehouses:
-        networks = GitJSONNetworkWarehouse(root)
-        return Warehouses(GitJSONProjectWarehouse(root, networks), networks)
+        networks = GitJsonNetworkWarehouse(root)
+        return Warehouses(GitJsonProjectWarehouse(root, networks), networks)
 
     def test_a_network_another_writer_created_is_a_duplicate(self, tmp_path: Path) -> None:
         warehouses = self._git(tmp_path)
@@ -637,7 +639,7 @@ class TestACreateThatLosesTheRace:
         warehouses = self._git(tmp_path)
         warehouses.projects.create(ProjectModel(name=PROJECT))
         networks = warehouses.networks
-        assert isinstance(networks, GitJSONNetworkWarehouse)
+        assert isinstance(networks, GitJsonNetworkWarehouse)
 
         def refuse(root: Path, updates: list[_git.RefUpdate]) -> None:
             raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
@@ -651,7 +653,7 @@ class TestACreateThatLosesTheRace:
 def _let_another_creator_land_mid_commit(warehouses: Warehouses) -> None:
     """Create the same network from another writer while this one is mid-commit."""
     networks = warehouses.networks
-    assert isinstance(networks, GitJSONNetworkWarehouse)
+    assert isinstance(networks, GitJsonNetworkWarehouse)
     commit_network = networks._commit_network
 
     def commit_then_hand_over(name_segment: str, save: object) -> str:
@@ -666,16 +668,16 @@ def _let_another_creator_land_mid_commit(warehouses: Warehouses) -> None:
 def _let_another_creator_land_mid_project_commit(warehouses: Warehouses) -> None:
     """Create the same project from another writer while this one is mid-commit."""
     projects = warehouses.projects
-    assert isinstance(projects, GitJSONProjectWarehouse)
-    commit_onto = projects._commit_onto
+    assert isinstance(projects, GitJsonProjectWarehouse)
+    commit_onto = projects._commit_project_onto
 
     def commit_then_hand_over(ref: str, tree_sha: str, title: str) -> str:
-        projects._commit_onto = commit_onto  # type: ignore[method-assign]
+        projects._commit_project_onto = commit_onto  # type: ignore[method-assign]
         commit_sha = commit_onto(ref, tree_sha, title)
         projects.create(ProjectModel(name=PROJECT))
         return commit_sha
 
-    projects._commit_onto = commit_then_hand_over  # type: ignore[method-assign]
+    projects._commit_project_onto = commit_then_hand_over  # type: ignore[method-assign]
 
 
 class TestAStaleParentOnTheNonVersionedAdapter:
@@ -951,7 +953,7 @@ def _every_version_info_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABloc
     check the scope of.
     """
     blocked = _ABlockedWrite(threading.Event(), threading.Event())
-    real_version_info = JsonNetworkWarehouse._version_info
+    real_version_info = JsonNetworkWarehouse._build_version_info
 
     def blocking_version_info(
         self: JsonNetworkWarehouse, path: Path, created_at: datetime, status: NetworkStatus
@@ -961,7 +963,7 @@ def _every_version_info_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABloc
             blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
         return real_version_info(self, path, created_at, status)
 
-    monkeypatch.setattr(JsonNetworkWarehouse, "_version_info", blocking_version_info)
+    monkeypatch.setattr(JsonNetworkWarehouse, "_build_version_info", blocking_version_info)
     try:
         yield blocked
     finally:
@@ -1007,7 +1009,7 @@ from pathlib import Path
 from tz_ps_datawarehouse.adapters.outbound._paths import record_lock
 
 with record_lock(Path(sys.argv[1])):
-    print("held", flush=True)
+    print("hold", flush=True)
     time.sleep(float(sys.argv[2]))
 """
 
@@ -1033,7 +1035,7 @@ class TestASecondProcess:
         )
         try:
             assert child.stdout is not None
-            assert child.stdout.readline().strip() == "held"
+            assert child.stdout.readline().strip() == "hold"
 
             with pytest.raises(Timeout):
                 FileLock(str(path) + ".lock").acquire(timeout=_BLOCKED_SECONDS)

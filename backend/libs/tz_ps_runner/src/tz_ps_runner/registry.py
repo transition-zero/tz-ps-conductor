@@ -2,7 +2,7 @@
 
 ``discover`` loads the factory advertised in the ``tz_ps_runner.solvers``
 entry-point group, calls it with the one ``SolverDependencies`` this registry holds,
-and registers each solver under its declared ``framework`` — so installing a solver
+and adds each solver under its declared ``framework`` — so installing a solver
 package is all it takes.
 """
 
@@ -27,8 +27,8 @@ class SolverRegistry:
         self._by_framework: dict[str, Solver] = {}
         self._discovered = False
 
-    def register(self, solver: Solver) -> None:
-        """Register a solver under its declared framework (first registration wins)."""
+    def add_solver(self, solver: Solver) -> None:
+        """Add a solver under its declared framework. The first one added wins."""
         framework = getattr(solver, "framework", None)
         if not isinstance(framework, str) or not framework:
             raise TypeError(f"{type(solver).__name__} must declare a non-empty 'framework'")
@@ -42,7 +42,7 @@ class SolverRegistry:
                 type(incumbent).__name__,
             )
 
-    def get(self, framework: str) -> Solver:
+    def get_solver(self, framework: str) -> Solver:
         """The solver for a framework, discovering installed ones first."""
         self.discover()
         key = NamedModel.normalise_name(framework, "framework name")
@@ -52,18 +52,18 @@ class SolverRegistry:
             raise UnknownSolverError(framework, list(self._by_framework)) from None
 
     def discover(self) -> None:
-        """Load and register every solver advertised via entry points. Idempotent."""
+        """Load and add every solver advertised through an entry point. Idempotent."""
         if self._discovered:
             return
         for entry_point in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
             try:
                 factory: SolverFactory = entry_point.load()
-                self.register(factory(self._dependencies))
+                self.add_solver(factory(self._dependencies))
             except Exception:
                 logger.exception("skipping solver plugin %r", entry_point.name)
         self._discovered = True
 
-    def reset(self) -> None:
+    def clear_solvers(self) -> None:
         """Drop all registered solvers and let discovery run again. For tests."""
         self._by_framework.clear()
         self._discovered = False

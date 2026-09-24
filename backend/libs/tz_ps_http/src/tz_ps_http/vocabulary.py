@@ -22,25 +22,25 @@ class Vocabulary:
     declared_types: tuple[ComponentType, ...]
 
     @classmethod
-    def of(cls, framework_name: str) -> Vocabulary:
+    def build_for_framework(cls, framework_name: str) -> Vocabulary:
         """Raises UnknownFrameworkError when this deployment does not register the
         framework, so a missing framework is not reported as a missing component type."""
         return cls(Framework.get(framework_name).component_types)
 
     @classmethod
-    def of_registered(cls, framework_name: str) -> Vocabulary | None:
+    def find_for_framework(cls, framework_name: str) -> Vocabulary | None:
         """None where ``of`` would raise."""
         if not Framework.is_registered(framework_name):
             return None
-        return cls.of(framework_name)
+        return cls.build_for_framework(framework_name)
 
-    def component_type_for(self, segment: str) -> ComponentType:
+    def get_component_type_by_segment(self, segment: str) -> ComponentType:
         matching = next((each for each in self.declared_types if each.list_name == segment), None)
         if matching is None:
             raise UnknownComponentTypeError(f"no component type {segment!r}")
         return matching
 
-    def declared_type_named(self, type_name: str) -> ComponentType | None:
+    def find_declared_type(self, type_name: str) -> ComponentType | None:
         """The declared type a stored ``component_type`` names, or None where this
         framework declares no such type — which a stored result can still name, because
         the registry it was solved against may have moved on.
@@ -50,18 +50,21 @@ class Vocabulary:
         importer chooses the casing - and ``list_components_of_type`` finds it, so reading
         it back must find it too rather than refuse a component the same request just listed.
         """
-        wanted = _tidied(type_name)
-        return next((each for each in self.declared_types if _tidied(each.name) == wanted), None)
+        wanted = _normalise_type_name(type_name)
+        return next(
+            (each for each in self.declared_types if _normalise_type_name(each.name) == wanted),
+            None,
+        )
 
-    def declared_type_for(self, type_name: str) -> ComponentType:
-        """As ``declared_type_named``, for a caller that cannot go on without one."""
-        matching = self.declared_type_named(type_name)
+    def get_declared_type(self, type_name: str) -> ComponentType:
+        """As ``find_declared_type``, for a caller that cannot go on without one."""
+        matching = self.find_declared_type(type_name)
         if matching is None:
             raise UnknownComponentTypeError(f"no component type named {type_name!r}")
         return matching
 
 
-def _tidied(name: str) -> str:
+def _normalise_type_name(name: str) -> str:
     """A blank name is refused as an unknown component type. ``normalise_name`` raises a
     plain ValueError for one, which nothing maps to a status code, so it would answer a
     500 where every other unrecognised type answers 422."""
@@ -71,7 +74,7 @@ def _tidied(name: str) -> str:
         raise UnknownComponentTypeError(f"no component type named {name!r}") from blank
 
 
-def every_spelling() -> list[tuple[str, str]]:
+def list_spellings() -> list[tuple[str, str]]:
     """Both spellings of every registered component type, as (url token, type name).
 
     Each entry carries both spellings of a component type. PyPSA's own pairs happen to
@@ -92,13 +95,13 @@ def every_spelling() -> list[tuple[str, str]]:
             # bucket, but compared exactly: a client writes the published spelling back
             # and the write path compares it with ==, so `Bus` and `bus` are a clash,
             # not a match.
-            held_name = by_token.setdefault(_tidied(each.list_name), each.name)
+            held_name = by_token.setdefault(_normalise_type_name(each.list_name), each.name)
             if held_name != each.name:
                 raise AmbiguousComponentTypeError(
                     f"url token {each.list_name!r} names both {held_name!r} and "
                     f"{each.name!r}; the catalogue cannot answer for both"
                 )
-            held_token = by_name.setdefault(_tidied(each.name), each.list_name)
+            held_token = by_name.setdefault(_normalise_type_name(each.name), each.list_name)
             if held_token != each.list_name:
                 raise AmbiguousComponentTypeError(
                     f"component type {each.name!r} is addressed by both {held_token!r} "

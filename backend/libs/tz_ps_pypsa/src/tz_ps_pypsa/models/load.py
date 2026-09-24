@@ -18,6 +18,8 @@ class Load(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    list_name: ClassVar[str] = "loads"
+
     series_fields: ClassVar[frozenset[str]] = frozenset({"p_set", "q_set"})
 
     name: str = Field(
@@ -61,7 +63,3 @@ class Load(ComponentModel):
         description="Whether to consider the component in optimisation or not.",
         json_schema_extra={"registry_default": True},
     )
-
-    @classmethod
-    def list_name(cls) -> str:
-        return "loads"

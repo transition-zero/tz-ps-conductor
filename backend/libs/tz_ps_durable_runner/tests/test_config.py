@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_durable_runner import DurableConfig, RetryPolicy, workflows_url
+from tz_ps_durable_runner import DurableConfig, RetryPolicy, build_workflows_url
 
 
 def test_defaults_are_three_attempts() -> None:
@@ -33,9 +33,7 @@ def test_a_count_below_one_is_refused(field: str) -> None:
 def test_the_retry_policy_carries_the_configured_values() -> None:
     config = DurableConfig(max_attempts=5, backoff_seconds=1.5, backoff_rate=3.0)
 
-    assert config.retry_policy() == RetryPolicy(
-        max_attempts=5, backoff_seconds=1.5, backoff_rate=3.0
-    )
+    assert config.retry_policy == RetryPolicy(max_attempts=5, backoff_seconds=1.5, backoff_rate=3.0)
 
 
 def test_only_the_last_allowed_attempt_is_final() -> None:
@@ -48,12 +46,12 @@ def test_only_the_last_allowed_attempt_is_final() -> None:
 def test_the_backoff_grows_by_the_rate() -> None:
     policy = RetryPolicy(max_attempts=3, backoff_seconds=2.0, backoff_rate=3.0)
 
-    assert policy.backoff_for(1) == 2.0
-    assert policy.backoff_for(2) == 6.0
+    assert policy.calculate_backoff_seconds(1) == 2.0
+    assert policy.calculate_backoff_seconds(2) == 6.0
 
 
 def test_the_workflows_database_is_separate_from_the_jobs_database() -> None:
     storage = StorageConfig(root_path="/tmp/example")
 
-    assert workflows_url(storage) != storage.jobs_url()
-    assert workflows_url(storage).endswith("dbos.sqlite")
+    assert build_workflows_url(storage) != storage.jobs_url
+    assert build_workflows_url(storage).endswith("dbos.sqlite")

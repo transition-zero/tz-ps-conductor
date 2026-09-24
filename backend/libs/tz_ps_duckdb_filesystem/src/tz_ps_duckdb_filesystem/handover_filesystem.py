@@ -77,25 +77,25 @@ class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
     def _open(self, path: str, mode: str = "rb", **settings: Any) -> Any:
         name = self._strip_protocol(path)
         if mode in _WRITE_MODE:
-            return _WriteThroughStream(self._opened_for_write(name))
+            return _WriteThroughStream(self._open_for_write(name))
         if mode in _READ_MODE:
-            return self._opened_for_read(name)
+            return self._open_for_read(name)
         raise ValueError(
             f"a handover serves {sorted(_READ_MODE | _WRITE_MODE)}, not {mode!r}: "
             "an object store write replaces the object, so it can neither append nor "
             "refuse an object that is already there"
         )
 
-    def _opened_for_read(self, name: str) -> Any:
+    def _open_for_read(self, name: str) -> Any:
         try:
             if name == _TOPOLOGY_PATH:
                 return self._handover.open_topology_for_read()
             return self._handover.open_series_for_read()
-        except ObjectNotFoundError as exc:
+        except ObjectNotFoundError as missing:
             # fsspec reads only an OSError as an absence, and `info` says the same.
-            raise FileNotFoundError(name) from exc
+            raise FileNotFoundError(name) from missing
 
-    def _opened_for_write(self, name: str) -> Any:
+    def _open_for_write(self, name: str) -> Any:
         if name == _TOPOLOGY_PATH:
             return self._handover.open_topology_for_write()
         return self._handover.open_series_for_write()
@@ -112,7 +112,7 @@ class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
     def info(self, path: str, **settings: Any) -> dict[str, Any]:
         # The port answers no size, so a seek to the end is what measures the object.
         name = self._strip_protocol(path)
-        with self._opened_for_read(name) as stream:
+        with self._open_for_read(name) as stream:
             return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}
 
     def ls(self, path: str, detail: bool = True, **settings: Any) -> list[Any]:

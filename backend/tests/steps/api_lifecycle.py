@@ -10,13 +10,13 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig
-from tz_ps_http.routes import runner_dependency
+from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import FailureReason, NetworkRef
 from tz_ps_ports import (
     NetworkHandover,
     ObjectStore,
-    SolveFailure,
+    SolveError,
     SolverDependencies,
     SolveRequest,
     SolveTask,
@@ -108,16 +108,16 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None, "no worker bound"
-        attempt = self._worker.compute(SolveTask(job_id, network, params, 1))
-        self._worker.record(job_id, self._worker.publish(job_id, attempt))
+        attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
+        self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
 
 
 def _stub_runner(run_store: DurableRunStore, solved: SolvedResult) -> Runner:
     store = _object_store()
     solvers = SolverRegistry(SolverDependencies(store))
-    solvers.register(_StubSolver(solved))
+    solvers.add_solver(_StubSolver(solved))
     executor = _InlineExecutor()
     runner = Runner(
         run_store=run_store,
@@ -177,7 +177,7 @@ def _with_an_undeclared_type(type_name: str) -> SolvedResult:
 
 def _refusing(reason: FailureReason) -> SolvedResult:
     def _refuse(handover: NetworkHandover) -> NetworkHandover:
-        raise SolveFailure(reason, detail="no feasible dispatch")
+        raise SolveError(reason, detail="no feasible dispatch")
 
     return _refuse
 
@@ -193,7 +193,7 @@ def _start_with_solver(
     solved: SolvedResult,
 ) -> None:
     runner = _stub_runner(run_store, solved)
-    context.client = build_client(context.stack, {runner_dependency: lambda: runner})
+    context.client = build_client(context.stack, {get_runner_dependency: lambda: runner})
 
 
 @given(parsers.parse('a running API whose solver reports generator "{name}" with a p of "{value}"'))
