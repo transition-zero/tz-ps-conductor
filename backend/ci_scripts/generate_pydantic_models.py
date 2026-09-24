@@ -49,10 +49,10 @@ from tz_ps_pypsa.registry.vocabulary import (
     UNSET,
     Attribute,
     FieldType,
-    interpret_default,
     parse_attributes,
     parse_curve_capacities,
     parse_curve_fields,
+    parse_default,
     parse_one_sign_curves,
 )
 
@@ -145,7 +145,7 @@ def _description_lines(text: str) -> list[str]:
 
 def _field_lines(attr: Attribute, *, takes_a_curve: bool = False) -> list[str]:
     """Emit one model field: annotation plus Field(...) metadata."""
-    default = interpret_default(attr.default)
+    default = parse_default(attr.default)
     annotation = _python_type(attr, default)
     if takes_a_curve:
         # A mapping of x to y is how a caller writes a curve. It is an input
@@ -291,7 +291,7 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
     _PORT_ADAPTER: ClassVar[dict[str, TypeAdapter[Any]]] = {{}}
 
     @classmethod
-    def _port_adapter(cls, family: str) -> TypeAdapter[Any]:
+    def _build_port_adapter(cls, family: str) -> TypeAdapter[Any]:
         # Built once per family: validate_assignment re-runs the check on every
         # write, and building a TypeAdapter compiles a core schema each time.
         if family not in cls._PORT_ADAPTER:
@@ -313,7 +313,7 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         return match is not None and super().can_hold_series(cls._PORT_BASE[match.group("family")])
 
     @classmethod
-    def _get_curve_base(cls, name: str) -> str:
+    def _normalise_curve_base(cls, name: str) -> str:
         """PyPSA folds a suffixed name onto the attribute it expands from to find
         that curve's rules, so efficiency2 is governed by efficiency wherever
         efficiency is. The family is unbounded, so no fixed set can name it.
@@ -323,7 +323,7 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
             return name
         return cls._PORT_BASE[match.group("family")]
 
-    def _refuse(self, errors: list[InitErrorDetails]) -> NoReturn:
+    def _raise_attribute_errors(self, errors: list[InitErrorDetails]) -> NoReturn:
         """Raise with one error per attribute, each carrying its own location.
 
         A model validator's own raise reports the model, not the field, so a caller
@@ -331,7 +331,7 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         """
         raise ValidationError.from_exception_data(type(self).__name__, errors)
 
-    def _check_port_attributes(self) -> None:
+    def _validate_each_port_attribute(self) -> None:
         extras = self.__pydantic_extra__
         if not extras:
             return
@@ -350,7 +350,7 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
             refused = {{name: extras[name] for name in sorted(stray)}}
             for name in stray:
                 del extras[name]
-            self._refuse(
+            self._raise_attribute_errors(
                 [
                     InitErrorDetails(
                         type=PydanticCustomError(
@@ -364,13 +364,13 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
             )
         for name, family in admitted.items():
             try:
-                extras[name] = self._port_adapter(family).validate_python(extras[name])
+                extras[name] = self._build_port_adapter(family).validate_python(extras[name])
             except ValidationError as invalid:
                 # A standalone adapter reports its own location, so without this
                 # the caller is told the value is wrong and never which field.
                 refused_value = extras[name]
                 del extras[name]
-                self._refuse(
+                self._raise_attribute_errors(
                     [
                         InitErrorDetails(
                             type=PydanticCustomError(
@@ -388,13 +388,13 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
                 )
 
     @model_validator(mode="after")
-    def _only_declared_port_attributes(self) -> "{stem}":
+    def _validate_port_attributes(self) -> "{stem}":
         """PyPSA grows these per network instance, so they cannot be fields.
 
         A matched attribute is coerced against the field it expands, so a port
         bus is a name and a port coefficient a number, as their bases are.
         """
-        self._check_port_attributes()
+        self._validate_each_port_attribute()
         return self
 
     def model_copy(
@@ -407,7 +407,7 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         # Annotated because the base returns Any: it cannot name the subclass it
         # is copying, and mypy refuses to return an Any from a concrete type.
         copied: {stem} = super().model_copy(update=update, deep=deep)
-        copied._check_port_attributes()
+        copied._validate_each_port_attribute()
         return copied
 '''
 
@@ -453,7 +453,7 @@ def _model_module(
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
     uses_extended = any(
-        _python_type(a, interpret_default(a.default)) == "ExtendedFloat" for a in inputs
+        _python_type(a, parse_default(a.default)) == "ExtendedFloat" for a in inputs
     )
     series = _series_fields(inputs)
     curve_fields = sorted(curves or ())
@@ -463,11 +463,7 @@ def _model_module(
     types_import = "from tz_ps_models import ComponentModel" + (
         ", ExtendedFloat" if needs_extended else ""
     )
-    typing_import = (
-        "from typing import ClassVar, Literal"
-        if series or curve_fields
-        else "from typing import Literal"
-    )
+    typing_import = "from typing import ClassVar, Literal"
     lines = [
         header,
         f'"""{stem} component model (input fields only)."""',
@@ -510,6 +506,8 @@ def _model_module(
         + '", validate_assignment=True)',
         "",
     ]
+    lines.append(f"    list_name: ClassVar[str] = {list_name!r}")
+    lines.append("")
     if series:
         lines.append(f"    series_fields: ClassVar[frozenset[str]] = {_frozenset_literal(series)}")
         lines.append("")
@@ -539,10 +537,6 @@ def _model_module(
     lines.append("")
     if expansion is not None:
         lines += _port_expansion_lines(stem, expansion, inputs)
-    lines.append("    @classmethod")
-    lines.append("    def list_name(cls) -> str:")
-    lines.append(f"        return '{list_name}'")
-    lines.append("")
     return "\n".join(lines)
 
 
@@ -627,8 +621,7 @@ def _init_module(
         "",
         "_COMPONENT_ADAPTER: TypeAdapter[Component] = TypeAdapter(Component)",
         "",
-        "def create_component(metadata: dict[str, Any]) -> ComponentModel:",
-        '    """Factory method to make a typed PyPSA Component."""',
+        "def parse_component(metadata: dict[str, Any]) -> ComponentModel:",
         "    return _COMPONENT_ADAPTER.validate_python(metadata)",
         "",
         "component_types = (",

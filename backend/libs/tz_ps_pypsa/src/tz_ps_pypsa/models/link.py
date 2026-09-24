@@ -20,6 +20,8 @@ class Link(ComponentModel):
 
     model_config = ConfigDict(extra="allow", validate_assignment=True)
 
+    list_name: ClassVar[str] = "links"
+
     series_fields: ClassVar[frozenset[str]] = frozenset(
         {
             "efficiency",
@@ -383,7 +385,7 @@ class Link(ComponentModel):
     _PORT_ADAPTER: ClassVar[dict[str, TypeAdapter[Any]]] = {}
 
     @classmethod
-    def _port_adapter(cls, family: str) -> TypeAdapter[Any]:
+    def _build_port_adapter(cls, family: str) -> TypeAdapter[Any]:
         # Built once per family: validate_assignment re-runs the check on every
         # write, and building a TypeAdapter compiles a core schema each time.
         if family not in cls._PORT_ADAPTER:
@@ -405,7 +407,7 @@ class Link(ComponentModel):
         return match is not None and super().can_hold_series(cls._PORT_BASE[match.group("family")])
 
     @classmethod
-    def _get_curve_base(cls, name: str) -> str:
+    def _normalise_curve_base(cls, name: str) -> str:
         """PyPSA folds a suffixed name onto the attribute it expands from to find
         that curve's rules, so efficiency2 is governed by efficiency wherever
         efficiency is. The family is unbounded, so no fixed set can name it.
@@ -415,7 +417,7 @@ class Link(ComponentModel):
             return name
         return cls._PORT_BASE[match.group("family")]
 
-    def _refuse(self, errors: list[InitErrorDetails]) -> NoReturn:
+    def _raise_attribute_errors(self, errors: list[InitErrorDetails]) -> NoReturn:
         """Raise with one error per attribute, each carrying its own location.
 
         A model validator's own raise reports the model, not the field, so a caller
@@ -423,7 +425,7 @@ class Link(ComponentModel):
         """
         raise ValidationError.from_exception_data(type(self).__name__, errors)
 
-    def _check_port_attributes(self) -> None:
+    def _validate_each_port_attribute(self) -> None:
         extras = self.__pydantic_extra__
         if not extras:
             return
@@ -442,7 +444,7 @@ class Link(ComponentModel):
             refused = {name: extras[name] for name in sorted(stray)}
             for name in stray:
                 del extras[name]
-            self._refuse(
+            self._raise_attribute_errors(
                 [
                     InitErrorDetails(
                         type=PydanticCustomError(
@@ -456,13 +458,13 @@ class Link(ComponentModel):
             )
         for name, family in admitted.items():
             try:
-                extras[name] = self._port_adapter(family).validate_python(extras[name])
+                extras[name] = self._build_port_adapter(family).validate_python(extras[name])
             except ValidationError as invalid:
                 # A standalone adapter reports its own location, so without this
                 # the caller is told the value is wrong and never which field.
                 refused_value = extras[name]
                 del extras[name]
-                self._refuse(
+                self._raise_attribute_errors(
                     [
                         InitErrorDetails(
                             type=PydanticCustomError(
@@ -480,13 +482,13 @@ class Link(ComponentModel):
                 )
 
     @model_validator(mode="after")
-    def _only_declared_port_attributes(self) -> "Link":
+    def _validate_port_attributes(self) -> "Link":
         """PyPSA grows these per network instance, so they cannot be fields.
 
         A matched attribute is coerced against the field it expands, so a port
         bus is a name and a port coefficient a number, as their bases are.
         """
-        self._check_port_attributes()
+        self._validate_each_port_attribute()
         return self
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> "Link":
@@ -497,9 +499,5 @@ class Link(ComponentModel):
         # Annotated because the base returns Any: it cannot name the subclass it
         # is copying, and mypy refuses to return an Any from a concrete type.
         copied: Link = super().model_copy(update=update, deep=deep)
-        copied._check_port_attributes()
+        copied._validate_each_port_attribute()
         return copied
-
-    @classmethod
-    def list_name(cls) -> str:
-        return "links"

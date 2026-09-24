@@ -18,6 +18,8 @@ class Transformer(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    list_name: ClassVar[str] = "transformers"
+
     series_fields: ClassVar[frozenset[str]] = frozenset({"phase_shift", "s_max_pu"})
 
     curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost"})
@@ -272,7 +274,3 @@ class Transformer(ComponentModel):
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )
-
-    @classmethod
-    def list_name(cls) -> str:
-        return "transformers"

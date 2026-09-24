@@ -12,7 +12,7 @@ from tz_ps_ports.object_store import ObjectStore
 
 
 @dataclass(frozen=True)
-class ComputeLimits:
+class SolveLimits:
     """How much memory a solve may use on this machine, and where it puts what does not
     fit.
 
@@ -29,10 +29,10 @@ class ComputeLimits:
 class SolverDependencies:
     object_store: ObjectStore
 
-    limits: ComputeLimits | None = None
+    limits: SolveLimits | None = None
     """A budget for a solve that runs in this process, and ``None`` when there is none.
 
-    ``ComputeLimits`` is a fact about this machine, and a solver that submits its work
+    ``SolveLimits`` is a fact about this machine, and a solver that submits its work
     elsewhere does not run on this machine. A remote solver therefore takes ``None``,
     because the service it submits to decides its own memory and this process cannot
     enforce a number against it. A local solver takes ``None`` to mean no limit, and
@@ -82,7 +82,7 @@ class Solver(Protocol):
         Values covering the whole horizon are constants and stay in the document: they
         have no snapshot axis.
 
-        Raise ``SolveFailure(reason, detail)`` for a domain failure. ``detail`` is
+        Raise ``SolveError(reason, detail)`` for a domain failure. ``detail`` is
         optional except for ``FailureReason.UNKNOWN``, which requires one.
 
         Raise ``TransientSolveError(detail)`` when the failure is environmental and a

@@ -2,7 +2,7 @@
 
 Test-side only, and deliberately narrow. It explains an omission only where the reason
 is decidable from PyPSA's own data. Three reasons are not, because deciding them means
-re-implementing `_check_non_default`, `classify_types` or `_series_fields_by_type`: a
+re-implementing `_is_non_default`, `build_type_names_to_keep` or `_series_fields_by_type`: a
 value equal to its declared default, a standard type row the framework ships, and an
 attribute that cannot hold a series. A check that re-derives the logic it checks passes
 whenever that logic is consistently wrong, so those three are left to unit tests on the
@@ -16,10 +16,10 @@ from typing import Any
 
 import pandas as pd
 from tz_ps_models import ComponentModel, Framework
-from tz_ps_pypsa.statics import _scalars_equal, _to_python_scalar
+from tz_ps_pypsa.statics import _as_python_scalar, _is_scalar_equal
 
 # The type catalogues the framework ships, which this check deliberately does not judge:
-# deciding which rows are standard means re-implementing `classify_types`.
+# deciding which rows are standard means re-implementing `build_type_names_to_keep`.
 _TYPE_TABLES = frozenset({"line_types", "transformer_types"})
 
 
@@ -112,7 +112,7 @@ def _output_attributes(component: Any) -> frozenset[str]:
 
 def _declared_defaults(component: Any) -> dict[str, Any]:
     """PyPSA's own default for each attribute. Read from PyPSA's table rather than
-    re-derived: deciding "equal to its default" by re-implementing `_check_non_default`
+    re-derived: deciding "equal to its default" by re-implementing `_is_non_default`
     would make the check pass whenever that function is consistently wrong."""
     defaults = getattr(component, "defaults", None)
     if defaults is None or "default" not in getattr(defaults, "columns", []):
@@ -169,13 +169,13 @@ def _check_component(
             _check_absence(result, static, type_name, row_name, attribute, defaults)
             continue
         result.compared += 1
-        if not _scalars_equal(static.at[row_name, attribute], held_value):
+        if not _is_scalar_equal(static.at[row_name, attribute], held_value):
             result.mismatches.append(
                 Finding(
                     type_name,
                     row_name,
                     attribute,
-                    f"pypsa {_to_python_scalar(static.at[row_name, attribute])!r} != "
+                    f"pypsa {_as_python_scalar(static.at[row_name, attribute])!r} != "
                     f"composer {held_value!r}",
                 )
             )
@@ -195,7 +195,7 @@ def _check_absence(
     value = static.at[row_name, attribute]
     if pd.isna(value):
         return
-    if attribute in defaults and _scalars_equal(value, defaults[attribute]):
+    if attribute in defaults and _is_scalar_equal(value, defaults[attribute]):
         return  # equal to its declared default, which is why it was not stored
     result.unexplained.append(
         Finding(
@@ -203,7 +203,7 @@ def _check_absence(
             row_name,
             attribute,
             f"absent from the composer side, and pypsa holds "
-            f"{_to_python_scalar(value)!r} which is not its default",
+            f"{_as_python_scalar(value)!r} which is not its default",
         )
     )
 

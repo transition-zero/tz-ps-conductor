@@ -31,7 +31,7 @@ class RecordingWork:
         self.recorded: list[Published] = []
         self.called = threading.Event()
 
-    def compute(self, task: SolveTask) -> SolveAttempt:
+    def solve(self, task: SolveTask) -> SolveAttempt:
         self.calls.append(task)
         self.called.set()
         return SolveAttempt(Outcome.build_success(), None)
@@ -40,7 +40,7 @@ class RecordingWork:
         self.published.append(job_id)
         return Published(attempt.outcome, None)
 
-    def record(self, job_id: str, published: Published) -> None:
+    def record_outcome(self, job_id: str, published: Published) -> None:
         self.recorded.append(published)
 
 
@@ -49,7 +49,7 @@ class BlockingWork:
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def compute(self, task: SolveTask) -> SolveAttempt:
+    def solve(self, task: SolveTask) -> SolveAttempt:
         self.started.set()
         self.release.wait(timeout=_TIMEOUT_SECONDS)
         return SolveAttempt(Outcome.build_success(), None)
@@ -57,7 +57,7 @@ class BlockingWork:
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         return Published(attempt.outcome, None)
 
-    def record(self, job_id: str, published: Published) -> None:
+    def record_outcome(self, job_id: str, published: Published) -> None:
         return None
 
 

@@ -52,7 +52,7 @@ def test_a_second_launch_rebinds_the_worker(
             DiscardedDispatches(jobs_url),
             DurableConfig().retry_policy(),
             DurableConfig().storage_retry_policy(),
-        ).solve("job-rebind", network, {})
+        ).submit_solve("job-rebind", network, {})
         assert rebuilt.called.wait(timeout=_TIMEOUT_SECONDS)
         assert stale.calls == []
     finally:

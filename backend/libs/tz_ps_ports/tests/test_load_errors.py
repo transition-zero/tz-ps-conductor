@@ -7,7 +7,7 @@ raises what it raised before this existed.
 from __future__ import annotations
 
 import pytest
-from tz_ps_ports import LoadFailureReason, NetworkLoadError, SolveFailure
+from tz_ps_ports import LoadFailureReason, NetworkLoadError, SolveError
 
 
 def test_a_reason_without_a_detail_reads_as_the_reason() -> None:
@@ -51,7 +51,7 @@ def test_the_guaranteed_reasons_are_the_five_a_caller_may_branch_on() -> None:
 def test_a_load_failure_is_not_a_solve_failure() -> None:
     # Raised at different stages and caught by different callers, so catching one
     # must not catch the other.
-    assert not issubclass(NetworkLoadError, SolveFailure)
+    assert not issubclass(NetworkLoadError, SolveError)
 
 
 class TestItSurvivesLeavingTheProcess:

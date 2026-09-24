@@ -156,7 +156,7 @@ def test_a_plugin_is_created_with_the_dependencies_the_registry_holds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A runner hands a solver the work and never the machine it runs on, so this is
-    the only channel the object store and the compute limits travel down."""
+    the only channel the object store and the solve limits travel down."""
     seen: list[SolverDependencies] = []
 
     def _factory() -> Callable[[SolverDependencies], _Stub]:

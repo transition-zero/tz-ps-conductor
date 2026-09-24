@@ -178,7 +178,7 @@ def _attempt_solve(task: SolveTask) -> SolveAttempt:
     Step-level retries stay off: that count is in-process, so it would not survive a
     restart and would multiply with the loop above.
     """
-    return _require_runtime().work.compute(task)
+    return _require_runtime().work.solve(task)
 
 
 @DBOS.step()
@@ -188,12 +188,12 @@ def _publish(job_id: str, solved: SolveAttempt) -> Published:
 
 @DBOS.step()
 def _record(job_id: str, published: Published) -> None:
-    _require_runtime().work.record(job_id, published)
+    _require_runtime().work.record_outcome(job_id, published)
 
 
 @DBOS.step()
 def _record_exhausted(job_id: str, detail: str) -> None:
-    _require_runtime().work.record(
+    _require_runtime().work.record_outcome(
         job_id,
         Published(Outcome.build_failure(FailureReason.RETRIES_EXHAUSTED, detail=detail), None),
     )

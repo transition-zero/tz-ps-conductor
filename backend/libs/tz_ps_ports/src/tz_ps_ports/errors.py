@@ -58,7 +58,7 @@ class NetworkLoadError(Exception):
         return self.detail or self.reason.value
 
 
-class SolveFailure(Exception):
+class SolveError(Exception):
     """A domain solve failure (infeasible, timed-out, …) a Solver raises.
 
     Carries a ``FailureReason`` the runner maps straight onto the outcome.

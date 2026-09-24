@@ -19,7 +19,7 @@ from tz_ps_runner import (
     HandoverSpace,
     JobStatus,
     Runner,
-    SolveFailure,
+    SolveError,
     SolverRegistry,
 )
 from tz_ps_runner.solve_run import SolveRun
@@ -44,12 +44,12 @@ class _Solver:
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         if self._behaviour == "infeasible":
-            raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
+            raise SolveError(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         return write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1.23})
 
 
 class _RaisingExecutor:
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         raise RuntimeError("broker unavailable")
 
 

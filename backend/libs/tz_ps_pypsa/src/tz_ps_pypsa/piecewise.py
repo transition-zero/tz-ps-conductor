@@ -28,7 +28,7 @@ def import_curves(base_model: NetworkModel, components: Any, component_type: str
         return
     for attribute, frame in sorted(piecewise.items()):
         for name, x_values, values in _list_curves(frame, attribute):
-            _add_curve(base_model, ComponentKey(name, component_type), attribute, x_values, values)
+            _set_curve(base_model, ComponentKey(name, component_type), attribute, x_values, values)
 
 
 def _list_curves(
@@ -77,7 +77,7 @@ def _is_missing(value: Any) -> bool:
     return value is None or (isinstance(value, float) and math.isnan(value))
 
 
-def _add_curve(
+def _set_curve(
     base_model: NetworkModel,
     key: ComponentKey,
     attribute: str,

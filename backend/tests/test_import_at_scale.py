@@ -76,7 +76,7 @@ class TestClassifiedOmissions:
             if not len(component.static) or name == "sub_networks":
                 continue
             if name in {"line_types", "transformer_types"}:
-                continue  # the shipped type catalogues, covered by classify_types tests
+                continue  # the shipped type catalogues, covered by build_type_names_to_keep tests
             assert imported.of_type(component.name), f"{name} imported nothing"
 
     def test_no_output_attribute_is_present_on_any_component(self, result: Any) -> None:

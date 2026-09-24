@@ -44,7 +44,7 @@ from tz_ps_runner import (
     LocalSolveWorker,
     Outcome,
     Runner,
-    SolveFailure,
+    SolveError,
     SolverRegistry,
 )
 from tz_ps_testing.solved_handover import write_solved_handover
@@ -61,7 +61,7 @@ class _Solver:
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         if self._behaviour == "infeasible":
-            raise SolveFailure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
+            raise SolveError(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if self._behaviour == "boom":
             raise RuntimeError("solver crashed")
         if self._behaviour == "transient":
@@ -74,9 +74,9 @@ def _handover_keys_of(store: ObjectStore, job_id: str) -> list[ObjectKey]:
 
 
 def _drive(runner: Runner, job_id: str, network: NetworkRef) -> None:
-    attempt = runner.worker.compute(SolveTask(job_id, network, {}, 1))
+    attempt = runner.worker.solve(SolveTask(job_id, network, {}, 1))
     published = runner.worker.publish(job_id, attempt)
-    runner.worker.record(job_id, published)
+    runner.worker.record_outcome(job_id, published)
 
 
 def _run(runner: Runner, run_id: str, behaviour: str, network: NetworkRef) -> tuple[Outcome, str]:
@@ -160,11 +160,11 @@ def test_a_transient_failure_escapes_the_worker_and_records_no_outcome(
 def test_a_malformed_solve_failure_still_reaches_a_terminal_state(
     runner: Runner, run_id: str, stored_network: NetworkRef
 ) -> None:
-    # compute raises only TransientSolveError; every other escape would leave the
-    # job in RUNNING for good. A SolveFailure carrying UNKNOWN with no detail is
+    # solve raises only TransientSolveError; every other escape would leave the
+    # job in RUNNING for good. A SolveError carrying UNKNOWN with no detail is
     # rejected at construction now, so fake the shape a non-conforming solver could
     # still produce and check the guarantee holds on its own.
-    malformed = SolveFailure(FailureReason.INFEASIBLE, detail="placeholder")
+    malformed = SolveError(FailureReason.INFEASIBLE, detail="placeholder")
     malformed.reason = FailureReason.UNKNOWN
     malformed.detail = None
 
@@ -363,11 +363,11 @@ class _InlineExecutor:
     def bind(self, worker: LocalSolveWorker) -> None:
         self._worker = worker
 
-    def solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None
-        attempt = self._worker.compute(SolveTask(job_id, network, params, 1))
+        attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
         published = self._worker.publish(job_id, attempt)
-        self._worker.record(job_id, published)
+        self._worker.record_outcome(job_id, published)
 
 
 class TestTheRunAuthorsAVersion:
@@ -463,7 +463,7 @@ class TestARecordedAttemptDoesNotGrowWithTheNetwork:
     def _attempt_at(self, runner: Runner, network: NetworkRef) -> SolveAttempt:
         run_id = runner.runs.submit(RunRequest(network=network)).run_id
         job_id = runner.runs.create_job(run_id)
-        return runner.worker.compute(SolveTask(job_id, network, {}, 1))
+        return runner.worker.solve(SolveTask(job_id, network, {}, 1))
 
     def test_a_thousandfold_larger_input_records_the_same_size(
         self, runner: Runner, networks: NetworkWarehouse, projects: ProjectWarehouse

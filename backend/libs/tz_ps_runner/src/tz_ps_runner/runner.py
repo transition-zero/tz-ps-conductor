@@ -101,7 +101,7 @@ class Runner:
 
     def _dispatch(self, job_id: str, network: NetworkRef, params: Mapping[str, JsonValue]) -> None:
         try:
-            self.executor.solve(job_id, network, params)
+            self.executor.submit_solve(job_id, network, params)
         except Exception as exc:
             # The executor couldn't even accept the work; record it and move on.
             logger.exception("executor failed to accept job %r", job_id)

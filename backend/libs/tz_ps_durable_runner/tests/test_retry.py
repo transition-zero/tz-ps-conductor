@@ -24,7 +24,7 @@ class FlakyWork:
         self.calls = 0
         self.recorded: list[Outcome] = []
 
-    def compute(self, task: SolveTask) -> SolveAttempt:
+    def solve(self, task: SolveTask) -> SolveAttempt:
         self.calls += 1
         if self.calls <= self._failures:
             raise TransientSolveError(f"attempt {self.calls} failed")
@@ -33,7 +33,7 @@ class FlakyWork:
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         return Published(attempt.outcome, None)
 
-    def record(self, job_id: str, published: Published) -> None:
+    def record_outcome(self, job_id: str, published: Published) -> None:
         self.recorded.append(published.outcome)
 
 

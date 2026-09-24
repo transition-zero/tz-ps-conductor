@@ -23,7 +23,7 @@ import pypsa
 # scale is a separate fixture.
 _SNAPSHOTS = 6
 
-# A line type PyPSA ships, so classify_types has a row it must recognise as standard
+# A line type PyPSA ships, so build_type_names_to_keep has a row it must recognise as standard
 # and drop, next to one it must keep.
 _SHIPPED_LINE_TYPE = "243-AL1/39-ST1A 20.0"
 

@@ -18,6 +18,8 @@ class Store(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    list_name: ClassVar[str] = "stores"
+
     series_fields: ClassVar[frozenset[str]] = frozenset(
         {
             "e_max_pu",
@@ -242,7 +244,3 @@ class Store(ComponentModel):
         description="Lifetime [years]",
         json_schema_extra={"registry_default": "Infinity"},
     )
-
-    @classmethod
-    def list_name(cls) -> str:
-        return "stores"
