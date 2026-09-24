@@ -1041,10 +1041,10 @@ def _migrate_project_file(
         if not path.exists():
             return False
         try:
-            # UnicodeDecodeError too: the read happens before any parsing, so a file
-            # that is not text at all fails there rather than in the validation.
-            project = ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
-        except (UnicodeDecodeError, ValidationError) as unreadable:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            body = raw["project"] if isinstance(raw, dict) and "project" in raw else raw
+            project = ProjectModel.model_validate(body)
+        except (ValidationError, ValueError, KeyError, TypeError) as unreadable:
             raise CorruptRecordError(path) from unreadable
         segment = encode_project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"
