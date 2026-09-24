@@ -293,3 +293,35 @@ Feature: Driving a solve over the HTTP API
     And the created body carries the maintenance attributes
     When the "generators" of "acme"/"baseline" are listed
     Then the listed generator carries the same maintenance attributes
+
+  Scenario: A project is created and read
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    Then the API answers 201
+    And the Location header reads "/projects/acme"
+    When project "acme" is fetched
+    Then the API answers 200
+    When project "ghost" is fetched
+    Then the API answers 404
+
+  Scenario: The project listing pages and reports a total
+    Given a running API against an empty warehouse
+    When project "alpha" is created
+    And project "beta" is created
+    And project "gamma" is created
+    And the first 2 projects are listed
+    Then the API answers 200
+    And the listing reports 3 projects in total
+    And the listing holds 2 projects
+
+  Scenario Outline: A paging query outside its bounds is refused
+    Given a running API against an empty warehouse
+    When the projects are listed with "<query>"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+
+    Examples:
+      | query     |
+      | limit=0   |
+      | limit=201 |
+      | offset=-1 |

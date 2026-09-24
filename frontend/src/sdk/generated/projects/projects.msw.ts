@@ -58,14 +58,17 @@ import type {
 } from 'msw';
 
 import type {
-  Project
+  Project,
+  ProjectPage
 } from '../model';
 
 import {
-  getCreateProjectResponseMock
+  getCreateProjectResponseMock,
+  getGetProjectResponseMock,
+  getListProjectsResponseMock
 } from './projects.faker.ts';
 
-export { getCreateProjectResponseMock } from './projects.faker.ts';
+export { getCreateProjectResponseMock, getListProjectsResponseMock, getGetProjectResponseMock } from './projects.faker.ts';
 
 
 export const getCreateProjectMockHandler = (overrideResponse?: Project | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Project> | Project), options?: RequestHandlerOptions) => {
@@ -79,6 +82,32 @@ export const getCreateProjectMockHandler = (overrideResponse?: Project | ((info:
       })
   }, options)
 }
+
+export const getListProjectsMockHandler = (overrideResponse?: ProjectPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ProjectPage> | ProjectPage), options?: RequestHandlerOptions) => {
+  return http.get('*/projects', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListProjectsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getGetProjectMockHandler = (overrideResponse?: Project | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<Project> | Project), options?: RequestHandlerOptions) => {
+  return http.get('*/projects/:project', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetProjectResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getProjectsMock = () => [
-  getCreateProjectMockHandler()
+  getCreateProjectMockHandler(),
+  getListProjectsMockHandler(),
+  getGetProjectMockHandler()
 ]
