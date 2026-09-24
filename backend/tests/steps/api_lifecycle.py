@@ -38,6 +38,7 @@ from tests.steps.api_client import (
     components_url,
     create_network,
     create_project,
+    delete,
     get,
     network_url,
     networks_url,
@@ -274,6 +275,11 @@ def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
     lifecycle_context.response = _client(lifecycle_context).patch(
         f"/projects/{name}", json={"description": description}
     )
+
+
+@when(parsers.parse('project "{name}" is deleted'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    lifecycle_context.response = delete(_client(lifecycle_context), f"/projects/{name}")
 
 
 @when(parsers.parse("the first {limit:d} projects are listed"))

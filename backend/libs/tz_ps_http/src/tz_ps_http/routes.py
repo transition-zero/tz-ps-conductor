@@ -131,6 +131,18 @@ def update_project(
     return _build_project_resource(found)
 
 
+@router.delete(
+    "/projects/{project}",
+    operation_id="delete_project",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=schemas.build_problem_responses(404, 409, 503),
+    tags=["projects"],
+    description="Delete a project. Refused while it still holds networks.",
+)
+def delete_project(project: str, warehouse: WarehouseDep) -> None:
+    Project.build_factory(warehouse).get_project(project).delete()
+
+
 def _build_project_resource(project: Project) -> schemas.Project:
     return schemas.Project(name=project.name, description=project.description)
 

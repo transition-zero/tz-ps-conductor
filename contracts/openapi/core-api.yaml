@@ -534,6 +534,31 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+    delete:
+      tags: [projects]
+      operationId: delete_project
+      summary: Delete a project.
+      description: |
+        Refused while the project still holds networks; delete those first. Does
+        not cascade.
+      responses:
+        '204':
+          description: Deleted.
+        '404':
+          description: Project not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The project still holds networks.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks:
     parameters:

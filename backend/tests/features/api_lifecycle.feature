@@ -294,7 +294,7 @@ Feature: Driving a solve over the HTTP API
     When the "generators" of "acme"/"baseline" are listed
     Then the listed generator carries the same maintenance attributes
 
-  Scenario: A project is created, read and described
+  Scenario: A project is created, read, described and deleted
     Given a running API against an empty warehouse
     When project "acme" is created
     Then the API answers 201
@@ -306,8 +306,18 @@ Feature: Driving a solve over the HTTP API
     And the project reports description "2030 pathways"
     When project "acme" is fetched
     Then the project reports description "2030 pathways"
-    When project "ghost" is fetched
+    When project "acme" is deleted
+    Then the API answers 204
+    When project "acme" is fetched
     Then the API answers 404
+
+  Scenario: A project holding networks refuses deletion
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And project "acme" is deleted
+    Then the API answers 409
+    And the problem is a "project-has-networks"
 
   Scenario: Describing a project that does not exist is refused
     Given a running API against an empty warehouse
