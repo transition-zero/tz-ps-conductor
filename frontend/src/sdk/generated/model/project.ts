@@ -54,4 +54,8 @@ export interface Project {
   /** @minLength 1 */
   name: string;
   description?: string;
+  /** When the project was first written. */
+  created_at: string;
+  /** When the project was last written. Whole seconds on a git-backed warehouse, so a project described within a second of its creation reports the two times as equal. */
+  updated_at: string;
 }

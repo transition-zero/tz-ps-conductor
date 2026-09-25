@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -59,6 +61,8 @@ class LifecycleContext:
     created_at: str = ""
     version_id: str = ""
     listed_names: list[str] = field(default_factory=list)
+    project_created_at: str = ""
+    project_updated_at: str = ""
 
 
 @pytest.fixture
@@ -309,6 +313,47 @@ def _(lifecycle_context: LifecycleContext, query: str) -> None:
 @then(parsers.parse('the project reports description "{description}"'))
 def _(lifecycle_context: LifecycleContext, description: str) -> None:
     assert _body(lifecycle_context)["description"] == description
+
+
+@then("the project reports equal creation and update times")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert body["created_at"] == body["updated_at"], body
+
+
+@when("the project's times are remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    lifecycle_context.project_created_at = body["created_at"]
+    lifecycle_context.project_updated_at = body["updated_at"]
+
+
+@when("the clock passes a whole second")
+def _() -> None:
+    time.sleep(1.0 - time.time() % 1.0 + 0.01)
+
+
+@then("the project reports the creation time it was created with")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.project_created_at, "no creation time was remembered"
+    assert _body(lifecycle_context)["created_at"] == lifecycle_context.project_created_at
+
+
+@then("the project reports an update time later than the one remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.project_updated_at, "no update time was remembered"
+    updated_at = datetime.fromisoformat(_body(lifecycle_context)["updated_at"])
+    assert updated_at > datetime.fromisoformat(lifecycle_context.project_updated_at)
+
+
+@then("every listed project reports its creation and update times")
+def _(lifecycle_context: LifecycleContext) -> None:
+    items = _body(lifecycle_context)["items"]
+    assert items, "an empty listing would make the check below prove nothing"
+    for item in items:
+        assert datetime.fromisoformat(item["created_at"]) <= datetime.fromisoformat(
+            item["updated_at"]
+        ), item
 
 
 @then(parsers.parse("the listing reports {total:d} projects in total"))

@@ -95,7 +95,12 @@ def list_projects(
     projects = Project.build_factory(warehouse).list_projects()
     return schemas.ProjectPage(
         items=[
-            schemas.Project(name=each.project.name, description=each.project.description)
+            schemas.Project(
+                name=each.project.name,
+                description=each.project.description,
+                created_at=each.created_at,
+                updated_at=each.updated_at,
+            )
             for each in projects[offset : offset + limit]
         ],
         total=len(projects),
@@ -144,7 +149,12 @@ def delete_project(project: str, warehouse: WarehouseDep) -> None:
 
 
 def _build_project_resource(project: Project) -> schemas.Project:
-    return schemas.Project(name=project.name, description=project.description)
+    return schemas.Project(
+        name=project.name,
+        description=project.description,
+        created_at=project.created_at,
+        updated_at=project.updated_at,
+    )
 
 
 # -- networks ----------------------------------------------------------------

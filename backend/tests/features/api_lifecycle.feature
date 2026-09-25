@@ -311,6 +311,20 @@ Feature: Driving a solve over the HTTP API
     When project "acme" is fetched
     Then the API answers 404
 
+  # Git dates a commit to the second, so the description waits for the next second or
+  # its update time could not move.
+  Scenario: Describing a project moves its update time and not its creation time
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    Then the API answers 201
+    And the project reports equal creation and update times
+    When the project's times are remembered
+    And the clock passes a whole second
+    And project "acme" is described as "2030 pathways"
+    Then the API answers 200
+    And the project reports the creation time it was created with
+    And the project reports an update time later than the one remembered
+
   Scenario: A project holding networks refuses deletion
     Given a running API against an empty warehouse
     When project "acme" is created
@@ -351,6 +365,7 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the listing reports 3 projects in total
     And the listing holds 2 projects
+    And every listed project reports its creation and update times
 
   Scenario Outline: A paging query outside its bounds is refused
     Given a running API against an empty warehouse

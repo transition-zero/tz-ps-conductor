@@ -98,6 +98,8 @@ class ProjectUpdate(BaseModel):
 class Project(BaseModel):
     name: str
     description: str = ""
+    created_at: datetime
+    updated_at: datetime
 
 
 class ProjectPage(BaseModel):
