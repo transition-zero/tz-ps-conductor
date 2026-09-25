@@ -349,7 +349,8 @@ Change, in `backend/src/tz_ps_composer/project.py`:
 - `Project.is_reserved` and `Project.record`, properties;
 - `Project.__init__`'s docstring names `list_projects()` as a third way in, and the
   module docstring, which names the classmethods over the shared warehouse, gains
-  `list_projects` beside them.
+  `list_projects` beside them and names the other two as they are spelt,
+  `create_project` and `get_project`.
 
 Sweep:
 
@@ -750,10 +751,11 @@ Ruled by the owner.
    rung when it starts.
 10. **`Project.record`.** Added, as recommended, so a route that acts on a `Project`
     builds its body from the record the action left rather than reading it again.
-11. **Overlap with the naming renames.** #314 (issue #307, part of #280) renames
-    `Project.create_project` / `get_project` to `create` / `get` and
-    `Network.get_current_network` to `load_current_network`, with no aliases. This stack
-    keeps the names it was designed against and lands first; the renames are applied to
-    its surface afterwards, `_record` pairs included, so `get_project_record` follows
-    `get_project` to whatever it becomes. Ruling 5 stays as written here, and the
-    `load_current_network` spelling is settled in that later tidy.
+11. **The `_project` suffix stays.** `create_project`, `get_project` and
+    `list_projects` keep it, and so do their `_record` pairs: `get_project_record` and
+    `list_project_records`. That is the convention this design applies, not a name held
+    until a later tidy. Draft #314 (issue #307, part of #280) renames the first two to
+    `create` / `get` and `Network.get_current_network` to `load_current_network`, with
+    no aliases; this stack lands first and does not adopt those, and #314 rebases onto
+    it. Ruling 5 stays as written here, and the `load_current_network` spelling is
+    settled in #314's own review.
