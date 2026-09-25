@@ -1850,6 +1850,23 @@ Results follow the same rule, and this is what settles them. `Project.get_result
 answers a `Network` and raises when the network holds none, and `Project.has_results(...)`
 is the question form. `Network` carries the same pair, scoped to the version it holds.
 
+### An object read and a record read
+
+On `tz_ps_composer`'s Python API, the plain name answers the object a caller acts on, and
+the name that carries `_record` answers the stored value without building the object's
+model. `list_projects()` answers `Project`s and `list_project_records()` answers
+`ProjectRecord`s; `get_project(name)` and `get_project_record(name)` are the same pair. A
+record is frozen, so it can be displayed, sorted, compared and serialised.
+
+The web service reads the `_record` form, and so does any caller that serves a listing. A
+route reaches for an object only to act on it (create, update, delete, save, solve) or to
+read a model, which has no record form. A route that acts builds its body from the record
+the object holds after the action, such as `Project.record`, and does not read again.
+
+The rule stops at the composer. The warehouse ports keep one set of methods under plain
+names that answer records (`ProjectWarehouse.get`, `.list`, `NetworkWarehouse.get_record`,
+`.list_records`), and must not gain object/record pairs.
+
 ### One word for a guard
 
 A call that checks a condition and raises is `validate_`. Do not spell it `refuse_`,
