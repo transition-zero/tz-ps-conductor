@@ -8,7 +8,10 @@ says what each of those methods does under that constraint.
 from __future__ import annotations
 
 import json
+import os
+import time
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -139,6 +142,88 @@ class TestProjectCreate:
     ) -> None:
         project_warehouse.create(_project(name="", description="catch-all"))
         assert project_warehouse.get("").description == "catch-all"
+
+
+class TestProjectEnvelope:
+    def test_create_writes_both_stamps_beside_the_project(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act
+        project_warehouse.create(_project(description="2030 pathways"))
+
+        # Assert
+        stored = json.loads(build_project_record_path(tmp_path, "acme").read_text())
+        assert set(stored) == {"created_at", "updated_at", "project"}
+        assert stored["project"] == {"name": "acme", "description": "2030 pathways"}
+        assert stored["created_at"] == stored["updated_at"]
+        assert datetime.fromisoformat(stored["created_at"]).utcoffset() == timedelta(0)
+
+    def test_update_moves_updated_at_and_not_created_at(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        path = build_project_record_path(tmp_path, "acme")
+        project_warehouse.create(_project())
+        created = json.loads(path.read_text())
+        time.sleep(0.01)
+
+        # Act
+        project_warehouse.update(_project(description="2035 pathways"))
+
+        # Assert
+        updated = json.loads(path.read_text())
+        assert updated["created_at"] == created["created_at"]
+        assert datetime.fromisoformat(updated["updated_at"]) > datetime.fromisoformat(
+            created["updated_at"]
+        )
+
+    def test_an_envelope_with_an_unknown_key_is_corrupt(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        path = build_project_record_path(tmp_path, "acme")
+        stored = json.loads(path.read_text())
+        stored["stray"] = 1
+        path.write_text(json.dumps(stored))
+
+        # Act / Assert
+        with pytest.raises(CorruptRecordError):
+            project_warehouse.get("acme")
+
+    def test_a_pre_envelope_file_reads_back(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        path = build_project_record_path(tmp_path, "acme")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_project(description="kept").model_dump_json())
+
+        # Act
+        found = project_warehouse.get("acme")
+
+        # Assert
+        assert found == _project(description="kept")
+
+    def test_an_update_rewrites_a_pre_envelope_file_into_an_envelope(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        path = build_project_record_path(tmp_path, "acme")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_project().model_dump_json())
+        touched = datetime(2024, 1, 1, tzinfo=UTC)
+        os.utime(path, (touched.timestamp(), touched.timestamp()))
+
+        # Act
+        project_warehouse.update(_project(description="2035 pathways"))
+
+        # Assert
+        stored = json.loads(path.read_text())
+        assert set(stored) == {"created_at", "updated_at", "project"}
+        assert stored["project"] == {"name": "acme", "description": "2035 pathways"}
+        assert datetime.fromisoformat(stored["created_at"]) == touched
+        assert datetime.fromisoformat(stored["updated_at"]) > touched
 
 
 class TestCaseSensitivity:
@@ -906,6 +991,18 @@ class TestACorruptProjectRecord:
     would mean reading pydantic's error types, and the git side already chose the
     wider net for this record kind.
     """
+
+    def test_get_raises_on_a_file_it_cannot_open(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        path = build_project_record_path(tmp_path, "acme")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.mkdir()
+
+        # Act / Assert
+        with pytest.raises(CorruptRecordError):
+            project_warehouse.get("acme")
 
     def test_get_raises_on_a_file_that_is_not_utf8(
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse

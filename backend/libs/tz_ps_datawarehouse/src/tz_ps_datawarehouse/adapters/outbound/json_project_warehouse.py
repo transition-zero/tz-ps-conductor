@@ -7,13 +7,15 @@ Shares its ``root`` with a JsonNetworkWarehouse passed in at construction
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel
+from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -52,7 +54,8 @@ class JsonProjectWarehouse(ProjectWarehouse):
         with record_lock(path):
             if path.exists():
                 raise_logged(logger, ProjectAlreadyExistsError(project.name))
-            write_atomically(path, project.model_dump_json(indent=2) + "\n")
+            now = datetime.now(UTC)
+            self._write_record(project, created_at=now, updated_at=now)
         logger.info("created project %r", project.name)
 
     @contextmanager
@@ -68,15 +71,33 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def update(self, project: ProjectModel) -> None:
         with self._hold_existing_record(project.name) as path:
-            write_atomically(path, project.model_dump_json(indent=2) + "\n")
+            existing = self._read(path)
+            self._write_record(
+                project, created_at=existing.created_at, updated_at=datetime.now(UTC)
+            )
         logger.info("updated project %r", project.name)
+
+    def _write_record(
+        self, project: ProjectModel, *, created_at: datetime, updated_at: datetime
+    ) -> ProjectRecord:
+        """Carries no reserved-project guard: the mirror publishes the reserved project's
+        materialise through here, so a guard belongs on the public methods only."""
+        payload = {
+            "created_at": created_at.isoformat(),
+            "updated_at": updated_at.isoformat(),
+            "project": project.model_dump(mode="json"),
+        }
+        write_atomically(
+            self._build_record_path(project.name), json.dumps(payload, indent=2) + "\n"
+        )
+        return ProjectRecord(project=project, created_at=created_at, updated_at=updated_at)
 
     def get(self, name: str) -> ProjectModel:
         path = self._build_record_path(name)
         with record_lock_if_present(path) as found:
             if found:
                 logger.debug("read project %r", name)
-                return self._read(path)
+                return self._read(path).project
             if name != "":
                 raise_logged(logger, ProjectNotFoundError(name))
         return self._create_unassigned_project(path)
@@ -88,13 +109,13 @@ class JsonProjectWarehouse(ProjectWarehouse):
         # default written below.
         with record_lock(path):
             if path.exists():
-                return self._read(path)
-            model = ProjectModel(name="")
-            write_atomically(path, model.model_dump_json(indent=2) + "\n")
+                return self._read(path).project
+            now = datetime.now(UTC)
+            record = self._write_record(ProjectModel(name=""), created_at=now, updated_at=now)
         logger.info("materialized the reserved unassigned project")
-        return model
+        return record.project
 
-    def _read(self, path: Path) -> ProjectModel:
+    def _read(self, path: Path) -> ProjectRecord:
         """Every read of a project file passes through here, so a read takes the lock
         here and no caller can forget it; one already holding it re-enters.
 
@@ -102,14 +123,26 @@ class JsonProjectWarehouse(ProjectWarehouse):
         adapter answers that for the same file (`_git._migrate_project_file`) and a
         record kind's two backends must not disagree about it. Wider than the network
         record's rule, where a body the model refuses stays a `ValidationError` and
-        only a parse failure is corrupt: `model_validate_json` reports a JSON syntax
-        error and a refused field as one exception, so telling them apart here would
-        mean reading pydantic's error types.
+        only a parse failure is corrupt: a JSON syntax error, a malformed envelope and a
+        refused field are one failure here, since no caller needs to tell them apart.
+        `OSError` joins them because a file that cannot be opened, or whose mtime cannot
+        be read, is as unreadable as one that does not parse.
+
+        A document with no ``project`` key predates the envelope, and its two stamps are
+        both the file's mtime; the next ``update`` rewrites it into an envelope.
         """
         with record_lock(path):
             try:
-                return ProjectModel.model_validate_json(path.read_text(encoding="utf-8"))
-            except (UnicodeDecodeError, ValidationError) as unreadable:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if not (isinstance(raw, dict) and "project" in raw):
+                    stamped = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+                    return ProjectRecord(
+                        project=ProjectModel.model_validate(raw),
+                        created_at=stamped,
+                        updated_at=stamped,
+                    )
+                return ProjectRecord.model_validate(raw)
+            except (ValidationError, ValueError, KeyError, TypeError, OSError) as unreadable:
                 raise_logged(logger, CorruptRecordError(path), unreadable)
 
     def delete(self, name: str) -> None:
@@ -145,7 +178,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         if not self._root.is_dir():
             logger.debug("listed projects: 0 found (no root dir)")
             return []
-        projects = [self._read(file) for file in list_project_record_paths(self._root)]
+        projects = [self._read(file).project for file in list_project_record_paths(self._root)]
         sorted_projects = sorted(projects, key=lambda project: project.name)
         logger.debug("listed projects: %d found", len(sorted_projects))
         return sorted_projects
