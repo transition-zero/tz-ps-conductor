@@ -10,8 +10,7 @@ from typing import Any
 from tz_ps_models import (
     NetworkKey,
     NetworkModel,
-    NetworkStatus,
-    NetworkSummary,
+    NetworkRecord,
     VersionInfo,
 )
 
@@ -168,16 +167,18 @@ class MalformedTimestampError(ValueError):
     pydantic's ValidationError, which is a ValueError too."""
 
 
-def build_summary(document: Mapping[str, Any], version: VersionInfo) -> NetworkSummary:
+def build_record(
+    document: Mapping[str, Any], *, created_at: datetime, version: VersionInfo
+) -> NetworkRecord:
     """What a stored network document says about itself.
 
     Raises KeyError/TypeError/ValueError when ``document`` is not a stored network; the
     caller turns that into CorruptRecordError, which needs the path.
     """
-    return NetworkSummary(
+    return NetworkRecord(
         key=NetworkKey(project=document["project_name"], name=document["name"]),
         framework_name=str(document["framework_name"]),
-        version=version,
-        status=NetworkStatus(document.get("status", NetworkStatus.NOT_RUN)),
+        created_at=created_at,
         metadata=dict(document.get("metadata") or {}),
+        version=version,
     )

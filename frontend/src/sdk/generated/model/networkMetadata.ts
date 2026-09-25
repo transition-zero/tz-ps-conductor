@@ -51,6 +51,6 @@
  */
 
 /**
- * The network-level values that solve produced, such as the objective.
+ * The network-level values that solve produced, such as the objective. Read at the version this body reports, on every route that answers a network.
  */
 export type NetworkMetadata = {[key: string]: string | number | boolean};

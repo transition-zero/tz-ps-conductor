@@ -109,7 +109,7 @@ class TestAwkwardNames:
 
         warehouses.networks.add(_network(name, "baseline"), "v1")
 
-        assert warehouses.projects.list_networks(name) == [key]
+        assert [record.key for record in warehouses.projects.list_network_records(name)] == [key]
         assert warehouses.networks.get_version(key).network.project_name == name
 
 

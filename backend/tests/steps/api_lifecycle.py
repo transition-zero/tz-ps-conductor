@@ -581,6 +581,22 @@ def _(lifecycle_context: LifecycleContext, network: str, status: str) -> None:
     assert by_name[network] == status, by_name
 
 
+@then(
+    parsers.parse(
+        'the listing reports network "{network}" with an objective of {objective:f} in its metadata'
+    )
+)
+def _(lifecycle_context: LifecycleContext, network: str, objective: float) -> None:
+    by_name = {each["name"]: each["metadata"] for each in _body(lifecycle_context)["items"]}
+    assert by_name[network].get(RUN_OBJECTIVE) == objective, by_name
+
+
+@then(parsers.parse("the network reports an objective of {objective:f} in its metadata"))
+def _(lifecycle_context: LifecycleContext, objective: float) -> None:
+    body = _body(lifecycle_context)
+    assert body["metadata"].get(RUN_OBJECTIVE) == objective, body
+
+
 @then("the listing order is remembered")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.listed_names = [each["name"] for each in _body(lifecycle_context)["items"]]

@@ -222,6 +222,8 @@ components:
             type: [string, number, boolean]
           description: >-
             The network-level values that solve produced, such as the objective.
+            Read at the version this body reports, on every route that answers a
+            network.
 
     NetworkVersion:
       type: object

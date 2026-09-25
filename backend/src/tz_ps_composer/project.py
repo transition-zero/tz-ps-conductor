@@ -12,7 +12,6 @@ from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
     NetworkStatus,
-    NetworkSummary,
     NetworkVersion,
     ProjectModel,
     ProjectRecord,
@@ -87,9 +86,13 @@ class Project:
         ReservedProjectError for the reserved unassigned project."""
         self._warehouse.projects.delete(self.name)
 
-    def get_network_record(self, name: str) -> NetworkRecord:
+    def get_network_record(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> NetworkRecord:
         """One of this project's networks as stored, without loading its components."""
-        return self._warehouse.networks.get_record(NetworkKey(project=self.name, name=name))
+        return self._warehouse.networks.get_record(
+            NetworkKey(project=self.name, name=name), version_id=version_id
+        )
 
     def list_network_records(self) -> list[NetworkRecord]:
         return self._warehouse.projects.list_network_records(self.name)
@@ -102,13 +105,6 @@ class Project:
         ``list_network_records`` is the listing that loads none."""
         for record in self.list_network_records():
             yield self._build_network(self._warehouse.networks.get_version(record.key))
-
-    def get_network_summary(
-        self, name: str, *, version_id: VersionId | None = None
-    ) -> NetworkSummary:
-        return self._warehouse.networks.get_summary(
-            NetworkKey(project=self.name, name=name), version_id=version_id
-        )
 
     def list_versions(
         self,
@@ -216,7 +212,7 @@ class Project:
         key = NetworkKey(project=self.name, name=network.name)
         if not self._warehouse.networks.exists(key):
             return None
-        return self._warehouse.networks.get_record(key).current_version.version_id
+        return self._warehouse.networks.get_record(key).version.version_id
 
     def save_network(self, network: Network, *, title: str, description: str = "") -> VersionInfo:
         return self._write_the_saved_version(

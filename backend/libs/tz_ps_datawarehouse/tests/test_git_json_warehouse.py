@@ -481,7 +481,7 @@ class TestRecords:
         record = warehouse.get_record(_network().network_key)
         assert record.key == _network().network_key
         assert record.framework_name == "pypsa"
-        assert record.current_version.version_id == v2.version_id
+        assert record.version.version_id == v2.version_id
 
     def test_get_record_reports_the_first_version_as_the_creation_time(
         self, warehouse: GitJsonNetworkWarehouse
@@ -650,19 +650,21 @@ class TestAdd:
             warehouse.add(_network(project="ghost"), "v1")
 
 
-class TestProjectListNetworks:
-    def test_list_networks_for_a_project(
+class TestProjectListNetworkRecords:
+    def test_list_network_records_for_a_project(
         self, project_warehouse: GitJsonProjectWarehouse, warehouse: GitJsonNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
         warehouse.add(_network(), "v1")
-        assert project_warehouse.list_networks("acme") == [_network().network_key]
+        assert [record.key for record in project_warehouse.list_network_records("acme")] == [
+            _network().network_key
+        ]
 
-    def test_list_networks_unknown_project_raises(
+    def test_list_network_records_unknown_project_raises(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
         with pytest.raises(ProjectNotFoundError):
-            project_warehouse.list_networks("ghost")
+            project_warehouse.list_network_records("ghost")
 
 
 class TestProjectListing:
@@ -723,7 +725,7 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
         edit = warehouse.update(KEY, _network(), "add wind")
         results = self._authored(warehouse, build_solved_handover, solved_input.version_id)
 
-        current = warehouse.get_record(_network().network_key).current_version
+        current = warehouse.get_record(_network().network_key).version
         assert current.version_id == edit.version_id
         assert current.version_id != results.version_id
 

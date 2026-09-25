@@ -38,7 +38,6 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRecord,
     NetworkStatus,
-    NetworkSummary,
     NetworkVersion,
     ProjectModel,
     RunAttempt,
@@ -72,7 +71,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_split_document,
     build_split_with_handover,
 )
-from tz_ps_datawarehouse.adapters.outbound.stored_network import build_summary
+from tz_ps_datawarehouse.adapters.outbound.stored_network import build_record
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
@@ -780,18 +779,6 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             raise_logged(logger, VersionNotFoundError(key, version_id))
         return commit_sha
 
-    def get_summary(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
-    ) -> NetworkSummary:
-        _, name = _build_segments(key)
-        commit_sha = self._get_commit_sha(key, version_id)
-        return build_summary(
-            self._read_document_at_commit(name, commit_sha),
-            _build_version_info_from_commit(
-                commit_sha, _git.read_commit_metadata(self._root, commit_sha)
-            ),
-        )
-
     def build_diff(
         self, network: NetworkModel, *, version_id: VersionId | None = None
     ) -> NetworkDiff:
@@ -803,13 +790,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         _, name = _build_segments(key)
         return self._load_network_at_commit(name, self._get_commit_sha(key, version_id))
 
-    def get_record(self, key: NetworkKey) -> NetworkRecord:
-        project, name = _build_segments(key)
-        current_ref = GitJsonNetworkWarehouse.build_network_current_ref(project, name)
-        current_sha = _git.find_ref_sha(self._root, current_ref)
-        if current_sha is None:
-            raise_logged(logger, NetworkNotFoundError(key))
-        record = self._read_record_at_commit(name, current_sha)
+    def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord:
+        _, name = _build_segments(key)
+        record = self._read_record_at_commit(name, self._get_commit_sha(key, version_id))
         logger.debug("read record for network %r (project %r)", key.name, key.project)
         return record
 
@@ -842,15 +825,19 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
 
     def _read_record_at_commit(self, name_segment: str, commit_sha: str) -> NetworkRecord:
-        metadata = self._read_metadata_at_commit(name_segment, commit_sha)
-        return NetworkRecord(
-            key=metadata.network_key,
-            framework_name=metadata.framework_name,
-            created_at=_git.read_root_commit_date(self._root, commit_sha),
-            current_version=_build_version_info_from_commit(
-                commit_sha, _git.read_commit_metadata(self._root, commit_sha)
-            ),
+        document = self._read_document_at_commit(name_segment, commit_sha)
+        created_at = _git.read_root_commit_date(self._root, commit_sha)
+        version = _build_version_info_from_commit(
+            commit_sha, _git.read_commit_metadata(self._root, commit_sha)
         )
+        try:
+            return build_record(document, created_at=created_at, version=version)
+        except (KeyError, TypeError, ValueError) as unreadable:
+            raise_logged(
+                logger,
+                CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
+                unreadable,
+            )
 
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
         """The commit's stored network document, with no partition extracted."""
