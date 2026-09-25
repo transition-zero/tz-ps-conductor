@@ -588,12 +588,19 @@ GET    /projects/_unassigned/networks/{name}
 Two helpers in `routes.py` carry the translation, one per direction:
 
 - an inbound FastAPI dependency resolving the `{project}` path parameter, mapping
-  `_unassigned` to `""` and passing every other name through;
+  `_unassigned` to `""` and passing every other name through. `POST /projects` is the
+  one place the token arrives in a body rather than a path, and it is refused there
+  at validation — 422 `validation-failed`, as the empty name already is — because
+  `ProjectModel` refuses it and a refusal that reached the model would be a 500;
 - an outbound function naming a record, mapping `""` to `_unassigned` wherever a project
   name reaches a response — not only in `schemas.Project`. `schemas.Network.project`,
-  `schemas.Run.network.project` and both `Location` headers carry one too, and a header
-  reporting the stored name would hand a client the doubled-slash URL this design
-  rejects. The rule is that no response emits the stored name, in a body or a header.
+  `schemas.Run.network.project` and every `Location` header carry one too — the
+  project's, the network's and the component's — and a header reporting the stored
+  name would hand a client the doubled-slash URL this design rejects. The rule is that
+  no response emits the stored name in a field or a header. Problem `detail` prose is
+  outside it: a message a lower layer composes (`network-not-found` under the reserved
+  project, say) may still print the empty name, and rewriting prose from the route
+  would be guessing at every message's shape. The fields and headers are the guarantee.
 
 Because the body's `name` is always the path segment it was reached by, a client can
 rebuild an item's URL from a list entry without special-casing anything — which is the
@@ -605,7 +612,8 @@ networks filed under the unassigned project is the point of addressing it at all
 touches routes outside this design's scope, but mechanically: no schema changes, no
 behaviour change beyond the token now resolving.
 
-The project appears in `GET /projects` like any other, sorted under its HTTP name.
+The project appears in `GET /projects` like any other, sorted under its HTTP name —
+which the route sorts, since the port sorts by stored name and puts `""` first.
 
 That is a promise about a record, and the reserved project is the one project that
 exists before anything writes it: both adapters answer `exists("")` from the definition
