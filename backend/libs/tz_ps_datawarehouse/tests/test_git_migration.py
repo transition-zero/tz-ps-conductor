@@ -114,7 +114,7 @@ def test_a_migrated_naive_timestamp_leaves_the_history_oldest_first(tmp_path: Pa
     assert [info.version_number for info in warehouse.list_versions(KEY)] == [1, 2]
 
 
-def _seed_a_stamped_project(root: Path, *, created_at: str, updated_at: str) -> None:
+def _seed_a_stamped_project(root: Path, *, created_at: str | int, updated_at: str | int) -> None:
     JsonProjectWarehouse(root, JsonNetworkWarehouse(root)).create(ProjectModel(name=PROJECT))
     path = build_project_record_path(root, PROJECT)
     stored = json.loads(path.read_text(encoding="utf-8"))
@@ -132,6 +132,20 @@ class TestMigratesUnderTheOriginalNames:
             created_at="2024-01-01T00:00:00+00:00",
             updated_at="2024-01-02T00:00:00+00:00",
         )
+
+        # Act
+        projects = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        found = projects.get(PROJECT)
+        assert found.created_at == datetime(2024, 1, 1, tzinfo=UTC)
+        assert found.updated_at == datetime(2024, 1, 2, tzinfo=UTC)
+
+    def test_epoch_second_stamps_are_read_as_the_json_adapter_reads_them(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _seed_a_stamped_project(tmp_path, created_at=1704067200, updated_at=1704153600)
 
         # Act
         projects = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))

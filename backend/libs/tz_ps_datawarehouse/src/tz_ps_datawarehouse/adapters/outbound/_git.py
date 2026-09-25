@@ -35,7 +35,7 @@ from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -1052,16 +1052,18 @@ def _migrate_project_file(
             return False
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-            enveloped = isinstance(raw, dict) and "project" in raw
-            project = ProjectModel.model_validate(raw["project"] if enveloped else raw)
-            created_at = (
-                datetime.fromisoformat(raw["created_at"])
-                if enveloped
-                else datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
-            )
-            updated_at = datetime.fromisoformat(raw["updated_at"]) if enveloped else created_at
+            if isinstance(raw, dict) and "project" in raw:
+                record = ProjectRecord.model_validate(raw)
+            else:
+                stamped = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+                record = ProjectRecord(
+                    project=ProjectModel.model_validate(raw),
+                    created_at=stamped,
+                    updated_at=stamped,
+                )
         except (ValidationError, ValueError, KeyError, TypeError) as unreadable:
             raise CorruptRecordError(path) from unreadable
+        project = record.project
         segment = encode_project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"
         mirror_ref = build_project_mirror_ref(segment)
@@ -1089,9 +1091,9 @@ def _migrate_project_file(
                 parent_sha=None,
                 title=_GENERIC_PROJECT_TITLE,
                 version_number=_MIGRATED_VERSION_NUMBER,
-                author_date=created_at,
+                author_date=record.created_at,
             )
-            if _whole_second(updated_at) != _whole_second(created_at):
+            if _whole_second(record.updated_at) != _whole_second(record.created_at):
                 commit_sha = _commit_project(
                     root,
                     segment,
@@ -1099,7 +1101,7 @@ def _migrate_project_file(
                     parent_sha=commit_sha,
                     title=_GENERIC_PROJECT_TITLE,
                     version_number=_MIGRATED_VERSION_NUMBER + 1,
-                    author_date=updated_at,
+                    author_date=record.updated_at,
                 )
             logger.info("imported project %r", project.name)
         else:
