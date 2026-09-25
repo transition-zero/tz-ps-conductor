@@ -408,8 +408,10 @@ change the design:
 
 ## Paging
 
-`?limit=` (default 50, maximum 200) and `?offset=` (default 0) on `…/networks` and
-`…/versions`, bringing both collections onto the envelope `/projects` already carries:
+`?limit=` (1 to 200, default 50) and `?offset=` (0 or more, default 0) on `…/networks`
+and `…/versions`, bringing both collections onto the envelope `/projects` already
+carries — a value outside those bounds is 422 `validation-failed`, declared on the route
+and in the contract, as it is there:
 
 ```json
 { "items": [], "total": 17, "limit": 50, "offset": 0 }

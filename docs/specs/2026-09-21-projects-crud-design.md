@@ -50,7 +50,8 @@ name — where the network listing already sorts by `created_at`.
 
 ## Sequencing
 
-Three pull requests, stacked. Each is independently releasable.
+Three stages, stacked, each independently releasable. A stage is one pull request or a
+run of them, one on the next, so a reviewer reads one change at a time.
 
 1. **#288 — the CRUD surface on today's storage.** Landed first, out of the order this
    design was written in: `Project` on `main` is already `{name, description}`, so list,
@@ -60,12 +61,14 @@ Three pull requests, stacked. Each is independently releasable.
    (`Project.build_factory(...).get_project(...)`, `_build_path`,
    `build_problem_responses`).
 2. **PR A — project records.** Model and persistence, plus the reserved-project guards:
-   no change to the published contract. Six stacked pull requests, one per step of
-   **Steps** below, each on the one before, so a reviewer reads one change at a time.
-   The port change (step 3) moves every consumer of `get`/`list`/`create`/`update`
-   with it in the same PR — `ProjectFactory` and #288's routes included.
-3. **PR B — surface the records.** The stamps in the body, the `_unassigned` token, the
-   `reserved-project` problem, and the listing that materialises the reserved project.
+   no change to the published contract. Six pull requests, one per step of **Steps**
+   below (#291 → #292 → #294 → #295 → #296 → #297). The port change (step 3) moves
+   every consumer of `get`/`list`/`create`/`update` with it in the same PR —
+   `ProjectFactory` and #288's routes included.
+3. **PR B — surface the records.** Four pull requests: the stamps in the body (#298);
+   the `_unassigned` token and the `reserved-project` problem (#299); the listing that
+   materialises the reserved project (#300); the token refused at validation on
+   `POST /projects` (#301).
 
 ---
 
@@ -200,7 +203,7 @@ than through the git one. The mirror passes the stamps it is publishing.
 
 ## Steps
 
-Six stacked pull requests, one per step, each based on the one before. Every step writes
+Six pull requests, one per step, each based on the one before. Every step writes
 its tests first, then the change, then the callers that must move for `make -C backend
 lint` and `make -C backend test` to pass again — and each step passes both on its own,
 except where step 3 says otherwise. Names come from
@@ -399,7 +402,10 @@ Change, in `adapters/outbound/_git.py` `_migrate_project_file`:
 
 - the envelope parse step 2 added now takes the stamps too: an envelope gives both
   from its `created_at` and `updated_at`, a bare document gives the file's mtime for
-  both, as `JsonProjectWarehouse._read` does.
+  both, as `JsonProjectWarehouse._read` does. `OSError` joins the exceptions folded
+  into `CorruptRecordError`, as it does there: a file the import cannot open or `stat`
+  must raise what the JSON adapter raises for the same file, not escape from the
+  warehouse constructor as an `OSError`.
 - the first commit takes `author_date=created_at`; when
   `_whole_second(updated_at) != _whole_second(created_at)` a second commit follows,
   parented on the first, at `author_date=updated_at` and
