@@ -216,7 +216,7 @@ class TestDelete:
 
 
 class TestList:
-    def test_it_returns_every_project_by_name_after_the_reserved_one(self) -> None:
+    def test_it_answers_every_project_as_a_project_after_the_reserved_one(self) -> None:
         # Arrange
         Project.create_project("zeta")
         Project.create_project("alpha")
@@ -243,7 +243,7 @@ class TestList:
         # Assert
         assert Project.get_project("acme").description == "2035 pathways"
 
-    def test_the_record_listing_carries_each_creation_time(self) -> None:
+    def test_it_returns_every_project_by_name_after_the_reserved_one(self) -> None:
         # Arrange
         zeta = Project.create_project("zeta")
         alpha = Project.create_project("alpha")
