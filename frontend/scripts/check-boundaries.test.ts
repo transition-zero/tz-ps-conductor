@@ -1,0 +1,331 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { checkBoundaries, type Rule } from "./check-boundaries";
+
+type Tree = Record<string, string | null>;
+
+const CLEAN: Tree = {
+	"tsconfig.json": `{
+		/* comments are legal in tsconfig */
+		"compilerOptions": { "paths": { "#/*": ["./src/*"], "@/*": ["./src/*"] } }
+	}`,
+	"package.json": JSON.stringify({
+		dependencies: {
+			react: "^19.2.0",
+			recharts: "^3.8.0",
+			"react-is": "^19.2.0",
+		},
+	}),
+	"src/main.tsx": `import { getRouter } from "./router";\nimport "#/lib/format";`,
+	"src/router.tsx": `import { routeTree } from "./routeTree.gen";`,
+	"src/routeTree.gen.ts": `import { Route } from "./routes/index";`,
+	"src/routes/index.tsx": [
+		`import { Screen } from "#/features/projects/screen";`,
+		`import "../ui/styles.css";`,
+		`import { router } from "../router";`,
+	].join("\n"),
+	"src/features/projects/screen.tsx": [
+		`import { Button } from "@/ui/components/button";`,
+		`import type { Project } from "#/sdk/generated/model/project";`,
+		`import { format } from "../../lib/format";`,
+		`import { Row } from "../shared/row";`,
+		`export { useListProjects } from "#/sdk/generated/projects/projects";`,
+		`const lazy = () => import("../shared/row");`,
+		`const data = () => fetch("/projects");`,
+	].join("\n"),
+	"src/features/shared/row.tsx": `import { useQuery } from "@tanstack/react-query";`,
+	"src/features/projects/screen.test.tsx": [
+		`import { renderWithQuery } from "#/test/render";`,
+		`import { Screen } from "./screen";`,
+		`vi.mock("#/sdk/generated/projects/projects");`,
+	].join("\n"),
+	"src/lib/format.ts": `import { cn } from "#/ui/lib/utils";\nimport { customFetch } from "../sdk/client";`,
+	"src/ui/styles.css": `@import "tailwindcss";\n@import "shadcn/tailwind.css";`,
+	"src/ui/lib/utils.ts": `export { cn } from "cn";`,
+	"src/ui/components/button.tsx": `import { Button as B } from "@base-ui/react/button";\nimport { cn } from "../lib/utils";`,
+	"src/ui/components/button.test.tsx": `import { renderWithQuery } from "#/test/render";\nimport { Button } from "./button";`,
+	"src/ui/hooks/use-mobile.ts": `import { useEffect } from "react";`,
+	"src/sdk/client.ts": "export async function customFetch() {}",
+	"src/sdk/client.test.ts": `import { customFetch } from "./client";`,
+	"src/sdk/spec.ts": `import { readFileSync } from "node:fs";`,
+	"src/sdk/bundle-spec.ts": `import { parse } from "yaml";`,
+	"src/sdk/generated/projects/projects.ts": `import { customFetch } from "../../client";\nimport type { Project } from "../model/project";`,
+	"src/sdk/generated/model/project.ts": "export interface Project {}",
+	"src/test/setup.ts": `import { server } from "./server";\nserver.listen({ onUnhandledRequest: "error" });`,
+	"src/test/server.ts": `import { getProjectsMock } from "#/sdk/generated/projects/projects.msw";`,
+	"src/test/render.tsx": `import { Screen } from "#/features/projects/screen";\nimport { router } from "#/router";`,
+};
+
+const roots: string[] = [];
+
+function check(changes: Tree = {}) {
+	const root = mkdtempSync(join(tmpdir(), "boundaries-"));
+	roots.push(root);
+	for (const [path, content] of Object.entries({ ...CLEAN, ...changes })) {
+		if (content === null) {
+			continue;
+		}
+		mkdirSync(dirname(join(root, path)), { recursive: true });
+		writeFileSync(join(root, path), content);
+	}
+	return checkBoundaries(root);
+}
+
+afterEach(() => {
+	for (const root of roots.splice(0)) {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("the clean tree passes", () => {
+	// Arrange
+	const tree = {};
+
+	// Act
+	const violations = check(tree);
+
+	// Assert
+	expect(violations).toEqual([]);
+});
+
+test("a tree with no features or lib layer yet passes", () => {
+	// Arrange
+	const tree: Tree = {
+		"src/features/projects/screen.tsx": null,
+		"src/features/projects/screen.test.tsx": null,
+		"src/features/shared/row.tsx": null,
+		"src/lib/format.ts": null,
+		"src/main.tsx": `import { getRouter } from "./router";`,
+		"src/routes/index.tsx": `import "../ui/styles.css";`,
+		"src/test/render.tsx": `import { router } from "#/router";`,
+	};
+
+	// Act
+	const violations = check(tree);
+
+	// Assert
+	expect(violations).toEqual([]);
+});
+
+describe.each<[string, Rule, string, Tree]>([
+	[
+		"ui importing sdk by a relative path",
+		"layer",
+		"src/ui/components/button.tsx",
+		{
+			"src/ui/components/button.tsx": `import { customFetch } from "../../sdk/client";`,
+		},
+	],
+	[
+		"ui importing sdk through the @/ alias",
+		"layer",
+		"src/ui/components/button.tsx",
+		{
+			"src/ui/components/button.tsx": `import { x } from "@/sdk/generated/projects/projects";`,
+		},
+	],
+	[
+		"ui importing an sdk type through the #/ alias",
+		"layer",
+		"src/ui/components/button.tsx",
+		{
+			"src/ui/components/button.tsx": `import type { Project } from "#/sdk/generated/model/project";`,
+		},
+	],
+	[
+		"ui naming an sdk type in an import() type",
+		"layer",
+		"src/ui/components/button.tsx",
+		{
+			"src/ui/components/button.tsx": `type P = import("#/sdk/generated/model/project").Project;`,
+		},
+	],
+	[
+		"a ui test mocking an sdk module",
+		"layer",
+		"src/ui/components/button.test.tsx",
+		{
+			"src/ui/components/button.test.tsx": `vi.mock("#/sdk/generated/projects/projects");`,
+		},
+	],
+	[
+		"ui importing lib",
+		"layer",
+		"src/ui/components/button.tsx",
+		{
+			"src/ui/components/button.tsx": `import { format } from "#/lib/format";`,
+		},
+	],
+	[
+		"ui importing a file outside src",
+		"layer",
+		"src/ui/components/button.tsx",
+		{
+			"src/ui/components/button.tsx": `import pkg from "../../../package.json";`,
+		},
+	],
+	[
+		"sdk re-exporting from ui",
+		"layer",
+		"src/sdk/client.ts",
+		{ "src/sdk/client.ts": `export { cn } from "#/ui/lib/utils";` },
+	],
+	[
+		"sdk importing lib dynamically",
+		"layer",
+		"src/sdk/client.ts",
+		{ "src/sdk/client.ts": `const lazy = () => import("../lib/format");` },
+	],
+	[
+		"a generated sdk file importing ui",
+		"layer",
+		"src/sdk/generated/projects/projects.ts",
+		{
+			"src/sdk/generated/projects/projects.ts": `import { cn } from "../../../ui/lib/utils";`,
+		},
+	],
+	[
+		"lib importing features",
+		"layer",
+		"src/lib/format.ts",
+		{
+			"src/lib/format.ts": `import { Screen } from "#/features/projects/screen";`,
+		},
+	],
+	[
+		"lib importing routes",
+		"layer",
+		"src/lib/format.ts",
+		{ "src/lib/format.ts": `import { Route } from "../routes/index";` },
+	],
+	[
+		"features importing routes",
+		"layer",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import { Route } from "#/routes/index";`,
+		},
+	],
+	[
+		"app wiring importing features",
+		"layer",
+		"src/router.tsx",
+		{
+			"src/router.tsx": `import { Screen } from "./features/projects/screen";`,
+		},
+	],
+	[
+		"a feature importing a test helper",
+		"test-import",
+		"src/features/projects/screen.tsx",
+		{
+			"src/features/projects/screen.tsx": `import { renderWithQuery } from "#/test/render";`,
+		},
+	],
+	[
+		"a route importing the MSW server",
+		"test-import",
+		"src/routes/index.tsx",
+		{ "src/routes/index.tsx": `import { server } from "../test/server";` },
+	],
+	[
+		"a directory under src that is no layer",
+		"unknown-layer",
+		"src/hooks/use-thing.ts",
+		{ "src/hooks/use-thing.ts": `export const x = 1;` },
+	],
+	[
+		"a hand-written file in src/sdk",
+		"sdk-hand-written",
+		"src/sdk/helpers.ts",
+		{ "src/sdk/helpers.ts": `export const x = 1;` },
+	],
+	[
+		"a hand-written directory in src/sdk",
+		"sdk-hand-written",
+		"src/sdk/hooks/use-projects.ts",
+		{ "src/sdk/hooks/use-projects.ts": `export const x = 1;` },
+	],
+	[
+		"a nested components directory",
+		"ui-layout",
+		"src/ui/components/forms/input.tsx",
+		{ "src/ui/components/forms/input.tsx": `export const x = 1;` },
+	],
+	[
+		"a file in src/ui outside the CLI's directories",
+		"ui-layout",
+		"src/ui/network-card.tsx",
+		{ "src/ui/network-card.tsx": `export const x = 1;` },
+	],
+	[
+		"ui importing TanStack Query",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `import { useQuery } from "@tanstack/react-query";`,
+		},
+	],
+	[
+		"ui calling fetch",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const load = () => fetch("/networks");`,
+		},
+	],
+	[
+		"ui opening an XMLHttpRequest",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const xhr = new XMLHttpRequest();`,
+		},
+	],
+	[
+		"styles.css losing the shadcn import",
+		"styles-import",
+		"src/ui/styles.css",
+		{ "src/ui/styles.css": `@import "tailwindcss";` },
+	],
+	[
+		"MSW warning on an unhandled request",
+		"msw-unhandled",
+		"src/test/setup.ts",
+		{ "src/test/setup.ts": `server.listen({ onUnhandledRequest: "warn" });` },
+	],
+	[
+		"recharts with no react-is",
+		"react-is",
+		"package.json",
+		{
+			"package.json": JSON.stringify({
+				dependencies: { react: "^19.2.0", recharts: "^3.8.0" },
+			}),
+		},
+	],
+	[
+		"react-is a major behind React",
+		"react-is",
+		"package.json",
+		{
+			"package.json": JSON.stringify({
+				dependencies: { react: "^19.2.0", recharts: "^3.8.0" },
+				devDependencies: { "react-is": "^18.3.1" },
+			}),
+		},
+	],
+])("%s", (_name, rule, file, changes) => {
+	test(`fails with ${rule} on ${file}`, () => {
+		// Arrange
+		const tree = changes;
+
+		// Act
+		const violations = check(tree);
+
+		// Assert
+		expect(violations).toMatchObject([{ rule, file }]);
+	});
+});

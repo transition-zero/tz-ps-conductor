@@ -1,0 +1,386 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+
+const LAYERS = ["ui", "sdk", "lib", "features", "routes", "test"] as const;
+
+type Layer = (typeof LAYERS)[number] | "app";
+
+type Target = Layer | "outside" | "unknown";
+
+export type Rule =
+	| "layer"
+	| "test-import"
+	| "unknown-layer"
+	| "sdk-hand-written"
+	| "ui-layout"
+	| "ui-data-fetching"
+	| "styles-import"
+	| "msw-unhandled"
+	| "react-is";
+
+export interface Violation {
+	rule: Rule;
+	file: string;
+	detail: string;
+}
+
+// `app` is the files directly in src/: main.tsx, router.tsx, routeTree.gen.ts.
+// `test` is not listed as a target anywhere: only test files may import it.
+const MAY_IMPORT: Record<Layer, readonly Target[]> = {
+	ui: ["ui"],
+	sdk: ["sdk"],
+	lib: ["lib", "ui", "sdk", "outside"],
+	features: ["features", "lib", "ui", "sdk", "outside"],
+	routes: ["routes", "features", "lib", "ui", "sdk", "app", "outside"],
+	app: ["app", "routes", "lib", "ui", "sdk", "outside"],
+	test: ["app", "routes", "features", "lib", "ui", "sdk", "outside"],
+};
+
+const SDK_HAND_WRITTEN = ["client.ts", "bundle-spec.ts", "spec.ts"];
+
+const UI_CLI_DIRECTORIES = ["components", "hooks", "lib"];
+
+const UI_DATA_FETCHING_PACKAGES = ["@tanstack/react-query"];
+
+const UI_REQUEST_GLOBALS = ["fetch", "XMLHttpRequest"];
+
+const VITEST_PATH_METHODS = new Set([
+	"mock",
+	"doMock",
+	"unmock",
+	"doUnmock",
+	"importActual",
+	"importMock",
+]);
+
+const SOURCE = /\.[cm]?[jt]sx?$/;
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+
+interface Reference {
+	specifier: string;
+	line: number;
+}
+
+interface Alias {
+	prefix: string;
+	target: string;
+	wildcard: boolean;
+}
+
+export function checkBoundaries(root: string): Violation[] {
+	const src = join(root, "src");
+	const aliases = readAliases(root);
+	const violations: Violation[] = [];
+	const report = (rule: Rule, file: string, detail: string) =>
+		violations.push({ rule, file: toPosix(relative(root, file)), detail });
+
+	for (const file of walk(src)) {
+		const layer = layerOf(src, file);
+		const segments = relative(src, file).split(sep);
+
+		if (layer === "unknown") {
+			report(
+				"unknown-layer",
+				file,
+				`src/${segments[0]} is not a layer: ${LAYERS.join(", ")}`,
+			);
+			continue;
+		}
+
+		if (layer === "sdk" && segments[1] !== "generated") {
+			const name = segments.slice(1).join("/");
+			if (!SDK_HAND_WRITTEN.includes(name) && !TEST_FILE.test(name)) {
+				report(
+					"sdk-hand-written",
+					file,
+					`only ${SDK_HAND_WRITTEN.join(", ")} are hand-written in src/sdk; the rest is generated`,
+				);
+			}
+		}
+
+		if (layer === "ui" && !isUiCliPath(segments.slice(1))) {
+			report(
+				"ui-layout",
+				file,
+				`src/ui holds styles.css and flat ${UI_CLI_DIRECTORIES.join("/, ")}/ from the shadcn CLI`,
+			);
+		}
+
+		if (!SOURCE.test(file) || layer === "outside") {
+			continue;
+		}
+
+		const isTest = TEST_FILE.test(file);
+		const source = parse(file);
+
+		for (const { specifier, line } of references(source)) {
+			const where = `${specifier} (line ${line})`;
+			const resolved = resolveSpecifier(specifier, file, root, aliases);
+
+			if (resolved === undefined) {
+				if (layer === "ui" && isPackage(specifier, UI_DATA_FETCHING_PACKAGES)) {
+					report("ui-data-fetching", file, `ui fetches no data: ${where}`);
+				}
+				continue;
+			}
+
+			const target = layerOf(src, resolved);
+			if (target === "test") {
+				if (layer !== "test" && !isTest) {
+					report("test-import", file, `only tests import src/test: ${where}`);
+				}
+				continue;
+			}
+			if (!MAY_IMPORT[layer].includes(target)) {
+				report(
+					"layer",
+					file,
+					`${layer} may not import ${target === "outside" ? "outside src" : target}: ${where}`,
+				);
+			}
+		}
+
+		if (layer === "ui") {
+			for (const { specifier, line } of requestGlobals(source)) {
+				report(
+					"ui-data-fetching",
+					file,
+					`ui fetches no data: ${specifier} (line ${line})`,
+				);
+			}
+		}
+	}
+
+	checkInvariants(root, report);
+
+	return violations.sort(
+		(a, b) => a.file.localeCompare(b.file) || a.rule.localeCompare(b.rule),
+	);
+}
+
+function checkInvariants(
+	root: string,
+	report: (rule: Rule, file: string, detail: string) => void,
+) {
+	const styles = join(root, "src/ui/styles.css");
+	if (!/@import\s+["']shadcn\/tailwind\.css["']/.test(readIfExists(styles))) {
+		report(
+			"styles-import",
+			styles,
+			'must keep @import "shadcn/tailwind.css"; generated components use its utilities',
+		);
+	}
+
+	const setup = join(root, "src/test/setup.ts");
+	if (!/onUnhandledRequest:\s*["']error["']/.test(readIfExists(setup))) {
+		report(
+			"msw-unhandled",
+			setup,
+			'MSW must listen with onUnhandledRequest: "error"',
+		);
+	}
+
+	const manifest = join(root, "package.json");
+	const pkg = JSON.parse(readIfExists(manifest) || "{}");
+	const deps: Record<string, string> = {
+		...pkg.dependencies,
+		...pkg.devDependencies,
+	};
+	if (
+		deps.recharts !== undefined &&
+		major(deps["react-is"]) !== major(deps.react)
+	) {
+		report(
+			"react-is",
+			manifest,
+			`recharts needs react-is at React's major version (react ${deps.react}, react-is ${deps["react-is"] ?? "missing"})`,
+		);
+	}
+}
+
+function layerOf(src: string, file: string): Target {
+	const rel = relative(src, file);
+	if (rel.startsWith("..") || rel === "") {
+		return "outside";
+	}
+	const segments = rel.split(sep);
+	const first = segments[0] as Layer;
+	if ((LAYERS as readonly string[]).includes(first)) {
+		return first;
+	}
+	return segments.length === 1 ? "app" : "unknown";
+}
+
+function isUiCliPath(segments: string[]) {
+	if (segments.length === 1) {
+		return segments[0] === "styles.css";
+	}
+	return segments.length === 2 && UI_CLI_DIRECTORIES.includes(segments[0]);
+}
+
+function readAliases(root: string): Alias[] {
+	const path = join(root, "tsconfig.json");
+	const { config, error } = ts.readConfigFile(path, ts.sys.readFile);
+	if (error) {
+		throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
+	}
+	const paths: Record<string, string[]> = config?.compilerOptions?.paths ?? {};
+	return Object.entries(paths).flatMap(([key, [first]]) => {
+		if (first === undefined) {
+			return [];
+		}
+		const wildcard = key.endsWith("*");
+		return [
+			{
+				prefix: wildcard ? key.slice(0, -1) : key,
+				target: resolve(root, wildcard ? first.slice(0, -1) : first),
+				wildcard,
+			},
+		];
+	});
+}
+
+function resolveSpecifier(
+	specifier: string,
+	from: string,
+	root: string,
+	aliases: Alias[],
+): string | undefined {
+	if (specifier.startsWith("./") || specifier.startsWith("../")) {
+		return resolve(dirname(from), specifier);
+	}
+	if (specifier.startsWith("/")) {
+		return join(root, specifier);
+	}
+	for (const { prefix, target, wildcard } of aliases) {
+		if (wildcard ? specifier.startsWith(prefix) : specifier === prefix) {
+			return join(target, specifier.slice(prefix.length));
+		}
+	}
+	return undefined;
+}
+
+function isPackage(specifier: string, packages: string[]) {
+	return packages.some(
+		(name) => specifier === name || specifier.startsWith(`${name}/`),
+	);
+}
+
+function parse(file: string) {
+	const kind = /x$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+	return ts.createSourceFile(
+		file,
+		readFileSync(file, "utf8"),
+		ts.ScriptTarget.Latest,
+		true,
+		kind,
+	);
+}
+
+function references(source: ts.SourceFile): Reference[] {
+	const found: Reference[] = [];
+	const add = (node: ts.Node | undefined) => {
+		if (node && ts.isStringLiteralLike(node)) {
+			found.push({ specifier: node.text, line: lineOf(source, node) });
+		}
+	};
+
+	const visit = (node: ts.Node) => {
+		if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+			add(node.moduleSpecifier);
+		} else if (
+			ts.isImportEqualsDeclaration(node) &&
+			ts.isExternalModuleReference(node.moduleReference)
+		) {
+			add(node.moduleReference.expression);
+		} else if (
+			ts.isImportTypeNode(node) &&
+			ts.isLiteralTypeNode(node.argument)
+		) {
+			add(node.argument.literal);
+		} else if (ts.isCallExpression(node) && takesModulePath(node)) {
+			add(node.arguments[0]);
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(source);
+	return found;
+}
+
+function takesModulePath(call: ts.CallExpression) {
+	const callee = call.expression;
+	if (callee.kind === ts.SyntaxKind.ImportKeyword) {
+		return true;
+	}
+	if (ts.isIdentifier(callee)) {
+		return callee.text === "require";
+	}
+	return (
+		ts.isPropertyAccessExpression(callee) &&
+		ts.isIdentifier(callee.expression) &&
+		callee.expression.text === "vi" &&
+		VITEST_PATH_METHODS.has(callee.name.text)
+	);
+}
+
+function requestGlobals(source: ts.SourceFile): Reference[] {
+	const found: Reference[] = [];
+	const visit = (node: ts.Node) => {
+		if (
+			(ts.isCallExpression(node) || ts.isNewExpression(node)) &&
+			ts.isIdentifier(node.expression) &&
+			UI_REQUEST_GLOBALS.includes(node.expression.text)
+		) {
+			found.push({
+				specifier: node.expression.text,
+				line: lineOf(source, node),
+			});
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(source);
+	return found;
+}
+
+function lineOf(source: ts.SourceFile, node: ts.Node) {
+	return source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+}
+
+function walk(dir: string): string[] {
+	if (!existsSync(dir)) {
+		return [];
+	}
+	return readdirSync(dir, { withFileTypes: true, recursive: true })
+		.filter((entry) => entry.isFile())
+		.map((entry) => join(entry.parentPath, entry.name))
+		.sort();
+}
+
+function readIfExists(file: string) {
+	return existsSync(file) ? readFileSync(file, "utf8") : "";
+}
+
+function major(range: string | undefined) {
+	return range?.match(/\d+/)?.[0];
+}
+
+function toPosix(path: string) {
+	return path.split(sep).join("/");
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+	const violations = checkBoundaries(root);
+	for (const { rule, file, detail } of violations) {
+		console.error(`${file}  [${rule}]  ${detail}`);
+	}
+	if (violations.length > 0) {
+		console.error(
+			`\n${violations.length} boundary violation(s). The rules are in frontend/CLAUDE.md.`,
+		);
+		process.exit(1);
+	}
+	console.log("Layer boundaries hold.");
+}
