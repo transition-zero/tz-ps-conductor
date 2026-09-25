@@ -9,6 +9,7 @@ name a lookup actually uses.
 
 from __future__ import annotations
 
+import errno
 import json
 import threading
 import time
@@ -570,6 +571,27 @@ class TestNothingToDo:
             GitJsonNetworkWarehouse(tmp_path)
 
         assert raised.value.at == broken
+
+    def test_a_project_file_that_cannot_be_opened_stops_the_import(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # The listing only offers a path that is a file, so a directory at the record
+        # path never reaches the read; the failure has to come from opening a file.
+        # Arrange
+        _seed(tmp_path, names=())
+        record = build_project_record_path(tmp_path, PROJECT)
+        read_text = Path.read_text
+
+        def fail_on_the_record(self: Path, *args: Any, **kwargs: Any) -> str:
+            if self == record:
+                raise OSError(errno.EIO, "Input/output error")
+            return read_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", fail_on_the_record)
+
+        # Act / Assert
+        with pytest.raises(CorruptRecordError):
+            GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
 
     @pytest.mark.parametrize("held", [None, [], {}, 7, True], ids=str)
     def test_a_record_whose_name_is_not_a_string_stops_the_import(

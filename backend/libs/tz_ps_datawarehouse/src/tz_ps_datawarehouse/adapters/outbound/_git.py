@@ -1061,7 +1061,7 @@ def _migrate_project_file(
                     created_at=stamped,
                     updated_at=stamped,
                 )
-        except (ValidationError, ValueError, KeyError, TypeError) as unreadable:
+        except (ValidationError, ValueError, KeyError, TypeError, OSError) as unreadable:
             raise CorruptRecordError(path) from unreadable
         project = record.project
         segment = encode_project_segment(project.name)
