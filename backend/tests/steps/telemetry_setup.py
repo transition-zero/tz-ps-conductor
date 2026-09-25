@@ -16,12 +16,15 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from opentelemetry import metrics, trace
-from opentelemetry._logs import LogRecord, get_logger
+from opentelemetry._logs import LogRecord, get_logger, get_logger_provider
+from pydantic import HttpUrl
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.app import build_app
 
 from tests.support.otlp_receiver import OtlpReceiver
+from tests.support.telemetry_endpoints import ENDPOINT_WITH_CREDENTIALS
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_composer.telemetry import TelemetryConfig
 
 _CHILD = Path(__file__).resolve().parent.parent / "support" / "telemetry_child.py"
 
@@ -50,6 +53,9 @@ _FAULT_BUILDERS: dict[str, Callable[[TelemetryContext], None]] = {
     'gives the endpoint "http://localhost:4318/#otlp"': lambda c: c.pending_config.update(
         {"enabled": True, "endpoint": "http://localhost:4318/#otlp"}
     ),
+    f'gives the endpoint "{ENDPOINT_WITH_CREDENTIALS}"': lambda c: c.pending_config.update(
+        {"enabled": True, "endpoint": ENDPOINT_WITH_CREDENTIALS}
+    ),
 }
 
 _NAMED_SUBSTRINGS: dict[str, tuple[str, ...]] = {
@@ -58,6 +64,7 @@ _NAMED_SUBSTRINGS: dict[str, tuple[str, ...]] = {
     'the setting "endpiont"': ("endpiont",),
     "the query string in the endpoint": ("query string",),
     "the fragment in the endpoint": ("fragment",),
+    "the credentials in the endpoint": ("credentials",),
 }
 
 _PROVIDER_ALREADY_SET = re.compile(r"^the (tracer|meter|logger) provider that is already set$")
@@ -110,8 +117,6 @@ def _flush_providers() -> None:
 
 
 def _logger_provider() -> Any:
-    from opentelemetry._logs import get_logger_provider
-
     return get_logger_provider()
 
 
@@ -221,10 +226,6 @@ def _(telemetry_context: TelemetryContext, signal: str) -> None:
 
 @given("telemetry is enabled with the endpoint of an OTLP receiver")
 def _(telemetry_context: TelemetryContext) -> None:
-    from pydantic import HttpUrl
-
-    from tz_ps_composer.telemetry import TelemetryConfig
-
     telemetry_context.receiver = OtlpReceiver()
     telemetry_context.pending_config = TelemetryConfig(
         enabled=True, endpoint=HttpUrl(telemetry_context.receiver.endpoint)
@@ -233,10 +234,6 @@ def _(telemetry_context: TelemetryContext) -> None:
 
 @given(parsers.parse('telemetry is enabled with the endpoint "{endpoint}" of an OTLP receiver'))
 def _(telemetry_context: TelemetryContext, endpoint: str) -> None:
-    from pydantic import HttpUrl
-
-    from tz_ps_composer.telemetry import TelemetryConfig
-
     telemetry_context.receiver = OtlpReceiver()
     resolved = endpoint.replace("<port>", str(telemetry_context.receiver.port))
     telemetry_context.pending_config = TelemetryConfig(
@@ -246,10 +243,6 @@ def _(telemetry_context: TelemetryContext, endpoint: str) -> None:
 
 @given("telemetry is enabled with an OTLP endpoint on localhost where nothing listens")
 def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from pydantic import HttpUrl
-
-    from tz_ps_composer.telemetry import TelemetryConfig
-
     reference_root = tmp_path / "reference-storage"
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(reference_root)}}))
     clear_dependencies()
@@ -512,6 +505,8 @@ def _(telemetry_context: TelemetryContext, rest: str) -> None:
     assert substrings is not None, f"no expectation registered for {rest!r}"
     for substring in substrings:
         assert substring in error, error
+    if rest == "the credentials in the endpoint":
+        assert "secret" not in error, error
 
 
 @then("the service answers 200")

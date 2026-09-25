@@ -24,11 +24,21 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import Span
-from pydantic import ConfigDict, HttpUrl, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    HttpUrl,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+    model_validator,
+)
 from tz_ps_durable_runner import APP_NAME
 from tz_ps_models import Config
 
-from tz_ps_composer.errors import TelemetryProviderAlreadySetError
+from tz_ps_composer.errors import (
+    TelemetryConfigConflictError,
+    TelemetryProviderAlreadySetError,
+)
 
 # The proxy types the API hands out before any real provider is set (checked against
 # opentelemetry-api/-sdk 1.44.0). Two of the three live under a private module, so this
@@ -41,19 +51,35 @@ _PROXY_LOGGER_PROVIDER = "ProxyLoggerProvider"
 class TelemetryConfig(Config):
     key: ClassVar[str] = "telemetry"
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # An endpoint can carry a password, and pydantic otherwise repeats the raw input in
+    # every validation error, which then reaches the startup error and the log.
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
     enabled: bool = False
     endpoint: HttpUrl | None = None
 
-    @field_validator("endpoint")
+    @field_validator("endpoint", mode="wrap")
     @classmethod
-    def _validate_no_query_or_fragment(cls, value: HttpUrl | None) -> HttpUrl | None:
-        if value is not None and value.query is not None:
-            raise ValueError(f"the endpoint must not carry a query string: {value.query!r}")
-        if value is not None and value.fragment is not None:
-            raise ValueError(f"the endpoint must not carry a fragment: {value.fragment!r}")
-        return value
+    def _validate_endpoint_parts(
+        cls, value: object, handler: ValidatorFunctionWrapHandler
+    ) -> HttpUrl | None:
+        try:
+            endpoint: HttpUrl | None = handler(value)
+        except ValidationError:
+            if "@" in str(value):
+                raise ValueError("the endpoint is not an HTTP URL") from None
+            raise ValueError(f"the endpoint {value!r} is not an HTTP URL") from None
+        if endpoint is None:
+            return endpoint
+        if endpoint.username is not None or endpoint.password is not None:
+            raise ValueError(
+                "the endpoint must not carry credentials; put them in OTEL_EXPORTER_OTLP_HEADERS"
+            )
+        if endpoint.query is not None:
+            raise ValueError(f"the endpoint must not carry a query string: {endpoint.query!r}")
+        if endpoint.fragment is not None:
+            raise ValueError(f"the endpoint must not carry a fragment: {endpoint.fragment!r}")
+        return endpoint
 
     @model_validator(mode="after")
     def _validate_endpoint_when_enabled(self) -> Self:
@@ -157,6 +183,7 @@ class _DelegatingMetricExporter(MetricExporter):
 @dataclass
 class _State:
     started: bool = False
+    config: TelemetryConfig | None = None
     tracer_provider: TracerProvider | None = None
     logger_provider: LoggerProvider | None = None
     meter_provider: MeterProvider | None = None
@@ -167,7 +194,6 @@ class _State:
 
 
 _state = _State()
-# Reentrant is not needed: nothing start_telemetry or stop_telemetry calls re-enters it.
 _lock = threading.Lock()
 
 
@@ -180,7 +206,9 @@ def _build_resource() -> Resource:
     )
 
 
-def _check_provider_not_foreign(current: object, ours: object | None, proxy_type_name: str) -> None:
+def _validate_provider_not_foreign(
+    current: object, ours: object | None, proxy_type_name: str
+) -> None:
     if current is ours or type(current).__name__ == proxy_type_name:
         return
     raise TelemetryProviderAlreadySetError(
@@ -189,25 +217,30 @@ def _check_provider_not_foreign(current: object, ours: object | None, proxy_type
     )
 
 
-def _check_no_foreign_provider() -> None:
-    _check_provider_not_foreign(
+def _validate_no_foreign_provider() -> None:
+    _validate_provider_not_foreign(
         trace.get_tracer_provider(), _state.tracer_provider, _PROXY_TRACER_PROVIDER
     )
-    _check_provider_not_foreign(
+    _validate_provider_not_foreign(
         metrics.get_meter_provider(), _state.meter_provider, _PROXY_METER_PROVIDER
     )
-    _check_provider_not_foreign(
+    _validate_provider_not_foreign(
         get_logger_provider(), _state.logger_provider, _PROXY_LOGGER_PROVIDER
     )
 
 
 def start_telemetry(config: TelemetryConfig) -> None:
-    if not config.enabled:
-        return
     with _lock:
         if _state.started:
+            if config == _state.config:
+                return
+            raise TelemetryConfigConflictError(
+                f"telemetry cannot start with a different configuration: already started "
+                f"with endpoint {_state.config.endpoint if _state.config else None!r}"
+            )
+        if not config.enabled:
             return
-        _check_no_foreign_provider()
+        _validate_no_foreign_provider()
 
         # Nothing is set until everything below has been built: a global provider
         # cannot be unset once set, so a failure here must not leave one behind.
@@ -222,6 +255,7 @@ def start_telemetry(config: TelemetryConfig) -> None:
             )
             built.append(log_batch_processor)
             metric_exporter = OTLPMetricExporter(endpoint=config.build_signal_url("metrics"))
+            built.append(metric_exporter)
 
             first_start = _state.tracer_provider is None
             if first_start:
@@ -260,6 +294,7 @@ def start_telemetry(config: TelemetryConfig) -> None:
         _state.log_delegate.set_delegate(log_batch_processor)
         _state.metric_delegate.set_delegate(metric_exporter)
         _state.started = True
+        _state.config = config
 
 
 def stop_telemetry() -> None:
@@ -267,9 +302,6 @@ def stop_telemetry() -> None:
         if not _state.started:
             return
 
-        # Each flush and shutdown goes through the delegate, not the concrete
-        # processor it currently holds: the delegate is what stays reachable across a
-        # restart, and forwarding through it is what its own contract is for.
         assert _state.span_delegate is not None
         _state.span_delegate.force_flush()
         _state.span_delegate.shutdown()
@@ -287,3 +319,4 @@ def stop_telemetry() -> None:
         _state.metric_delegate.set_delegate(None)
 
         _state.started = False
+        _state.config = None

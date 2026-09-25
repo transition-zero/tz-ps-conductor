@@ -19,7 +19,7 @@ The config document gains a `telemetry` section:
 ```
 
 - `enabled` defaults to `false`. Supplying an endpoint alone does not enable telemetry.
-- `endpoint` is the base URL of an OTLP/HTTP receiver. The service refuses to start if telemetry is enabled without an endpoint, the endpoint is not an HTTP URL, the endpoint has a query string or a fragment, or the section contains an unknown key. The startup error identifies the invalid setting.
+- `endpoint` is the base URL of an OTLP/HTTP receiver. The service refuses to start if telemetry is enabled without an endpoint, the endpoint is not an HTTP URL, the endpoint has a query string, a fragment, or a user name or password, or the section contains an unknown key. The startup error identifies the invalid setting, without repeating a password. Credentials for a collector go in `OTEL_EXPORTER_OTLP_HEADERS`.
 
 ### Signal URLs
 
@@ -74,7 +74,7 @@ Telemetry starts before `get_warehouse()`. Invalid telemetry configuration there
 
 OpenTelemetry providers can be set only once per process. On the first enabled start, the backend installs its tracer, meter, and logger providers. It also attaches one delegating span processor and one delegating log processor, and builds one metric reader that reports through a delegating metric exporter. All three remain for the lifetime of the process.
 
-Each enabled start supplies fresh batch processors and a fresh metric exporter to the delegates. The metric reader is not added and removed per start, because `MeterProvider.force_flush` flushes only the readers passed to its constructor: a reader added later would never be flushed. This supports a start-stop-start lifecycle without accumulating processors or exporting a signal more than once.
+Each enabled start supplies fresh batch processors and a fresh metric exporter to the delegates. The metric reader is not added and removed per start, because `MeterProvider.force_flush` flushes only the readers passed to its constructor: a reader added later would never be flushed. This supports a start-stop-start lifecycle without accumulating processors or exporting a signal more than once. A second start before a stop with the same settings changes nothing, and one with different settings raises.
 
 ### Atomic start
 
@@ -149,7 +149,8 @@ Acceptance scenarios live in `backend/tests/features/telemetry_setup.feature`. T
 - all three signals carry the expected service name and version;
 - stopping the service exports pending telemetry;
 - restarting the service exports each signal exactly once;
-- invalid configuration, including a query string or fragment in the endpoint, prevents startup;
+- invalid configuration, including a query string, fragment or credentials in the endpoint, prevents startup;
+- a second start with different settings is refused;
 - a start that fails part-way leaves no provider set and no export thread running;
 - a later startup failure still stops telemetry; and
 - an unreachable endpoint does not fail an application request.

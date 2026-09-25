@@ -90,6 +90,7 @@ Feature: OpenTelemetry scaffolding
       | holds a telemetry setting the backend does not know, "endpiont" | the setting "endpiont"    |
       | gives the endpoint "http://localhost:4318/?tenant=a"   | the query string in the endpoint   |
       | gives the endpoint "http://localhost:4318/#otlp"        | the fragment in the endpoint       |
+      | gives the endpoint "http://user:secret@localhost:4318"  | the credentials in the endpoint    | # trufflehog:ignore
 
   Scenario: An unreachable endpoint does not stop the service or fail a request
     Given telemetry is enabled with an OTLP endpoint on localhost where nothing listens

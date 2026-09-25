@@ -30,9 +30,10 @@ class InvalidComponentAttributesError(ComposerError):
 class DuplicateComponentError(ComposerError): ...
 
 
-class TelemetryProviderAlreadySetError(ComposerError):
-    """Another component installed a global OpenTelemetry provider before telemetry
-    started, so this process's exporters would attach to a provider nothing uses."""
+class TelemetryProviderAlreadySetError(ComposerError): ...
+
+
+class TelemetryConfigConflictError(ComposerError): ...
 
 
 class ComponentNotFoundError(ComposerError): ...

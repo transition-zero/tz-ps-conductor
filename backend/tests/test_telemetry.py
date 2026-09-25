@@ -2,25 +2,20 @@ from __future__ import annotations
 
 import importlib.metadata
 import threading
+from typing import Any
 
 import pytest
 from opentelemetry import metrics, trace
 from opentelemetry._logs import LogRecord, get_logger, get_logger_provider
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import HttpUrl
 
-from tz_ps_composer.telemetry import TelemetryConfig
-
-# Named by the SDK itself when it builds each processor's or reader's thread
-# (checked against opentelemetry-sdk 1.44.0).
-_EXPORT_THREAD_NAMES = frozenset(
-    {
-        "OtelBatchSpanRecordProcessor",
-        "OtelBatchLogRecordProcessor",
-        "OtelPeriodicExportingMetricReader",
-    }
-)
+import tz_ps_composer.telemetry as telemetry_module
+from tests.support.otlp_receiver import OtlpReceiver
+from tz_ps_composer.errors import TelemetryConfigConflictError
+from tz_ps_composer.telemetry import TelemetryConfig, start_telemetry, stop_telemetry
 
 
 def _config(port: int = 4318) -> TelemetryConfig:
@@ -28,14 +23,10 @@ def _config(port: int = 4318) -> TelemetryConfig:
 
 
 def test_stop_with_nothing_started_returns() -> None:
-    from tz_ps_composer.telemetry import stop_telemetry
-
-    stop_telemetry()  # must not raise
+    stop_telemetry()
 
 
 def test_a_second_start_before_a_stop_attaches_nothing() -> None:
-    from tz_ps_composer.telemetry import start_telemetry, stop_telemetry
-
     config = _config()
     start_telemetry(config)
     try:
@@ -51,8 +42,6 @@ def test_a_second_start_before_a_stop_attaches_nothing() -> None:
 
 
 def test_resource_names_the_service_and_its_installed_version() -> None:
-    from tz_ps_composer.telemetry import start_telemetry, stop_telemetry
-
     start_telemetry(_config())
     try:
         provider = trace.get_tracer_provider()
@@ -66,8 +55,6 @@ def test_resource_names_the_service_and_its_installed_version() -> None:
 
 
 def test_restarts_leave_one_span_processor_and_one_log_processor_attached() -> None:
-    from tz_ps_composer.telemetry import start_telemetry, stop_telemetry
-
     config = _config()
     start_telemetry(config)
     stop_telemetry()
@@ -86,8 +73,6 @@ def test_restarts_leave_one_span_processor_and_one_log_processor_attached() -> N
 
 
 def test_a_delegating_processor_with_nothing_set_drops_what_it_receives() -> None:
-    from tz_ps_composer.telemetry import start_telemetry, stop_telemetry
-
     config = _config()
     start_telemetry(config)
     stop_telemetry()
@@ -103,8 +88,6 @@ def test_a_delegating_processor_with_nothing_set_drops_what_it_receives() -> Non
 def test_a_start_that_fails_part_way_shuts_down_what_it_built(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tz_ps_composer.telemetry import start_telemetry
-
     # An earlier test in this worker may already hold the real providers, because tests
     # never reset them, so this checks that nothing changed, not that nothing is set.
     tracer_provider_before = trace.get_tracer_provider()
@@ -124,14 +107,48 @@ def test_a_start_that_fails_part_way_shuts_down_what_it_built(
     assert threads_after - threads_before == set()
 
 
+def test_a_second_start_with_different_settings_is_refused() -> None:
+    receiver_a = OtlpReceiver()
+    receiver_b = OtlpReceiver()
+    try:
+        config_a = TelemetryConfig(enabled=True, endpoint=HttpUrl(receiver_a.endpoint))
+        config_b = TelemetryConfig(enabled=True, endpoint=HttpUrl(receiver_b.endpoint))
+        start_telemetry(config_a)
+        try:
+            with pytest.raises(TelemetryConfigConflictError, match=str(receiver_a.port)):
+                start_telemetry(config_b)
+
+            with trace.get_tracer("telemetry-unit-test").start_as_current_span(
+                "restart-conflict-check"
+            ):
+                pass
+            trace.get_tracer_provider().force_flush()  # type: ignore[attr-defined]
+
+            assert [span.name for span in receiver_a.spans] == ["restart-conflict-check"]
+            assert receiver_b.has_received_nothing()
+        finally:
+            stop_telemetry()
+    finally:
+        receiver_a.close()
+        receiver_b.close()
+
+
+def test_a_disabled_start_while_telemetry_runs_is_refused() -> None:
+    receiver = OtlpReceiver()
+    try:
+        start_telemetry(TelemetryConfig(enabled=True, endpoint=HttpUrl(receiver.endpoint)))
+        try:
+            with pytest.raises(TelemetryConfigConflictError):
+                start_telemetry(TelemetryConfig())
+        finally:
+            stop_telemetry()
+    finally:
+        receiver.close()
+
+
 def test_a_start_that_fails_on_a_later_artifact_still_shuts_down_the_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The exporter-timeout failure above fails on the very first artifact built, so
-    it never proves the accumulate-and-shut-down loop runs for more than one item.
-    This forces the failure on the second artifact instead."""
-    import tz_ps_composer.telemetry as telemetry_module
-
     def _refuse_to_build(*args: object, **kwargs: object) -> None:
         raise RuntimeError("the log exporter refuses to build")
 
@@ -143,3 +160,32 @@ def test_a_start_that_fails_on_a_later_artifact_still_shuts_down_the_first(
     # The span batch processor was already built (and its thread started) before the
     # log exporter failed; a real shutdown call is what stops that thread.
     assert "OtelBatchSpanRecordProcessor" not in {t.name for t in threading.enumerate()}
+
+
+def test_a_start_that_fails_after_the_metric_exporter_shuts_it_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The meter provider is only built on a first start, which an earlier test in this
+    # worker has usually used up. Resetting the state is safe because the failure below
+    # comes before any global is set.
+    monkeypatch.setattr(telemetry_module, "_validate_no_foreign_provider", lambda: None)
+    monkeypatch.setattr(telemetry_module._state, "tracer_provider", None)
+
+    def _refuse_to_build(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the meter provider refuses to build")
+
+    monkeypatch.setattr(telemetry_module, "MeterProvider", _refuse_to_build)
+
+    shutdown_calls: list[str] = []
+
+    class _RecordingExporter(OTLPMetricExporter):
+        def shutdown(self, timeout_millis: float = 30000, **kwargs: Any) -> None:
+            shutdown_calls.append("metric-exporter")
+            super().shutdown(timeout_millis, **kwargs)
+
+    monkeypatch.setattr(telemetry_module, "OTLPMetricExporter", _RecordingExporter)
+
+    with pytest.raises(RuntimeError):
+        telemetry_module.start_telemetry(_config())
+
+    assert shutdown_calls == ["metric-exporter"]

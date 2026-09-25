@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from tz_ps_http.app import build_app
 
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_composer.errors import InvalidConfigError
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +38,27 @@ def test_a_storage_root_that_cannot_be_opened_stops_the_app_starting(
 
     with pytest.raises(OSError), TestClient(build_app()):
         pass
+
+
+def test_a_bad_telemetry_config_stops_startup_before_the_warehouse_opens(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv(
+        ENV_VAR,
+        json.dumps(
+            {
+                "storage": {"root_path": str(storage_root)},
+                "telemetry": {"enabled": True},
+            }
+        ),
+    )
+    clear_dependencies()
+
+    with pytest.raises(InvalidConfigError), TestClient(build_app()):
+        pass
+
+    assert not storage_root.exists()
 
 
 def _store_state_under(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
