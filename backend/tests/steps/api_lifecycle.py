@@ -277,6 +277,13 @@ def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
     )
 
 
+@when(parsers.parse('project "{name}" is described as "{description}" under the name "{other}"'))
+def _(lifecycle_context: LifecycleContext, name: str, description: str, other: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).patch(
+        f"/projects/{name}", json={"name": other, "description": description}
+    )
+
+
 @when(parsers.parse('project "{name}" is deleted'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     lifecycle_context.response = delete(_client(lifecycle_context), f"/projects/{name}")

@@ -160,6 +160,7 @@ components:
     ProjectUpdate:
       type: object
       required: [description]
+      additionalProperties: false
       properties:
         description: {type: string}
 

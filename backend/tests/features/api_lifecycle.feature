@@ -325,6 +325,13 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 404
     And the problem is a "project-not-found"
 
+  Scenario: Renaming a project through a description update is refused
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And project "acme" is described as "2030 pathways" under the name "other"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+
   Scenario: The project listing pages and reports a total
     Given a running API against an empty warehouse
     When project "alpha" is created
