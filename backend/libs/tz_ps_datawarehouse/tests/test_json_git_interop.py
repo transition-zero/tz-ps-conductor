@@ -719,10 +719,11 @@ class TestAMirrorRecordThatWentMissing:
             git.projects.update(ProjectModel(name="acme", description="second"))
         monkeypatch.undo()
 
-        _git_pair(tmp_path)
+        reopened = _git_pair(tmp_path)
 
         json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
         assert json_projects.get("acme").project.description == "second"
+        assert json_projects.get("acme") == reopened.projects.get("acme")
 
     def test_a_long_series_survives_the_backfill(self, tmp_path: Path) -> None:
         values = _seed_a_long_series(tmp_path)
