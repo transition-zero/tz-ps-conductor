@@ -4,7 +4,7 @@ Date: 2026-09-25
 
 Builds on `2026-09-21-projects-crud-design.md` (landed as #288 → #304) and
 `2026-09-21-networks-crud-design.md` (PR C and PR D, not yet started). Where this design
-takes a row from the networks design, it says so.
+takes a row from the networks design, it says so; PR C's collapse is taken whole, as step 5.
 
 ## Why
 
@@ -30,9 +30,11 @@ tests, the example-3 notebook), and the naming rule in `backend/CLAUDE.md`.
 
 Out: the warehouse ports. `ProjectWarehouse` and `NetworkWarehouse` keep one set of
 methods under plain names, answering records, and gain no object/record pairs; the
-`_record` rule is a rule for the composer's surface, where an object form exists. The
-`NetworkRecord` / `NetworkSummary` collapse stays PR C's, and the network deletes and
-`update_network` stay PR D's. No contract change: `contracts/openapi` does not move.
+`_record` rule is a rule for the composer's surface, where an object form exists. Step 5
+is the one exception, and it is a removal: `NetworkWarehouse.get_summary` and
+`ProjectWarehouse.list_networks` go, so the ports lose methods and gain none. The network
+deletes and `update_network` stay PR D's. One contract change, step 5's: the network body
+reports `metadata` at every fidelity, where the listing omitted it.
 
 Deferred: a search or filter on the `list_` reads (`list_projects`, `list_networks`,
 `iterate_networks` and their `_record` forms) may come later. It is not designed here.
@@ -88,8 +90,8 @@ After this design and the networks design both land:
 | — | `Project.list_networks` | `list[Network]` | `list_network_records`, then `get_version` per network | here |
 | — | `Project.iterate_networks` | `Iterator[Network]` | `list_network_records`, then `get_version` per step | here |
 | `Project.list_network_records` | unchanged | `list[NetworkRecord]` | `projects.list_network_records` | |
-| `Project.get_network_record(name)` | `get_network_record(name, *, version_id=None)` | `NetworkRecord` | `networks.get_record` | PR C |
-| `Project.get_network_summary` | removed | | | PR C |
+| `Project.get_network_record(name)` | `get_network_record(name, *, version_id=None)` | `NetworkRecord` | `networks.get_record` | step 5, from PR C |
+| `Project.get_network_summary` | removed | | | step 5, from PR C |
 | `Project.load_network` | `get_network` | `Network` | `networks.get_version` | here |
 | `Project.get_network_version` | removed | | | here |
 | `Project.list_versions` | unchanged | `list[VersionInfo]` | `networks.list_versions` | |
@@ -232,7 +234,7 @@ from a record, so `_build_project_resource` takes a `ProjectRecord`.
 | `delete_project` | `get_project`, `delete` | acts |
 | `create_network` | `get_project`, `save_network` | acts; unchanged |
 | `list_networks` | `get_project(project).list_network_records()` | serialises; unchanged |
-| `get_network` | `get_network_record`, `get_network_summary` | PR C's to change |
+| `get_network` | `get_network_record(name, version_id=...)`, one read | step 5, from PR C |
 | `list_network_versions` | `list_versions` | no object form; unchanged |
 | `create_component`, `create_run` | `_get_network` | act |
 | `list_components`, `list_all_components` | `_get_network(..., version)` | read the model |
@@ -253,9 +255,9 @@ reads, at the cost `get_network_version` paid. `routes._load_network` becomes
 ## Sequencing
 
 The work starts only once the projects-CRUD stack, #291 to #304, has merged into `main`
-(ruled by the owner). Four pull requests follow, one per step: the first based on `main`,
-each after it on the one before. PR C and PR D rebase onto the top rung when they start
-(**Decisions** 9). Every rung writes its tests first,
+(ruled by the owner). Five pull requests follow, one per step: the first based on `main`,
+each after it on the one before. Step 5 is the networks design's PR C, taken whole
+(**Decisions** 9); PR D rebases onto the top rung when it starts. Every rung writes its tests first,
 then the change, then the callers, and passes `make -C backend lint`, `test`, `test-bdd`
 and `openapi-check` on its own.
 
@@ -313,7 +315,7 @@ Commit: *Answer Projects from list_projects, and records from the _record reads*
 ### Step 2 — `Project.list_networks` stops answering keys
 
 This takes the `Project.list_networks` row from the networks design's **Removals**, so PR
-C's table loses it. The port's `ProjectWarehouse.list_networks` stays PR C's to remove.
+C's table loses it. The port's `ProjectWarehouse.list_networks` goes in step 5.
 
 It is a rung of its own so the name is free for one revision before step 3 reuses it.
 `key in project.list_networks()` against a `list[Network]` answers `False` rather than
@@ -386,6 +388,33 @@ Sweep:
 
 Commit: *Read one network with get_network, and drop get_network_version*.
 
+### Step 5 — One network record type
+
+The networks design's **PR C**, taken whole: read `# PR C — One network record type` in
+`2026-09-21-networks-crud-design.md` for the finding, the collapse, the removals and the
+tests. It is the last rung because nothing in steps 1–4 reads `metadata` or `get_summary`,
+and it is its own rung because it is the one contract change in the stack.
+
+What it does, in that design's words: `NetworkSummary` folds into `NetworkRecord`, which
+keeps `metadata` and reads it off the stored document; `NetworkWarehouse.get_summary`
+becomes `get_record(key, *, version_id=None)`; `stored_network.build_summary` becomes
+`build_record`; `Project.get_network_summary` becomes
+`get_network_record(name, *, version_id=None)`; `routes.get_network` makes one read where
+it made two, and `routes._build_created_record` becomes a real `get_record` after the
+create; `ProjectWarehouse.list_networks` goes, its callers already on
+`list_network_records` from step 2. The `Network` schema in `contracts/openapi` reports
+`metadata` at every fidelity.
+
+Two lines in that section are not this rung's. The `Project.list_networks` removal is
+step 2's, already landed by the time this starts. The `expected_version_id` contract test
+needs a write that takes the parameter, which is PR D's `update_network`, so it stays
+with PR D.
+
+Sweep: `backend/CLAUDE.md`'s "reads a network four ways and no more" paragraph becomes
+three; the networks design's **Removals** table marks the rows this rung and step 2 took.
+
+Commit: *Collapse NetworkSummary into NetworkRecord*.
+
 ## Tests
 
 Following `backend/CLAUDE.md`: at the Python API's public surface, not per function. Every
@@ -425,9 +454,10 @@ Ruled by the owner.
 8. **Where the `_record` rule applies.** `tz_ps_composer`'s Python API only, as
    recommended. The warehouse ports keep one set of methods under plain names and gain no
    object/record pairs.
-9. **Ordering against PR C.** This stack lands first, as recommended, and takes the
-   `Project.list_networks` row from PR C's removals as its step 2. PR C and PR D rebase
-   onto the top rung when they start.
+9. **Ordering against PR C.** This stack lands first, as recommended, and takes PR C
+   whole: the `Project.list_networks` removal as its step 2, and the
+   `NetworkSummary` / `NetworkRecord` collapse as its step 5. PR D rebases onto the top
+   rung when it starts.
 10. **`Project.record`.** Added, as recommended, so a route that acts on a `Project`
     builds its body from the record the action left rather than reading it again.
 11. **Overlap with the naming renames.** #314 (issue #307, part of #280) renames
