@@ -332,6 +332,16 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 422
     And the problem is a "validation-failed"
 
+  Scenario: Changing a project without a description is refused and keeps the stored one
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And project "acme" is described as "2030 pathways"
+    And project "acme" is changed with an empty body
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    When project "acme" is fetched
+    Then the project reports description "2030 pathways"
+
   Scenario: The project listing pages and reports a total
     Given a running API against an empty warehouse
     When project "alpha" is created

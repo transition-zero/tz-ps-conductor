@@ -284,6 +284,11 @@ def _(lifecycle_context: LifecycleContext, name: str, description: str, other: s
     )
 
 
+@when(parsers.parse('project "{name}" is changed with an empty body'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).patch(f"/projects/{name}", json={})
+
+
 @when(parsers.parse('project "{name}" is deleted'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     lifecycle_context.response = delete(_client(lifecycle_context), f"/projects/{name}")
