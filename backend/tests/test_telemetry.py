@@ -79,6 +79,13 @@ def test_a_delegating_processor_with_nothing_set_drops_what_it_receives() -> Non
     with OtlpReceiver() as receiver:
         start_telemetry(TelemetryConfig(enabled=True, endpoint=HttpUrl(receiver.endpoint)))
         stop_telemetry()
+        # Compared with what the stop itself delivered: its final flush re-exports any
+        # cumulative counter an earlier test in this worker created.
+        received_by_the_stop = (
+            len(receiver.spans),
+            len(receiver.data_points),
+            len(receiver.log_records),
+        )
 
         with trace.get_tracer("telemetry-unit-test").start_as_current_span("after-stop"):
             pass
@@ -86,7 +93,11 @@ def test_a_delegating_processor_with_nothing_set_drops_what_it_receives() -> Non
         get_logger("telemetry-unit-test").emit(LogRecord(body="after-stop"))
         trace.get_tracer_provider().force_flush()  # type: ignore[attr-defined]
 
-        assert receiver.has_received_nothing()
+        assert (
+            len(receiver.spans),
+            len(receiver.data_points),
+            len(receiver.log_records),
+        ) == received_by_the_stop
 
 
 def test_a_start_that_fails_part_way_shuts_down_what_it_built(

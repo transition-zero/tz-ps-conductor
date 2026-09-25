@@ -553,3 +553,21 @@ class TestTheSolverDependencies:
 
         assert limits is not None
         assert limits.spill_directory.parent == tmp_path
+
+
+def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _refuse_to_stop() -> None:
+        raise RuntimeError("telemetry refuses to stop")
+
+    dependencies._sections = {"stale": {}}
+    dependencies._frameworks_discovered = True
+    monkeypatch.setattr(dependencies, "stop_telemetry", _refuse_to_stop)
+
+    with pytest.raises(RuntimeError):
+        dependencies.clear_dependencies()
+    monkeypatch.undo()
+
+    assert dependencies._sections is None
+    assert dependencies._frameworks_discovered is False

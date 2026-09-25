@@ -188,10 +188,12 @@ def clear_dependencies() -> None:
         try:
             clear_runner()
         finally:
-            stop_telemetry()
-        _frameworks_discovered = False
-        _sections = None
-        _warehouse = None
+            try:
+                stop_telemetry()
+            finally:
+                _frameworks_discovered = False
+                _sections = None
+                _warehouse = None
 
 
 def build_runner() -> Runner:
