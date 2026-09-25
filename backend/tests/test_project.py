@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
@@ -146,6 +148,7 @@ class TestUpdateDescription:
         # Arrange
         project = Project.create_project("acme")
         created_at = project.created_at
+        time.sleep(1.1)  # git dates a commit to the whole second
 
         # Act
         project.update_description("2035 pathways")
@@ -153,6 +156,7 @@ class TestUpdateDescription:
         # Assert
         assert project.description == "2035 pathways"
         assert project.created_at == created_at
+        assert project.updated_at > created_at
         assert Project.get_project("acme").description == "2035 pathways"
 
 
