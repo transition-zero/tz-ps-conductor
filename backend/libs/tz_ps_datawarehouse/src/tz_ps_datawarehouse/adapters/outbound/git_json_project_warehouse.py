@@ -40,6 +40,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    ReservedProjectError,
 )
 from tz_ps_datawarehouse.warehouse import ProjectWarehouse
 
@@ -214,6 +215,8 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             raise_logged(logger, ProjectAlreadyExistsError(project.name))
 
     def create(self, project: ProjectModel) -> ProjectRecord:
+        if project.name == "":
+            raise_logged(logger, ReservedProjectError(project.name))
         ref = GitJsonProjectWarehouse.build_project_current_ref(
             encode_project_segment(project.name)
         )
@@ -224,6 +227,8 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return record
 
     def update(self, project: ProjectModel) -> ProjectRecord:
+        if project.name == "":
+            raise_logged(logger, ReservedProjectError(project.name))
         # The write itself is deliberately unguarded (see _commit_project), so this
         # existence check is the only thing standing between it and recreating a
         # project a concurrent delete just removed - held in the same lock
@@ -268,6 +273,8 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         )
 
     def delete(self, name: str) -> None:
+        if name == "":
+            raise_logged(logger, ReservedProjectError(name))
         # See GitJsonNetworkWarehouse.delete: held across the whole of this so a
         # concurrent create/update cannot move current in between this deciding
         # what to remove and this removing it.

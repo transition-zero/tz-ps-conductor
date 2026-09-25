@@ -9,6 +9,7 @@ from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    ReservedProjectError,
 )
 from tz_ps_models import NetworkKey
 
@@ -193,3 +194,21 @@ class TestList:
 
         # Assert
         assert [each.project.name for each in found] == ["alpha", "zeta"]
+
+
+class TestTheReservedProject:
+    def test_it_refuses_a_description(self) -> None:
+        # Arrange
+        project = Project.get_project("")
+
+        # Act / Assert
+        with pytest.raises(ReservedProjectError):
+            project.update_description("mine now")
+
+    def test_it_refuses_deletion(self) -> None:
+        # Arrange
+        project = Project.get_project("")
+
+        # Act / Assert
+        with pytest.raises(ReservedProjectError):
+            project.delete()

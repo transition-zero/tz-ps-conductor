@@ -22,6 +22,7 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    ReservedProjectError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
@@ -552,11 +553,12 @@ class TestProjectCreate:
         with pytest.raises(ProjectAlreadyExistsError):
             project_warehouse.create(_project())
 
-    def test_allows_creating_the_unassigned_project_explicitly(
+    def test_refuses_creating_the_unassigned_project_explicitly(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
-        project_warehouse.create(_project(name="", description="catch-all"))
-        assert project_warehouse.get("").project.description == "catch-all"
+        with pytest.raises(ReservedProjectError):
+            project_warehouse.create(_project(name="", description="catch-all"))
+        assert project_warehouse.get("").project.description == ""
 
 
 class TestProjectUpdate:

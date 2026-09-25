@@ -62,13 +62,15 @@ class Project:
         return self._record.updated_at
 
     def update_description(self, text: str) -> None:
-        """Raises ProjectNotFoundError if the project no longer exists."""
+        """Raises ProjectNotFoundError if the project no longer exists, and
+        ReservedProjectError for the reserved unassigned project."""
         self._record = self._warehouse.projects.update(
             ProjectModel(name=self.name, description=text)
         )
 
     def delete(self) -> None:
-        """Raises ProjectHasNetworksError if any networks are still filed under it."""
+        """Raises ProjectHasNetworksError if any networks are still filed under it, and
+        ReservedProjectError for the reserved unassigned project."""
         self._warehouse.projects.delete(self.name)
 
     def list_networks(self) -> list[NetworkKey]:

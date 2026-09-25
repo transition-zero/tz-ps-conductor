@@ -113,6 +113,10 @@ class ProjectWarehouse(Protocol):
     def create(self, project: ProjectModel) -> ProjectRecord:
         """Create a project record, answering with the record written.
 
+        Raises ReservedProjectError for the reserved unassigned project (the empty
+        name): it exists by definition, so there is nothing to create, and a description
+        written onto it here could never be changed or removed.
+
         Raises ProjectAlreadyExistsError if ``project.name`` already exists.
         """
         ...
@@ -125,7 +129,9 @@ class ProjectWarehouse(Protocol):
         renaming is out of scope (create a new project instead). ``created_at``
         does not move.
 
-        Raises ProjectNotFoundError if ``project.name`` does not exist.
+        Raises ProjectNotFoundError if ``project.name`` does not exist. Raises
+        ReservedProjectError for the reserved unassigned project (the empty name): it
+        is not a record a caller owns, so it has no description to set.
         """
         ...
 
@@ -143,6 +149,9 @@ class ProjectWarehouse(Protocol):
         if any networks still exist under this project — a concrete adapter
         is responsible for making that check itself; this Protocol makes no
         assumption about how it accesses NetworkWarehouse state.
+
+        Raises ReservedProjectError for the reserved unassigned project (the empty
+        name), which ``exists`` reports as always present and so must not be removed.
         """
         ...
 
