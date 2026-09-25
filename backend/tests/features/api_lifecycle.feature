@@ -356,6 +356,7 @@ Feature: Driving a solve over the HTTP API
     When project "acme" is fetched
     Then the project reports description "2030 pathways"
 
+  # The unassigned project is listed too, so three created make four.
   Scenario: The project listing pages and reports a total
     Given a running API against an empty warehouse
     When project "alpha" is created
@@ -363,7 +364,7 @@ Feature: Driving a solve over the HTTP API
     And project "gamma" is created
     And the first 2 projects are listed
     Then the API answers 200
-    And the listing reports 3 projects in total
+    And the listing reports 4 projects in total
     And the listing holds 2 projects
     And every listed project reports its creation and update times
 
@@ -428,3 +429,21 @@ Feature: Driving a solve over the HTTP API
     When project "_unassigned" is deleted
     Then the API answers 409
     And the problem is a "reserved-project"
+
+  Scenario: A warehouse nothing has touched lists the unassigned project
+    Given a running API against an empty warehouse
+    When the projects are listed
+    Then the API answers 200
+    And the project listing reads "_unassigned"
+    When the times of listed project "_unassigned" are remembered
+    And project "_unassigned" is fetched
+    Then the API answers 200
+    And the project reports the times remembered
+
+  Scenario: The unassigned project is listed under its HTTP name
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And project "Zeta" is created
+    And the projects are listed
+    Then the API answers 200
+    And the project listing reads "Zeta", "_unassigned", "acme"

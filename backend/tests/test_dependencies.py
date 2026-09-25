@@ -281,7 +281,7 @@ class TestGetWarehouse:
         assert get_warehouse().networks.list() == []
 
     def test_projects_is_rooted_at_the_configured_path(self) -> None:
-        assert get_warehouse().projects.list() == []
+        assert [record.project.name for record in get_warehouse().projects.list()] == [""]
 
     def test_projects_and_networks_share_the_same_root(self) -> None:
         warehouse = get_warehouse()
@@ -304,7 +304,7 @@ class TestGetWarehouse:
             {"storage": {"root_path": str(tmp_path / "other")}},
         )
 
-        assert get_warehouse().projects.list() == []
+        assert [record.project.name for record in get_warehouse().projects.list()] == [""]
 
 
 class TestStorageConfig:

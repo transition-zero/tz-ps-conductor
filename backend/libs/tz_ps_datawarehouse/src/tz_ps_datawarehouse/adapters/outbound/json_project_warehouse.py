@@ -184,9 +184,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return self._networks.list_records(name)
 
     def list(self) -> list[ProjectRecord]:
-        if not self._root.is_dir():
-            logger.debug("listed projects: 0 found (no root dir)")
-            return []
+        self.get("")
         records = [self._read(file) for file in list_project_record_paths(self._root)]
         sorted_records = sorted(records, key=lambda record: record.project.name)
         logger.debug("listed projects: %d found", len(sorted_records))

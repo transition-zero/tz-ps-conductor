@@ -184,7 +184,7 @@ class TestDelete:
 
 
 class TestList:
-    def test_it_returns_every_project_by_name(self) -> None:
+    def test_it_returns_every_project_by_name_after_the_reserved_one(self) -> None:
         # Arrange
         Project.create_project("zeta")
         Project.create_project("alpha")
@@ -193,7 +193,7 @@ class TestList:
         found = Project.build_factory(get_warehouse()).list_projects()
 
         # Assert
-        assert [each.project.name for each in found] == ["alpha", "zeta"]
+        assert [each.project.name for each in found] == ["", "alpha", "zeta"]
 
 
 class TestTheReservedProject:

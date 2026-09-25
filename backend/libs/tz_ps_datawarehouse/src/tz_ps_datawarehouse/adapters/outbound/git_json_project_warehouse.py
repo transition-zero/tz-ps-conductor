@@ -315,6 +315,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return records
 
     def list(self) -> list[ProjectRecord]:
+        self.get("")
         refs = _git.list_refs(self._root, GitJsonProjectWarehouse.build_projects_ref())
         records = []
         for ref, sha in refs:
