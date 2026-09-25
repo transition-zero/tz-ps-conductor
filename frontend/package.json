@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
+    "check:boundaries": "node scripts/check-boundaries.ts",
     "format": "biome format",
     "lint": "biome lint",
     "check": "biome check"
