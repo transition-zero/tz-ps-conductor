@@ -2,8 +2,8 @@ name: Frontend
 
 # `contracts/**` is in the filter because the SDK is generated from it: a contract
 # change with no frontend change still has to prove the committed client still
-# matches. Biome is not here — lint.yml runs the repo-wide pre-commit config,
-# which covers this side already.
+# matches. Biome and the boundary check are not here — lint.yml runs the root
+# `make lint`, which covers both for this side already.
 on:
   push:
     branches: [main]
@@ -69,9 +69,6 @@ jobs:
             echo "$untracked" >&2
             exit 1
           fi
-
-      - name: Check layer boundaries
-        run: make boundaries
 
       - name: Typecheck
         run: make typecheck

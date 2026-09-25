@@ -33,7 +33,7 @@ Three things did demand it, and are not up for casual removal: `src/sdk/client.t
 ## Commands
 
 `Makefile` wraps the pnpm scripts and mirrors the backend's target names — `make check`
-is lint + typecheck + boundaries + test + build. Run either, from `frontend/`:
+is lint + typecheck + test + build, and lint is Biome plus the boundary check. Run either, from `frontend/`:
 
 ```
 pnpm dev              # dev server on :3000
@@ -91,8 +91,8 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
 - Generated files are members of their layer: `src/sdk/generated/**` is `src/sdk`,
   `routeTree.gen.ts` is app wiring.
 
-**`pnpm check:boundaries` enforces these**, as part of `make check` and in
-`frontend.yml`. It reads `import`, `import type`, `export … from`, `import()` (value
+**`pnpm check:boundaries` enforces these**, as part of `make lint` — so of the root
+`make lint` and `make check`, and of the required `lint.yml` job. It reads `import`, `import type`, `export … from`, `import()` (value
 and type), `require()` and `vi.mock`-family paths, resolving relative paths and the
 `#/` and `@/` aliases from `tsconfig.json`. Its own tests, in
 `scripts/check-boundaries.test.ts`, build a tree per rule and show it failing. Change a
@@ -188,14 +188,16 @@ The root `.pre-commit-config.yaml` runs `biome check --write` on a staged change
 re-staging. It needs `pnpm install` to have been run — `pnpm exec` resolves Biome from
 `node_modules`, which is what keeps the version pinned in `package.json` alone.
 
-`check:boundaries` is not a pre-commit hook. `make -C backend lint` runs every hook but
+`check:boundaries` is not a pre-commit hook: `make -C backend lint` runs every hook but
 the ones it lists in `SKIP`, so a second Node hook would have to be added there too.
+It runs from `make lint` instead, which every route to CI already goes through.
 
 ## CI
 
-Two workflows cover this side. `lint.yml` runs Biome as part of the repo-wide
-pre-commit config. `frontend.yml` runs the SDK drift check, `check:boundaries`,
-`typecheck`, `test`, `build`, and then fails if the build changed `routeTree.gen.ts`,
+Two workflows cover this side. `lint.yml` runs the root `make lint`, which is Biome
+through the repo-wide pre-commit config and then `check:boundaries`; it has no path
+filter, so it is the check that can be required. `frontend.yml` runs the SDK drift
+check, `typecheck`, `test`, `build`, and then fails if the build changed `routeTree.gen.ts`,
 filtered on `frontend/**` and `contracts/**`.
 
 `build` is a gate in its own right, locally and in CI: an import can resolve for
