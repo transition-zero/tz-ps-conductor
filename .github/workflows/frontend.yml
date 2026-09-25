@@ -70,6 +70,9 @@ jobs:
             exit 1
           fi
 
+      - name: Check layer boundaries
+        run: make boundaries
+
       - name: Typecheck
         run: make typecheck
 
@@ -80,3 +83,8 @@ jobs:
       # build is its own gate rather than something the tests imply.
       - name: Build
         run: make build
+
+      # The build regenerates the route tree, so a hand edit to it, or a new route
+      # whose regenerated tree was not committed, shows up here as a diff.
+      - name: Check the committed route tree matches the routes
+        run: git diff --exit-code -- src/routeTree.gen.ts
