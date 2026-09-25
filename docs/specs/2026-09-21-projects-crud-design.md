@@ -406,10 +406,14 @@ Change, in `adapters/outbound/_git.py` `_migrate_project_file`:
   into `CorruptRecordError`, as it does there: a file the import cannot open or `stat`
   must raise what the JSON adapter raises for the same file, not escape from the
   warehouse constructor as an `OSError`.
-- the first commit takes `author_date=created_at`; when
+- when no ref exists yet, the first commit takes `author_date=created_at`; when
   `_whole_second(updated_at) != _whole_second(created_at)` a second commit follows,
   parented on the first, at `author_date=updated_at` and
   `version_number=_MIGRATED_VERSION_NUMBER + 1`, so the tip carries `updated_at`.
+- when a ref exists and the file differs from its tip — a project described outside
+  git, by a `NON_VERSIONED` write — the reconciliation commit takes
+  `author_date=updated_at` from the envelope too. Dated at the import instead, the
+  project would report the import as its last update.
 - `_whole_second(value: datetime) -> int` reads a naive stamp as UTC
   (`value.replace(tzinfo=value.tzinfo or UTC).timestamp()`), with a docstring naming
   the `datetime.timestamp` trap above — that is the one comment this step earns.
@@ -618,8 +622,11 @@ networks filed under the unassigned project is the point of addressing it at all
 touches routes outside this design's scope, but mechanically: no schema changes, no
 behaviour change beyond the token now resolving.
 
-The project appears in `GET /projects` like any other, sorted under its HTTP name —
-which the route sorts, since the port sorts by stored name and puts `""` first.
+The project appears in `GET /projects` like any other, sorted under its HTTP name.
+The route translates every name first, sorts by the translated name, and only then
+applies `offset` and `limit`: the port sorts by stored name and puts `""` first, where
+a digit-led name such as `1` sorts before `_unassigned`, so sorting or slicing before
+the translation would move a page boundary.
 
 That is a promise about a record, and the reserved project is the one project that
 exists before anything writes it: both adapters answer `exists("")` from the definition

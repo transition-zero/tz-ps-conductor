@@ -97,12 +97,16 @@ a `RunResult` and dropping every non-numeric value, which is why `NetworkResults
 publishes `objective` alone. Dropping it from the response would make every other
 attribute unreachable over HTTP.
 
-So the merge keeps `metadata`, and `get_record` pays a `NetworkModel` read to fill it
-rather than answering from `NetworkMetadata` alone. That is the cost of the collapse,
-and it is worth stating plainly: `get_summary`'s promise that no caller pays for a
-`NetworkModel` does not survive. If that read proves too expensive on a network with a
-year of results, the answer is a `metadata=False` parameter on `get_record`, not a
-second record type.
+So the merge keeps `metadata`, and `get_record` fills it the way `get_summary` fills it
+today: off the stored document, where `stored_network.build_summary` reads it, with no
+`NetworkModel` built and no partition touched. `backend/CLAUDE.md`'s rule for
+`get_summary` — "an implementer may not build a `NetworkModel` or touch a partition to
+answer it" — carries over to `get_record` unchanged. The JSON adapter's `_read_record`
+already reads off the summary rather than the model for exactly this reason, so a
+listing of solved networks costs one document per record before and after the
+collapse, and paging that listing in the route (**Paging** below) is the same trade
+`/projects` makes: a page is not cheaper than the registry to serve, and paging at the
+port is a port change deferred until a registry needs it.
 
 ```python
 class NetworkRecord(BaseModel):
