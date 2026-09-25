@@ -111,6 +111,28 @@ from tz_ps_datawarehouse import StorageConfig
 root = get_config(StorageConfig).resolved_root_path()
 ```
 
+### Sending telemetry
+
+Telemetry is off unless a `telemetry` section turns it on. When on, the HTTP service
+exports traces, metrics and logs over OTLP/HTTP to the endpoint:
+
+```json
+{"telemetry": {"enabled": true, "endpoint": "http://collector:4318"}}
+```
+
+`endpoint` is a base URL: each signal goes to its path plus `/v1/traces`, `/v1/metrics`
+or `/v1/logs`, so `http://collector:4318/tenant/otlp` sends traces to
+`http://collector:4318/tenant/otlp/v1/traces`. The service refuses to start if `enabled`
+has no endpoint, or if the endpoint is not an HTTP URL or carries a query string, a
+fragment, or a user name or password. Collector credentials go in
+`OTEL_EXPORTER_OTLP_HEADERS`.
+
+Every signal names the service `tz-ps-composer`, with the installed package version. The
+OpenTelemetry SDK's own tuning variables, such as `OTEL_EXPORTER_OTLP_TIMEOUT`, still
+apply, and `OTEL_SDK_DISABLED=true` switches telemetry off even when the section enables
+it. The service also refuses to start with telemetry on if another component, such as
+`opentelemetry-instrument`, has already installed an OpenTelemetry provider.
+
 ## HTTP API
 
 `tz_ps_composer` is usable as a plain library with no web dependency. The HTTP
