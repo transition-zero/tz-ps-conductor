@@ -140,7 +140,7 @@ class TestTheImportLeavesItsSource:
 
         _git_pair(tmp_path)
 
-        assert _json_pair(tmp_path).projects.get("acme").description == "kept"
+        assert _json_pair(tmp_path).projects.get("acme").project.description == "kept"
 
 
 class TestTheGitWarehouseWritesWhatJsonReads:
@@ -248,7 +248,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         assert JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).get(
             "acme"
-        ).description == ("kept")
+        ).project.description == ("kept")
 
     def test_updating_a_project_moves_what_json_reads(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -257,7 +257,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git.projects.update(ProjectModel(name="acme", description="second"))
 
         json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
-        assert json_projects.get("acme").description == "second"
+        assert json_projects.get("acme").project.description == "second"
 
     def test_deleting_a_project_removes_its_json_record(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -274,8 +274,8 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git.projects.get("")
 
         assert "" in [
-            project.name
-            for project in JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).list()
+            record.project.name
+            for record in JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).list()
         ]
 
     def test_a_long_series_reaches_the_json_record_as_parquet(self, tmp_path: Path) -> None:
@@ -519,7 +519,7 @@ class TestAMirrorRecordThatWentMissing:
 
         json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
         assert json_projects.exists("acme")
-        assert json_projects.get("acme").description == "kept"
+        assert json_projects.get("acme").project.description == "kept"
 
     def test_an_unavailable_mirror_root_does_not_delete_git_records(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -591,7 +591,9 @@ class TestAMirrorRecordThatWentMissing:
         json_networks = JsonNetworkWarehouse(tmp_path)
         stored = json_networks.get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
-        assert JsonProjectWarehouse(tmp_path, json_networks).get("acme").description == "kept"
+        assert (
+            JsonProjectWarehouse(tmp_path, json_networks).get("acme").project.description == "kept"
+        )
 
     def test_a_network_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -623,7 +625,7 @@ class TestAMirrorRecordThatWentMissing:
         _git_pair(tmp_path)
 
         json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
-        assert json_projects.get("acme").description == "kept"
+        assert json_projects.get("acme").project.description == "kept"
 
     def test_a_backfilled_record_is_not_committed_again(self, tmp_path: Path) -> None:
         """Writing the mirror leaves a marker like any other publish, so the forward
@@ -717,10 +719,11 @@ class TestAMirrorRecordThatWentMissing:
             git.projects.update(ProjectModel(name="acme", description="second"))
         monkeypatch.undo()
 
-        _git_pair(tmp_path)
+        reopened = _git_pair(tmp_path)
 
         json_projects = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
-        assert json_projects.get("acme").description == "second"
+        assert json_projects.get("acme").project.description == "second"
+        assert json_projects.get("acme") == reopened.projects.get("acme")
 
     def test_a_long_series_survives_the_backfill(self, tmp_path: Path) -> None:
         values = _seed_a_long_series(tmp_path)
@@ -767,3 +770,17 @@ def _seed_a_long_series(root: Path) -> tuple[float, ...]:
     git.networks.add(network, "v1")
     _strip_the_mirror(root, KEY)
     return values
+
+
+def test_a_project_written_through_git_reads_the_same_stamps_through_json(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    written = _git_pair(tmp_path).projects.create(ProjectModel(name="acme"))
+
+    # Act
+    read = _json_pair(tmp_path).projects.get("acme")
+
+    # Assert
+    assert read.created_at == written.created_at
+    assert read.updated_at == written.updated_at

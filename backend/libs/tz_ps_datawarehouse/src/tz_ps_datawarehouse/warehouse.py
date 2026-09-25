@@ -33,6 +33,7 @@ from tz_ps_models import (
     NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    ProjectRecord,
     RunAttempt,
     VersionId,
     VersionInfo,
@@ -109,24 +110,26 @@ def list_selected_versions(
 
 
 class ProjectWarehouse(Protocol):
-    def create(self, project: ProjectModel) -> None:
-        """Create a project record.
+    def create(self, project: ProjectModel) -> ProjectRecord:
+        """Create a project record, answering with the record written.
 
         Raises ProjectAlreadyExistsError if ``project.name`` already exists.
         """
         ...
 
-    def update(self, project: ProjectModel) -> None:
-        """Update an existing project record's description in place.
+    def update(self, project: ProjectModel) -> ProjectRecord:
+        """Update an existing project record's description in place, answering with
+        the record written.
 
         Only ``description`` changes; ``name`` is the record's identity, so
-        renaming is out of scope (create a new project instead).
+        renaming is out of scope (create a new project instead). ``created_at``
+        does not move.
 
         Raises ProjectNotFoundError if ``project.name`` does not exist.
         """
         ...
 
-    def get(self, name: str) -> ProjectModel:
+    def get(self, name: str) -> ProjectRecord:
         """Load a project record by name.
 
         Raises ProjectNotFoundError if absent.
@@ -164,8 +167,8 @@ class ProjectWarehouse(Protocol):
         """
         ...
 
-    def list(self) -> list[ProjectModel]:
-        """All known project records: the authoritative registry of
+    def list(self) -> list[ProjectRecord]:
+        """All known project records, sorted by name: the authoritative registry of
         projects, independent of whether each currently has any networks.
         """
         ...

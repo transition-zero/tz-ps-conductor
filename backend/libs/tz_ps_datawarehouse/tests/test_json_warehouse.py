@@ -106,7 +106,7 @@ def project_warehouse(
 class TestProjectCreate:
     def test_create_stores_the_project(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Acme's networks"))
-        assert project_warehouse.get("acme").description == "Acme's networks"
+        assert project_warehouse.get("acme").project.description == "Acme's networks"
 
     def test_create_twice_raises_already_exists(
         self, project_warehouse: JsonProjectWarehouse
@@ -135,13 +135,13 @@ class TestProjectCreate:
         project_warehouse.create(ProjectModel(name=traversal))
         written = list_project_record_paths(tmp_path)
         assert {file.parent.parent for file in written} == {tmp_path / "projects"}
-        assert project_warehouse.get(traversal).name == traversal
+        assert project_warehouse.get(traversal).project.name == traversal
 
     def test_allows_creating_the_unassigned_project_explicitly(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.create(_project(name="", description="catch-all"))
-        assert project_warehouse.get("").description == "catch-all"
+        assert project_warehouse.get("").project.description == "catch-all"
 
 
 class TestProjectEnvelope:
@@ -203,7 +203,7 @@ class TestProjectEnvelope:
         found = project_warehouse.get("acme")
 
         # Assert
-        assert found == _project(description="kept")
+        assert found.project == _project(description="kept")
 
     def test_an_update_rewrites_a_pre_envelope_file_into_an_envelope(
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
@@ -237,8 +237,8 @@ class TestCaseSensitivity:
     ) -> None:
         project_warehouse.create(_project(name="acme", description="lower"))
         project_warehouse.create(_project(name="Acme", description="upper"))
-        assert project_warehouse.get("acme").description == "lower"
-        assert project_warehouse.get("Acme").description == "upper"
+        assert project_warehouse.get("acme").project.description == "lower"
+        assert project_warehouse.get("Acme").project.description == "upper"
 
     def test_a_project_is_not_found_under_a_different_case(
         self, project_warehouse: JsonProjectWarehouse
@@ -284,7 +284,7 @@ class TestProjectUpdate:
     def test_update_changes_description(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Original"))
         project_warehouse.update(_project(description="Updated"))
-        assert project_warehouse.get("acme").description == "Updated"
+        assert project_warehouse.get("acme").project.description == "Updated"
 
     def test_update_unknown_project_raises(self, project_warehouse: JsonProjectWarehouse) -> None:
         with pytest.raises(ProjectNotFoundError):
@@ -294,7 +294,7 @@ class TestProjectUpdate:
 class TestProjectGet:
     def test_get_returns_the_record(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Acme's networks"))
-        assert project_warehouse.get("acme") == _project(description="Acme's networks")
+        assert project_warehouse.get("acme").project == _project(description="Acme's networks")
 
     def test_get_unknown_project_raises(self, project_warehouse: JsonProjectWarehouse) -> None:
         with pytest.raises(ProjectNotFoundError):
@@ -310,15 +310,15 @@ class TestProjectGet:
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
         # "" is never explicitly created, yet get() succeeds and materializes it.
-        project = project_warehouse.get("")
-        assert project.name == ""
-        assert project.description == ""
+        record = project_warehouse.get("")
+        assert record.project.name == ""
+        assert record.project.description == ""
 
     def test_auto_created_unassigned_project_persists(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.get("")
-        assert project_warehouse.get("").name == ""
+        assert project_warehouse.get("").project.name == ""
 
     def test_a_create_that_lands_first_is_not_overwritten_by_the_read_that_missed_it(
         self, project_warehouse: JsonProjectWarehouse
@@ -332,7 +332,7 @@ class TestProjectGet:
             project_warehouse._build_record_path("")
         )
 
-        assert materialized.description == "catch-all"
+        assert materialized.project.description == "catch-all"
 
 
 class TestProjectDelete:
@@ -430,12 +430,12 @@ class TestProjectListing:
     def test_list_returns_all_known_projects(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(name="acme"))
         project_warehouse.create(_project(name="beta"))
-        assert [p.name for p in project_warehouse.list()] == ["acme", "beta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["acme", "beta"]
 
     def test_list_is_sorted_by_name(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="acme"))
-        assert [p.name for p in project_warehouse.list()] == ["acme", "zeta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["acme", "zeta"]
 
     def test_list_with_no_projects_yet_returns_empty(
         self, project_warehouse: JsonProjectWarehouse
@@ -1060,7 +1060,7 @@ class TestPersistsAcrossInstances:
 
         second_networks = JsonNetworkWarehouse(tmp_path)
         second_projects = JsonProjectWarehouse(tmp_path, second_networks)
-        assert second_projects.get("acme").description == "Acme's networks"
+        assert second_projects.get("acme").project.description == "Acme's networks"
         assert second_networks.get_version(network.network_key).network == network
 
 
@@ -1083,7 +1083,7 @@ class TestReferentialIntegrity:
     ) -> None:
         project_warehouse.create(_project(name="empty"))
         assert network_warehouse.list("empty") == []
-        assert [p.name for p in project_warehouse.list()] == ["empty"]
+        assert [record.project.name for record in project_warehouse.list()] == ["empty"]
 
 
 class TestAddAuthoredVersionReplacesTheOneVersion:

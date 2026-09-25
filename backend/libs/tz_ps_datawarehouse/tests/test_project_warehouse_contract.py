@@ -1,0 +1,64 @@
+"""Run against each adapter through the `projects` fixture, so both agree on what a
+ProjectWarehouse answers."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+from tz_ps_datawarehouse import ProjectNotFoundError, ProjectWarehouse
+from tz_ps_models import ProjectModel
+
+
+def test_create_answers_a_record_whose_stamps_are_equal(projects: ProjectWarehouse) -> None:
+    # Act
+    record = projects.create(ProjectModel(name="acme", description="2030 pathways"))
+
+    # Assert
+    assert record.project == ProjectModel(name="acme", description="2030 pathways")
+    assert record.created_at == record.updated_at
+
+
+def test_update_moves_updated_at_and_not_created_at(projects: ProjectWarehouse) -> None:
+    # Arrange
+    created = projects.create(ProjectModel(name="acme"))
+    time.sleep(1.1)  # git dates a commit to the whole second
+
+    # Act
+    updated = projects.update(ProjectModel(name="acme", description="2035 pathways"))
+
+    # Assert
+    assert updated.created_at == created.created_at
+    assert updated.updated_at > created.updated_at
+    assert updated.project.description == "2035 pathways"
+
+
+def test_get_reads_back_the_record_create_answered(projects: ProjectWarehouse) -> None:
+    # Arrange
+    created = projects.create(ProjectModel(name="acme", description="2030 pathways"))
+
+    # Act
+    found = projects.get("acme")
+
+    # Assert
+    assert found.project == created.project
+    assert found.created_at == created.created_at
+
+
+def test_get_of_an_absent_name_raises(projects: ProjectWarehouse) -> None:
+    # Act / Assert
+    with pytest.raises(ProjectNotFoundError):
+        projects.get("ghost")
+
+
+def test_list_answers_records_sorted_by_name(projects: ProjectWarehouse) -> None:
+    # Arrange
+    zeta = projects.create(ProjectModel(name="zeta"))
+    alpha = projects.create(ProjectModel(name="alpha"))
+
+    # Act
+    found = projects.list()
+
+    # Assert
+    assert [each.project.name for each in found] == ["alpha", "zeta"]
+    assert [each.created_at for each in found] == [alpha.created_at, zeta.created_at]
