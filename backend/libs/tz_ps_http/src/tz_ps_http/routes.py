@@ -71,8 +71,79 @@ router = APIRouter()
     tags=["projects"],
     description="Create a project. A network belongs to one, so this comes first.",
 )
-def create_project(body: schemas.ProjectCreate, warehouse: WarehouseDep) -> schemas.Project:
+def create_project(
+    body: schemas.ProjectCreate, response: Response, warehouse: WarehouseDep
+) -> schemas.Project:
     project = Project.build_factory(warehouse).create_project(body.name, body.description)
+    response.headers["Location"] = _build_path("projects", body.name)
+    return _build_project_resource(project)
+
+
+@router.get(
+    "/projects",
+    operation_id="list_projects",
+    response_model=schemas.ProjectPage,
+    responses=schemas.build_problem_responses(422, 503),
+    tags=["projects"],
+    description="List the projects, by name.",
+)
+def list_projects(
+    warehouse: WarehouseDep,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> schemas.ProjectPage:
+    projects = Project.build_factory(warehouse).list_projects()
+    return schemas.ProjectPage(
+        items=[
+            schemas.Project(name=each.name, description=each.description)
+            for each in projects[offset : offset + limit]
+        ],
+        total=len(projects),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/projects/{project}",
+    operation_id="get_project",
+    response_model=schemas.Project,
+    responses=schemas.build_problem_responses(404, 503),
+    tags=["projects"],
+)
+def get_project(project: str, warehouse: WarehouseDep) -> schemas.Project:
+    return _build_project_resource(Project.build_factory(warehouse).get_project(project))
+
+
+@router.patch(
+    "/projects/{project}",
+    operation_id="update_project",
+    response_model=schemas.Project,
+    responses=schemas.build_problem_responses(404, 422, 503),
+    tags=["projects"],
+    description="Change a project's description. The name is its identity and cannot change.",
+)
+def update_project(
+    project: str, body: schemas.ProjectUpdate, warehouse: WarehouseDep
+) -> schemas.Project:
+    found = Project.build_factory(warehouse).get_project(project)
+    found.update_description(body.description)
+    return _build_project_resource(found)
+
+
+@router.delete(
+    "/projects/{project}",
+    operation_id="delete_project",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=schemas.build_problem_responses(404, 409, 503),
+    tags=["projects"],
+    description="Delete a project. Refused while it still holds networks.",
+)
+def delete_project(project: str, warehouse: WarehouseDep) -> None:
+    Project.build_factory(warehouse).get_project(project).delete()
+
+
+def _build_project_resource(project: Project) -> schemas.Project:
     return schemas.Project(name=project.name, description=project.description)
 
 

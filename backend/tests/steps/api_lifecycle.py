@@ -38,6 +38,7 @@ from tests.steps.api_client import (
     components_url,
     create_network,
     create_project,
+    delete,
     get,
     network_url,
     networks_url,
@@ -262,6 +263,62 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 @when(parsers.parse('project "{name}" is created'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     lifecycle_context.response = create_project(_client(lifecycle_context), name)
+
+
+@when(parsers.parse('project "{name}" is fetched'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    lifecycle_context.response = get(_client(lifecycle_context), f"/projects/{name}")
+
+
+@when(parsers.parse('project "{name}" is described as "{description}"'))
+def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).patch(
+        f"/projects/{name}", json={"description": description}
+    )
+
+
+@when(parsers.parse('project "{name}" is described as "{description}" under the name "{other}"'))
+def _(lifecycle_context: LifecycleContext, name: str, description: str, other: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).patch(
+        f"/projects/{name}", json={"name": other, "description": description}
+    )
+
+
+@when(parsers.parse('project "{name}" is changed with an empty body'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).patch(f"/projects/{name}", json={})
+
+
+@when(parsers.parse('project "{name}" is deleted'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    lifecycle_context.response = delete(_client(lifecycle_context), f"/projects/{name}")
+
+
+@when(parsers.parse("the first {limit:d} projects are listed"))
+def _(lifecycle_context: LifecycleContext, limit: int) -> None:
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"/projects?limit={limit}&offset=0"
+    )
+
+
+@when(parsers.parse('the projects are listed with "{query}"'))
+def _(lifecycle_context: LifecycleContext, query: str) -> None:
+    lifecycle_context.response = get(_client(lifecycle_context), f"/projects?{query}")
+
+
+@then(parsers.parse('the project reports description "{description}"'))
+def _(lifecycle_context: LifecycleContext, description: str) -> None:
+    assert _body(lifecycle_context)["description"] == description
+
+
+@then(parsers.parse("the listing reports {total:d} projects in total"))
+def _(lifecycle_context: LifecycleContext, total: int) -> None:
+    assert _body(lifecycle_context)["total"] == total
+
+
+@then(parsers.parse("the listing holds {count:d} projects"))
+def _(lifecycle_context: LifecycleContext, count: int) -> None:
+    assert len(_body(lifecycle_context)["items"]) == count
 
 
 @when(parsers.parse('network "{network}" is created in "{project}" on the "{framework}" framework'))

@@ -89,9 +89,22 @@ class ProjectCreate(BaseModel):
     description: str = ""
 
 
+class ProjectUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str
+
+
 class Project(BaseModel):
     name: str
     description: str = ""
+
+
+class ProjectPage(BaseModel):
+    items: list[Project]
+    total: int
+    limit: int
+    offset: int
 
 
 class NetworkCreate(BaseModel):
