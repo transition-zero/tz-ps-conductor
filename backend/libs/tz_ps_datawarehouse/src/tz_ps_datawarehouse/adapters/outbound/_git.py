@@ -1113,6 +1113,7 @@ def _migrate_project_file(
                 parent_sha=current_sha,
                 title=_RECONCILED_TITLE,
                 version_number=version_number,
+                author_date=record.updated_at,
             )
             logger.info(
                 "imported an update made outside git to project %r as version %d",
