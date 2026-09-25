@@ -5,6 +5,7 @@ something the composition root can hold an instance of.
 
 from __future__ import annotations
 
+import concurrent.futures
 import threading
 import uuid
 from collections.abc import Mapping
@@ -34,9 +35,9 @@ QUEUE_NAME = "tz-ps-solve"
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded
 # arguments, and it matches a step by the name DBOS recorded.
-# 5: the workflow and its four steps took the names the naming vocabulary asks for, so a
-# checkpoint written under 4 names steps this process no longer declares.
-APPLICATION_VERSION = "5"
+# 6: dbos 3 stores workflow inputs and outputs in tables dbos 2 does not read, so a
+# process on dbos 2 must not be offered a workflow a dbos 3 process wrote.
+APPLICATION_VERSION = "6"
 
 _SUFFIX_LENGTH = 8
 
@@ -61,7 +62,6 @@ _lock = threading.Lock()
 # Module-level because ``@DBOS.workflow()`` must decorate a module-level function,
 # which cannot close over an injected collaborator; ``None`` means "not launched".
 _runtime: DurableRuntime | None = None
-_queue: Queue | None = None
 
 
 def start_durable_runtime(runtime: DurableRuntime) -> None:
@@ -71,10 +71,25 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
     global _runtime
     with _lock:
         if _runtime is None:
-            _create_queue(runtime.config.worker_concurrency)
-            DBOS(config=_dbos_config(runtime.system_database_url))
-            DBOS.launch()
-        elif runtime.system_database_url != _runtime.system_database_url:
+            # Bound before launch: launch starts recovering interrupted workflows at
+            # once, and a recovered step reads the runtime through _get_runtime.
+            _runtime = runtime
+            try:
+                DBOS(config=_dbos_config(runtime.system_database_url))
+                DBOS.launch()
+                # register_queue refuses to run on a thread with a running event loop.
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(
+                        DBOS.register_queue,
+                        QUEUE_NAME,
+                        worker_concurrency=runtime.config.worker_concurrency,
+                    ).result()
+            except BaseException:
+                _runtime = None
+                DBOS.destroy()
+                raise
+            return
+        if runtime.system_database_url != _runtime.system_database_url:
             # DBOS would go on checkpointing to the first database while its caller
             # reads job records from the second.
             raise SystemDatabaseMismatchError(
@@ -90,13 +105,14 @@ def stop_durable_runtime() -> None:
             return
         # Plain destroy: destroy_registry=True would drop solve_durably's registration,
         # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
-        # ``_queue`` is kept for the same reason.
         DBOS.destroy()
         _runtime = None
 
 
 def find_solve_queue() -> Queue | None:
-    return _queue
+    if _runtime is None:
+        return None
+    return DBOS.retrieve_queue(QUEUE_NAME)
 
 
 def build_workflow_id(job_id: str) -> str:
@@ -106,16 +122,6 @@ def build_workflow_id(job_id: str) -> str:
     id as an idempotency key.
     """
     return f"{job_id}:{uuid.uuid4().hex[:_SUFFIX_LENGTH]}"
-
-
-def _create_queue(worker_concurrency: int) -> None:
-    """The concurrency comes from config, so the queue cannot be built at import.
-    An in-memory queue refuses a later change and rejects a duplicate name, so the
-    first start_durable_runtime in a process fixes it.
-    """
-    global _queue
-    if _queue is None:
-        _queue = Queue(QUEUE_NAME, worker_concurrency=worker_concurrency)
 
 
 def _dbos_config(system_database_url: str) -> DBOSConfig:

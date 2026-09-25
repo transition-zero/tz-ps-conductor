@@ -98,20 +98,18 @@ def test_the_queue_takes_its_concurrency_from_the_config(
         stop_durable_runtime()
 
 
-def test_a_later_launch_cannot_change_the_concurrency(
+def test_a_later_start_takes_its_own_concurrency(
     runtime_for: Any, recording_work: WorkFactory
 ) -> None:
-    """An in-memory queue is declared once per process and refuses a second
-    declaration, so the first start_durable_runtime fixes the cap for the whole process. Anything
-    needing a different one needs its own process."""
     start_durable_runtime(runtime_for(recording_work()))
     stop_durable_runtime()
 
-    start_durable_runtime(runtime_for(recording_work(), config=DurableConfig(worker_concurrency=2)))
+    later = DurableConfig(worker_concurrency=2)
+    start_durable_runtime(runtime_for(recording_work(), config=later))
     try:
         queue = find_solve_queue()
         assert queue is not None
-        assert queue.worker_concurrency == DurableConfig().worker_concurrency
+        assert queue.worker_concurrency == later.worker_concurrency
     finally:
         stop_durable_runtime()
 
@@ -122,5 +120,24 @@ def test_the_application_version_is_pinned(runtime_for: Any, recording_work: Wor
     start_durable_runtime(runtime_for(recording_work()))
     try:
         assert DBOS.application_version == APPLICATION_VERSION
+    finally:
+        stop_durable_runtime()
+
+
+def test_a_failed_queue_registration_leaves_nothing_launched(
+    runtime_for: Any, recording_work: WorkFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object, **__: object) -> None:
+        raise RuntimeError("queue owned by another application")
+
+    monkeypatch.setattr(DBOS, "register_queue", refuse)
+    with pytest.raises(RuntimeError):
+        start_durable_runtime(runtime_for(recording_work()))
+    assert find_solve_queue() is None
+
+    monkeypatch.undo()
+    start_durable_runtime(runtime_for(recording_work()))
+    try:
+        assert find_solve_queue() is not None
     finally:
         stop_durable_runtime()
