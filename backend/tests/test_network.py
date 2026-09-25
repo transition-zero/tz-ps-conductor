@@ -153,13 +153,13 @@ class TestLookup:
         assert n.find_component("Line", "line_2") is None
         assert n.find_component("Bus", "line_1") is None  # name exists, wrong type
 
-    def test_of_type_filters_in_insertion_order(self) -> None:
+    def test_list_components_filters_in_insertion_order(self) -> None:
         n = _example_1()
         loads = n.list_components("Load")
         assert [c.name for c in loads] == ["load_1", "load_2"]
         assert all(isinstance(c, Load) for c in loads)
 
-    def test_of_type_accepts_component_type(self) -> None:
+    def test_list_components_accepts_component_type(self) -> None:
         n = _example_1()
         load_type = next(
             ct

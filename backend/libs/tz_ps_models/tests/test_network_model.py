@@ -324,7 +324,7 @@ class TestLookup:
         network.add_or_replace(_component("bus_1", "bus"))
         assert network.find_component(_key("bus_1", "generator")) is None
 
-    def test_list_components_of_type_returns_only_matching(self, framework: Framework) -> None:
+    def test_list_components_returns_only_matching(self, framework: Framework) -> None:
         network = _network()
         network.add_or_replace(_component("bus_1", "bus"))
         network.add_or_replace(_component("bus_2", "bus"))
@@ -333,26 +333,24 @@ class TestLookup:
         assert len(buses) == 2
         assert all(c.component_type == "bus" for c in buses)
 
-    def test_list_components_of_type_preserves_insertion_order(self, framework: Framework) -> None:
+    def test_list_components_preserves_insertion_order(self, framework: Framework) -> None:
         network = _network()
         network.add_or_replace(_component("bus_2", "bus"))
         network.add_or_replace(_component("bus_1", "bus"))
         assert [c.name for c in network.list_components("bus")] == ["bus_2", "bus_1"]
 
-    def test_list_components_of_type_empty_when_no_match(self, framework: Framework) -> None:
+    def test_list_components_empty_when_no_match(self, framework: Framework) -> None:
         network = _network()
         network.add_or_replace(_component("bus_1", "bus"))
         assert network.list_components("generator") == []
 
-    def test_list_components_of_type_is_case_insensitive(self, framework: Framework) -> None:
+    def test_list_components_is_case_insensitive(self, framework: Framework) -> None:
         network = _network()
         network.add_or_replace(_component("bus_1", "Bus"))
         assert [c.name for c in network.list_components("BUS")] == ["bus_1"]
         assert [c.name for c in network.list_components("  bus  ")] == ["bus_1"]
 
-    def test_list_components_of_type_matches_component_type_not_name(
-        self, framework: Framework
-    ) -> None:
+    def test_list_components_matches_component_type_not_name(self, framework: Framework) -> None:
         """Regression test: list_components must filter on component_type, not on the
         component's own name — a component can happen to be named after a type."""
         network = _network()
@@ -361,13 +359,13 @@ class TestLookup:
         assert [c.name for c in network.list_components("bus")] == ["generator"]
         assert [c.name for c in network.list_components("generator")] == ["bus_1"]
 
-    def test_list_components_of_type_accepts_component_type(self, framework: Framework) -> None:
+    def test_list_components_accepts_component_type(self, framework: Framework) -> None:
         network = _network()
         network.add_or_replace(_component("bus_1", "bus"))
         component_type = ComponentType(name="bus", framework_name="test_fw", list_name="buses")
         assert [c.name for c in network.list_components(component_type)] == ["bus_1"]
 
-    def test_list_components_of_type_component_type_wrong_framework_returns_empty(
+    def test_list_components_component_type_wrong_framework_returns_empty(
         self, framework: Framework
     ) -> None:
         network = _network()
@@ -375,7 +373,7 @@ class TestLookup:
         component_type = ComponentType(name="bus", framework_name="other_fw", list_name="buses")
         assert network.list_components(component_type) == []
 
-    def test_list_components_of_type_component_type_framework_name_is_normalised(
+    def test_list_components_component_type_framework_name_is_normalised(
         self, framework: Framework
     ) -> None:
         network = _network()
@@ -383,7 +381,7 @@ class TestLookup:
         component_type = ComponentType(name="bus", framework_name="  Test_FW  ", list_name="buses")
         assert [c.name for c in network.list_components(component_type)] == ["bus_1"]
 
-    def test_list_components_of_type_rejects_invalid_type(self, framework: Framework) -> None:
+    def test_list_components_rejects_invalid_type(self, framework: Framework) -> None:
         network = _network()
         with pytest.raises(TypeError, match="must be str or ComponentType, not 123"):
             network.list_components(123)  # type: ignore[call-overload]
@@ -1183,24 +1181,24 @@ class TestLookupByClass:
         assert network.find_component_of_class(_Bus, "z1") is None
         assert network.find_component_of_class(_Line, "z1") is not None
 
-    def test_list_components_of_type_returns_only_that_class_in_insertion_order(self) -> None:
+    def test_list_components_returns_only_that_class_in_insertion_order(self) -> None:
         assert [c.name for c in self._network().list_components(_Bus)] == ["b1", "b2"]
 
-    def test_list_components_of_type_by_string_still_works(self) -> None:
+    def test_list_components_by_string_still_works(self) -> None:
         assert [c.name for c in self._network().list_components("Bus")] == ["b1", "b2"]
 
-    def test_list_components_of_type_skips_one_stored_as_a_plain_component_model(self) -> None:
+    def test_list_components_skips_one_stored_as_a_plain_component_model(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([_Bus(name="b1"), ComponentModel(name="b2", component_type="Bus")])
         assert [c.name for c in network.list_components(_Bus)] == ["b1"]
         assert [c.name for c in network.list_components("Bus")] == ["b1", "b2"]
 
-    def test_list_components_of_type_for_a_class_with_no_components(self) -> None:
+    def test_list_components_for_a_class_with_no_components(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([_Bus(name="b1")])
         assert network.list_components(_Line) == []
 
-    def test_list_components_of_type_rejects_a_class_that_is_not_a_component_model(self) -> None:
+    def test_list_components_rejects_a_class_that_is_not_a_component_model(self) -> None:
         with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
             self._network().list_components(int)  # type: ignore[type-var]
 
@@ -1230,7 +1228,7 @@ class TestClassLookupVerifiesTheComponentType:
         with pytest.raises(ValueError, match="Invalid component type Line"):
             self._network().find_component_of_class(_Line, "l1")
 
-    def test_list_components_of_type_rejects_an_undeclared_class(self) -> None:
+    def test_list_components_rejects_an_undeclared_class(self) -> None:
         with pytest.raises(ValueError, match="Invalid component type Line"):
             self._network().list_components(_Line)
 
