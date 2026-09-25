@@ -589,9 +589,12 @@ class TestNothingToDo:
 
         monkeypatch.setattr(Path, "read_text", fail_on_the_record)
 
-        # Act / Assert
-        with pytest.raises(CorruptRecordError):
+        # Act
+        with pytest.raises(CorruptRecordError) as raised:
             GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        assert raised.value.at == record
 
     @pytest.mark.parametrize("held", [None, [], {}, 7, True], ids=str)
     def test_a_record_whose_name_is_not_a_string_stops_the_import(
