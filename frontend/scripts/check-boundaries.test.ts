@@ -201,11 +201,25 @@ describe.each<[string, Rule, string, Tree]>([
 		{ "src/lib/format.ts": `import { Route } from "../routes/index";` },
 	],
 	[
+		"lib importing a file outside src",
+		"layer",
+		"src/lib/format.ts",
+		{ "src/lib/format.ts": `import pkg from "../../package.json";` },
+	],
+	[
 		"features importing routes",
 		"layer",
 		"src/features/shared/row.tsx",
 		{
 			"src/features/shared/row.tsx": `import { Route } from "#/routes/index";`,
+		},
+	],
+	[
+		"features importing a file outside src",
+		"layer",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import pkg from "../../../package.json";`,
 		},
 	],
 	[
@@ -285,11 +299,27 @@ describe.each<[string, Rule, string, Tree]>([
 		},
 	],
 	[
+		"ui calling fetch through an element access on window",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const load = () => window["fetch"]("/networks");`,
+		},
+	],
+	[
 		"ui opening an XMLHttpRequest through globalThis",
 		"ui-data-fetching",
 		"src/ui/hooks/use-mobile.ts",
 		{
 			"src/ui/hooks/use-mobile.ts": `export const xhr = new globalThis.XMLHttpRequest();`,
+		},
+	],
+	[
+		"ui opening an XMLHttpRequest through an element access on globalThis",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const xhr = new globalThis["XMLHttpRequest"]();`,
 		},
 	],
 	[
@@ -307,10 +337,26 @@ describe.each<[string, Rule, string, Tree]>([
 		{ "src/ui/styles.css": `@import "tailwindcss";` },
 	],
 	[
+		"styles.css keeping the shadcn import only in a comment",
+		"styles-import",
+		"src/ui/styles.css",
+		{
+			"src/ui/styles.css": `@import "tailwindcss";\n/* @import "shadcn/tailwind.css"; */`,
+		},
+	],
+	[
 		"MSW warning on an unhandled request",
 		"msw-unhandled",
 		"src/test/setup.ts",
 		{ "src/test/setup.ts": `server.listen({ onUnhandledRequest: "warn" });` },
+	],
+	[
+		"MSW naming the error setting only in a comment",
+		"msw-unhandled",
+		"src/test/setup.ts",
+		{
+			"src/test/setup.ts": `// onUnhandledRequest: "error"\nserver.listen();`,
+		},
 	],
 	[
 		"recharts with no react-is",
@@ -329,6 +375,20 @@ describe.each<[string, Rule, string, Tree]>([
 		{
 			"package.json": JSON.stringify({
 				dependencies: { react: "latest", recharts: "^3.8.0" },
+			}),
+		},
+	],
+	[
+		"recharts with React and react-is ranges that have no digits",
+		"react-is",
+		"package.json",
+		{
+			"package.json": JSON.stringify({
+				dependencies: {
+					react: "latest",
+					recharts: "^3.8.0",
+					"react-is": "latest",
+				},
 			}),
 		},
 	],

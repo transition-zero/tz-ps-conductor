@@ -31,8 +31,8 @@ export interface Violation {
 const MAY_IMPORT: Record<Layer, readonly Target[]> = {
 	ui: ["ui"],
 	sdk: ["sdk"],
-	lib: ["lib", "ui", "sdk", "outside"],
-	features: ["features", "lib", "ui", "sdk", "outside"],
+	lib: ["lib", "ui", "sdk"],
+	features: ["features", "lib", "ui", "sdk"],
 	routes: ["routes", "features", "lib", "ui", "sdk", "app", "outside"],
 	app: ["app", "routes", "lib", "ui", "sdk", "outside"],
 	test: ["app", "routes", "features", "lib", "ui", "sdk", "outside"],
@@ -166,7 +166,8 @@ function checkInvariants(
 	report: (rule: Rule, file: string, detail: string) => void,
 ) {
 	const styles = join(root, "src/ui/styles.css");
-	if (!/@import\s+["']shadcn\/tailwind\.css["']/.test(readIfExists(styles))) {
+	const css = readIfExists(styles).replace(/\/\*[\s\S]*?\*\//g, "");
+	if (!/^\s*@import\s+["']shadcn\/tailwind\.css["']/m.test(css)) {
 		report(
 			"styles-import",
 			styles,
@@ -175,7 +176,7 @@ function checkInvariants(
 	}
 
 	const setup = join(root, "src/test/setup.ts");
-	if (!/onUnhandledRequest:\s*["']error["']/.test(readIfExists(setup))) {
+	if (!existsSync(setup) || !listensWithUnhandledError(parse(setup))) {
 		report(
 			"msw-unhandled",
 			setup,
@@ -189,10 +190,10 @@ function checkInvariants(
 		...pkg.dependencies,
 		...pkg.devDependencies,
 	};
+	const reactIsMajor = major(deps["react-is"]);
 	if (
 		deps.recharts !== undefined &&
-		(deps["react-is"] === undefined ||
-			major(deps["react-is"]) !== major(deps.react))
+		(reactIsMajor === undefined || reactIsMajor !== major(deps.react))
 	) {
 		report(
 			"react-is",
@@ -337,11 +338,17 @@ function requestName(callee: ts.Expression): string | undefined {
 		return callee.text;
 	}
 	if (
-		ts.isPropertyAccessExpression(callee) &&
+		(ts.isPropertyAccessExpression(callee) ||
+			ts.isElementAccessExpression(callee)) &&
 		ts.isIdentifier(callee.expression) &&
 		GLOBAL_OBJECTS.includes(callee.expression.text)
 	) {
-		return callee.name.text;
+		if (ts.isPropertyAccessExpression(callee)) {
+			return callee.name.text;
+		}
+		if (ts.isStringLiteralLike(callee.argumentExpression)) {
+			return callee.argumentExpression.text;
+		}
 	}
 	return undefined;
 }
@@ -354,6 +361,34 @@ function requestGlobals(source: ts.SourceFile): Reference[] {
 			if (name !== undefined && UI_REQUEST_GLOBALS.includes(name)) {
 				found.push({ specifier: name, line: lineOf(source, node) });
 			}
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(source);
+	return found;
+}
+
+function listensWithUnhandledError(source: ts.SourceFile) {
+	let found = false;
+	const visit = (node: ts.Node) => {
+		if (
+			ts.isCallExpression(node) &&
+			ts.isPropertyAccessExpression(node.expression) &&
+			ts.isIdentifier(node.expression.expression) &&
+			node.expression.expression.text === "server" &&
+			node.expression.name.text === "listen"
+		) {
+			const [options] = node.arguments;
+			found ||=
+				options !== undefined &&
+				ts.isObjectLiteralExpression(options) &&
+				options.properties.some(
+					(property) =>
+						ts.isPropertyAssignment(property) &&
+						property.name.getText(source) === "onUnhandledRequest" &&
+						ts.isStringLiteralLike(property.initializer) &&
+						property.initializer.text === "error",
+				);
 		}
 		ts.forEachChild(node, visit);
 	};
