@@ -32,10 +32,12 @@ Three things did demand it, and are not up for casual removal: `src/sdk/client.t
 
 ## Commands
 
-`engines` in `package.json` sets the Node floor, 22.18, which is where
-`node scripts/check-boundaries.ts` runs without a type-stripping flag; pnpm refuses to
-install on an older Node. There is no `packageManager` pin: pnpm 12 answers one by
-writing its own binaries into the lockfile as a second YAML document, on every run.
+`devEngines.runtime` in `package.json` sets the Node floor, 22.18, which is where
+`node scripts/check-boundaries.ts` runs without a type-stripping flag; with
+`onFail: "error"`, pnpm refuses to install or run a script on an older Node. Do not
+move it to `engines.node`: pnpm 12 ignores that for the project itself, even with
+`engineStrict`. There is no `packageManager` pin: pnpm 12 answers one by writing its
+own binaries into the lockfile as a second YAML document, on every run.
 
 `Makefile` wraps the pnpm scripts and mirrors the backend's target names — `make check`
 is lint + typecheck + test + build, and lint is Biome plus the boundary check. Run either, from `frontend/`:
