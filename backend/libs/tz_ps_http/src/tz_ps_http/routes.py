@@ -310,7 +310,7 @@ def create_component(
     response: Response,
     warehouse: WarehouseDep,
 ) -> schemas.ComponentBody:
-    network = _load_network(project, name, warehouse)
+    network = _get_network(project, name, warehouse)
     vocabulary = Vocabulary.build_for_framework(network.framework_name)
     declared = vocabulary.get_component_type_by_segment(component_type)
     _validate_component_type_matches(declared, body.component_type)
@@ -338,7 +338,7 @@ def list_components(
     warehouse: WarehouseDep,
     version: VersionQuery = None,
 ) -> schemas.ComponentPage:
-    network = _load_network(project, name, warehouse, version)
+    network = _get_network(project, name, warehouse, version)
     vocabulary = Vocabulary.build_for_framework(network.framework_name)
     components = network.list_components_of_type(
         vocabulary.get_component_type_by_segment(component_type).name
@@ -359,7 +359,7 @@ def list_components(
 def list_all_components(
     project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.NetworkComponents:
-    network = _load_network(project, name, warehouse, version)
+    network = _get_network(project, name, warehouse, version)
     vocabulary = Vocabulary.build_for_framework(network.framework_name)
     grouped: schemas.ComponentsByType = {}
     for component in network.model.components:
@@ -389,15 +389,13 @@ def get_network_results(
     holder = Project.build_factory(warehouse).get_project(project)
     if version is None:
         network = holder.get_results(name)
-        info = network.version_info
-        assert info is not None  # loaded from storage, so it was read at a version
-        model = network.model
     else:
-        stored = holder.get_network_version(name, version_id=version)
-        if stored.version.status is not NetworkStatus.SUCCEEDED:
-            raise NetworkNotSolvedError(holder.name, name, stored.version.status.value)
-        info, model = stored.version, stored.network
-    result = build_run_result(model)
+        network = holder.get_network(name, version_id=version)
+    info = network.version_info
+    assert info is not None  # loaded from storage, so it was read at a version
+    if info.status is not NetworkStatus.SUCCEEDED:
+        raise NetworkNotSolvedError(holder.name, name, info.status.value)
+    result = build_run_result(network.model)
     return schemas.NetworkResults(
         version_id=info.version_id,
         authoring_run_id=info.authoring_run_id,
@@ -472,7 +470,7 @@ def create_run(
     warehouse: WarehouseDep,
     idempotency_key: IdempotencyKey = None,
 ) -> schemas.Run:
-    network = _load_network(project, name, warehouse)
+    network = _get_network(project, name, warehouse)
     submitted = network.solve(runner=runner, idempotency_key=idempotency_key)
     response.headers["Location"] = _build_path("runs", submitted.run_id)
     return _build_run_resource(
@@ -553,13 +551,13 @@ def _build_failure_reason(outcome: Outcome) -> str:
 # -- shared ------------------------------------------------------------------
 
 
-def _load_network(
+def _get_network(
     project: str, name: str, warehouse: Warehouse, version_id: VersionId | None = None
 ) -> Network:
     return (
         Project.build_factory(warehouse)
         .get_project(project)
-        .load_network(name, version_id=version_id)
+        .get_network(name, version_id=version_id)
     )
 
 

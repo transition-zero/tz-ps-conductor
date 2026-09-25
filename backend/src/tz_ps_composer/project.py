@@ -129,14 +129,7 @@ class Project:
             parent_version_id=parent_version_id,
         )
 
-    def get_network_version(
-        self, name: str, *, version_id: VersionId | None = None
-    ) -> NetworkVersion:
-        return self._warehouse.networks.get_version(
-            NetworkKey(project=self.name, name=name), version_id=version_id
-        )
-
-    def load_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
+    def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
         return self._build_network(self._warehouse.networks.get_version(key, version_id=version_id))
 
@@ -168,7 +161,7 @@ class Project:
         ``run_id`` and ``parent_version_id`` narrow the search. There is no status to
         choose, because results are what a successful solve produced: a version that
         went another way is found with ``list_versions(name, status=...)``, and one
-        version in particular with ``get_network_version(name, version_id=...)``.
+        version in particular with ``get_network(name, version_id=...)``.
 
         Raises NetworkNotSolvedError when nothing answers.
         """

@@ -169,6 +169,16 @@ Feature: Driving a solve over the HTTP API
     And the results name the run that wrote them
     And generator "gas" reports a p of 7.0
 
+  Scenario: A solved version named explicitly reports its results
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the results of the version the run authored of network "baseline" of "acme" are fetched
+    Then the API answers 200
+    And the results name the run that wrote them
+    And generator "gas" reports a p of 7.0
+
   # The change a person notices: a successful solve moves the current version, so the
   # network reads back as the solve rather than as the input that was solved.
   Scenario: A solved network reads back as the solve without naming a version
