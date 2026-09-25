@@ -406,6 +406,12 @@ Feature: Driving a solve over the HTTP API
     And the run names project "_unassigned"
     And no response named the project by its stored empty name
 
+  Scenario: A project cannot be created under the unassigned project's name
+    Given a running API against an empty warehouse
+    When project "_unassigned" is created
+    Then the API answers 422
+    And the problem is a "validation-failed"
+
   Scenario: The unassigned project refuses a description
     Given a running API against an empty warehouse
     When project "_unassigned" is described as "2030 pathways"

@@ -168,7 +168,12 @@ components:
       type: object
       required: [name]
       properties:
-        name: {type: string, minLength: 1}
+        name:
+          type: string
+          minLength: 1
+          description: >-
+            `_unassigned` is refused (`validation-failed`): it addresses the reserved
+            unassigned project.
         description: {type: string}
 
     ProjectUpdate:
