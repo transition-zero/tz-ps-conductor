@@ -217,7 +217,12 @@ function isUiCliPath(segments: string[]) {
 	if (segments.length === 1) {
 		return segments[0] === "styles.css";
 	}
-	return segments.length === 2 && UI_CLI_DIRECTORIES.includes(segments[0]);
+	const [directory] = segments;
+	return (
+		segments.length === 2 &&
+		directory !== undefined &&
+		UI_CLI_DIRECTORIES.includes(directory)
+	);
 }
 
 function readAliases(root: string): Alias[] {
