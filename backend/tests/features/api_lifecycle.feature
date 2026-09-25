@@ -378,3 +378,53 @@ Feature: Driving a solve over the HTTP API
       | limit=0   |
       | limit=201 |
       | offset=-1 |
+
+  Scenario: The unassigned project is addressed as _unassigned
+    Given a running API against an empty warehouse
+    When project "_unassigned" is fetched
+    Then the API answers 200
+    And the project body names "_unassigned"
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    Then the API answers 201
+    And the Location header reads "/projects/_unassigned/networks/baseline"
+    And the network body names project "_unassigned" and framework "pypsa"
+    When the dispatch components are added to "_unassigned"/"baseline"
+    Then every component was created
+    When the networks of "_unassigned" are listed
+    Then the API answers 200
+    And the listing names network "baseline"
+    And every listed network names project "_unassigned"
+    When network "baseline" of "_unassigned" is fetched
+    Then the API answers 200
+    And the network body names project "_unassigned" and framework "pypsa"
+    When a run is submitted for "_unassigned"/"baseline"
+    Then the API answers 202
+    And the run names project "_unassigned"
+    When the run is polled until it reaches a terminal state
+    Then the run succeeded
+    And the run names project "_unassigned"
+    And no response named the project by its stored empty name
+
+  Scenario: The unassigned project refuses a description
+    Given a running API against an empty warehouse
+    When project "_unassigned" is described as "2030 pathways"
+    Then the API answers 409
+    And the problem is a "reserved-project"
+    And no response named the project by its stored empty name
+
+  Scenario: The unassigned project refuses deletion
+    Given a running API against an empty warehouse
+    When project "_unassigned" is deleted
+    Then the API answers 409
+    And the problem is a "reserved-project"
+    And no response named the project by its stored empty name
+
+  # The reserved-project guard comes first: emptying the project would not make the
+  # delete succeed, so it is not refused for holding networks.
+  Scenario: The unassigned project holding networks refuses deletion as reserved
+    Given a running API against an empty warehouse
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    Then the API answers 201
+    When project "_unassigned" is deleted
+    Then the API answers 409
+    And the problem is a "reserved-project"
