@@ -122,3 +122,22 @@ def test_the_application_version_is_pinned(runtime_for: Any, recording_work: Wor
         assert DBOS.application_version == APPLICATION_VERSION
     finally:
         stop_durable_runtime()
+
+
+def test_a_failed_queue_registration_leaves_nothing_launched(
+    runtime_for: Any, recording_work: WorkFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object, **__: object) -> None:
+        raise RuntimeError("queue owned by another application")
+
+    monkeypatch.setattr(DBOS, "register_queue", refuse)
+    with pytest.raises(RuntimeError):
+        start_durable_runtime(runtime_for(recording_work()))
+    assert find_solve_queue() is None
+
+    monkeypatch.undo()
+    start_durable_runtime(runtime_for(recording_work()))
+    try:
+        assert find_solve_queue() is not None
+    finally:
+        stop_durable_runtime()

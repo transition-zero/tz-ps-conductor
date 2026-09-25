@@ -71,16 +71,25 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
     global _runtime
     with _lock:
         if _runtime is None:
-            DBOS(config=_dbos_config(runtime.system_database_url))
-            DBOS.launch()
-            # register_queue refuses to run on a thread with a running event loop.
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                pool.submit(
-                    DBOS.register_queue,
-                    QUEUE_NAME,
-                    worker_concurrency=runtime.config.worker_concurrency,
-                ).result()
-        elif runtime.system_database_url != _runtime.system_database_url:
+            # Bound before launch: launch starts recovering interrupted workflows at
+            # once, and a recovered step reads the runtime through _get_runtime.
+            _runtime = runtime
+            try:
+                DBOS(config=_dbos_config(runtime.system_database_url))
+                DBOS.launch()
+                # register_queue refuses to run on a thread with a running event loop.
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(
+                        DBOS.register_queue,
+                        QUEUE_NAME,
+                        worker_concurrency=runtime.config.worker_concurrency,
+                    ).result()
+            except BaseException:
+                _runtime = None
+                DBOS.destroy()
+                raise
+            return
+        if runtime.system_database_url != _runtime.system_database_url:
             # DBOS would go on checkpointing to the first database while its caller
             # reads job records from the second.
             raise SystemDatabaseMismatchError(
