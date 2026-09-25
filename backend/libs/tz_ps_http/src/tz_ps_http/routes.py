@@ -103,7 +103,10 @@ def list_projects(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> schemas.ProjectPage:
-    projects = Project.build_factory(warehouse).list_projects()
+    projects = sorted(
+        Project.build_factory(warehouse).list_projects(),
+        key=lambda record: serialize_project_name(record.project.name),
+    )
     return schemas.ProjectPage(
         items=[
             schemas.Project(

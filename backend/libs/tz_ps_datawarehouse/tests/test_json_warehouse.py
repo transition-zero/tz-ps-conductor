@@ -435,17 +435,17 @@ class TestProjectListing:
     def test_list_returns_all_known_projects(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(name="acme"))
         project_warehouse.create(_project(name="beta"))
-        assert [record.project.name for record in project_warehouse.list()] == ["acme", "beta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["", "acme", "beta"]
 
     def test_list_is_sorted_by_name(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="acme"))
-        assert [record.project.name for record in project_warehouse.list()] == ["acme", "zeta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["", "acme", "zeta"]
 
-    def test_list_with_no_projects_yet_returns_empty(
+    def test_list_with_no_projects_yet_answers_the_reserved_project(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        assert project_warehouse.list() == []
+        assert [record.project.name for record in project_warehouse.list()] == [""]
 
 
 class TestAdd:
@@ -1088,7 +1088,7 @@ class TestReferentialIntegrity:
     ) -> None:
         project_warehouse.create(_project(name="empty"))
         assert network_warehouse.list("empty") == []
-        assert [record.project.name for record in project_warehouse.list()] == ["empty"]
+        assert [record.project.name for record in project_warehouse.list()] == ["", "empty"]
 
 
 class TestAddAuthoredVersionReplacesTheOneVersion:

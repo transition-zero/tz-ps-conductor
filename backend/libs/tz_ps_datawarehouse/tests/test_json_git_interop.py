@@ -273,10 +273,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         git.projects.get("")
 
-        assert "" in [
-            record.project.name
-            for record in JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).list()
-        ]
+        assert build_project_record_path(tmp_path, "").exists()
 
     def test_a_long_series_reaches_the_json_record_as_parquet(self, tmp_path: Path) -> None:
         values = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))

@@ -57,11 +57,43 @@ def test_list_answers_records_sorted_by_name(projects: ProjectWarehouse) -> None
     alpha = projects.create(ProjectModel(name="alpha"))
 
     # Act
-    found = projects.list()
+    found = [record for record in projects.list() if record.project.name]
 
     # Assert
     assert [each.project.name for each in found] == ["alpha", "zeta"]
     assert [each.created_at for each in found] == [alpha.created_at, zeta.created_at]
+
+
+def test_an_untouched_warehouse_lists_the_reserved_project(projects: ProjectWarehouse) -> None:
+    # Act
+    found = projects.list()
+
+    # Assert
+    assert [record.project.name for record in found] == [""]
+
+
+def test_list_sorts_the_reserved_project_first(projects: ProjectWarehouse) -> None:
+    # Arrange
+    projects.create(ProjectModel(name="acme"))
+
+    # Act
+    found = projects.list()
+
+    # Assert
+    assert [record.project.name for record in found] == ["", "acme"]
+
+
+def test_the_listed_reserved_project_is_the_record_get_answers(
+    projects: ProjectWarehouse,
+) -> None:
+    # Arrange
+    listed = projects.list()
+
+    # Act
+    found = projects.get("")
+
+    # Assert
+    assert listed == [found]
 
 
 def test_creating_the_reserved_project_is_refused(projects: ProjectWarehouse) -> None:

@@ -314,7 +314,13 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
 
+    def _create_the_reserved_project_if_absent(self) -> None:
+        """The reserved project exists by definition but is written on first read, so a
+        listing that skipped this would disagree with ``exists("")`` and ``get("")``."""
+        self.get("")
+
     def list(self) -> list[ProjectRecord]:
+        self._create_the_reserved_project_if_absent()
         refs = _git.list_refs(self._root, GitJsonProjectWarehouse.build_projects_ref())
         records = []
         for ref, sha in refs:

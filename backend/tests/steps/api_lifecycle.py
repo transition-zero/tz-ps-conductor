@@ -364,6 +364,36 @@ def _(lifecycle_context: LifecycleContext) -> None:
         ), item
 
 
+@when("the projects are listed")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.response = get(_client(lifecycle_context), "/projects")
+
+
+@then(parsers.parse("the project listing reads {names}"))
+def _(lifecycle_context: LifecycleContext, names: str) -> None:
+    expected = [name.strip().strip('"') for name in names.split(",")]
+    listed = [item["name"] for item in _body(lifecycle_context)["items"]]
+    assert listed == expected, listed
+
+
+@when(parsers.parse('the times of listed project "{name}" are remembered'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    items = _body(lifecycle_context)["items"]
+    [listed] = [item for item in items if item["name"] == name]
+    lifecycle_context.project_created_at = listed["created_at"]
+    lifecycle_context.project_updated_at = listed["updated_at"]
+
+
+@then("the project reports the times remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert lifecycle_context.project_created_at, "no times were remembered"
+    assert (body["created_at"], body["updated_at"]) == (
+        lifecycle_context.project_created_at,
+        lifecycle_context.project_updated_at,
+    ), body
+
+
 @then(parsers.parse('the project body names "{name}"'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     assert _body(lifecycle_context)["name"] == name, _body(lifecycle_context)

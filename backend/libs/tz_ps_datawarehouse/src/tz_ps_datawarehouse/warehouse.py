@@ -179,6 +179,9 @@ class ProjectWarehouse(Protocol):
     def list(self) -> list[ProjectRecord]:
         """All known project records, sorted by name: the authoritative registry of
         projects, independent of whether each currently has any networks.
+
+        The reserved unassigned project (the empty name) is always listed, first, as
+        the same record ``get("")`` answers.
         """
         ...
 
