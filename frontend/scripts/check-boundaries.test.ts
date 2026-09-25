@@ -277,6 +277,22 @@ describe.each<[string, Rule, string, Tree]>([
 		},
 	],
 	[
+		"ui calling fetch through window",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const load = () => window.fetch("/networks");`,
+		},
+	],
+	[
+		"ui opening an XMLHttpRequest through globalThis",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const xhr = new globalThis.XMLHttpRequest();`,
+		},
+	],
+	[
 		"ui opening an XMLHttpRequest",
 		"ui-data-fetching",
 		"src/ui/hooks/use-mobile.ts",
@@ -303,6 +319,16 @@ describe.each<[string, Rule, string, Tree]>([
 		{
 			"package.json": JSON.stringify({
 				dependencies: { react: "^19.2.0", recharts: "^3.8.0" },
+			}),
+		},
+	],
+	[
+		"recharts with no react-is and a React range with no digits",
+		"react-is",
+		"package.json",
+		{
+			"package.json": JSON.stringify({
+				dependencies: { react: "latest", recharts: "^3.8.0" },
 			}),
 		},
 	],
