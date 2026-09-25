@@ -35,7 +35,7 @@ from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -511,6 +511,16 @@ def _parse_written_at(value: str | None) -> datetime | None:
     except ValueError:
         logger.warning("ignoring unreadable %s trailer %r", _WRITTEN_AT_TRAILER, value)
         return None
+
+
+def _whole_second(value: datetime) -> int:
+    """Seconds since the epoch, reading a naive stamp as UTC.
+
+    ``datetime.timestamp`` reads a naive stamp as local time, so east of UTC a naive
+    09:00 compares equal to an aware 00:00Z and the import skips the commit that
+    carries ``updated_at``.
+    """
+    return int(value.replace(tzinfo=value.tzinfo or UTC).timestamp())
 
 
 def _as_utc(value: datetime | None) -> datetime | None:
@@ -1042,10 +1052,18 @@ def _migrate_project_file(
             return False
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-            body = raw["project"] if isinstance(raw, dict) and "project" in raw else raw
-            project = ProjectModel.model_validate(body)
+            if isinstance(raw, dict) and "project" in raw:
+                record = ProjectRecord.model_validate(raw)
+            else:
+                stamped = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+                record = ProjectRecord(
+                    project=ProjectModel.model_validate(raw),
+                    created_at=stamped,
+                    updated_at=stamped,
+                )
         except (ValidationError, ValueError, KeyError, TypeError) as unreadable:
             raise CorruptRecordError(path) from unreadable
+        project = record.project
         segment = encode_project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"
         mirror_ref = build_project_mirror_ref(segment)
@@ -1073,8 +1091,18 @@ def _migrate_project_file(
                 parent_sha=None,
                 title=_GENERIC_PROJECT_TITLE,
                 version_number=_MIGRATED_VERSION_NUMBER,
-                author_date=datetime.fromtimestamp(path.stat().st_mtime, tz=UTC),
+                author_date=record.created_at,
             )
+            if _whole_second(record.updated_at) != _whole_second(record.created_at):
+                commit_sha = _commit_project(
+                    root,
+                    segment,
+                    project,
+                    parent_sha=commit_sha,
+                    title=_GENERIC_PROJECT_TITLE,
+                    version_number=_MIGRATED_VERSION_NUMBER + 1,
+                    author_date=record.updated_at,
+                )
             logger.info("imported project %r", project.name)
         else:
             version_number = read_commit_metadata(root, current_sha).version_number + 1

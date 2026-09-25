@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -113,7 +114,61 @@ def test_a_migrated_naive_timestamp_leaves_the_history_oldest_first(tmp_path: Pa
     assert [info.version_number for info in warehouse.list_versions(KEY)] == [1, 2]
 
 
+def _seed_a_stamped_project(root: Path, *, created_at: str | int, updated_at: str | int) -> None:
+    JsonProjectWarehouse(root, JsonNetworkWarehouse(root)).create(ProjectModel(name=PROJECT))
+    path = build_project_record_path(root, PROJECT)
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(
+        json.dumps({**stored, "created_at": created_at, "updated_at": updated_at}),
+        encoding="utf-8",
+    )
+
+
 class TestMigratesUnderTheOriginalNames:
+    def test_the_projects_stamps_come_from_its_envelope_not_its_mtime(self, tmp_path: Path) -> None:
+        # Arrange
+        _seed_a_stamped_project(
+            tmp_path,
+            created_at="2024-01-01T00:00:00+00:00",
+            updated_at="2024-01-02T00:00:00+00:00",
+        )
+
+        # Act
+        projects = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        found = projects.get(PROJECT)
+        assert found.created_at == datetime(2024, 1, 1, tzinfo=UTC)
+        assert found.updated_at == datetime(2024, 1, 2, tzinfo=UTC)
+
+    def test_epoch_second_stamps_are_read_as_the_json_adapter_reads_them(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _seed_a_stamped_project(tmp_path, created_at=1704067200, updated_at=1704153600)
+
+        # Act
+        projects = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        found = projects.get(PROJECT)
+        assert found.created_at == datetime(2024, 1, 1, tzinfo=UTC)
+        assert found.updated_at == datetime(2024, 1, 2, tzinfo=UTC)
+
+    def test_a_naive_updated_at_is_read_as_utc(self, tmp_path: Path, east_of_utc: None) -> None:
+        # Arrange
+        _seed_a_stamped_project(
+            tmp_path,
+            created_at="2024-01-01T00:00:00+00:00",
+            updated_at="2024-01-01T09:00:00",
+        )
+
+        # Act
+        projects = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        assert projects.get(PROJECT).updated_at == datetime(2024, 1, 1, 9, tzinfo=UTC)
+
     def test_the_network_is_found_by_its_original_key(self, tmp_path: Path) -> None:
         _seed(tmp_path)
 
