@@ -183,8 +183,13 @@ class JsonProjectWarehouse(ProjectWarehouse):
         name = get_existing_project_name(self.exists, project, log=logger)
         return self._networks.list_records(name)
 
-    def list(self) -> list[ProjectRecord]:
+    def _create_the_reserved_project_if_absent(self) -> None:
+        """The reserved project exists by definition but is written on first read, so a
+        listing that skipped this would disagree with ``exists("")`` and ``get("")``."""
         self.get("")
+
+    def list(self) -> list[ProjectRecord]:
+        self._create_the_reserved_project_if_absent()
         records = [self._read(file) for file in list_project_record_paths(self._root)]
         sorted_records = sorted(records, key=lambda record: record.project.name)
         logger.debug("listed projects: %d found", len(sorted_records))

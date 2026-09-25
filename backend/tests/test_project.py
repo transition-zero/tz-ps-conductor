@@ -193,7 +193,7 @@ class TestList:
         found = Project.build_factory(get_warehouse()).list_projects()
 
         # Assert
-        assert [each.project.name for each in found] == ["", "alpha", "zeta"]
+        assert [record.project.name for record in found] == ["", "alpha", "zeta"]
 
 
 class TestTheReservedProject:
