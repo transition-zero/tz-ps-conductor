@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import threading
+from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal, Self
 
@@ -129,6 +130,11 @@ class _DelegatingSpanProcessor(SpanProcessor):
         if self._delegate is not None:
             self._delegate.shutdown()  # type: ignore[no-untyped-call]
 
+    def stop_exporting(self) -> None:
+        self.force_flush()
+        self.shutdown()
+        self.set_delegate(None)
+
 
 class _DelegatingLogRecordProcessor(LogRecordProcessor):
     """The log processor's counterpart to `_DelegatingSpanProcessor`, for the same
@@ -150,6 +156,11 @@ class _DelegatingLogRecordProcessor(LogRecordProcessor):
     def shutdown(self) -> None:
         if self._delegate is not None:
             self._delegate.shutdown()  # type: ignore[no-untyped-call]
+
+    def stop_exporting(self) -> None:
+        self.force_flush()
+        self.shutdown()
+        self.set_delegate(None)
 
 
 class _DelegatingMetricExporter(MetricExporter):
@@ -179,18 +190,105 @@ class _DelegatingMetricExporter(MetricExporter):
         if self._delegate is not None:
             self._delegate.shutdown(timeout_millis=timeout_millis, **kwargs)
 
+    def stop_exporting(self) -> None:
+        self.shutdown()
+        self.set_delegate(None)
+
+
+@dataclass(frozen=True)
+class _ExportPipeline:
+    """The replaceable exporters created for one start/stop cycle."""
+
+    spans: BatchSpanProcessor
+    logs: BatchLogRecordProcessor
+    metrics: OTLPMetricExporter
+
+    @classmethod
+    def build(cls, config: TelemetryConfig) -> Self:
+        # A batch processor starts a worker thread when built, so ExitStack shuts down
+        # each component already built if a later one fails.
+        with ExitStack() as rollback:
+            spans = BatchSpanProcessor(OTLPSpanExporter(endpoint=config.build_signal_url("traces")))
+            rollback.callback(spans.shutdown)
+
+            logs = BatchLogRecordProcessor(
+                OTLPLogExporter(endpoint=config.build_signal_url("logs"))
+            )
+            rollback.callback(logs.shutdown)
+
+            metrics_exporter = OTLPMetricExporter(endpoint=config.build_signal_url("metrics"))
+            rollback.callback(metrics_exporter.shutdown)
+
+            rollback.pop_all()
+            return cls(spans=spans, logs=logs, metrics=metrics_exporter)
+
+    def shutdown(self) -> None:
+        self.spans.shutdown()  # type: ignore[no-untyped-call]
+        self.logs.shutdown()  # type: ignore[no-untyped-call]
+        self.metrics.shutdown()
+
+
+@dataclass(frozen=True)
+class _Providers:
+    tracer: TracerProvider
+    logger: LoggerProvider
+    meter: MeterProvider
+    span_delegate: _DelegatingSpanProcessor
+    log_delegate: _DelegatingLogRecordProcessor
+    metric_delegate: _DelegatingMetricExporter
+    metric_reader: PeriodicExportingMetricReader
+
+    @classmethod
+    def build(cls) -> Self:
+        resource = _build_resource()
+        tracer = TracerProvider(resource=resource)
+        logger = LoggerProvider(resource=resource)
+        span_delegate = _DelegatingSpanProcessor()
+        log_delegate = _DelegatingLogRecordProcessor()
+        metric_delegate = _DelegatingMetricExporter()
+
+        # The reader starts a worker thread when built. It lives for the process once the
+        # providers are set, but must be stopped if building the meter provider fails.
+        with ExitStack() as rollback:
+            metric_reader = PeriodicExportingMetricReader(metric_delegate)
+            rollback.callback(metric_reader.shutdown)
+            meter = MeterProvider(resource=resource, metric_readers=[metric_reader])
+            tracer.add_span_processor(span_delegate)
+            logger.add_log_record_processor(log_delegate)
+            rollback.pop_all()
+
+        return cls(
+            tracer=tracer,
+            logger=logger,
+            meter=meter,
+            span_delegate=span_delegate,
+            log_delegate=log_delegate,
+            metric_delegate=metric_delegate,
+            metric_reader=metric_reader,
+        )
+
+    def set_as_global(self) -> None:
+        trace.set_tracer_provider(self.tracer)
+        set_logger_provider(self.logger)
+        metrics.set_meter_provider(self.meter)
+
+    def start_exporting(self, pipeline: _ExportPipeline) -> None:
+        self.span_delegate.set_delegate(pipeline.spans)
+        self.log_delegate.set_delegate(pipeline.logs)
+        self.metric_delegate.set_delegate(pipeline.metrics)
+
+    def stop_exporting(self) -> None:
+        self.span_delegate.stop_exporting()
+        self.log_delegate.stop_exporting()
+        # Collect metrics before detaching and shutting down their exporter.
+        self.metric_reader.force_flush()
+        self.metric_delegate.stop_exporting()
+
 
 @dataclass
 class _State:
-    started: bool = False
-    config: TelemetryConfig | None = None
-    tracer_provider: TracerProvider | None = None
-    logger_provider: LoggerProvider | None = None
-    meter_provider: MeterProvider | None = None
-    span_delegate: _DelegatingSpanProcessor | None = None
-    log_delegate: _DelegatingLogRecordProcessor | None = None
-    metric_delegate: _DelegatingMetricExporter | None = None
-    metric_reader: PeriodicExportingMetricReader | None = None
+    active_config: TelemetryConfig | None = None
+    providers: _Providers | None = None
 
 
 _state = _State()
@@ -218,105 +316,53 @@ def _validate_provider_not_foreign(
 
 
 def _validate_no_foreign_provider() -> None:
+    providers = _state.providers
     _validate_provider_not_foreign(
-        trace.get_tracer_provider(), _state.tracer_provider, _PROXY_TRACER_PROVIDER
+        trace.get_tracer_provider(), providers.tracer if providers else None, _PROXY_TRACER_PROVIDER
     )
     _validate_provider_not_foreign(
-        metrics.get_meter_provider(), _state.meter_provider, _PROXY_METER_PROVIDER
+        metrics.get_meter_provider(), providers.meter if providers else None, _PROXY_METER_PROVIDER
     )
     _validate_provider_not_foreign(
-        get_logger_provider(), _state.logger_provider, _PROXY_LOGGER_PROVIDER
+        get_logger_provider(), providers.logger if providers else None, _PROXY_LOGGER_PROVIDER
     )
 
 
 def start_telemetry(config: TelemetryConfig) -> None:
     with _lock:
-        if _state.started:
-            if config == _state.config:
+        if _state.active_config is not None:
+            if config == _state.active_config:
                 return
             raise TelemetryConfigConflictError(
                 f"telemetry cannot start with a different configuration: already started "
-                f"with endpoint {_state.config.endpoint if _state.config else None!r}"
+                f"with endpoint {_state.active_config.endpoint!r}"
             )
         if not config.enabled:
             return
         _validate_no_foreign_provider()
 
-        # Nothing is set until everything below has been built: a global provider
-        # cannot be unset once set, so a failure here must not leave one behind.
-        built: list[Any] = []
+        # Build every fallible component before installing a global provider. OTel
+        # globals cannot be reset, so a failed first start must leave them untouched.
+        pipeline = _ExportPipeline.build(config)
         try:
-            span_batch_processor = BatchSpanProcessor(
-                OTLPSpanExporter(endpoint=config.build_signal_url("traces"))
-            )
-            built.append(span_batch_processor)
-            log_batch_processor = BatchLogRecordProcessor(
-                OTLPLogExporter(endpoint=config.build_signal_url("logs"))
-            )
-            built.append(log_batch_processor)
-            metric_exporter = OTLPMetricExporter(endpoint=config.build_signal_url("metrics"))
-            built.append(metric_exporter)
-
-            first_start = _state.tracer_provider is None
-            if first_start:
-                resource = _build_resource()
-                tracer_provider = TracerProvider(resource=resource)
-                logger_provider = LoggerProvider(resource=resource)
-                span_delegate = _DelegatingSpanProcessor()
-                log_delegate = _DelegatingLogRecordProcessor()
-                metric_delegate = _DelegatingMetricExporter()
-                metric_reader = PeriodicExportingMetricReader(metric_delegate)
-                built.append(metric_reader)
-                meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
-                tracer_provider.add_span_processor(span_delegate)
-                logger_provider.add_log_record_processor(log_delegate)
+            providers = _state.providers or _Providers.build()
         except Exception:
-            for item in built:
-                item.shutdown()
+            pipeline.shutdown()
             raise
 
-        if first_start:
-            trace.set_tracer_provider(tracer_provider)
-            set_logger_provider(logger_provider)
-            metrics.set_meter_provider(meter_provider)
-            _state.tracer_provider = tracer_provider
-            _state.logger_provider = logger_provider
-            _state.meter_provider = meter_provider
-            _state.span_delegate = span_delegate
-            _state.log_delegate = log_delegate
-            _state.metric_delegate = metric_delegate
-            _state.metric_reader = metric_reader
+        if _state.providers is None:
+            providers.set_as_global()
+            _state.providers = providers
 
-        assert _state.span_delegate is not None
-        assert _state.log_delegate is not None
-        assert _state.metric_delegate is not None
-        _state.span_delegate.set_delegate(span_batch_processor)
-        _state.log_delegate.set_delegate(log_batch_processor)
-        _state.metric_delegate.set_delegate(metric_exporter)
-        _state.started = True
-        _state.config = config
+        providers.start_exporting(pipeline)
+        _state.active_config = config
 
 
 def stop_telemetry() -> None:
     with _lock:
-        if not _state.started:
+        if _state.active_config is None:
             return
 
-        assert _state.span_delegate is not None
-        _state.span_delegate.force_flush()
-        _state.span_delegate.shutdown()
-        _state.span_delegate.set_delegate(None)
-
-        assert _state.log_delegate is not None
-        _state.log_delegate.force_flush()
-        _state.log_delegate.shutdown()
-        _state.log_delegate.set_delegate(None)
-
-        assert _state.metric_reader is not None
-        assert _state.metric_delegate is not None
-        _state.metric_reader.force_flush()
-        _state.metric_delegate.shutdown()
-        _state.metric_delegate.set_delegate(None)
-
-        _state.started = False
-        _state.config = None
+        assert _state.providers is not None
+        _state.providers.stop_exporting()
+        _state.active_config = None

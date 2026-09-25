@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.metadata
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -22,14 +24,22 @@ def _config(port: int = 4318) -> TelemetryConfig:
     return TelemetryConfig(enabled=True, endpoint=HttpUrl(f"http://localhost:{port}"))
 
 
+@contextmanager
+def _running_telemetry(config: TelemetryConfig) -> Iterator[None]:
+    start_telemetry(config)
+    try:
+        yield
+    finally:
+        stop_telemetry()
+
+
 def test_stop_with_nothing_started_returns() -> None:
     stop_telemetry()
 
 
 def test_a_second_start_before_a_stop_attaches_nothing() -> None:
     config = _config()
-    start_telemetry(config)
-    try:
+    with _running_telemetry(config):
         provider = trace.get_tracer_provider()
         start_telemetry(config)
         assert trace.get_tracer_provider() is provider
@@ -37,21 +47,16 @@ def test_a_second_start_before_a_stop_attaches_nothing() -> None:
         # A private attribute, because the SDK offers no public way to count attached
         # processors (checked against SDK 1.44.0).
         assert len(provider._active_span_processor._span_processors) == 1
-    finally:
-        stop_telemetry()
 
 
 def test_resource_names_the_service_and_its_installed_version() -> None:
-    start_telemetry(_config())
-    try:
+    with _running_telemetry(_config()):
         provider = trace.get_tracer_provider()
         assert isinstance(provider, TracerProvider)
         assert provider.resource.attributes["service.name"] == "tz-ps-composer"
         assert provider.resource.attributes["service.version"] == importlib.metadata.version(
             "tz-ps-composer-backend"
         )
-    finally:
-        stop_telemetry()
 
 
 def test_restarts_leave_one_span_processor_and_one_log_processor_attached() -> None:
@@ -60,16 +65,13 @@ def test_restarts_leave_one_span_processor_and_one_log_processor_attached() -> N
     stop_telemetry()
     start_telemetry(config)
     stop_telemetry()
-    start_telemetry(config)
-    try:
+    with _running_telemetry(config):
         tracer_provider = trace.get_tracer_provider()
         logger_provider = get_logger_provider()
         assert isinstance(tracer_provider, TracerProvider)
         assert isinstance(logger_provider, LoggerProvider)
         assert len(tracer_provider._active_span_processor._span_processors) == 1
         assert len(logger_provider._multi_log_record_processor._log_record_processors) == 1
-    finally:
-        stop_telemetry()
 
 
 def test_a_delegating_processor_with_nothing_set_drops_what_it_receives() -> None:
@@ -108,13 +110,10 @@ def test_a_start_that_fails_part_way_shuts_down_what_it_built(
 
 
 def test_a_second_start_with_different_settings_is_refused() -> None:
-    receiver_a = OtlpReceiver()
-    receiver_b = OtlpReceiver()
-    try:
+    with OtlpReceiver() as receiver_a, OtlpReceiver() as receiver_b:
         config_a = TelemetryConfig(enabled=True, endpoint=HttpUrl(receiver_a.endpoint))
         config_b = TelemetryConfig(enabled=True, endpoint=HttpUrl(receiver_b.endpoint))
-        start_telemetry(config_a)
-        try:
+        with _running_telemetry(config_a):
             with pytest.raises(TelemetryConfigConflictError, match=str(receiver_a.port)):
                 start_telemetry(config_b)
 
@@ -126,24 +125,13 @@ def test_a_second_start_with_different_settings_is_refused() -> None:
 
             assert [span.name for span in receiver_a.spans] == ["restart-conflict-check"]
             assert receiver_b.has_received_nothing()
-        finally:
-            stop_telemetry()
-    finally:
-        receiver_a.close()
-        receiver_b.close()
 
 
 def test_a_disabled_start_while_telemetry_runs_is_refused() -> None:
-    receiver = OtlpReceiver()
-    try:
-        start_telemetry(TelemetryConfig(enabled=True, endpoint=HttpUrl(receiver.endpoint)))
-        try:
-            with pytest.raises(TelemetryConfigConflictError):
-                start_telemetry(TelemetryConfig())
-        finally:
-            stop_telemetry()
-    finally:
-        receiver.close()
+    with OtlpReceiver() as receiver:
+        config = TelemetryConfig(enabled=True, endpoint=HttpUrl(receiver.endpoint))
+        with _running_telemetry(config), pytest.raises(TelemetryConfigConflictError):
+            start_telemetry(TelemetryConfig())
 
 
 def test_a_start_that_fails_on_a_later_artifact_still_shuts_down_the_first(
@@ -165,11 +153,11 @@ def test_a_start_that_fails_on_a_later_artifact_still_shuts_down_the_first(
 def test_a_start_that_fails_after_the_metric_exporter_shuts_it_down(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The meter provider is only built on a first start, which an earlier test in this
-    # worker has usually used up. Resetting the state is safe because the failure below
-    # comes before any global is set.
+    # The providers are only built on a first start, which an earlier test in this worker
+    # has usually used up. The failure below comes while rebuilding them, before any is
+    # set as the global provider.
     monkeypatch.setattr(telemetry_module, "_validate_no_foreign_provider", lambda: None)
-    monkeypatch.setattr(telemetry_module._state, "tracer_provider", None)
+    monkeypatch.setattr(telemetry_module._state, "providers", None)
 
     def _refuse_to_build(*args: object, **kwargs: object) -> None:
         raise RuntimeError("the meter provider refuses to build")

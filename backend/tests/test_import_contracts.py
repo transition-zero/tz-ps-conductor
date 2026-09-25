@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import re
 import tomllib
 from pathlib import Path
@@ -114,3 +115,57 @@ def test_every_framework_package_is_installed_by_the_deployment(deployment: str)
                 f"does not install it, so a deployed service would silently have no "
                 f"such framework."
             )
+
+
+# The composition root configures the OpenTelemetry SDK once; code below it records
+# signals through opentelemetry-api alone. import-linter cannot forbid a subpackage of
+# an external package, so this scan is what holds the rule.
+_SDK_MODULES = ("opentelemetry.sdk", "opentelemetry.exporter")
+
+
+def _list_packages_below_the_composer(config: dict[str, Any]) -> list[str]:
+    layered = next(c for c in config["contracts"] if c["type"] == "layers")
+    rows: list[str] = layered["layers"]
+    below = rows[rows.index("tz_ps_composer") + 1 :]
+    return [package.strip() for row in below for package in row.split("|")]
+
+
+def _find_sdk_imports(root: Path) -> list[str]:
+    found = []
+    for path in sorted(root.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                if any(name == m or name.startswith(f"{m}.") for m in _SDK_MODULES):
+                    found.append(f"{path}:{node.lineno}: {name}")
+    return found
+
+
+def test_no_package_below_the_composer_imports_the_opentelemetry_sdk() -> None:
+    libs = _PYPROJECT.parent / "libs"
+    sources = [
+        libs / package / "src" / package
+        for package in _list_packages_below_the_composer(_import_linter_config())
+    ]
+    assert all(source.is_dir() for source in sources), sources
+
+    assert [hit for source in sources for hit in _find_sdk_imports(source)] == []
+
+
+def test_the_sdk_import_scan_finds_an_sdk_import(tmp_path: Path) -> None:
+    (tmp_path / "module.py").write_text(
+        "from opentelemetry.sdk.trace import TracerProvider\n"
+        "import opentelemetry.exporter.otlp\n"
+        "from opentelemetry import trace\n",
+        encoding="utf-8",
+    )
+
+    assert [hit.split(": ", 1)[1] for hit in _find_sdk_imports(tmp_path)] == [
+        "opentelemetry.sdk.trace",
+        "opentelemetry.exporter.otlp",
+    ]

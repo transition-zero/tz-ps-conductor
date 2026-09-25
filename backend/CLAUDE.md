@@ -127,6 +127,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   and depends only on `tz_ps_models`; `tz_ps_runner`, `tz_ps_durable_runner` and
   `tz_ps_http` depend on it for those contracts alone, so its database driver is an
   optional extra (`sqlite`). Run `make lint-imports`.
+- **The OpenTelemetry SDK is configured at the composition root, and nothing below it
+  imports the SDK.** `tz_ps_composer.telemetry` sets the global providers once per process.
+  A package below the composer that records a signal takes its tracer, meter or logger
+  from `opentelemetry-api` (`trace.get_tracer(__name__)`) and declares `opentelemetry-api`
+  in its own `pyproject.toml`; it never imports `opentelemetry.sdk`,
+  `opentelemetry.exporter` or `tz_ps_composer`. import-linter cannot forbid a subpackage
+  of an external package, so `tests/test_import_contracts.py` scans the packages below
+  the composer for those imports instead.
 - **A framework advertises itself by entry point; the composition root discovers it.**
   Each framework package declares `[project.entry-points."tz_ps_composer.frameworks"]`, and
   `dependencies.discover_frameworks()` loads them once per process, logging and skipping one

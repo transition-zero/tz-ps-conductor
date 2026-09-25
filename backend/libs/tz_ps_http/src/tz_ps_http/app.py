@@ -300,9 +300,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     synchronous API, which raises where an event loop is running, and blocks on
     database work besides.
     """
-    # Before the warehouse: invalid telemetry configuration, or a provider another
-    # component already installed, then stops startup before the warehouse opens or
-    # the runner recovers a job.
+    # Start telemetry first so invalid configuration or a provider conflict aborts
+    # startup before the warehouse opens or the runner recovers jobs.
     start_telemetry(get_config(TelemetryConfig))
     try:
         # A versioned backend opens its storage here, so an unusable root stops
