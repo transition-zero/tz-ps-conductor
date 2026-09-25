@@ -18,6 +18,14 @@ Feature: OpenTelemetry scaffolding
     Then the span reports that it is not recording
     And the receiver has received no telemetry after the service stops
 
+  Scenario: The OpenTelemetry disable variable switches telemetry off even when the config enables it
+    Given the OpenTelemetry SDK disable variable is set to "true"
+    And telemetry is enabled with the endpoint of an OTLP receiver
+    And the service has started
+    When a span, a metric data point and a log record are recorded through the OpenTelemetry API
+    Then the span reports that it is not recording
+    And the receiver has received no telemetry after the service stops
+
   Scenario: An unconfigured service leaves a provider set by another component alone
     Given another component has already set the global OpenTelemetry tracer provider
     And no telemetry configuration

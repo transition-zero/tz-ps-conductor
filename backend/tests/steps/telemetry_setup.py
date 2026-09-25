@@ -261,6 +261,12 @@ def _(telemetry_context: TelemetryContext, value: str) -> None:
     telemetry_context.run_in_child_process = True
 
 
+@given(parsers.parse('the OpenTelemetry SDK disable variable is set to "{value}"'))
+def _(telemetry_context: TelemetryContext, value: str) -> None:
+    telemetry_context.env_overrides["OTEL_SDK_DISABLED"] = value
+    telemetry_context.run_in_child_process = True
+
+
 @given("a storage root that cannot be opened")
 def _(telemetry_context: TelemetryContext, tmp_path: Path) -> None:
     blocked = tmp_path / "blocked-storage"
