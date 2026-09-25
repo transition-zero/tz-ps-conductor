@@ -25,9 +25,15 @@ updates:
         dependency-type: "production"
         update-types: ["minor", "patch"]
 
-  # Frontend npm dependencies — enable once frontend/package.json exists.
-  # - package-ecosystem: "npm"
-  #   directory: "/frontend"
-  #   schedule:
-  #     interval: "weekly"
-  #   open-pull-requests-limit: 5
+  # Frontend npm dependencies (pnpm reads package.json + pnpm-lock.yaml).
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      dev-dependencies:
+        dependency-type: "development"
+      production-minor-patch:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]
