@@ -14,7 +14,7 @@ secrets, specs, comments.
 - Tailwind v4, CSS-first. There is no `tailwind.config`.
 - Components from the shadcn CLI, `style: "base-nova"` -> Base UI. Never Radix.
 - Phosphor icons. TanStack Table for grids. shadcn `chart` (Recharts) for charts.
-- Plain `fetch` API.
+- Plain `fetch` API. No `axios`, no `ky`, no wrapper around it outside `src/sdk/client.ts`.
 - Orval for the API client. Biome for lint and format. Vitest + Testing Library + MSW.
 
 **Router-only, not TanStack Start.** Add-ons that assume Start — deployment adapters,
@@ -33,7 +33,7 @@ Three things did demand it, and are not up for casual removal: `src/sdk/client.t
 ## Commands
 
 `Makefile` wraps the pnpm scripts and mirrors the backend's target names — `make check`
-is lint + typecheck + test + build. Run either, from `frontend/`:
+is lint + typecheck + boundaries + test + build. Run either, from `frontend/`:
 
 ```
 pnpm dev              # dev server on :3000
@@ -42,7 +42,8 @@ pnpm test             # vitest, once
 pnpm test:watch       # vitest, watching
 pnpm test:coverage    # vitest with v8 coverage
 pnpm typecheck        # tsc --noEmit
-pnpm check            # biome: lint + format + import order
+pnpm check:boundaries # layer rules, src/sdk allowlist, src/ui layout, known traps
+pnpm check            # biome: lint + format + import order + banned packages
 pnpm exec biome check --write   # apply the fixable ones
 pnpm generate-api     # regenerate src/sdk/generated from contracts/openapi
 pnpm generate-routes  # regenerate routeTree.gen.ts by hand
@@ -60,19 +61,42 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       sdk/         client.ts, bundle-spec.ts, spec.ts + generated/
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
-      lib/
-      test/
+      lib/         shared app utilities
+      test/        test helpers: render, MSW server, setup
+    main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
 
     routes -> features -> { ui, sdk }
 
-- `src/ui` imports only from `src/ui`. No data fetching, no domain types, no SDK.
-- `src/sdk` imports only from `src/sdk`.
-- `src/features` imports from `src/ui`, `src/sdk`, `src/lib`.
-- Nothing imports `src/features` except `src/routes`.
+| Layer          | May import                                   |
+| -------------- | -------------------------------------------- |
+| `src/ui`       | only `src/ui`                                |
+| `src/sdk`      | only `src/sdk`                               |
+| `src/lib`      | `src/lib`, `src/ui`, `src/sdk`               |
+| `src/features` | `src/features`, `src/lib`, `src/ui`, `src/sdk` |
+| `src/routes`   | anything but `src/test`                      |
+| `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
+| `src/test`     | anything                                     |
 
-`src/ui` and `src/sdk` are packages in waiting. Keep them extractable by `git mv`.
+- `src/ui` has no data fetching, no domain types, no SDK: no `@tanstack/react-query`,
+  no `fetch`, no `XMLHttpRequest`.
+- Nothing imports `src/features` except `src/routes` (and tests).
+- Only a test file (`*.test.ts(x)`) or `src/test` itself imports `src/test`. A test
+  file otherwise obeys its own layer's row: a `src/ui` test may not mock `src/sdk`.
+- `src/ui` and `src/sdk` may not import anything outside themselves, including files
+  outside `src/`. They are packages in waiting; keep them extractable by `git mv`.
+- A new directory under `src/` is not a layer until it is added to
+  `scripts/check-boundaries.ts`. Until then the check fails on every file in it.
+- Generated files are members of their layer: `src/sdk/generated/**` is `src/sdk`,
+  `routeTree.gen.ts` is app wiring.
+
+**`pnpm check:boundaries` enforces these**, as part of `make check` and in
+`frontend.yml`. It reads `import`, `import type`, `export … from`, `import()` (value
+and type), `require()` and `vi.mock`-family paths, resolving relative paths and the
+`#/` and `@/` aliases from `tsconfig.json`. Its own tests, in
+`scripts/check-boundaries.test.ts`, build a tree per rule and show it failing. Change a
+rule there and in this table together.
 
 ## The SDK
 
@@ -83,9 +107,14 @@ diff — so the generator's output and the committed tree must stay byte-identic
 That is why the whitespace fixers in `.pre-commit-config.yaml` skip this directory:
 stripping the trailing blank lines orval emits would fail the drift check.
 
-- Never hand-edit `src/sdk/generated/**` or `routeTree.gen.ts`.
+- Never hand-edit `src/sdk/generated/**` or `routeTree.gen.ts`. `frontend.yml`
+  regenerates both and fails on a diff. To change the client, change the contract.
 - **Never hand-write a request, or restate a type the contract already describes.**
   Add the endpoint to `contracts/openapi/`, run `pnpm generate-api`, use the hook.
+- **The hand-written files in `src/sdk` are `client.ts`, `bundle-spec.ts` and `spec.ts`**,
+  plus their tests. `check:boundaries` fails on any other file outside
+  `src/sdk/generated/`. Adding one is a decision, not a fix: `src/sdk` is meant to stay
+  generated.
 - `client.ts` is the only hand-written file in `src/sdk` that ships at runtime. It
   exports `customFetch`, the Orval mutator every generated call goes through, so it is
   the one place base URL, headers and error shape are decided. A non-2xx response
@@ -103,9 +132,16 @@ stripping the trailing blank lines orval emits would fail the drift check.
 ## UI
 
 - Add components with `pnpm dlx shadcn@latest add <component>`. Do not hand-write them.
-- Flat directory. Not atomic design.
+- `style: "base-nova"` in `components.json` -> Base UI, Phosphor icons. **Never Radix,
+  never Lucide.** Biome's `noRestrictedImports` in `biome.json` bans `@radix-ui/*`,
+  `radix-ui`, `lucide-react`, `lucide`, `axios`, `ky` and `@tanstack/react-start`
+  everywhere Biome lints. That list is the one place the bans live.
+- Flat directory. Not atomic design. `src/ui` holds `styles.css` and the CLI's alias
+  directories, `components/`, `hooks/` and `lib/`, each flat. `check:boundaries` fails on
+  a nested directory or a file anywhere else in `src/ui`.
 - No domain types in `src/ui`. If a component needs to know about a `Network`, a `Run`
-  or a `Component`, it belongs in `src/features`.
+  or a `Component`, it belongs in `src/features`. The check enforces this through the
+  import ban on `src/sdk`; it does not police identifiers by name.
 
 ## Testing
 
@@ -116,8 +152,9 @@ stripping the trailing blank lines orval emits would fail the drift check.
   on an error response instead of stalling behind retries.
 - `src/test/server.ts` composes the generated per-tag handlers; override one endpoint
   for a single test with `server.use(...)`.
-- MSW is set to `onUnhandledRequest: "error"` — a test hitting an unmocked endpoint is a
-  missing handler, not a warning.
+- MSW is set to `onUnhandledRequest: "error"` in `src/test/setup.ts` — a test hitting an
+  unmocked endpoint is a missing handler, not a warning. `check:boundaries` fails if
+  that setting changes.
 - The generated mocks mean the whole UI can be built and tested with no backend running.
   Use that.
 
@@ -133,8 +170,12 @@ stripping the trailing blank lines orval emits would fail the drift check.
   commits.
 - Biome's `files.includes` excludes `src/routeTree.gen.ts`, `src/sdk/generated/` and
   `src/ui/styles.css`. Moving any of them means moving its exclusion too.
+- `scripts/` holds repo tooling run by Node directly, with no build step, so its
+  TypeScript must be erasable: no `enum`, no `namespace`, no parameter properties.
 
 ## Known traps
+
+`check:boundaries` fails on either of these.
 
 - Recharts 3.8 expects the app to provide `react-is` package. Add it explicitly and match the installed React version.
 - `src/ui/styles.css` imports `shadcn/tailwind.css`. Several generated components use
@@ -147,11 +188,15 @@ The root `.pre-commit-config.yaml` runs `biome check --write` on a staged change
 re-staging. It needs `pnpm install` to have been run — `pnpm exec` resolves Biome from
 `node_modules`, which is what keeps the version pinned in `package.json` alone.
 
+`check:boundaries` is not a pre-commit hook. `make -C backend lint` runs every hook but
+the ones it lists in `SKIP`, so a second Node hook would have to be added there too.
+
 ## CI
 
 Two workflows cover this side. `lint.yml` runs Biome as part of the repo-wide
-pre-commit config. `frontend.yml` runs the SDK drift check, `typecheck`, `test` and
-`build`, filtered on `frontend/**` and `contracts/**`.
+pre-commit config. `frontend.yml` runs the SDK drift check, `check:boundaries`,
+`typecheck`, `test`, `build`, and then fails if the build changed `routeTree.gen.ts`,
+filtered on `frontend/**` and `contracts/**`.
 
 `build` is a gate in its own right, locally and in CI: an import can resolve for
 `tsc` and vitest and still fail the bundler, which is how a moved stylesheet once
@@ -159,7 +204,8 @@ broke the build with everything else green.
 
 ## Not yet set up
 
-`src/features/` does not exist yet.
+`src/features/` and `src/lib/` do not exist yet. `check:boundaries` already knows both
+layers.
 
 ## Style
 
