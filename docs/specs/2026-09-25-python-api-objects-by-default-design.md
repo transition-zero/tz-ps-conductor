@@ -254,8 +254,8 @@ reads, at the cost `get_network_version` paid. `routes._load_network` becomes
 
 The work starts only once the projects-CRUD stack, #291 to #304, has merged into `main`
 (ruled by the owner). Four pull requests follow, one per step: the first based on `main`,
-each after it on the one before. PR C and PR D rebase onto the top rung when they start,
-if they have not landed first (**Open decisions** 9). Every rung writes its tests first,
+each after it on the one before. PR C and PR D rebase onto the top rung when they start
+(**Decisions** 9). Every rung writes its tests first,
 then the change, then the callers, and passes `make -C backend lint`, `test`, `test-bdd`
 and `openapi-check` on its own.
 
@@ -425,16 +425,15 @@ Ruled by the owner.
 8. **Where the `_record` rule applies.** `tz_ps_composer`'s Python API only, as
    recommended. The warehouse ports keep one set of methods under plain names and gain no
    object/record pairs.
-
-## Open decisions
-
-For the owner. Each has a recommended default; the steps above assume it.
-
-9. **Ordering against PR C.** The start is ruled: after #291 to #304 merge into `main`.
-   Open is the order against the networks design's PR C. Recommended: this stack lands
-   first and takes the `Project.list_networks` row from PR C. The alternative waits for PR
-   C and drops step 2.
-10. **`Project.record`.** Recommended: add it, so a route that acts on a `Project` builds
-    its body from the record the action left. The alternative re-reads with
-    `get_project_record` after `create_project` and `update_description`, one more read
-    per write.
+9. **Ordering against PR C.** This stack lands first, as recommended, and takes the
+   `Project.list_networks` row from PR C's removals as its step 2. PR C and PR D rebase
+   onto the top rung when they start.
+10. **`Project.record`.** Added, as recommended, so a route that acts on a `Project`
+    builds its body from the record the action left rather than reading it again.
+11. **Overlap with the naming renames.** #314 (issue #307, part of #280) renames
+    `Project.create_project` / `get_project` to `create` / `get` and
+    `Network.get_current_network` to `load_current_network`, with no aliases. This stack
+    keeps the names it was designed against and lands first; the renames are applied to
+    its surface afterwards, `_record` pairs included, so `get_project_record` follows
+    `get_project` to whatever it becomes. Ruling 5 stays as written here, and the
+    `load_current_network` spelling is settled in that later tidy.
