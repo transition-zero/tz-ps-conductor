@@ -40,10 +40,17 @@ from tz_ps_composer import (
     ProjectNotFoundError,
     VersionNotFoundError,
     clear_runner,
+    get_config,
     get_runner,
     get_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.telemetry import (
+    TelemetryConfig,
+    log_telemetry_state,
+    start_telemetry,
+    stop_telemetry,
+)
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
     AmbiguousComponentTypeError,
@@ -298,14 +305,31 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     synchronous API, which raises where an event loop is running, and blocks on
     database work besides.
     """
-    # First: a versioned backend opens its storage here, so an unusable root stops
-    # startup before the runner recovers jobs against it.
-    get_warehouse()
-    # Also what registers the frameworks: discovering a solver imports its framework
-    # package, so a create-component request cannot arrive before the vocabulary exists.
-    await asyncio.to_thread(get_runner)
-    yield
-    await asyncio.to_thread(clear_runner)
+    # Start telemetry first so invalid configuration or a provider conflict aborts
+    # startup before the warehouse opens or the runner recovers jobs.
+    start_telemetry(get_config(TelemetryConfig))
+    try:
+        # A versioned backend opens its storage here, so an unusable root stops
+        # startup before the runner recovers jobs against it.
+        get_warehouse()
+        # Logged here and not at start: get_warehouse() is what configures logging.
+        log_telemetry_state(get_config(TelemetryConfig))
+        # Also what registers the frameworks: discovering a solver imports its
+        # framework package, so a create-component request cannot arrive before the
+        # vocabulary exists.
+        await asyncio.to_thread(get_runner)
+        yield
+        await asyncio.to_thread(clear_runner)
+    except BaseException:
+        # A failed stop here is logged rather than raised, so it cannot replace the
+        # startup error that is the reason the lifespan is ending.
+        try:
+            await asyncio.to_thread(stop_telemetry)
+        except Exception:
+            logger.exception("telemetry did not stop cleanly after a failed startup")
+        raise
+    # A worker thread: the final flush is network I/O and must not run on the event loop.
+    await asyncio.to_thread(stop_telemetry)
 
 
 def build_app() -> FastAPI:

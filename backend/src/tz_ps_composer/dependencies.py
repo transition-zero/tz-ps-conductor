@@ -37,6 +37,7 @@ from tz_ps_composer.durability import (
 )
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
+from tz_ps_composer.telemetry import stop_telemetry
 
 logger = logging.getLogger(__name__)
 
@@ -184,10 +185,15 @@ def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _warehouse, _frameworks_discovered
     with _lock:
-        clear_runner()
-        _frameworks_discovered = False
-        _sections = None
-        _warehouse = None
+        try:
+            clear_runner()
+        finally:
+            try:
+                stop_telemetry()
+            finally:
+                _frameworks_discovered = False
+                _sections = None
+                _warehouse = None
 
 
 def build_runner() -> Runner:

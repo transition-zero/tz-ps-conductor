@@ -62,6 +62,15 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   resolves every `tests/` directory to the bare module `tests`, so no member can import
   another's conftest. Consumers put `tz-ps-testing` in a dev group, never in
   `[project.dependencies]`; import-linter enforces that no shipped module imports it.
+  The test process never resets or replaces an OpenTelemetry global provider: OpenTelemetry
+  lets each one be set only once per process, and `ProxyTracer` caches the first real
+  tracer it resolves, so a reset would leave a module-level tracer bound to the provider
+  that came before it. A scenario that needs a process with no backend-owned provider, or
+  one where another component set a provider first, runs in a child process instead,
+  through `tests/support/telemetry_child.py`. Like `tests/support/durable_child.py`, it is
+  a child process the test starts and reads back through files, and it takes its manifest
+  and writes its result as JSON. Every other telemetry scenario shares one set of
+  providers per test worker.
 - **BDD acceptance tests:** use executable Gherkin for app-level behaviour that crosses
   components or represents a user-visible workflow. Describe the behaviour before
   implementing it.
@@ -118,6 +127,14 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   and depends only on `tz_ps_models`; `tz_ps_runner`, `tz_ps_durable_runner` and
   `tz_ps_http` depend on it for those contracts alone, so its database driver is an
   optional extra (`sqlite`). Run `make lint-imports`.
+- **The OpenTelemetry SDK is configured at the composition root, and nothing below it
+  imports the SDK.** `tz_ps_composer.telemetry` sets the global providers once per process.
+  A package below the composer that records a signal takes its tracer, meter or logger
+  from `opentelemetry-api` (`trace.get_tracer(__name__)`) and declares `opentelemetry-api`
+  in its own `pyproject.toml`; it never imports `opentelemetry.sdk`,
+  `opentelemetry.exporter` or `tz_ps_composer`. import-linter cannot forbid a subpackage
+  of an external package, so `tests/test_import_contracts.py` scans the packages below
+  the composer for those imports instead.
 - **A framework advertises itself by entry point; the composition root discovers it.**
   Each framework package declares `[project.entry-points."tz_ps_composer.frameworks"]`, and
   `dependencies.discover_frameworks()` loads them once per process, logging and skipping one
@@ -540,7 +557,16 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   config file go quiet. `scripts/serve.sh` sets the variable to a workspace-local
   `root_path` when it is unset, so parallel checkouts do not write one warehouse and one
   jobs database; setting it yourself turns that off. Only that script does this — the
-  default in `StorageConfig` is what a deployment gets.
+  default in `StorageConfig` is what a deployment gets. `telemetry` is a section like any
+  other: `enabled` defaults to `false`, and `enabled` with no `endpoint` is refused, so
+  an endpoint alone sends nothing. An endpoint with a user name or password is refused;
+  collector credentials go in `OTEL_EXPORTER_OTLP_HEADERS`. Individual environment
+  variables still never override what the document decides for `telemetry`: the
+  endpoint, the service name and the service version. The OpenTelemetry SDK's own tuning
+  variables stay live (`OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_HEADERS`,
+  `OTEL_SDK_DISABLED`, batch sizes, the metric export interval), because passing each one
+  explicitly would copy the SDK's defaults into this repository. `OTEL_SDK_DISABLED=true`
+  therefore switches telemetry off even when the document enables it.
 - **A closed set of values is a `StrEnum`, not a `Literal`:** a field whose value comes
   from a fixed vocabulary — `WarehouseKind`, `RunStatus`, `ValueType` — declares that
   vocabulary as a `StrEnum`, and callers compare with `is` against a member rather than
@@ -740,8 +766,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   needs one; the warehouse goes first so an unopenable storage root stops startup
   before the runner recovers in-flight jobs against it.
   A dependency that starts something process-wide also gets a `stop_x()`, called from
-  the transport's shutdown path and from `clear_dependencies()` — `clear_runner()` is
-  the only one so far.
+  the transport's shutdown path and from `clear_dependencies()` — `clear_runner()` and
+  `stop_telemetry()` are the two so far. Telemetry starts first in the lifespan, just
+  before its `try`, so invalid telemetry configuration stops startup before the warehouse
+  opens; the `finally` stops it, so a later startup failure still stops telemetry.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A caller with its own

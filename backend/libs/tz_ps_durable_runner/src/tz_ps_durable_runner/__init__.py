@@ -12,6 +12,7 @@ from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import SystemDatabaseMismatchError
 from tz_ps_durable_runner.executor import DbosExecutor
 from tz_ps_durable_runner.runtime import (
+    APP_NAME,
     APPLICATION_VERSION,
     DurableRuntime,
     JobCompletion,
@@ -22,6 +23,7 @@ from tz_ps_durable_runner.storage import WORKFLOWS_DATABASE, build_workflows_url
 from tz_ps_durable_runner.sweep import mark_stranded_jobs_failed
 
 __all__ = [
+    "APP_NAME",
     "APPLICATION_VERSION",
     "WORKFLOWS_DATABASE",
     "DbosExecutor",

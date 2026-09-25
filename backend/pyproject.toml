@@ -16,6 +16,13 @@ dependencies = [
     "tz-ps-runner",
     # Durable execution is the only execution path, so dbos is not optional.
     "tz-ps-durable-runner",
+    # One minor series only: the delegating log processor implements LogRecordProcessor,
+    # which changed twice within 1.x (emit -> on_emit by 1.36; its argument became
+    # ReadWriteLogRecord by 1.39). A wider range would claim compatibility with a
+    # release that has moved the interface again.
+    "opentelemetry-api>=1.44,<1.45",
+    "opentelemetry-sdk>=1.44,<1.45",
+    "opentelemetry-exporter-otlp-proto-http>=1.44,<1.45",
 ]
 
 [project.optional-dependencies]
@@ -63,6 +70,9 @@ dev = [
     # The acceptance scenarios drive the HTTP app, so the suite needs it. Dev-only: a
     # runtime dependency here would be a cycle, since tz-ps-http depends on this package.
     "tz-ps-http",
+    # Decodes the OTLP export requests the test receiver in tests/support/otlp_receiver.py
+    # accepts; nothing shipped talks protobuf directly, so this is dev-only.
+    "opentelemetry-proto>=1.44,<1.45",
 ]
 
 [build-system]
