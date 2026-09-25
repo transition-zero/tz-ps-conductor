@@ -45,6 +45,7 @@ const UI_CLI_DIRECTORIES = ["components", "hooks", "lib"];
 const UI_DATA_FETCHING_PACKAGES = ["@tanstack/react-query"];
 
 const UI_REQUEST_GLOBALS = ["fetch", "XMLHttpRequest"];
+const GLOBAL_OBJECTS = ["window", "globalThis", "self"];
 
 const VITEST_PATH_METHODS = new Set([
 	"mock",
@@ -190,7 +191,8 @@ function checkInvariants(
 	};
 	if (
 		deps.recharts !== undefined &&
-		major(deps["react-is"]) !== major(deps.react)
+		(deps["react-is"] === undefined ||
+			major(deps["react-is"]) !== major(deps.react))
 	) {
 		report(
 			"react-is",
@@ -330,18 +332,28 @@ function takesModulePath(call: ts.CallExpression) {
 	);
 }
 
+function requestName(callee: ts.Expression): string | undefined {
+	if (ts.isIdentifier(callee)) {
+		return callee.text;
+	}
+	if (
+		ts.isPropertyAccessExpression(callee) &&
+		ts.isIdentifier(callee.expression) &&
+		GLOBAL_OBJECTS.includes(callee.expression.text)
+	) {
+		return callee.name.text;
+	}
+	return undefined;
+}
+
 function requestGlobals(source: ts.SourceFile): Reference[] {
 	const found: Reference[] = [];
 	const visit = (node: ts.Node) => {
-		if (
-			(ts.isCallExpression(node) || ts.isNewExpression(node)) &&
-			ts.isIdentifier(node.expression) &&
-			UI_REQUEST_GLOBALS.includes(node.expression.text)
-		) {
-			found.push({
-				specifier: node.expression.text,
-				line: lineOf(source, node),
-			});
+		if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+			const name = requestName(node.expression);
+			if (name !== undefined && UI_REQUEST_GLOBALS.includes(name)) {
+				found.push({ specifier: name, line: lineOf(source, node) });
+			}
 		}
 		ts.forEachChild(node, visit);
 	};
