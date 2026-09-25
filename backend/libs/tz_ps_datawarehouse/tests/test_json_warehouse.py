@@ -177,6 +177,20 @@ class TestProjectEnvelope:
             created["updated_at"]
         )
 
+    def test_an_envelope_with_an_unknown_key_is_corrupt(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        path = build_project_record_path(tmp_path, "acme")
+        stored = json.loads(path.read_text())
+        stored["stray"] = 1
+        path.write_text(json.dumps(stored))
+
+        # Act / Assert
+        with pytest.raises(CorruptRecordError):
+            project_warehouse.get("acme")
+
     def test_a_pre_envelope_file_reads_back(
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:

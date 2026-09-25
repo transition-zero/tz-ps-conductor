@@ -141,11 +141,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                         created_at=stamped,
                         updated_at=stamped,
                     )
-                return ProjectRecord(
-                    project=ProjectModel.model_validate(raw["project"]),
-                    created_at=datetime.fromisoformat(raw["created_at"]),
-                    updated_at=datetime.fromisoformat(raw["updated_at"]),
-                )
+                return ProjectRecord.model_validate(raw)
             except (ValidationError, ValueError, KeyError, TypeError, OSError) as unreadable:
                 raise_logged(logger, CorruptRecordError(path), unreadable)
 
