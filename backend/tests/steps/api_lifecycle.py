@@ -63,6 +63,7 @@ class LifecycleContext:
     listed_names: list[str] = field(default_factory=list)
     project_created_at: str = ""
     project_updated_at: str = ""
+    recorded: list[Response] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -189,7 +190,14 @@ def _refusing(reason: FailureReason) -> SolvedResult:
 
 @given("a running API against an empty warehouse")
 def _(lifecycle_context: LifecycleContext) -> None:
-    lifecycle_context.client = build_client(lifecycle_context.stack)
+    client = build_client(lifecycle_context.stack)
+    client.event_hooks = {"response": [lambda response: _record(lifecycle_context, response)]}
+    lifecycle_context.client = client
+
+
+def _record(context: LifecycleContext, response: Response) -> None:
+    response.read()
+    context.recorded.append(response)
 
 
 def _start_with_solver(
@@ -354,6 +362,43 @@ def _(lifecycle_context: LifecycleContext) -> None:
         assert datetime.fromisoformat(item["created_at"]) <= datetime.fromisoformat(
             item["updated_at"]
         ), item
+
+
+@then(parsers.parse('the project body names "{name}"'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    assert _body(lifecycle_context)["name"] == name, _body(lifecycle_context)
+
+
+@then(parsers.parse('every listed network names project "{project}"'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    items = _body(lifecycle_context)["items"]
+    assert items, "an empty listing would make the check below prove nothing"
+    assert {item["project"] for item in items} == {project}, items
+
+
+@then(parsers.parse('the run names project "{project}"'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    assert _body(lifecycle_context)["network"]["project"] == project, _body(lifecycle_context)
+
+
+def _list_empty_names(value: Any) -> list[str]:
+    if isinstance(value, dict):
+        found = [key for key in ("project", "name") if value.get(key) == ""]
+        return found + [name for each in value.values() for name in _list_empty_names(each)]
+    if isinstance(value, list):
+        return [name for each in value for name in _list_empty_names(each)]
+    return []
+
+
+@then("no response named the project by its stored empty name")
+def _(lifecycle_context: LifecycleContext) -> None:
+    recorded = lifecycle_context.recorded
+    assert recorded, "no response was recorded, so the check below proves nothing"
+    for response in recorded:
+        location = response.headers.get("Location", "")
+        assert "//" not in location and not location.endswith("/projects/"), location
+        if response.content:
+            assert not _list_empty_names(response.json()), (response.url, response.json())
 
 
 @then(parsers.parse("the listing reports {total:d} projects in total"))

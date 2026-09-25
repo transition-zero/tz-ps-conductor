@@ -19,12 +19,14 @@ from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ReservedProjectError,
     RunNotFoundError,
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
 )
 from tz_ps_models import (
+    UNASSIGNED_PROJECT_TOKEN,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueCountError,
@@ -126,6 +128,10 @@ def _network_not_solved(exc: Exception) -> str:
     return cast(NetworkNotSolvedError, exc).summary
 
 
+def _reserved_project(_exc: Exception) -> str:
+    return f"project {UNASSIGNED_PROJECT_TOKEN!r} is the unassigned project and cannot be changed"
+
+
 def _storage_is_not_writable(_exc: Exception) -> str:
     # The error names a path on the server's filesystem, which RFC 9457's security
     # considerations keep off the wire.
@@ -209,6 +215,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
     ProjectHasNetworksError: Problem(409, "project-has-networks", "Project still has networks"),
+    ReservedProjectError: Problem(
+        409, "reserved-project", "Project is reserved", _reserved_project
+    ),
     ProjectMismatchError: Problem(409, "project-mismatch", "Network belongs to another project"),
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),

@@ -72,7 +72,10 @@ components:
       in: path
       required: true
       schema: {type: string, minLength: 1}
-      description: Name of the project the network belongs to.
+      description: >-
+        Name of the project the network belongs to. `_unassigned` addresses the
+        reserved project that holds networks filed under no project, and every body
+        names that project `_unassigned`.
     NetworkName:
       name: name
       in: path
@@ -536,6 +539,11 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The project is the reserved unassigned project (`reserved-project`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: Validation error.
           content:
@@ -562,7 +570,9 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: The project still holds networks.
+          description: >-
+            The project still holds networks (`project-has-networks`), or is the
+            reserved unassigned project (`reserved-project`), which is refused first.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
