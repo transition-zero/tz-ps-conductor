@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
 import pypsa
 import pytest
 from pytest_bdd import given, parsers, then, when
+from tz_ps_models import ComponentModel, ComponentType, SeriesSupport
 from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_pypsa.registry import read_registry_version
 
 from tz_ps_composer.network import Network
 
@@ -25,6 +29,13 @@ class SeriesContext:
     # The component type each Given added, by name, so a Then can look a component
     # up without the wording naming its type.
     component_types: dict[str, str] = field(default_factory=dict)
+    import_error: Exception | None = None
+    # What the import reported, copied from caplog at the When: a report is a log
+    # line, not a return value or an exception.
+    log_records: list[logging.LogRecord] = field(default_factory=list)
+    # What a "the network is asked which..." When resolved, for the Thens that
+    # read a component type's own declared capability.
+    component_type_result: ComponentType | None = None
 
 
 @pytest.fixture
@@ -93,6 +104,82 @@ def given_a_series(series_context: SeriesContext, name: str, attribute: str) -> 
     _add_series(series_context, name=name, attribute=attribute)
 
 
+@given(
+    parsers.parse(
+        'generator "{name}" has a populated {attribute} series the framework does not declare'
+    )
+)
+def given_an_undeclared_series(series_context: SeriesContext, name: str, attribute: str) -> None:
+    _add_series(series_context, name=name, attribute=attribute, values=[0.4, 0.5, 0.6])
+
+
+@given(parsers.parse('link "{name}" has a populated {attribute} series'))
+def given_a_link_series(series_context: SeriesContext, name: str, attribute: str) -> None:
+    network = series_context.pypsa_network
+    assert network is not None
+    network.add("Bus", "zone_2")
+    add: Any = network.add
+    add("Link", name, bus0="zone_1", bus1="zone_2", **{attribute: [0.1, 0.2, 0.3]})
+    # The scenario asserts that nothing is imported, so it would pass just as well if
+    # the column had never been written. Check that the setup wrote one.
+    assert name in network.links_t[attribute].columns
+    series_context.component_types[name] = "Link"
+
+
+# The values a column of each kind carries, chosen so neither is a number: a
+# per-timestep value is a number, and this is what the import must refuse.
+_KIND_VALUES: dict[str, list[Any]] = {
+    "text": ["on", "off", "on"],
+    "boolean": [True, False, True],
+}
+
+
+@given(parsers.parse('generator "{name}" has a populated {kind} series named "{column}"'))
+def given_a_column_of_kind(
+    series_context: SeriesContext, name: str, kind: str, column: str
+) -> None:
+    network = series_context.pypsa_network
+    assert network is not None
+    add: Any = network.add
+    add("Generator", name, bus="zone_1", p_nom=100, **{column: _KIND_VALUES[kind]})
+    series_context.component_types[name] = "Generator"
+
+
+def _reordered(snapshots: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    return snapshots[::-1]
+
+
+def _one_more_timestep(snapshots: pd.DatetimeIndex) -> pd.Index:
+    extra = snapshots[-1] + (snapshots[1] - snapshots[0])
+    return snapshots.append(pd.DatetimeIndex([extra]))
+
+
+# Each key is the wording a scenario uses for its misaligned index. The values
+# are the same length as the index, so only the index is wrong.
+_MISALIGNED_INDEXES: dict[str, Any] = {
+    "three timesteps of other names": (
+        lambda snapshots: pd.Index([f"alt_{i}" for i in range(len(snapshots))]),
+        [0.1, 0.2, 0.3],
+    ),
+    "the same three timesteps reordered": (_reordered, [0.1, 0.2, 0.3]),
+    "two of the three timesteps": (lambda snapshots: snapshots[:2], [0.1, 0.2]),
+    "the three timesteps and one more": (_one_more_timestep, [0.1, 0.2, 0.3, 0.4]),
+}
+
+
+@given(parsers.parse('generator "{name}" has a {attribute} series indexed by {index}'))
+def given_a_misaligned_series(
+    series_context: SeriesContext, name: str, attribute: str, index: str
+) -> None:
+    network = series_context.pypsa_network
+    assert network is not None
+    add: Any = network.add
+    add("Generator", name, bus="zone_1", p_nom=100)
+    build_index, values = _MISALIGNED_INDEXES[index]
+    generators_t: Any = network.generators_t
+    generators_t[attribute] = pd.DataFrame({name: values}, index=build_index(network.snapshots))
+
+
 @given(parsers.parse('generator "{name}" has only a static {attribute} scalar of {value:g}'))
 def given_a_static_scalar(
     series_context: SeriesContext, name: str, attribute: str, value: float
@@ -136,10 +223,191 @@ def given_imported_non_finite(series_context: SeriesContext) -> None:
     series_context.network = Network.import_network(FRAMEWORK_NAME, series_context.pypsa_network)
 
 
+@given(
+    parsers.parse(
+        'generator "{name}" has a populated {attribute} series over a static {attribute} '
+        "of {value:g}"
+    )
+)
+def given_series_over_static_scalar(
+    series_context: SeriesContext, name: str, attribute: str, value: float
+) -> None:
+    network = series_context.pypsa_network
+    assert network is not None
+    add: Any = network.add
+    add("Generator", name, bus="zone_1", p_nom=100, **{attribute: value})
+    series = _SERIES_BY_ATTRIBUTE[attribute]
+    network.generators_t[attribute][name] = series
+    series_context.attached[(name, attribute)] = series
+    series_context.component_types[name] = "Generator"
+
+
 @when("the network is imported")
-def when_the_network_is_imported(series_context: SeriesContext) -> None:
+def when_the_network_is_imported(
+    series_context: SeriesContext, caplog: pytest.LogCaptureFixture
+) -> None:
     assert series_context.pypsa_network is not None
     series_context.network = Network.import_network(FRAMEWORK_NAME, series_context.pypsa_network)
+    series_context.log_records = list(caplog.records)
+
+
+@when("the network import is attempted")
+def when_the_network_import_is_attempted(
+    series_context: SeriesContext, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert series_context.pypsa_network is not None
+    try:
+        series_context.network = Network.import_network(
+            FRAMEWORK_NAME, series_context.pypsa_network
+        )
+    # Every composer error subclasses ValueError, so this catches each refusal a
+    # scenario asserts on and lets anything else fail the scenario where it happened.
+    except ValueError as error:
+        series_context.import_error = error
+    series_context.log_records = list(caplog.records)
+
+
+@then("the import fails, naming the series as misaligned")
+def then_import_fails_misaligned(series_context: SeriesContext) -> None:
+    assert series_context.import_error is not None
+    assert "misaligned" in str(series_context.import_error)
+
+
+@given(parsers.parse('a {attribute} series naming a generator "{name}" the network does not hold'))
+def given_a_series_naming_an_absent_component(
+    series_context: SeriesContext, attribute: str, name: str
+) -> None:
+    network = series_context.pypsa_network
+    assert network is not None
+    # A generator group with no rows at all is skipped whole by the dynamics
+    # pass, so a real one is added here - not named in the scenario - purely to
+    # keep the group non-empty; the series is attached under the absent name.
+    network.add("Generator", "present", bus="zone_1", p_nom=100)
+    generators_t: Any = network.generators_t
+    generators_t[attribute][name] = _SERIES_BY_ATTRIBUTE[attribute]
+
+
+@then("the import fails, naming the component it could not find")
+def then_import_fails_component_not_found(series_context: SeriesContext) -> None:
+    assert series_context.import_error is not None
+    assert "no component" in str(series_context.import_error)
+
+
+@given(parsers.parse("a generator with an empty name carrying a {attribute} series"))
+def given_unnamed_generator_series(series_context: SeriesContext, attribute: str) -> None:
+    network = series_context.pypsa_network
+    assert network is not None
+    add: Any = network.add
+    add("Generator", "", bus="zone_1", p_nom=50, **{attribute: _SERIES_BY_ATTRIBUTE[attribute]})
+
+
+@then("the unnamed row is not imported")
+def then_unnamed_row_not_imported(series_context: SeriesContext) -> None:
+    network = series_context.network
+    assert network is not None
+    assert network.find_component("Generator", "") is None
+
+
+@given(parsers.parse('a "{type_name}" named "{name}" has a populated {attribute} series'))
+def given_an_alien_typed_series(
+    series_context: SeriesContext, type_name: str, name: str, attribute: str
+) -> None:
+    # A real pypsa.Network only builds components of types it knows itself, so
+    # a type it does not (or one spelt in another case) is inserted directly as
+    # a duck-typed component group - the same shape import_pypsa_network reads
+    # off a real one: name, static, dynamic and defaults.
+    network = series_context.pypsa_network
+    assert network is not None
+    series = _SERIES_BY_ATTRIBUTE[attribute]
+    group = SimpleNamespace(
+        name=type_name,
+        empty=False,
+        static=pd.DataFrame.from_dict({name: {"bus": "zone_1"}}, orient="index"),
+        dynamic={attribute: pd.DataFrame({name: series}, index=network.snapshots)},
+        defaults=pd.DataFrame({"default": {"bus": ""}}),
+    )
+    network.components[f"_alien_{type_name}_{name}"] = group
+    series_context.attached[(name, attribute)] = series
+    series_context.component_types[name] = type_name
+
+
+@then(parsers.parse('"{name}" is imported as a generic component'))
+def then_imported_as_generic_component(series_context: SeriesContext, name: str) -> None:
+    network = series_context.network
+    assert network is not None
+    component_type = series_context.component_types[name]
+    component = network.find_component(component_type, name)
+    assert component is not None
+    assert type(component) is ComponentModel
+
+
+@then(parsers.parse('"{name}" carries no series'))
+def then_carries_no_series(series_context: SeriesContext, name: str) -> None:
+    network = series_context.network
+    assert network is not None
+    component_type = series_context.component_types[name]
+    assert _series_for(network, name, component_type) == []
+
+
+@then(parsers.parse('"{name}" is imported and carries no series'))
+def then_imported_and_carries_no_series(series_context: SeriesContext, name: str) -> None:
+    network = series_context.network
+    assert network is not None
+    component_type = series_context.component_types[name]
+    assert network.find_component(component_type, name) is not None
+    assert _series_for(network, name, component_type) == []
+
+
+@then(parsers.parse('the import reports "{column}" as a column it could not carry'))
+def then_reports_uncarryable_column(series_context: SeriesContext, column: str) -> None:
+    assert any(f"{column!r}" in record.getMessage() for record in series_context.log_records)
+
+
+@given(parsers.parse('generator "{name}" has a populated {attribute} series of {kind}'))
+def given_a_series_of_kind(
+    series_context: SeriesContext, name: str, attribute: str, kind: str
+) -> None:
+    # Two generators share this attribute's dynamic frame, one numeric and one
+    # not. Passing the second through `.add()`'s kwarg drops it silently - a
+    # column pypsa has already typed from the first generator's values does not
+    # accept a second, differently-typed one that way - so the frame is built
+    # by hand instead, one column assigned per component.
+    network = series_context.pypsa_network
+    assert network is not None
+    values: list[Any] = (
+        _SERIES_BY_ATTRIBUTE.get(attribute, [0.1, 0.2, 0.3])
+        if kind == "numbers"
+        else ["on", "off", "on"]
+    )
+    network.add("Generator", name, bus="zone_1", p_nom=100)
+    generators_t: Any = network.generators_t
+    existing = generators_t.get(attribute)
+    frame = (
+        pd.DataFrame(index=network.snapshots) if existing is None or existing.empty else existing
+    )
+    frame[name] = values
+    generators_t[attribute] = frame
+    if kind == "numbers":
+        series_context.attached[(name, attribute)] = values
+    series_context.component_types[name] = "Generator"
+
+
+@then(parsers.parse('the import reports "{bad}" and does not report "{good}"'))
+def then_reports_bad_not_good(series_context: SeriesContext, bad: str, good: str) -> None:
+    messages = [record.getMessage() for record in series_context.log_records]
+    assert any(bad in message for message in messages)
+    assert not any(f"'{good}'" in message for message in messages)
+
+
+@then(parsers.parse('the import reports "{type_name}" as a type it could not attach a series to'))
+def then_reports_unattachable_type(series_context: SeriesContext, type_name: str) -> None:
+    assert any(type_name in record.getMessage() for record in series_context.log_records)
+
+
+@then("the report names the version the registry was generated from")
+def then_report_names_registry_version(series_context: SeriesContext) -> None:
+    reported = " ".join(record.getMessage() for record in series_context.log_records)
+    assert read_registry_version() in reported
 
 
 @when("it is dumped and re-validated")
@@ -225,3 +493,67 @@ def then_non_finite_round_trip(series_context: SeriesContext) -> None:
 def then_dump_is_valid_json(series_context: SeriesContext) -> None:
     assert series_context.dumped is not None
     json.dumps(series_context.dumped, allow_nan=False)
+
+
+@given("a network on the registered PyPSA framework")
+def given_network_on_registered_framework(series_context: SeriesContext) -> None:
+    series_context.network = Network(name="vocabulary", framework=FRAMEWORK_NAME)
+
+
+@when(
+    parsers.parse(
+        'the network is asked which of a "{component_type}"\'s attributes may be set per timestep'
+    )
+)
+def when_asked_which_attributes_may_be_set_per_timestep(
+    series_context: SeriesContext, component_type: str
+) -> None:
+    network = series_context.network
+    assert network is not None
+    series_context.component_type_result = network.framework.get_component_type(component_type)
+
+
+@then(parsers.parse('"{attribute}" may be set per timestep'))
+def then_attribute_may_be_set_per_timestep(series_context: SeriesContext, attribute: str) -> None:
+    result = series_context.component_type_result
+    assert result is not None
+    assert attribute in result.series_fields
+
+
+@then(parsers.parse('"{attribute}" may not be set per timestep'))
+def then_attribute_may_not_be_set_per_timestep(
+    series_context: SeriesContext, attribute: str
+) -> None:
+    result = series_context.component_type_result
+    assert result is not None
+    # Absence from series_fields is also how an attribute the type does not declare at
+    # all reads, so a registry bump that dropped this one would leave the scenario
+    # passing and describing nothing.
+    assert any(declared.name == attribute for declared in result.parameter_types), (
+        f"{result.name} declares no {attribute}"
+    )
+    assert attribute not in result.series_fields
+
+
+@then(
+    parsers.parse('the framework reports "{attribute}" as a value a solve writes, one per timestep')
+)
+def then_framework_reports_output_series(series_context: SeriesContext, attribute: str) -> None:
+    result = series_context.component_type_result
+    assert result is not None
+    assert result.is_output_attribute(attribute)
+    parameter_type = next(pt for pt in result.parameter_types if pt.name == attribute)
+    assert parameter_type.series_support is SeriesSupport.REQUIRED
+
+
+@then(parsers.parse("removing that series reveals the static {attribute} of {value:g}"))
+def then_removing_series_reveals_static(
+    series_context: SeriesContext, attribute: str, value: float
+) -> None:
+    network = series_context.network
+    assert network is not None
+    name = next(n for (n, attr) in series_context.attached if attr == attribute)
+    component = network.find_component(series_context.component_types[name], name)
+    assert component is not None
+    component.remove_series(attribute)
+    assert component.metadata[attribute] == value
