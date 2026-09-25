@@ -133,6 +133,10 @@ apply, and `OTEL_SDK_DISABLED=true` switches telemetry off even when the section
 it. The service also refuses to start with telemetry on if another component, such as
 `opentelemetry-instrument`, has already installed an OpenTelemetry provider.
 
+Once the service has started it logs one INFO line saying whether telemetry is on:
+`telemetry is off`, `telemetry exports to <endpoint>`, or
+`telemetry is off: OTEL_SDK_DISABLED is set`.
+
 ## HTTP API
 
 `tz_ps_composer` is usable as a plain library with no web dependency. The HTTP

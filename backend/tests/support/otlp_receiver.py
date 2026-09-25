@@ -1,6 +1,3 @@
-"""A stand-in OTLP/HTTP collector, run in a background thread, that records what
-each export request carried and the path it was sent to."""
-
 from __future__ import annotations
 
 import threading

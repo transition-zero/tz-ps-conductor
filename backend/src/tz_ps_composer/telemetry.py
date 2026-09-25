@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import importlib.metadata
+import logging
+import os
 import threading
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -67,7 +69,9 @@ class TelemetryConfig(Config):
         try:
             endpoint: HttpUrl | None = handler(value)
         except ValidationError:
-            if "@" in str(value):
+            # Credentials, a query string or a fragment can each carry a secret, so a
+            # value holding any of their markers is not repeated in the error.
+            if any(marker in str(value) for marker in "@?#"):
                 raise ValueError("the endpoint is not an HTTP URL") from None
             raise ValueError(f"the endpoint {value!r} is not an HTTP URL") from None
         if endpoint is None:
@@ -77,9 +81,9 @@ class TelemetryConfig(Config):
                 "the endpoint must not carry credentials; put them in OTEL_EXPORTER_OTLP_HEADERS"
             )
         if endpoint.query is not None:
-            raise ValueError(f"the endpoint must not carry a query string: {endpoint.query!r}")
+            raise ValueError("the endpoint must not carry a query string")
         if endpoint.fragment is not None:
-            raise ValueError(f"the endpoint must not carry a fragment: {endpoint.fragment!r}")
+            raise ValueError("the endpoint must not carry a fragment")
         return endpoint
 
     @model_validator(mode="after")
@@ -94,7 +98,7 @@ class TelemetryConfig(Config):
         # wrong: pydantic turns "http://c:4318" into "http://c:4318/", so appending
         # "/v1/traces" would give "//v1/traces". urljoin is also wrong: it drops a
         # path prefix such as "/tenant/otlp" instead of keeping it.
-        assert self.endpoint is not None  # the model validator refuses enabled without one
+        assert self.endpoint is not None, "a signal URL needs an endpoint; this config has none"
         url = self.endpoint
         port = f":{url.port}" if url.port is not None else ""
         path = (url.path or "").rstrip("/")
@@ -113,27 +117,32 @@ class _DelegatingSpanProcessor(SpanProcessor):
     def set_delegate(self, processor: BatchSpanProcessor | None) -> None:
         self._delegate = processor
 
+    # Each method reads the delegate once: a stop on another thread can clear it between
+    # a check and a call.
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
-        if self._delegate is not None:
+        if (delegate := self._delegate) is not None:
             # BatchSpanProcessor's own signature narrows this to the SDK's Span, a
             # subtype of the API's Span this override's contract is declared with.
-            self._delegate.on_start(span, parent_context)  # type: ignore[arg-type]
+            delegate.on_start(span, parent_context)  # type: ignore[arg-type]
 
     def on_end(self, span: ReadableSpan) -> None:
-        if self._delegate is not None:
-            self._delegate.on_end(span)
+        if (delegate := self._delegate) is not None:
+            delegate.on_end(span)
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
-        return True if self._delegate is None else self._delegate.force_flush(timeout_millis)
+        delegate = self._delegate
+        return True if delegate is None else delegate.force_flush(timeout_millis)
 
     def shutdown(self) -> None:
-        if self._delegate is not None:
-            self._delegate.shutdown()  # type: ignore[no-untyped-call]
+        if (delegate := self._delegate) is not None:
+            delegate.shutdown()  # type: ignore[no-untyped-call]
 
     def stop_exporting(self) -> None:
-        self.force_flush()
-        self.shutdown()
-        self.set_delegate(None)
+        try:
+            self.force_flush()
+            self.shutdown()
+        finally:
+            self.set_delegate(None)
 
 
 class _DelegatingLogRecordProcessor(LogRecordProcessor):
@@ -147,20 +156,23 @@ class _DelegatingLogRecordProcessor(LogRecordProcessor):
         self._delegate = processor
 
     def on_emit(self, log_record: ReadWriteLogRecord) -> None:
-        if self._delegate is not None:
-            self._delegate.on_emit(log_record)
+        if (delegate := self._delegate) is not None:
+            delegate.on_emit(log_record)
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
-        return True if self._delegate is None else self._delegate.force_flush(timeout_millis)
+        delegate = self._delegate
+        return True if delegate is None else delegate.force_flush(timeout_millis)
 
     def shutdown(self) -> None:
-        if self._delegate is not None:
-            self._delegate.shutdown()  # type: ignore[no-untyped-call]
+        if (delegate := self._delegate) is not None:
+            delegate.shutdown()  # type: ignore[no-untyped-call]
 
     def stop_exporting(self) -> None:
-        self.force_flush()
-        self.shutdown()
-        self.set_delegate(None)
+        try:
+            self.force_flush()
+            self.shutdown()
+        finally:
+            self.set_delegate(None)
 
 
 class _DelegatingMetricExporter(MetricExporter):
@@ -169,8 +181,15 @@ class _DelegatingMetricExporter(MetricExporter):
     with `add_metric_reader` would not be flushed: `MeterProvider.force_flush` flushes
     only the readers passed to its constructor (checked against SDK 1.44.0)."""
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, preferences_from: OTLPMetricExporter) -> None:
+        # The reader reads its temporality and aggregation once, from this exporter,
+        # when it is built. So they are copied from the OTLP exporter, which reads the
+        # OTEL_EXPORTER_OTLP_METRICS_* variables; left out, every instrument reports
+        # cumulative whatever those variables say (checked against SDK 1.44.0).
+        super().__init__(
+            preferred_temporality=preferences_from._preferred_temporality,
+            preferred_aggregation=preferences_from._preferred_aggregation,
+        )
         self._delegate: OTLPMetricExporter | None = None
 
     def set_delegate(self, exporter: OTLPMetricExporter | None) -> None:
@@ -179,26 +198,28 @@ class _DelegatingMetricExporter(MetricExporter):
     def export(
         self, metrics_data: MetricsData, timeout_millis: float = 10000, **kwargs: Any
     ) -> MetricExportResult:
-        if self._delegate is None:
+        delegate = self._delegate
+        if delegate is None:
             return MetricExportResult.SUCCESS
-        return self._delegate.export(metrics_data, timeout_millis=timeout_millis, **kwargs)
+        return delegate.export(metrics_data, timeout_millis=timeout_millis, **kwargs)
 
     def force_flush(self, timeout_millis: float = 10000) -> bool:
-        return True if self._delegate is None else self._delegate.force_flush(timeout_millis)
+        delegate = self._delegate
+        return True if delegate is None else delegate.force_flush(timeout_millis)
 
     def shutdown(self, timeout_millis: float = 30000, **kwargs: Any) -> None:
-        if self._delegate is not None:
-            self._delegate.shutdown(timeout_millis=timeout_millis, **kwargs)
+        if (delegate := self._delegate) is not None:
+            delegate.shutdown(timeout_millis=timeout_millis, **kwargs)
 
     def stop_exporting(self) -> None:
-        self.shutdown()
-        self.set_delegate(None)
+        try:
+            self.shutdown()
+        finally:
+            self.set_delegate(None)
 
 
 @dataclass(frozen=True)
 class _ExportPipeline:
-    """The replaceable exporters created for one start/stop cycle."""
-
     spans: BatchSpanProcessor
     logs: BatchLogRecordProcessor
     metrics: OTLPMetricExporter
@@ -239,13 +260,13 @@ class _Providers:
     metric_reader: PeriodicExportingMetricReader
 
     @classmethod
-    def build(cls) -> Self:
+    def build(cls, metric_exporter: OTLPMetricExporter) -> Self:
         resource = _build_resource()
         tracer = TracerProvider(resource=resource)
         logger = LoggerProvider(resource=resource)
         span_delegate = _DelegatingSpanProcessor()
         log_delegate = _DelegatingLogRecordProcessor()
-        metric_delegate = _DelegatingMetricExporter()
+        metric_delegate = _DelegatingMetricExporter(preferences_from=metric_exporter)
 
         # The reader starts a worker thread when built. It lives for the process once the
         # providers are set, but must be stopped if building the meter provider fails.
@@ -278,11 +299,27 @@ class _Providers:
         self.metric_delegate.set_delegate(pipeline.metrics)
 
     def stop_exporting(self) -> None:
-        self.span_delegate.stop_exporting()
-        self.log_delegate.stop_exporting()
-        # Collect metrics before detaching and shutting down their exporter.
-        self.metric_reader.force_flush()
-        self.metric_delegate.stop_exporting()
+        # Each signal stops even when an earlier one raises, so a failure in one never
+        # leaves the others exporting; the first error is raised once all have stopped.
+        errors: list[Exception] = []
+        for stop in (
+            self.span_delegate.stop_exporting,
+            self.log_delegate.stop_exporting,
+            self._stop_exporting_metrics,
+        ):
+            try:
+                stop()
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise errors[0]
+
+    def _stop_exporting_metrics(self) -> None:
+        try:
+            # Collect metrics before detaching and shutting down their exporter.
+            self.metric_reader.force_flush()
+        finally:
+            self.metric_delegate.stop_exporting()
 
 
 @dataclass
@@ -292,6 +329,7 @@ class _State:
 
 
 _state = _State()
+logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 
 
@@ -345,7 +383,7 @@ def start_telemetry(config: TelemetryConfig) -> None:
         # globals cannot be reset, so a failed first start must leave them untouched.
         pipeline = _ExportPipeline.build(config)
         try:
-            providers = _state.providers or _Providers.build()
+            providers = _state.providers or _Providers.build(pipeline.metrics)
         except Exception:
             pipeline.shutdown()
             raise
@@ -364,5 +402,17 @@ def stop_telemetry() -> None:
             return
 
         assert _state.providers is not None
-        _state.providers.stop_exporting()
-        _state.active_config = None
+        try:
+            _state.providers.stop_exporting()
+        finally:
+            _state.active_config = None
+
+
+def log_telemetry_state(config: TelemetryConfig) -> None:
+    if not config.enabled:
+        logger.info("telemetry is off")
+    # The SDK's own test for the variable, so the line says what the SDK does.
+    elif os.environ.get("OTEL_SDK_DISABLED", "").lower().strip() == "true":
+        logger.info("telemetry is off: OTEL_SDK_DISABLED is set")
+    else:
+        logger.info("telemetry exports to %s", config.endpoint)

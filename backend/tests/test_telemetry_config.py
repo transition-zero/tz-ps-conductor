@@ -72,3 +72,18 @@ def test_a_malformed_endpoint_with_credentials_is_refused_without_repeating_it()
         )
 
     assert "secret" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://localhost:4318/?api_key=SECRET",
+        "http://localhost:4318/#SECRET",
+        "not a url?token=SECRET",
+    ],
+)
+def test_a_refused_endpoint_is_not_repeated_in_the_error(endpoint: str) -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        TelemetryConfig.model_validate({"enabled": True, "endpoint": endpoint})
+
+    assert "SECRET" not in str(excinfo.value)

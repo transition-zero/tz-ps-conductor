@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.metadata
+import logging
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -75,16 +76,17 @@ def test_restarts_leave_one_span_processor_and_one_log_processor_attached() -> N
 
 
 def test_a_delegating_processor_with_nothing_set_drops_what_it_receives() -> None:
-    config = _config()
-    start_telemetry(config)
-    stop_telemetry()
+    with OtlpReceiver() as receiver:
+        start_telemetry(TelemetryConfig(enabled=True, endpoint=HttpUrl(receiver.endpoint)))
+        stop_telemetry()
 
-    # Nothing is attached now (stopped above); recording each signal must not raise,
-    # and nothing is there to receive any of them.
-    with trace.get_tracer("telemetry-unit-test").start_as_current_span("after-stop"):
-        pass
-    metrics.get_meter("telemetry-unit-test").create_counter("after-stop").add(1)
-    get_logger("telemetry-unit-test").emit(LogRecord(body="after-stop"))
+        with trace.get_tracer("telemetry-unit-test").start_as_current_span("after-stop"):
+            pass
+        metrics.get_meter("telemetry-unit-test").create_counter("after-stop").add(1)
+        get_logger("telemetry-unit-test").emit(LogRecord(body="after-stop"))
+        trace.get_tracer_provider().force_flush()  # type: ignore[attr-defined]
+
+        assert receiver.has_received_nothing()
 
 
 def test_a_start_that_fails_part_way_shuts_down_what_it_built(
@@ -177,3 +179,90 @@ def test_a_start_that_fails_after_the_metric_exporter_shuts_it_down(
         telemetry_module.start_telemetry(_config())
 
     assert shutdown_calls == ["metric-exporter"]
+
+
+def test_a_metric_temporality_preference_in_the_environment_is_honoured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE", "delta")
+    pipeline = telemetry_module._ExportPipeline.build(_config())
+    try:
+        providers = telemetry_module._Providers.build(pipeline.metrics)
+        try:
+            temporality = {
+                instrument.__name__: preference.name
+                for instrument, preference in (
+                    providers.metric_reader._instrument_class_temporality.items()
+                )
+            }
+            assert temporality["_Counter"] == "DELTA"
+            assert temporality["_Histogram"] == "DELTA"
+        finally:
+            providers.metric_reader.shutdown()
+    finally:
+        pipeline.shutdown()
+
+
+def test_a_stop_that_fails_part_way_still_stops_every_signal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _config()
+    start_telemetry(config)
+    providers = telemetry_module._state.providers
+    assert providers is not None
+
+    def _refuse_to_shut_down() -> None:
+        raise RuntimeError("the span processor refuses to shut down")
+
+    monkeypatch.setattr(providers.span_delegate, "shutdown", _refuse_to_shut_down)
+    with pytest.raises(RuntimeError):
+        stop_telemetry()
+    monkeypatch.undo()
+
+    assert providers.log_delegate._delegate is None
+    assert providers.metric_delegate._delegate is None
+    assert telemetry_module._state.active_config is None
+    with _running_telemetry(config):
+        assert telemetry_module._state.active_config == config
+
+
+def test_a_start_that_fails_after_the_log_processor_shuts_it_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _refuse_to_build(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the metric exporter refuses to build")
+
+    monkeypatch.setattr(telemetry_module, "OTLPMetricExporter", _refuse_to_build)
+    threads_before = set(threading.enumerate())
+
+    with pytest.raises(RuntimeError):
+        telemetry_module._ExportPipeline.build(_config())
+
+    assert set(threading.enumerate()) - threads_before == set()
+
+
+@pytest.mark.parametrize(
+    ("config", "sdk_disabled", "message"),
+    [
+        (TelemetryConfig(), None, "telemetry is off"),
+        (_config(), None, "telemetry exports to http://localhost:4318/"),
+        (_config(), "true", "telemetry is off: OTEL_SDK_DISABLED is set"),
+    ],
+)
+def test_the_service_logs_whether_telemetry_is_on(
+    config: TelemetryConfig,
+    sdk_disabled: str | None,
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    if sdk_disabled is None:
+        monkeypatch.delenv("OTEL_SDK_DISABLED", raising=False)
+    else:
+        monkeypatch.setenv("OTEL_SDK_DISABLED", sdk_disabled)
+
+    with caplog.at_level(logging.INFO, logger="tz_ps_composer.telemetry"):
+        telemetry_module.log_telemetry_state(config)
+
+    records = [r for r in caplog.records if r.name == "tz_ps_composer.telemetry"]
+    assert [(r.levelno, r.getMessage()) for r in records] == [(logging.INFO, message)]

@@ -185,8 +185,10 @@ def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _warehouse, _frameworks_discovered
     with _lock:
-        clear_runner()
-        stop_telemetry()
+        try:
+            clear_runner()
+        finally:
+            stop_telemetry()
         _frameworks_discovered = False
         _sections = None
         _warehouse = None

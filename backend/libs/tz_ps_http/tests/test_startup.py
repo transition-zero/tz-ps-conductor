@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import json
 from collections.abc import Generator
 from pathlib import Path
@@ -64,3 +65,30 @@ def test_a_bad_telemetry_config_stops_startup_before_the_warehouse_opens(
 def _store_state_under(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(root)}}))
     clear_dependencies()
+
+
+def test_a_failed_telemetry_stop_does_not_hide_a_startup_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    blocked = tmp_path / "a-file-not-a-directory"
+    blocked.write_text("", encoding="utf-8")
+    monkeypatch.setenv(
+        ENV_VAR,
+        json.dumps(
+            {
+                "storage": {"root_path": str(blocked)},
+                "telemetry": {"enabled": True, "endpoint": "http://localhost:1"},
+            }
+        ),
+    )
+    clear_dependencies()
+
+    def _refuse_to_stop() -> None:
+        raise RuntimeError("telemetry refuses to stop")
+
+    monkeypatch.setattr(
+        importlib.import_module("tz_ps_http.app"), "stop_telemetry", _refuse_to_stop
+    )
+
+    with pytest.raises(OSError), TestClient(build_app()):
+        pass

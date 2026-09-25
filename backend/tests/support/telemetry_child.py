@@ -1,4 +1,4 @@
-"""Child process for the five scenarios that need a process with no backend-owned
+"""Child process for the scenarios that need a process with no backend-owned
 OpenTelemetry provider: an unconfigured process, or one where another component set a
 provider first. OpenTelemetry lets each global provider be set only once per process,
 and the test process keeps whatever an earlier enabled scenario set, so only a fresh

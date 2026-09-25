@@ -19,7 +19,7 @@ The config document gains a `telemetry` section:
 ```
 
 - `enabled` defaults to `false`. Supplying an endpoint alone does not enable telemetry.
-- `endpoint` is the base URL of an OTLP/HTTP receiver. The service refuses to start if telemetry is enabled without an endpoint, the endpoint is not an HTTP URL, the endpoint has a query string, a fragment, or a user name or password, or the section contains an unknown key. The startup error identifies the invalid setting, without repeating a password. Credentials for a collector go in `OTEL_EXPORTER_OTLP_HEADERS`.
+- `endpoint` is the base URL of an OTLP/HTTP receiver. The service refuses to start if telemetry is enabled without an endpoint, the endpoint is not an HTTP URL, the endpoint has a query string, a fragment, or a user name or password, or the section contains an unknown key. The startup error identifies the invalid setting. It never repeats a password, a query string or a fragment, because each can carry a secret. Credentials for a collector go in `OTEL_EXPORTER_OTLP_HEADERS`.
 
 ### Signal URLs
 
@@ -63,8 +63,9 @@ sequenceDiagram
     end
     T->>G: Give the delegates fresh batch processors and a fresh metric exporter
     L->>D: get_warehouse(), get_runner()
+    L->>T: log_telemetry_state(config)
     L->>D: clear_runner()
-    L->>T: stop_telemetry() in finally
+    L->>T: stop_telemetry(), also after a failed startup
     T->>G: Flush and shut down batch processors and the metric exporter, and clear the delegates
 ```
 
@@ -97,11 +98,13 @@ The error identifies the provider that is already installed. When telemetry is d
 
 ### Shutdown
 
-Everything after startup runs inside a `try` block whose `finally` calls `stop_telemetry()` in a worker thread. Telemetry therefore stops even if the warehouse or runner fails to start.
+Everything after startup runs inside a `try` block, and `stop_telemetry()` runs in a worker thread whether startup succeeds or fails. Telemetry therefore stops even if the warehouse or runner fails to start. If stopping telemetry also fails after a failed startup, the stop error is logged and the startup error is the one raised.
 
-On a normal shutdown, the runner is cleared before telemetry stops, so that telemetry produced during runner shutdown can still be exported. Stopping telemetry flushes and shuts down the current batch processors, flushes the metric reader and shuts down its exporter, and clears the delegates. `clear_dependencies()` also stops telemetry.
+On a normal shutdown, the runner is cleared before telemetry stops, so that telemetry produced during runner shutdown can still be exported. Stopping telemetry flushes and shuts down the current batch processors, flushes the metric reader and shuts down its exporter, and clears the delegates. Each signal stops even if an earlier one fails, and telemetry is marked stopped either way, so a later start works. `clear_dependencies()` also stops telemetry, even if stopping the runner fails.
 
 The final flush performs network I/O. With an unreachable endpoint, it may wait for the exporter's timeout, which defaults to 10 seconds.
+
+Once the warehouse is open, and logging with it, the lifespan logs one INFO line saying whether telemetry is on: `telemetry is off`, `telemetry exports to <endpoint>`, or `telemetry is off: OTEL_SDK_DISABLED is set`.
 
 Library use outside the HTTP service, including notebooks, does not configure telemetry. Setup belongs to the HTTP lifespan rather than `get_warehouse()` or `get_runner()`.
 
@@ -120,7 +123,7 @@ DBOS then uses the existing providers without adding exporters. Passing the same
 
 `backend/CLAUDE.md` states that individual environment variables do not override the config document. This remains true for values owned by the document: the backend passes the endpoint, service name, and service version explicitly.
 
-OpenTelemetry SDK tuning variables remain active. They control exporter timeouts, batching, metric export intervals, headers, and `OTEL_SDK_DISABLED`. In particular, `OTEL_SDK_DISABLED=true` disables telemetry even when the config document enables it.
+OpenTelemetry SDK tuning variables remain active. They control exporter timeouts, batching, metric export intervals, headers, and `OTEL_SDK_DISABLED`. In particular, `OTEL_SDK_DISABLED=true` disables telemetry even when the config document enables it. The metric temporality and aggregation variables, such as `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, also apply: the one metric reader is built once and reports through a delegating exporter, so that exporter takes its temporality and aggregation from the first start's OTLP exporter.
 
 Passing every tuning value explicitly would duplicate SDK defaults and introduce untested config fields. `backend/CLAUDE.md` therefore documents SDK tuning variables as an explicit exception to the general environment-variable rule.
 
@@ -148,9 +151,13 @@ Acceptance scenarios live in `backend/tests/features/telemetry_setup.feature`. T
 - signals reach the receiver under the endpoint's path prefix, with or without a trailing slash;
 - all three signals carry the expected service name and version;
 - stopping the service exports pending telemetry;
-- restarting the service exports each signal exactly once;
+- restarting the service exports each span exactly once;
 - invalid configuration, including a query string, fragment or credentials in the endpoint, prevents startup;
 - a second start with different settings is refused;
+- `OTEL_SDK_DISABLED=true` switches telemetry off even when the config enables it;
+- a metric temporality preference in the environment is honoured;
+- a stop that fails part-way still stops every signal, and never hides a startup error;
+- the service logs whether telemetry is on;
 - a start that fails part-way leaves no provider set and no export thread running;
 - a later startup failure still stops telemetry; and
 - an unreachable endpoint does not fail an application request.
@@ -161,7 +168,7 @@ The scenarios use a test OTLP receiver in `backend/tests/support/otlp_receiver.p
 
 OpenTelemetry providers are process-global and can be installed only once. Tests must not reset them between scenarios: `ProxyTracer` caches the first concrete tracer it resolves, so a module-level tracer would remain bound to the old provider and later scenarios would emit nothing.
 
-The five scenarios that require a process with no backend provider, or with a provider installed by another component, run in child processes, following the existing crash-recovery test. All remaining scenarios share one backend-owned provider set per test worker.
+The scenarios that require a process with no backend provider, or where the SDK must read an environment variable when its providers are built, or with a provider installed by another component, run in child processes, following the existing crash-recovery test. All remaining scenarios share one backend-owned provider set per test worker.
 
 ## Rejected alternatives
 

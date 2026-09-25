@@ -191,9 +191,6 @@ def _closed_port() -> int:
         return int(sock.getsockname()[1])
 
 
-# --- Given ------------------------------------------------------------------
-
-
 @given("no telemetry configuration")
 def _(telemetry_context: TelemetryContext) -> None:
     telemetry_context.run_in_child_process = True
@@ -315,9 +312,6 @@ def _(telemetry_context: TelemetryContext) -> None:
         pass
 
 
-# --- When ---------------------------------------------------------------------
-
-
 @when("the service starts")
 def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch) -> None:
     _dispatch_start(telemetry_context, monkeypatch)
@@ -363,9 +357,6 @@ def _(telemetry_context: TelemetryContext) -> None:
 def _(telemetry_context: TelemetryContext) -> None:
     assert telemetry_context.client is not None
     telemetry_context.response = telemetry_context.client.get("/component-types")
-
-
-# --- Then -----------------------------------------------------------------
 
 
 @then("the span reports that it is not recording")
