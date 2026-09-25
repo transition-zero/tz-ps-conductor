@@ -83,6 +83,79 @@ class TestListNetworks:
         # Assert
         assert [record.key for record in records] == [NetworkKey(project="acme", name="baseline")]
 
+    def test_an_empty_project_lists_and_iterates_no_networks(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+
+        # Act
+        listed = project.list_networks()
+        iterated = list(project.iterate_networks())
+
+        # Assert
+        assert listed == []
+        assert iterated == []
+
+    def test_saved_networks_come_back_as_the_networks_saved(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+        baseline = _network(name="baseline")
+        variant = _network(name="variant")
+        baseline_info = project.save_network(baseline, title="v1")
+        variant_info = project.save_network(variant, title="v1")
+
+        # Act
+        found = {network.name: network for network in project.list_networks()}
+
+        # Assert
+        assert found.keys() == {"baseline", "variant"}
+        assert found["baseline"] == baseline
+        assert found["variant"] == variant
+        assert found["baseline"].version_info == baseline_info
+        assert found["variant"].version_info == variant_info
+        assert found["baseline"].project_name == "acme"
+        assert found["variant"].project_name == "acme"
+
+    def test_iterating_yields_the_networks_the_listing_answers(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+        project.save_network(_network(name="baseline"), title="v1")
+        project.save_network(_network(name="variant"), title="v1")
+        listed = sorted(project.list_networks(), key=lambda network: network.name)
+
+        # Act
+        iterated = sorted(project.iterate_networks(), key=lambda network: network.name)
+
+        # Assert
+        assert iterated == listed
+        assert [network.version_info for network in iterated] == [
+            network.version_info for network in listed
+        ]
+
+    def test_a_listed_network_saved_again_writes_a_second_version(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+        project.save_network(_network(name="baseline"), title="v1")
+        (listed,) = project.list_networks()
+
+        # Act
+        info = listed.save(title="v2")
+
+        # Assert
+        assert info.version_number == 2
+
+    def test_a_network_saved_twice_lists_at_its_second_version(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+        network = _network(name="baseline")
+        project.save_network(network, title="v1")
+        second = project.save_network(network, title="v2")
+
+        # Act
+        (listed,) = project.list_networks()
+
+        # Assert
+        assert listed.version_info == second
+
 
 class TestLoadNetwork:
     def test_loads_the_latest_version_and_stamps_the_version_id(self) -> None:
