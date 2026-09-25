@@ -58,7 +58,7 @@ run of them, one on the next, so a reviewer reads one change at a time.
    read, patch and delete needed no model or warehouse change. It serves the body
    without stamps and knows nothing of the reserved project. Before anything stacks on
    it, it rebases onto this branch and takes the vocabulary names `main` now uses
-   (`Project.build_factory(...).get_project(...)`, `_build_path`,
+   (`Project.build_factory(...).get(...)`, `_build_path`,
    `build_problem_responses`).
 2. **PR A — project records.** Model and persistence, plus the reserved-project guards:
    no change to the published contract. Six pull requests, one per step of **Steps**
@@ -354,8 +354,8 @@ Change:
   why (the reserved project's materialise publishes through here, and the public
   methods will refuse it from step 6). `ProjectAlreadyExistsError` import goes.
 - `backend/src/tz_ps_composer/project.py` — `Project` holds `_record: ProjectRecord`;
-  `name` and `description` read through `_record.project`; `ProjectFactory.create_project`
-  and `get_project` pass the record the port answers into `Project(record, warehouse)`;
+  `name` and `description` read through `_record.project`; `ProjectFactory.create`
+  and `get` pass the record the port answers into `Project(record, warehouse)`;
   `update_description` rebinds `_record` to the record `projects.update(...)` answers,
   since a model of its own no longer type-checks. `list_projects()` keeps answering
   `list[ProjectModel]` for now. Nothing new is exposed yet — step 5 does that.
@@ -426,7 +426,7 @@ Test first, in `backend/tests/test_project.py`:
 
 - `TestStamps`: a new project's `created_at` equals its `updated_at`;
 - `TestUpdateDescription`: it changes the description, keeps `created_at`, and
-  `Project.get_project("acme").description` sees the change;
+  `Project.get("acme").description` sees the change;
 - `TestList`: `Project.build_factory(get_warehouse()).list_projects()` answers records,
   by name.
 
@@ -455,7 +455,7 @@ Test first:
 - `test_project_warehouse_contract.py`: `create(ProjectModel(name=""))`, `update` of
   the reserved project and `delete("")` each raise `ReservedProjectError`, and the
   project is still there after the refused delete;
-- `backend/tests/test_project.py`: `Project.get_project("").update_description(...)` and
+- `backend/tests/test_project.py`: `Project.get("").update_description(...)` and
   `.delete()` raise it.
 
 Change:
@@ -700,7 +700,7 @@ a token because only HTTP needs a path segment.
 `list_projects()` answers with records, not `Project` handles: a listing is a read, and building
 a handle per row would cost a wrapper for every project a caller only wanted to display.
 `update_description` and `delete` are methods on `Project`, so acting on a row means
-`Project.build_factory(warehouse).get_project(record.project.name)` first. That is the same shape as the
+`Project.build_factory(warehouse).get(record.project.name)` first. That is the same shape as the
 network side, where `list_network_records` answers with records and `load_network` is
 what hands back something you can save.
 

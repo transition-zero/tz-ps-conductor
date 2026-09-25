@@ -1194,7 +1194,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   whatever shares the database, and that uniqueness — not a lock — is what settles two
   concurrent claims.
 - **Looking a component up by its class:** `network.find_component(Bus, "b1")` and
-  `network.list_components_of_type(Bus)` sit alongside the string forms as overloads, and return the
+  `network.list_components(Bus)` sit alongside the string forms as overloads, and return the
   concrete class. They match on `isinstance`, so a component stored as a plain
   `ComponentModel` is invisible to them; the string form still returns it. The write
   path follows the same rule: `remove_component` and `remove_component_if_present`
@@ -1230,7 +1230,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 - **`Project` owns the by-name method; `Network` offers the self-named call over it.**
   `Network.save` delegates to `Project.save_network`, `_store_before_solving` to
   `save_network_version`, and `get_results`/`has_results`/`list_versions`/
-  `get_current_network` follow.
+  `load_current_network` follow.
 - **A `Network` answers for the version it holds.** `solve` solves it and `save` writes
   it, so `get_results` answers for it too: the solve that ran against it, or the version
   itself when a solve wrote it. `list_versions` is the exception, because a history has
@@ -1251,7 +1251,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   now decided. It carries the project, the network and the status that stands in place
   of results; its `remedy` is Python-only, so the problem detail reads `summary`.
 - **A stale `Network` is refreshed by rebinding, not by mutating.**
-  `get_current_network` answers a
+  `load_current_network` answers a
   new object, so a read never silently drops unsaved edits.
 - **A `Network` carries the `VersionInfo` it was read at**, so a caller needing both the
   model and its version metadata does not read twice.

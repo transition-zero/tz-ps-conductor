@@ -180,7 +180,7 @@ def _baseline_model() -> NetworkModel:
 
 def _store_the_baseline() -> NetworkRef:
     warehouse = get_warehouse()
-    Project.build_factory(warehouse).create_project("acme")
+    Project.build_factory(warehouse).create("acme")
     version = warehouse.networks.add(_baseline_model(), "create network")
     return NetworkRef(project="acme", name="baseline", version_id=version.version_id)
 

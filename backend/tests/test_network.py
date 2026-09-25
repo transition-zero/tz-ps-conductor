@@ -155,7 +155,7 @@ class TestLookup:
 
     def test_of_type_filters_in_insertion_order(self) -> None:
         n = _example_1()
-        loads = n.list_components_of_type("Load")
+        loads = n.list_components("Load")
         assert [c.name for c in loads] == ["load_1", "load_2"]
         assert all(isinstance(c, Load) for c in loads)
 
@@ -166,7 +166,7 @@ class TestLookup:
             for ct in Framework.get(tz_ps_pypsa.FRAMEWORK_NAME).component_types
             if ct.name == "Load"
         )
-        assert n.list_components_of_type(load_type) == n.list_components_of_type("Load")
+        assert n.list_components(load_type) == n.list_components("Load")
 
     def test_empty_name_rejected(self) -> None:
         with pytest.raises(ValidationError):
@@ -531,7 +531,7 @@ class TestSave:
     def test_first_save_creates_the_network(
         self,
     ) -> None:
-        Project.create_project("acme")
+        Project.create("acme")
         n = Network(name="baseline", framework="acme-fw")
         n.project_name = "acme"
         info = n.save(title="Initial version")
@@ -541,7 +541,7 @@ class TestSave:
     def test_second_save_updates_the_existing_network(
         self,
     ) -> None:
-        Project.create_project("acme")
+        Project.create("acme")
         n = Network(name="baseline", framework="acme-fw")
         n.project_name = "acme"
         n.save(title="v1")

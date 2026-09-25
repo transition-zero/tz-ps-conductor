@@ -88,7 +88,7 @@ def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
     only readable when the network it solved is in the warehouse."""
     warehouse = get_warehouse()
     projects = Project.build_factory(warehouse)
-    projects.create_project("acme")
+    projects.create("acme")
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
     version = warehouse.networks.add(filed, "create network")
@@ -126,7 +126,7 @@ def test_the_run_record_outlives_the_runner(
 @pytest.fixture
 def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
     warehouse = get_warehouse()
-    Project.build_factory(warehouse).create_project("acme")
+    Project.build_factory(warehouse).create("acme")
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
     filed.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")

@@ -74,7 +74,7 @@ router = APIRouter()
 def create_project(
     body: schemas.ProjectCreate, response: Response, warehouse: WarehouseDep
 ) -> schemas.Project:
-    project = Project.build_factory(warehouse).create_project(body.name, body.description)
+    project = Project.build_factory(warehouse).create(body.name, body.description)
     response.headers["Location"] = _build_path("projects", body.name)
     return _build_project_resource(project)
 
@@ -112,7 +112,7 @@ def list_projects(
     tags=["projects"],
 )
 def get_project(project: str, warehouse: WarehouseDep) -> schemas.Project:
-    return _build_project_resource(Project.build_factory(warehouse).get_project(project))
+    return _build_project_resource(Project.build_factory(warehouse).get(project))
 
 
 @router.patch(
@@ -126,7 +126,7 @@ def get_project(project: str, warehouse: WarehouseDep) -> schemas.Project:
 def update_project(
     project: str, body: schemas.ProjectUpdate, warehouse: WarehouseDep
 ) -> schemas.Project:
-    found = Project.build_factory(warehouse).get_project(project)
+    found = Project.build_factory(warehouse).get(project)
     found.update_description(body.description)
     return _build_project_resource(found)
 
@@ -140,7 +140,7 @@ def update_project(
     description="Delete a project. Refused while it still holds networks.",
 )
 def delete_project(project: str, warehouse: WarehouseDep) -> None:
-    Project.build_factory(warehouse).get_project(project).delete()
+    Project.build_factory(warehouse).get(project).delete()
 
 
 def _build_project_resource(project: Project) -> schemas.Project:
@@ -168,7 +168,7 @@ def create_network(
 ) -> schemas.Network:
     # An unregistered framework's component types could not be validated.
     Framework.validate_framework_name(body.framework)
-    owner = Project.build_factory(warehouse).get_project(project)
+    owner = Project.build_factory(warehouse).get(project)
     network = Network(name=body.name, framework=body.framework)
     info = owner.save_network(
         network, title="create network", description=_build_request_note(request)
@@ -186,7 +186,7 @@ def create_network(
     description="List the project's networks, newest first.",
 )
 def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
-    records = Project.build_factory(warehouse).get_project(project).list_network_records()
+    records = Project.build_factory(warehouse).get(project).list_network_records()
     # By key first, so the newest-first sort below leaves ties in a defined order: git
     # dates a commit to the second, and two networks created together would otherwise
     # come back in whichever order the refs happened to be read.
@@ -205,7 +205,7 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
 def get_network(
     project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.Network:
-    holder = Project.build_factory(warehouse).get_project(project)
+    holder = Project.build_factory(warehouse).get(project)
     # Two reads, because the body mixes the two levels: created_at belongs to the record
     # and never moves, while the status and the metadata belong to the version asked for.
     record = holder.get_network_record(name)
@@ -232,7 +232,7 @@ def get_network(
 def list_network_versions(
     project: str, name: str, warehouse: WarehouseDep
 ) -> schemas.NetworkVersionPage:
-    history = Project.build_factory(warehouse).get_project(project).list_versions(name)
+    history = Project.build_factory(warehouse).get(project).list_versions(name)
     return schemas.NetworkVersionPage(items=[_build_version_resource(each) for each in history])
 
 
@@ -321,7 +321,7 @@ def list_components(
 ) -> schemas.ComponentPage:
     network = _load_network(project, name, warehouse, version)
     vocabulary = Vocabulary.build_for_framework(network.framework_name)
-    components = network.list_components_of_type(
+    components = network.list_components(
         vocabulary.get_component_type_by_segment(component_type).name
     )
     return schemas.ComponentPage(
@@ -367,7 +367,7 @@ def get_network_results(
     """With no ``version`` this reports the most recently solved version, which is the
     current one when nothing was saved after the solve.
     """
-    holder = Project.build_factory(warehouse).get_project(project)
+    holder = Project.build_factory(warehouse).get(project)
     if version is None:
         network = holder.get_results(name)
         info = network.version_info
@@ -531,11 +531,7 @@ def _build_failure_reason(outcome: Outcome) -> str:
 def _load_network(
     project: str, name: str, warehouse: Warehouse, version_id: VersionId | None = None
 ) -> Network:
-    return (
-        Project.build_factory(warehouse)
-        .get_project(project)
-        .load_network(name, version_id=version_id)
-    )
+    return Project.build_factory(warehouse).get(project).load_network(name, version_id=version_id)
 
 
 def _build_request_note(request: Request) -> str:

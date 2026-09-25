@@ -51,7 +51,7 @@ def _pypsa_example_1() -> pypsa.Network:
 def _validate_example_1(network: Network, solved: bool = False) -> None:
     assert len(network.components) == 7
 
-    buses = network.list_components_of_type("Bus")
+    buses = network.list_components("Bus")
     assert len(buses) == 2
     assert isinstance(buses[0], Bus)
     assert buses[0].name == "zone_1"
@@ -60,7 +60,7 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
     assert buses[1].name == "zone_2"
     assert buses[1].metadata == {}
 
-    loads = network.list_components_of_type("Load")
+    loads = network.list_components("Load")
     assert len(loads) == 2
     assert isinstance(loads[0], Load)
     assert loads[0].name == "load_1"
@@ -69,7 +69,7 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
     assert loads[1].name == "load_2"
     assert loads[1].metadata == {"bus": "zone_2", "p_set": 1500}
 
-    lines = network.list_components_of_type("Line")
+    lines = network.list_components("Line")
     assert len(lines) == 1
     assert isinstance(lines[0], Line)
     assert lines[0].name == "line_1"
@@ -82,7 +82,7 @@ def _validate_example_1(network: Network, solved: bool = False) -> None:
         "s_nom": 400,
     }
 
-    generators = network.list_components_of_type("Generator")
+    generators = network.list_components("Generator")
     assert len(generators) == 2
     assert isinstance(generators[0], Generator)
     assert generators[0].name == "gen_1"
@@ -195,7 +195,7 @@ class TestImportPypsaNetworkUnsupportedComponentType:
 
         result = Network.import_network(FRAMEWORK_NAME, network)
 
-        widgets = result.list_components_of_type("Widget")
+        widgets = result.list_components("Widget")
         assert len(widgets) == 2
 
         assert widgets[0].name == "widget_1"
@@ -291,14 +291,14 @@ class TestImportPypsaNetworkOutputAttributes:
     def test_output_attributes_are_not_imported_as_metadata(self) -> None:
         network = Network.import_network(FRAMEWORK_NAME, _pypsa_solved_generator())
 
-        generators = network.list_components_of_type("Generator")
+        generators = network.list_components("Generator")
         assert len(generators) == 1
         assert generators[0].metadata == {"bus": "zone_1", "p_nom": 2000, "marginal_cost": 10}
 
     def test_solved_network_still_yields_typed_components(self) -> None:
         network = Network.import_network(FRAMEWORK_NAME, _pypsa_solved_generator())
 
-        generators = network.list_components_of_type("Generator")
+        generators = network.list_components("Generator")
         assert len(generators) == 1
         assert isinstance(generators[0], Generator)
 
@@ -325,7 +325,7 @@ class TestImportPypsaNetworkNaNValues:
         pypsa_network = self._nan_valued_generator()
         network = Network.import_network(FRAMEWORK_NAME, pypsa_network)
 
-        metadata = network.list_components_of_type("Generator")[0].metadata
+        metadata = network.list_components("Generator")[0].metadata
         nan_keys = [k for k, v in metadata.items() if isinstance(v, float) and math.isnan(v)]
         assert nan_keys == []
 
@@ -334,7 +334,7 @@ class TestImportPypsaNetworkNaNValues:
         which is not legal JSON and is rejected by strict parsers downstream."""
         network = Network.import_network(FRAMEWORK_NAME, self._nan_valued_generator())
 
-        metadata = network.list_components_of_type("Generator")[0].metadata
+        metadata = network.list_components("Generator")[0].metadata
         json.dumps(metadata, allow_nan=False)
 
 
@@ -352,7 +352,7 @@ class TestImportClassifiesLineAndTransformerTypes:
         n.add("Line", "l2", bus0="b0", bus1="b1", type=STD_LINE)  # references standard
         network = Network.import_network(FRAMEWORK_NAME, n)
 
-        stored = {c.name for c in network.list_components_of_type("LineType")}
+        stored = {c.name for c in network.list_components("LineType")}
         assert stored == {"my_hvdc_type", STD_LINE}  # pristine unref standards dropped
 
     def test_referenced_standard_line_type_carries_values(self) -> None:
@@ -362,7 +362,7 @@ class TestImportClassifiesLineAndTransformerTypes:
         n.add("Line", "l1", bus0="b0", bus1="b1", type=STD_LINE)
         network = Network.import_network(FRAMEWORK_NAME, n)
 
-        stored = {c.name: c for c in network.list_components_of_type("LineType")}
+        stored = {c.name: c for c in network.list_components("LineType")}
         assert stored[STD_LINE].metadata["r_per_length"] == 0.642
 
     def test_edited_standard_line_type_stored_when_unreferenced(self) -> None:
@@ -370,7 +370,7 @@ class TestImportClassifiesLineAndTransformerTypes:
         n.line_types.loc[STD_LINE, "r_per_length"] = 999.0  # in-place edit
         network = Network.import_network(FRAMEWORK_NAME, n)
 
-        stored = {c.name for c in network.list_components_of_type("LineType")}
+        stored = {c.name for c in network.list_components("LineType")}
         assert stored == {STD_LINE}
 
     def test_referenced_standard_transformer_type_stored(self) -> None:
@@ -380,7 +380,7 @@ class TestImportClassifiesLineAndTransformerTypes:
         n.add("Transformer", "t1", bus0="b0", bus1="b1", type=STD_TRAFO)
         network = Network.import_network(FRAMEWORK_NAME, n)
 
-        stored = {c.name for c in network.list_components_of_type("TransformerType")}
+        stored = {c.name for c in network.list_components("TransformerType")}
         assert stored == {STD_TRAFO}
 
 

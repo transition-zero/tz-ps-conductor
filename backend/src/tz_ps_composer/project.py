@@ -27,7 +27,7 @@ class Project:
     _warehouse: Warehouse
 
     def __init__(self, model: ProjectModel, warehouse: Warehouse) -> None:
-        """Internal - use Project.create_project() or Project.get_project()."""
+        """Internal - use Project.create() or Project.get()."""
         self._model = model
         self._warehouse = warehouse
 
@@ -36,12 +36,12 @@ class Project:
         return ProjectFactory(warehouse)
 
     @classmethod
-    def create_project(cls, name: str, description: str = "") -> Project:
-        return ProjectFactory(get_warehouse()).create_project(name, description)
+    def create(cls, name: str, description: str = "") -> Project:
+        return ProjectFactory(get_warehouse()).create(name, description)
 
     @classmethod
-    def get_project(cls, name: str) -> Project:
-        return ProjectFactory(get_warehouse()).get_project(name)
+    def get(cls, name: str) -> Project:
+        return ProjectFactory(get_warehouse()).get(name)
 
     @property
     def name(self) -> str:
@@ -253,12 +253,12 @@ class ProjectFactory:
 
     warehouse: Warehouse
 
-    def create_project(self, name: str, description: str = "") -> Project:
+    def create(self, name: str, description: str = "") -> Project:
         model = ProjectModel(name=name, description=description)
         self.warehouse.projects.create(model)
         return Project(model, self.warehouse)
 
-    def get_project(self, name: str) -> Project:
+    def get(self, name: str) -> Project:
         return Project(self.warehouse.projects.get(name), self.warehouse)
 
     def list_projects(self) -> list[ProjectModel]:

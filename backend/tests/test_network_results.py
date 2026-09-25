@@ -1,4 +1,4 @@
-"""Tests for Network.get_results/has_results/list_versions/get_current_network: the version a
+"""Tests for Network.get_results/has_results/list_versions/load_current_network: the version a
 Network holds answers for itself, not for the network by name."""
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ def test_results_are_refused_once_the_input_has_moved(solved_project: Project) -
 
 def test_an_unsaved_network_has_no_results() -> None:
     # Arrange
-    project = Project.create_project("acme")
+    project = Project.create("acme")
     network = Network("baseline", "acme-fw")
     network.project = project
 
@@ -74,7 +74,7 @@ def test_get_latest_follows_the_solve_forward(solved_project: Project) -> None:
     held = solved_project.load_network("baseline", version_id=saved.version_id)
 
     # Act
-    latest = held.get_current_network()
+    latest = held.load_current_network()
 
     # Assert
     assert latest.version != held.version
