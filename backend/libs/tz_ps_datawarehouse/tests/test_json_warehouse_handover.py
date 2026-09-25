@@ -167,7 +167,7 @@ def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ..
         ComponentModel(name="gas", component_type="generator").component_key
     )
     assert held is not None
-    found = {each.attribute: each.values for each in held.parameters}
+    found = {parameter.attribute: parameter.values for parameter in held.parameters}
     return found.get(attribute)
 
 

@@ -98,13 +98,13 @@ def list_selected_versions(
     """
     chosen = versions
     if solved is not None:
-        chosen = [each for each in chosen if (each.authoring_run_id is not None) is solved]
+        chosen = [version for version in chosen if (version.authoring_run_id is not None) is solved]
     if status is not None:
-        chosen = [each for each in chosen if each.status is status]
+        chosen = [version for version in chosen if version.status is status]
     if run_id is not None:
-        chosen = [each for each in chosen if each.authoring_run_id == run_id]
+        chosen = [version for version in chosen if version.authoring_run_id == run_id]
     if parent_version_id is not None:
-        chosen = [each for each in chosen if each.parent_version_id == parent_version_id]
+        chosen = [version for version in chosen if version.parent_version_id == parent_version_id]
     return chosen
 
 

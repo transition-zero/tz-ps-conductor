@@ -42,7 +42,7 @@ def _network(*parameters: dict[str, Any]) -> dict[str, Any]:
 
 
 def _long() -> tuple[float, ...]:
-    return tuple(float(each) for each in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+    return tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
 
 
 def _short() -> tuple[float, ...]:
@@ -132,7 +132,9 @@ class TestRestoring:
 
         restored = build_restored_document(split.document, split.rows)
 
-        by_name = {each["component_name"]: each["values"] for each in restored["parameters"]}
+        by_name = {
+            parameter["component_name"]: parameter["values"] for parameter in restored["parameters"]
+        }
         assert by_name["gas"] == list(_long())
         assert by_name["wind"] == list(reversed(_long()))
 
@@ -145,7 +147,7 @@ class TestPartitions:
 
         dataset.write(split.rows)
 
-        assert [dataset.build_relative_name(each) for each in dataset.list_files()] == [
+        assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
             "component_type=Generator/attribute=p/data_0.parquet"
         ]
 
@@ -156,7 +158,7 @@ class TestPartitions:
 
         dataset.write(split.rows)
 
-        assert sorted(dataset.build_relative_name(each) for each in dataset.list_files()) == [
+        assert sorted(dataset.build_relative_name(path) for path in dataset.list_files()) == [
             "component_type=Generator/attribute=p/data_0.parquet",
             "component_type=Generator/attribute=p_max_pu/data_0.parquet",
         ]
@@ -168,7 +170,7 @@ class TestPartitions:
 
         dataset.write(build_split_document(_network(_parameter("p_max_pu", _long()))).rows)
 
-        assert [dataset.build_relative_name(each) for each in dataset.list_files()] == [
+        assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
             "component_type=Generator/attribute=p_max_pu/data_0.parquet"
         ]
 
@@ -189,7 +191,7 @@ class TestPartitions:
     "length", [DEFAULT_MAX_INLINE_SERIES_LENGTH, DEFAULT_MAX_INLINE_SERIES_LENGTH + 1]
 )
 def test_the_threshold_is_where_the_form_changes(length: int) -> None:
-    values = tuple(float(each) for each in range(length))
+    values = tuple(float(index) for index in range(length))
 
     split = build_split_document(_network(_parameter("p", values)))
 
@@ -214,14 +216,16 @@ class TestTheRoundTripAnAdapterMakes:
 
         restored = build_restored_document(split.document, _write_then_read(dataset, split.rows))
 
-        by_attribute = {each["attribute"]: each["values"] for each in restored["parameters"]}
+        by_attribute = {
+            parameter["attribute"]: parameter["values"] for parameter in restored["parameters"]
+        }
         assert by_attribute["p"] == list(_long())
         assert by_attribute["p_max_pu"] == [0.1, 0.2, 0.3]
 
     def test_a_read_longer_than_one_chunk_comes_back_whole(self, dataset: StoredSeries) -> None:
         """The read fetches a chunk at a time rather than the whole result, so nothing
         may depend on one fetch holding every row."""
-        values = tuple(float(each) for each in range(_READ_CHUNK_ROWS + 1))
+        values = tuple(float(index) for index in range(_READ_CHUNK_ROWS + 1))
         split = build_split_document(_network(_parameter("p", values)))
 
         restored = build_restored_document(split.document, _write_then_read(dataset, split.rows))

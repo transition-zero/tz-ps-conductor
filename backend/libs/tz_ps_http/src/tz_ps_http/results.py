@@ -95,7 +95,7 @@ def _build_series(
 def _log_non_finite(parameter: Parameter, url_token: str, component_name: str) -> None:
     """A string-valued output is absent by design; only a number that is not finite is a
     solved result the body cannot carry."""
-    if any(_is_non_finite(each) for each in parameter.values):
+    if any(_is_non_finite(value) for value in parameter.values):
         logger.info(
             "dropped non-finite output %s.%s of component %r",
             url_token,
@@ -118,8 +118,8 @@ def _build_aligned_values(parameter: Parameter, snapshot_count: int) -> list[flo
         else parameter.values
     )
     numbers = []
-    for each in values:
-        number = _as_number(each)
+    for value in values:
+        number = _as_number(value)
         if number is None:
             return []
         numbers.append(number)
@@ -137,7 +137,7 @@ def _as_number(value: object) -> float | None:
 
 def _build_nested_outputs(series: Sequence[OutputSeries]) -> OutputsByType:
     outputs: OutputsByType = {}
-    for each in series:
-        by_field = outputs.setdefault(each.url_token, {})
-        by_field.setdefault(each.field_name, {})[each.component_name] = each.values
+    for output in series:
+        by_field = outputs.setdefault(output.url_token, {})
+        by_field.setdefault(output.field_name, {})[output.component_name] = output.values
     return outputs

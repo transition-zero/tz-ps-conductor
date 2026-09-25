@@ -128,7 +128,7 @@ class Framework(Protocol):
 
     @cached_property
     def _types_by_exact_name(self) -> dict[str, ComponentType]:
-        return {each.name: each for each in self.component_types}
+        return {component_type.name: component_type for component_type in self.component_types}
 
     def get_component_type(self, type_name: str) -> ComponentType:
         """The ComponentType this framework declares for ``type_name``.

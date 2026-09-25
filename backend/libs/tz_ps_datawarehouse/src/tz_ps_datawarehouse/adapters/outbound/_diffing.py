@@ -13,10 +13,14 @@ from tz_ps_models import NetworkDiff, NetworkModel
 def build_network_diff(
     stored: NetworkModel, network: NetworkModel, *, log: logging.Logger
 ) -> NetworkDiff:
-    old_components = {each.component_key: each for each in stored.components}
-    new_components = {each.component_key: each for each in network.components}
-    added = tuple(each for key, each in new_components.items() if key not in old_components)
-    removed = tuple(each for key, each in old_components.items() if key not in new_components)
+    old_components = {component.component_key: component for component in stored.components}
+    new_components = {component.component_key: component for component in network.components}
+    added = tuple(
+        component for key, component in new_components.items() if key not in old_components
+    )
+    removed = tuple(
+        component for key, component in old_components.items() if key not in new_components
+    )
     changed = tuple(
         (old_components[key], new_components[key])
         for key in old_components

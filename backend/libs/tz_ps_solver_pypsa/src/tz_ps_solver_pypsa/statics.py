@@ -153,7 +153,11 @@ def _build_whole_horizon_outputs(
 def list_output_attributes(component_type: ComponentType, attributes: Iterable[Any]) -> list[str]:
     """The framework decides what an output is; a solver reporting an extra column is
     not enough to make one."""
-    return [str(each) for each in attributes if component_type.is_output_attribute(str(each))]
+    return [
+        str(attribute)
+        for attribute in attributes
+        if component_type.is_output_attribute(str(attribute))
+    ]
 
 
 @dataclass(frozen=True)

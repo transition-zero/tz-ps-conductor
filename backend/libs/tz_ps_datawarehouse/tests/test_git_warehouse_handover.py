@@ -155,7 +155,7 @@ def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ..
         ComponentModel(name="gas", component_type="generator").component_key
     )
     assert held is not None
-    return {each.attribute: each.values for each in held.parameters}.get(attribute)
+    return {parameter.attribute: parameter.values for parameter in held.parameters}.get(attribute)
 
 
 def _from_a_handover(

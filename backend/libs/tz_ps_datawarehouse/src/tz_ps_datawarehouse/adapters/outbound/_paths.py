@@ -134,8 +134,8 @@ def list_project_record_paths(root: Path) -> list[Path]:
     # and a listing that walked directories would still report it.
     return sorted(
         record
-        for each in directory.iterdir()
-        if each.is_dir() and (record := each / PROJECT_FILE).is_file()
+        for project_directory in directory.iterdir()
+        if project_directory.is_dir() and (record := project_directory / PROJECT_FILE).is_file()
     )
 
 
@@ -145,7 +145,11 @@ def list_network_record_paths(root: Path, project: str | None = None) -> list[Pa
     else:
         projects = root / PROJECTS_DIRECTORY
         holders = (
-            [each / NETWORKS_DIRECTORY for each in projects.iterdir() if each.is_dir()]
+            [
+                project_directory / NETWORKS_DIRECTORY
+                for project_directory in projects.iterdir()
+                if project_directory.is_dir()
+            ]
             if projects.is_dir()
             else []
         )
@@ -153,8 +157,8 @@ def list_network_record_paths(root: Path, project: str | None = None) -> list[Pa
         record
         for holder in holders
         if holder.is_dir()
-        for each in holder.iterdir()
-        if each.is_dir() and (record := each / NETWORK_FILE).is_file()
+        for network_directory in holder.iterdir()
+        if network_directory.is_dir() and (record := network_directory / NETWORK_FILE).is_file()
     )
 
 
@@ -184,7 +188,9 @@ def build_fresh_series_name() -> str:
 
 def list_series_directories(record: Path) -> list[Path]:
     """Every partition directory beside ``record``, named or not."""
-    return sorted(each for each in record.parent.glob(f"{SERIES_DIRECTORY}*") if each.is_dir())
+    return sorted(
+        directory for directory in record.parent.glob(f"{SERIES_DIRECTORY}*") if directory.is_dir()
+    )
 
 
 def discard_series_except(record: Path, keep: str | None) -> None:
@@ -193,9 +199,9 @@ def discard_series_except(record: Path, keep: str | None) -> None:
     Called only once the document naming ``keep`` is on disk, so nothing any readable
     document names is ever removed.
     """
-    for each in list_series_directories(record):
-        if each.name != keep:
-            rmtree(each, ignore_errors=True)
+    for directory in list_series_directories(record):
+        if directory.name != keep:
+            rmtree(directory, ignore_errors=True)
 
 
 _LOCK_SUFFIX = ".lock"

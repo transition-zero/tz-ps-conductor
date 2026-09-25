@@ -150,7 +150,7 @@ def test_concurrent_replays_of_one_submission_start_one_workflow(
 
     with ThreadPoolExecutor(max_workers=_CONCURRENT_REPLAYS) as pool:
         replayed = [pool.submit(replay) for _ in range(_CONCURRENT_REPLAYS)]
-        run_ids = {each.result() for each in replayed}
+        run_ids = {future.result() for future in replayed}
 
     assert len(run_ids) == 1
     assert executor.calls == [runner.get_latest_job(run_ids.pop()).job_id]

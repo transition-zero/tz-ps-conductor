@@ -57,8 +57,8 @@ class ProjectionResult:
     @property
     def fallback_types(self) -> dict[str, int]:
         counts: dict[str, int] = {}
-        for each in self.fallbacks:
-            counts[each.component_type] = counts.get(each.component_type, 0) + 1
+        for fallback in self.fallbacks:
+            counts[fallback.component_type] = counts.get(fallback.component_type, 0) + 1
         return counts
 
     def describe(self) -> str:
@@ -80,7 +80,7 @@ class ProjectionResult:
 
 def check_projection(source: Any, imported: Any) -> ProjectionResult:
     result = ProjectionResult()
-    registered = {each.name for each in Framework.get("pypsa").component_types}
+    registered = {component_type.name for component_type in Framework.get("pypsa").component_types}
     held = {(c.component_type, c.name): c for c in imported.components}
 
     for group, component in source.components.items():

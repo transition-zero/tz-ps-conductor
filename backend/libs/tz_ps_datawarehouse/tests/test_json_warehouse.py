@@ -121,9 +121,9 @@ class TestProjectCreate:
     ) -> None:
         project_warehouse.create(_project())
         files = [
-            each
-            for each in list_project_record_paths(tmp_path)
-            if each.parent.name.startswith("acme-")
+            path
+            for path in list_project_record_paths(tmp_path)
+            if path.parent.name.startswith("acme-")
         ]
         assert len(files) == 1
 
@@ -504,9 +504,9 @@ class TestAdd:
         project_warehouse.create(_project())
         network_warehouse.add(_network(), "v1")
         files = [
-            each
-            for each in list_network_record_paths(tmp_path)
-            if each.parent.name.startswith("baseline-")
+            path
+            for path in list_network_record_paths(tmp_path)
+            if path.parent.name.startswith("baseline-")
         ]
         assert len(files) == 1
 
@@ -1199,7 +1199,7 @@ class TestTheDocumentPublishesThePartitions:
             ComponentKey(name="gas", component_type="Generator")
         )
         assert held is not None
-        return {each.attribute: each.values for each in held.parameters}["p"]
+        return {parameter.attribute: parameter.values for parameter in held.parameters}["p"]
 
     def test_a_save_leaves_one_partition_directory(
         self,

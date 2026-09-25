@@ -99,7 +99,7 @@ def _with_a_long_series(length: int) -> NetworkModel:
     generator = ComponentModel(name="gas", component_type="Generator")
     network.add_or_replace(generator)
     generator.set_parameter(
-        Parameter(attribute="p", values=tuple(float(each) for each in range(length))),
+        Parameter(attribute="p", values=tuple(float(index) for index in range(length))),
         check_capability=False,
     )
     network.status = NetworkStatus.SUCCEEDED
@@ -138,14 +138,14 @@ class TestASolveHandsItsSeriesOverAsAFile:
     def _series_of(self, network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...]:
         held = network.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        return {each.attribute: each.values for each in held.parameters}[attribute]
+        return {parameter.attribute: parameter.values for parameter in held.parameters}[attribute]
 
     # The short case is short enough to stay in the document, so it is read back out
     # of the handover rather than left in parquet.
     @pytest.mark.parametrize(
         "values",
         [
-            tuple(float(each) for each in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)),
+            tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)),
             (1.5, 2.5, 3.5),
         ],
         ids=["long", "short"],
@@ -738,14 +738,14 @@ class TestListVersionsFilters:
         if keeps_every_version:
             # solved=True answers on authorship alone: it keeps the FAILED version a
             # run wrote and excludes the SUCCEEDED version a person saved by hand.
-            assert [(each.status, each.authoring_run_id) for each in authored] == [
+            assert [(version.status, version.authoring_run_id) for version in authored] == [
                 (NetworkStatus.FAILED, RUN)
             ]
-            assert {each.status for each in by_hand} == {
+            assert {version.status for version in by_hand} == {
                 NetworkStatus.NOT_RUN,
                 NetworkStatus.SUCCEEDED,
             }
-            assert all(each.authoring_run_id is None for each in by_hand)
+            assert all(version.authoring_run_id is None for version in by_hand)
         else:
             # NON_VERSIONED stores no authoring run, so authorship narrows to nothing
             # and the one stored version - the last written, holding the hand-saved
@@ -756,7 +756,7 @@ class TestListVersionsFilters:
 
     def test_status_narrows_on_both_backends(self, solved_once: NetworkWarehouse) -> None:
         found = solved_once.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
-        assert [each.status for each in found] == [NetworkStatus.SUCCEEDED]
+        assert [version.status for version in found] == [NetworkStatus.SUCCEEDED]
 
     def test_run_id_selects_the_version_that_run_wrote(
         self, solved_once: NetworkWarehouse, keeps_every_version: bool
@@ -804,7 +804,7 @@ class TestListVersionsDecodesNoPartition:
         monkeypatch.setattr(_series_codec, "_open_connection", _refuse)
         found = stored.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
 
-        assert [each.status for each in found] == [NetworkStatus.SUCCEEDED]
+        assert [version.status for version in found] == [NetworkStatus.SUCCEEDED]
 
 
 class TestAVersionThatReportsAStatusAndHoldsNoResults:
