@@ -1,0 +1,206 @@
+import { HttpResponse, http } from "msw";
+import { describe, expect, test } from "vitest";
+import {
+	getCreateProjectMockHandler,
+	getListProjectsMockHandler,
+} from "#/sdk/generated/projects/projects.msw";
+import { project, projectPage } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import { server } from "#/test/server";
+
+async function openDialog() {
+	await renderWithRouter({ initialLocation: "/projects" });
+	await userEvent.click(
+		within(screen.getByRole("main")).getAllByRole("button", {
+			name: "New project",
+		})[0] as HTMLElement,
+	);
+	return screen.findByRole("dialog", { name: "New project" });
+}
+
+test("a refusal because the name is taken is shown on the name field", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects", () =>
+			problemResponse(
+				409,
+				"project-exists",
+				"A project named Sandbox already exists.",
+			),
+		),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await userEvent.type(within(dialog).getByLabelText("Name"), "Sandbox{Enter}");
+
+	// Assert
+	expect(
+		await within(dialog).findByText("A project named Sandbox already exists."),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+});
+
+test("a created project is announced, listed and opened", async () => {
+	// Arrange
+	let listed = [project("_unassigned"), project("Sandbox")];
+	server.use(
+		getListProjectsMockHandler(() => projectPage(listed)),
+		getCreateProjectMockHandler(async ({ request }) => {
+			const body = (await request.json()) as {
+				name: string;
+				description: string;
+			};
+			const created = project(body.name, { description: body.description });
+			listed = [...listed, created];
+			return created;
+		}),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await userEvent.type(within(dialog).getByLabelText("Name"), "Iberia 2035");
+	await userEvent.type(within(dialog).getByLabelText("Description"), "Hourly");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create project" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Created Iberia 2035.")).toBeInTheDocument();
+	expect(
+		await screen.findByRole("heading", { name: "Iberia 2035" }),
+	).toBeInTheDocument();
+	expect(
+		within(screen.getByRole("navigation", { name: "Projects" })).getByRole(
+			"link",
+			{ name: "Iberia 2035" },
+		),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+describe.each([
+	["_unassigned", "This name is reserved"],
+	["north/south", "A name cannot contain /, ? or #"],
+	[" padded", "Remove the spaces at the start or end"],
+	["..", "A name cannot be . or .."],
+])("the name %j", (name, message) => {
+	test(`is refused before it is sent: ${message}`, async () => {
+		// Arrange
+		let posted = false;
+		server.use(
+			http.post("*/projects", () => {
+				posted = true;
+				return HttpResponse.json(project(name), { status: 201 });
+			}),
+		);
+		const dialog = await openDialog();
+
+		// Act
+		await userEvent.type(
+			within(dialog).getByLabelText("Name"),
+			`${name}{Enter}`,
+		);
+
+		// Assert
+		expect(await within(dialog).findByText(message)).toBeInTheDocument();
+		expect(posted).toBe(false);
+	});
+});
+
+test("a validation refusal is shown on the field its location names", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects", () =>
+			problemResponse(422, "validation-failed", "The request is invalid.", {
+				errors: [{ location: "body.name", message: "Name is too long" }],
+			}),
+		),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await userEvent.type(within(dialog).getByLabelText("Name"), "Long{Enter}");
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Name is too long"),
+	).toBeInTheDocument();
+});
+
+test("a refusal no field owns is shown at the top of the form", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects", () =>
+			problemResponse(
+				503,
+				"storage-unavailable",
+				"The warehouse is unreachable.",
+			),
+		),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await userEvent.type(within(dialog).getByLabelText("Name"), "Acme{Enter}");
+
+	// Assert
+	expect(
+		await within(dialog).findByText("The warehouse is unreachable."),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).not.toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+});
+
+test("pressing Enter twice in the name creates the project once", async () => {
+	// Arrange
+	let posts = 0;
+	server.use(
+		getCreateProjectMockHandler(async () => {
+			posts += 1;
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			return project("Acme");
+		}),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await userEvent.type(
+		within(dialog).getByLabelText("Name"),
+		"Acme{Enter}{Enter}",
+	);
+
+	// Assert
+	expect(await screen.findByText("Created Acme.")).toBeInTheDocument();
+	expect(posts).toBe(1);
+});
+
+test("pressing Enter twice in the description creates the project once", async () => {
+	// Arrange
+	let posts = 0;
+	server.use(
+		getCreateProjectMockHandler(async () => {
+			posts += 1;
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			return project("Acme");
+		}),
+	);
+	const dialog = await openDialog();
+	await userEvent.type(within(dialog).getByLabelText("Name"), "Acme");
+
+	// Act
+	await userEvent.type(
+		within(dialog).getByLabelText("Description"),
+		"Hourly{Enter}{Enter}",
+	);
+
+	// Assert
+	expect(await screen.findByText("Created Acme.")).toBeInTheDocument();
+	expect(posts).toBe(1);
+});

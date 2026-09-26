@@ -11,16 +11,19 @@ import type { Project } from "#/sdk/generated/model/project";
 import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
 	Empty,
+	EmptyContent,
 	EmptyDescription,
 	EmptyHeader,
 	EmptyTitle,
 } from "#/ui/components/empty";
 import {
 	PageHeader,
+	PageHeaderActions,
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { NewProjectButton } from "./new-project-dialog";
 import { FIRST_PROJECTS_PAGE, laterProjectPages } from "./project-pages";
 import { isReservedProject, projectLabel } from "./reserved-project";
 
@@ -102,6 +105,9 @@ export function ProjectsHome() {
 						{empty ? "No projects yet" : plural(first.total, "project")}
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
+				<PageHeaderActions>
+					<NewProjectButton />
+				</PageHeaderActions>
 			</PageHeader>
 			{empty ? (
 				<Empty>
@@ -112,6 +118,9 @@ export function ProjectsHome() {
 							start.
 						</EmptyDescription>
 					</EmptyHeader>
+					<EmptyContent>
+						<NewProjectButton />
+					</EmptyContent>
 				</Empty>
 			) : (
 				<DataGrid

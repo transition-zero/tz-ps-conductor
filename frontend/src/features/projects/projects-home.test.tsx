@@ -1,8 +1,9 @@
-import { HttpResponse, http } from "msw";
+import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { project, projectPage } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
 
@@ -71,17 +72,10 @@ test("a listing that fails shows its detail, and Try again reloads it", async ()
 	// Arrange
 	server.use(
 		http.get("*/projects", () =>
-			HttpResponse.json(
-				{
-					type: "/problems/storage-unavailable",
-					title: "Storage unavailable",
-					status: 503,
-					detail: "The warehouse is unreachable.",
-				},
-				{
-					status: 503,
-					headers: { "content-type": "application/problem+json" },
-				},
+			problemResponse(
+				503,
+				"storage-unavailable",
+				"The warehouse is unreachable.",
 			),
 		),
 	);

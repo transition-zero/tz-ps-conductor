@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { registerGridModules } from "#/lib/data-grid";
 import { configureGridForTests } from "#/lib/data-grid/testing";
@@ -38,6 +39,8 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+	// Sonner keeps its toasts in a module-level store that outlives the Toaster.
+	toast.dismiss();
 	cleanup();
 	server.resetHandlers();
 	localStorage.clear();

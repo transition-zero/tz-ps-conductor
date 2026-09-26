@@ -264,8 +264,8 @@ under jsdom, which fails every `renderWithRouter` test.
   its own `createRouter` call, so the router options tests run under cannot drift
   from the app's.
 - `src/test/setup.ts` shims what jsdom lacks (`matchMedia`, `ResizeObserver`,
-  `scrollIntoView`, `getAnimations`, `scrollTo`) and clears `localStorage` and the
-  root's classes after each test.
+  `scrollIntoView`, `getAnimations`, `scrollTo`) and clears `localStorage`, the
+  root's classes and Sonner's toasts after each test.
 - `src/test/server.ts` composes the generated per-tag handlers; override one endpoint
   for a single test with `server.use(...)`.
 - Build bodies with `src/test/fixtures.ts` (`project`, `projectPage`, `network`,
@@ -273,6 +273,9 @@ under jsdom, which fails every `renderWithRouter` test.
   `server.use(getListProjectsMockHandler(projectPage([...])))`. Never assert on names
   or `total` from a faker body: they are random, so `_unassigned` never appears in
   them and a listing's `total` is unrelated to its items.
+- Answer a refusal with `problemResponse(status, slug, detail)` from
+  `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
+  handlers only answer success.
 - Keep the reserved-project default listing in `src/test/server.ts` ahead of the
   generated handlers: the explorer reads pages until `total`, and the generated
   `total` is a random integer, so without it every test that renders the shell hangs.

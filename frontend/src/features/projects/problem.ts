@@ -16,3 +16,42 @@ export function readProblem(error: unknown): Problem | undefined {
 export function problemSlug(problem: Problem): string {
 	return problem.type.replace(/^\/problems\//, "");
 }
+
+export interface ProblemMapping<TField extends string> {
+	fields: Partial<Record<TField, string>>;
+	form?: string;
+}
+
+const FIELD_BY_SLUG: Record<string, string> = {
+	"project-exists": "name",
+	"network-exists": "name",
+	"unknown-framework": "framework",
+};
+
+export function mapProblem<TField extends string>(
+	error: unknown,
+	fields: readonly TField[],
+): ProblemMapping<TField> {
+	const isField = (name: string): name is TField =>
+		(fields as readonly string[]).includes(name);
+	const problem = readProblem(error);
+	if (problem === undefined) {
+		return { fields: {}, form: "Something went wrong. Try again." };
+	}
+	if (problem.errors?.length) {
+		const mapping: ProblemMapping<TField> = { fields: {} };
+		for (const { location, message } of problem.errors) {
+			const name = location.replace(/^body\./, "");
+			if (isField(name)) {
+				mapping.fields[name] ??= message;
+			} else {
+				mapping.form ??= message;
+			}
+		}
+		return mapping;
+	}
+	const name = FIELD_BY_SLUG[problemSlug(problem)];
+	return name !== undefined && isField(name)
+		? { fields: { [name]: problem.detail } as Partial<Record<TField, string>> }
+		: { fields: {}, form: problem.detail };
+}
