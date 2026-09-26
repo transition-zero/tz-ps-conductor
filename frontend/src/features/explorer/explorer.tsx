@@ -6,7 +6,8 @@ import {
 } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import {
 	FIRST_PROJECTS_PAGE,
 	laterProjectPages,
@@ -33,9 +34,9 @@ export function Explorer() {
 	return (
 		<ScrollArea className="min-h-0 flex-1">
 			<nav aria-label="Projects" className="px-1 py-2">
-				<Suspense fallback={<ExplorerSkeleton />}>
+				<ProjectsBoundary fallback={<ExplorerSkeleton />}>
 					<ExplorerTree />
-				</Suspense>
+				</ProjectsBoundary>
 			</nav>
 		</ScrollArea>
 	);

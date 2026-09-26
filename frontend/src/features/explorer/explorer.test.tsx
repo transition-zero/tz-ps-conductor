@@ -22,9 +22,9 @@ test("<No Project> comes first, then the projects in the API's order", async () 
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	const names = tree()
-		.getAllByRole("link")
-		.map((link) => link.textContent);
+	const names = (await tree().findAllByRole("link")).map(
+		(link) => link.textContent,
+	);
 	expect(names).toEqual(["<No Project>", "Acme", "beta"]);
 	expect(tree().queryByText("_unassigned")).not.toBeInTheDocument();
 });
@@ -66,9 +66,7 @@ test("a warehouse with no projects shows <No Project> and says so", async () => 
 
 	// Assert
 	expect(
-		tree()
-			.getAllByRole("link")
-			.map((link) => link.textContent),
+		(await tree().findAllByRole("link")).map((link) => link.textContent),
 	).toEqual(["<No Project>"]);
 	expect(tree().getByText("No projects yet.")).toBeInTheDocument();
 });
@@ -91,10 +89,9 @@ test("the current project is selected and expanded to its networks", async () =>
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Assert
-	expect(tree().getByRole("link", { name: "Iberia 2035" })).toHaveAttribute(
-		"aria-current",
-		"page",
-	);
+	expect(
+		await tree().findByRole("link", { name: "Iberia 2035" }),
+	).toHaveAttribute("aria-current", "page");
 	expect(
 		await tree().findByRole("link", { name: "iberia-highvre" }),
 	).toBeInTheDocument();
@@ -139,6 +136,7 @@ test("expanding a project loads its networks once and shows the count", async ()
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
+	await tree().findByRole("link", { name: "Sandbox" });
 	expect(tree().queryByText("1")).not.toBeInTheDocument();
 
 	// Act
@@ -151,4 +149,86 @@ test("expanding a project loads its networks once and shows the count", async ()
 	);
 	expect(tree().getByText("1")).toBeInTheDocument();
 	expect(requests).toBe(1);
+});
+
+test("while the first page loads the rail shows skeleton rows", async () => {
+	// Arrange
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get("*/projects", async () => {
+			await released;
+			return HttpResponse.json(projectPage([project("_unassigned")]));
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		tree().getByRole("status", { name: "Loading projects" }),
+	).toBeInTheDocument();
+	expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+	release();
+	expect(
+		await tree().findByRole("link", { name: "<No Project>" }),
+	).toBeInTheDocument();
+});
+
+function failTheListing() {
+	server.use(
+		http.get("*/projects", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/internal",
+					title: "Internal",
+					status: 500,
+					detail: "boom",
+				},
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+}
+
+test("a failed listing shows an error in the rail and leaves the shell standing", async () => {
+	// Arrange
+	failTheListing();
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		await tree().findByText("Projects could not be loaded."),
+	).toBeInTheDocument();
+	expect(screen.getByRole("complementary")).toBeInTheDocument();
+	expect(
+		screen.getByRole("navigation", { name: "breadcrumb" }),
+	).toBeInTheDocument();
+	expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+});
+
+test("Try again reloads a listing that failed", async () => {
+	// Arrange
+	failTheListing();
+	await renderWithRouter({ initialLocation: "/projects" });
+	const retry = await tree().findByRole("button", { name: "Try again" });
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Acme")]),
+		),
+	);
+
+	// Act
+	await userEvent.click(retry);
+
+	// Assert
+	expect(await tree().findByRole("link", { name: "Acme" })).toBeInTheDocument();
 });

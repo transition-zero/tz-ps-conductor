@@ -1,7 +1,8 @@
 import { CaretUpDownIcon } from "@phosphor-icons/react";
 import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Suspense, useState } from "react";
+import { useState } from "react";
+import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import {
 	FIRST_PROJECTS_PAGE,
 	laterProjectPages,
@@ -47,9 +48,9 @@ export function ProjectPicker({ current }: { current: string }) {
 				<CaretUpDownIcon />
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-64 p-0">
-				<Suspense fallback={<Skeleton className="m-2 h-8" />}>
+				<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
 					<ProjectPickerList current={current} onPick={pick} />
-				</Suspense>
+				</ProjectsBoundary>
 			</PopoverContent>
 		</Popover>
 	);
