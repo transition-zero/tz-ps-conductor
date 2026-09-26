@@ -16,6 +16,7 @@ export type Rule =
 	| "sdk-hand-written"
 	| "ui-layout"
 	| "ui-data-fetching"
+	| "grid-import"
 	| "styles-import"
 	| "msw-unhandled"
 	| "react-is";
@@ -43,6 +44,9 @@ const SDK_HAND_WRITTEN = ["client.ts", "bundle-spec.ts", "spec.ts"];
 const UI_CLI_DIRECTORIES = ["components", "hooks", "lib"];
 
 const UI_DATA_FETCHING_PACKAGES = ["@tanstack/react-query"];
+
+const GRID_PACKAGE = /^ag-(grid|charts)-/;
+const GRID_WRAPPER = "lib/data-grid";
 
 const UI_REQUEST_GLOBALS = ["fetch", "XMLHttpRequest"];
 const GLOBAL_OBJECTS = ["window", "globalThis", "self"];
@@ -123,6 +127,16 @@ export function checkBoundaries(root: string): Violation[] {
 			if (resolved === undefined) {
 				if (layer === "ui" && isPackage(specifier, UI_DATA_FETCHING_PACKAGES)) {
 					report("ui-data-fetching", file, `ui fetches no data: ${where}`);
+				}
+				if (
+					GRID_PACKAGE.test(specifier) &&
+					!toPosix(relative(src, file)).startsWith(`${GRID_WRAPPER}/`)
+				) {
+					report(
+						"grid-import",
+						file,
+						`ag-grid is imported only in src/${GRID_WRAPPER}: ${where}`,
+					);
 				}
 				continue;
 			}
