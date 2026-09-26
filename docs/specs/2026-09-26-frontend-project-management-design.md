@@ -17,8 +17,9 @@ its shell, tokens and conventions are Scenario Builder's, and the screens are th
 place those conventions are applied here.
 
 The product spec (17 Aug 2026, screens 4.1 and 4.2) and the mockups ("Composer Mockups
-v2") say what the screens hold. Scenario Builder's frontend says how they look. Where the two disagree, Scenario Builder
-wins for the shell, tokens and typography, and the mockups win for content.
+v2") say what the screens hold. Scenario Builder's frontend says how they look. Where the
+two disagree, Scenario Builder wins for the shell, tokens and typography, and the mockups
+win for content.
 
 ## Scope
 
@@ -206,7 +207,7 @@ in a feature.
 | `src/features/explorer` | the tree, its paging, its node menu | ui, sdk, lib |
 | `src/features/projects` | the home grid, the page header, the two project dialogs, the edit-in-place binding, the problem-document mapping | ui, sdk, lib |
 | `src/features/networks` | the networks grid, the New network dialog, the placeholder page | ui, sdk, lib |
-| `src/ui` | shadcn output, plus two domain-free pieces | itself |
+| `src/ui` | shadcn output, plus five domain-free pieces: `app-shell`, `app-mark`, `page-header`, `editable-text`, `theme-toggle` | itself |
 | `src/lib/data-grid` | the grid wrapper | ui |
 
 Nothing in `src/ui` or `src/lib` names a project or a network.
@@ -235,10 +236,10 @@ file in this part, and it is recorded here as the decision.
 **Loaders prefetch, components read from the cache.** A route's loader calls
 `context.queryClient.ensureQueryData(getXQueryOptions(...))` for what the page cannot
 render without, and `void context.queryClient.prefetchQuery(...)` for what it can. The
-component calls `useSuspenseQuery(getXQueryOptions(...))` with the same options, and
-gets a cache hit. The generated SDK exports every `getXQueryOptions` builder already, so
-no hook is written around one. This is what Scenario Builder's frontend does on every route, and its
-rule "don't wrap queries in helper hooks" comes with it.
+component calls `useSuspenseQuery(getXQueryOptions(...))` with the same options, and gets
+a cache hit. The generated SDK exports every `getXQueryOptions` builder already, so no
+hook is written around one. This is what Scenario Builder's frontend does on every route,
+and its rule "don't wrap queries in helper hooks" comes with it.
 
 **Mutations** use the generated hooks. On success they invalidate by the generated query
 keys: a project create or delete invalidates the projects listing; a network create

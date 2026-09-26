@@ -167,24 +167,26 @@ don't wrap queries in helper hooks.
   both.
 - A loader turns a 404 into `notFound()`, and the route's `notFoundComponent`
   renders it.
-- Every child route of `_shell` sets `pendingComponent`, `errorComponent` and
+- Every page route under `_shell` sets `pendingComponent`, `errorComponent` and
   `notFoundComponent` from `src/features/shell`. TanStack Router renders a route's
   error or not-found component in place of that route's own component, so set on
-  the layout route alone they would replace the rail and header.
+  the layout route alone they would replace the rail and header. The splat route
+  `_shell/$` only ever throws `notFound()`, so it sets only `notFoundComponent`.
 
 ## UI
 
-- Add components with `pnpm dlx shadcn@latest add <component>`. Do not hand-write them.
+- Add components with `pnpm dlx shadcn@latest add <component>`. Hand-write one only
+  when the registry has no equivalent and the piece is domain-free; it goes flat
+  beside the CLI output in `src/ui/components/`.
 - `style: "base-nova"` in `components.json` -> Base UI, Phosphor icons. **Never Radix,
   never Lucide.** Biome's `noRestrictedImports` in `biome.json` bans `@radix-ui/*`,
   `radix-ui`, `lucide-react`, `lucide`, `axios`, `ky` and `@tanstack/react-start`
   everywhere Biome lints. That list is the one place the bans live.
+- The ban is on imports, not on the lockfile: `cmdk` depends on
+  `@radix-ui/react-dialog`, so Radix packages in `pnpm-lock.yaml` are expected.
 - Flat directory. Not atomic design. `src/ui` holds `styles.css` and the CLI's alias
   directories, `components/`, `hooks/` and `lib/`, each flat. `check:boundaries` fails on
   a nested directory or a file anywhere else in `src/ui`.
-- Hand-written, domain-free pieces sit beside the CLI output in `src/ui/components/`:
-  `app-shell`, `app-mark`, `page-header`, `editable-text`, `theme-toggle`. Nothing
-  there names a project or a network.
 - Five CLI files (`breadcrumb`, `field`, `input-group`, `label`, `sidebar`) trip
   Biome's recommended rules; the `overrides` entry in `biome.json` turns those rules
   off for those files only. A newly added component that trips a rule joins that
