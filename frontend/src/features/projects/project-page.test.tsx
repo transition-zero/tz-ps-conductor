@@ -1,5 +1,6 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
@@ -9,14 +10,9 @@ import {
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
-import {
-	type network,
-	networkPage,
-	project,
-	projectPage,
-} from "#/test/fixtures";
+import { network, networkPage, project, projectPage } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent } from "#/test/render";
+import { renderWithRouter, screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
 
 function projectWith(name: string, networks: ReturnType<typeof network>[]) {
@@ -178,4 +174,61 @@ test("a name that needs escaping reaches the API intact", async () => {
 		await screen.findByRole("heading", { name: "50% RES + Việt Nam" }),
 	).toBeInTheDocument();
 	expect(requested).toEqual(["50% RES + Việt Nam"]);
+});
+
+test("the networks grid shows each network's framework, version and status", async () => {
+	// Arrange
+	projectWith("Iberia 2035", [
+		network("Iberia 2035", "iberia-nostorage", {
+			version_id: "v-2",
+			status: "failed",
+		}),
+	]);
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [
+				{
+					version_id: "v-1",
+					version_number: 1,
+					title: "create network",
+					created_at: "2026-08-20T09:00:00Z",
+				},
+				{
+					version_id: "v-2",
+					version_number: 2,
+					title: "Storage removed",
+					created_at: "2026-08-21T09:00:00Z",
+				},
+			],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	const cell = (column: string) =>
+		screen.getByTestId(gridTestId.cell("iberia-nostorage", column));
+	await screen.findByTestId(gridTestId.rowNode("iberia-nostorage"));
+	expect(cell("framework")).toHaveTextContent("PyPSA");
+	expect(cell("status")).toHaveTextContent("failed");
+	expect(
+		await within(cell("version")).findByText("Storage removed"),
+	).toBeInTheDocument();
+	expect(cell("version")).toHaveTextContent("v2 Storage removed");
+	expect(within(cell("name")).getByRole("link")).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-nostorage",
+	);
+});
+
+test("a project with no networks says so", async () => {
+	// Arrange
+	projectWith("Sandbox", []);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+
+	// Assert
+	expect(await screen.findByText("No networks yet")).toBeInTheDocument();
 });

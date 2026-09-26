@@ -4,8 +4,12 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { NetworksGrid } from "#/features/networks/networks-grid";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
-import { getListNetworksSuspenseQueryOptions } from "#/sdk/generated/networks/networks";
+import {
+	getListNetworksSuspenseQueryOptions,
+	getListNetworkVersionsQueryOptions,
+} from "#/sdk/generated/networks/networks";
 import {
 	getGetProjectQueryKey,
 	getGetProjectSuspenseQueryOptions,
@@ -27,10 +31,15 @@ export async function loadProjectPage(
 	project: string,
 ): Promise<void> {
 	try {
-		await Promise.all([
+		const [, networks] = await Promise.all([
 			queryClient.ensureQueryData(getGetProjectSuspenseQueryOptions(project)),
 			queryClient.ensureQueryData(getListNetworksSuspenseQueryOptions(project)),
 		]);
+		for (const network of networks.items) {
+			void queryClient.prefetchQuery(
+				getListNetworkVersionsQueryOptions(project, network.name),
+			);
+		}
 	} catch (error) {
 		throw notFoundFrom(error, { project });
 	}
@@ -40,6 +49,9 @@ export function ProjectPage({ project }: { project: string }) {
 	const queryClient = useQueryClient();
 	const { data: record } = useSuspenseQuery(
 		getGetProjectSuspenseQueryOptions(project),
+	);
+	const { data: networks } = useSuspenseQuery(
+		getListNetworksSuspenseQueryOptions(project),
 	);
 	const updateProject = useUpdateProject();
 	const reserved = isReservedProject(project);
@@ -79,6 +91,7 @@ export function ProjectPage({ project }: { project: string }) {
 					)}
 				</PageHeaderHeading>
 			</PageHeader>
+			<NetworksGrid project={project} networks={networks.items} />
 		</div>
 	);
 }
