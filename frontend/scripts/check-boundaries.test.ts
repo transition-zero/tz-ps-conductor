@@ -372,6 +372,14 @@ describe.each<[string, Rule, string, Tree]>([
 		},
 	],
 	[
+		"MSW spreading options after the error setting",
+		"msw-unhandled",
+		"src/test/setup.ts",
+		{
+			"src/test/setup.ts": `const overrides = { onUnhandledRequest: "warn" };\nserver.listen({ onUnhandledRequest: "error", ...overrides });`,
+		},
+	],
+	[
 		"MSW naming the error setting only in a comment",
 		"msw-unhandled",
 		"src/test/setup.ts",
