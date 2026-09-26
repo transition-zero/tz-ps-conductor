@@ -16,9 +16,8 @@ against the REST API as it stands. It is also the seed of the next Scenario Buil
 its shell, tokens and conventions are Scenario Builder's, and the screens are the first
 place those conventions are applied here.
 
-The product spec (Tom Kouroughli, 17 Aug 2026, screens 4.1 and 4.2) and the colleague
-mockups (Claude Design, "Composer Mockups v2") say what the screens hold. Scenario
-Builder (`tz-frontend2`) says how they look. Where the two disagree, Scenario Builder
+The product spec (17 Aug 2026, screens 4.1 and 4.2) and the mockups ("Composer Mockups
+v2") say what the screens hold. Scenario Builder's frontend says how they look. Where the two disagree, Scenario Builder
 wins for the shell, tokens and typography, and the mockups win for content.
 
 ## Scope
@@ -51,7 +50,8 @@ Ruled by the owner during design, in order.
 2. **The rail is a full explorer tree**: every project, expandable to its networks.
 3. **The reserved project is pinned first**, labelled `<No Project>`.
 4. **Route loaders prefetch; components read from the cache.** The convention
-   tz-frontend2 already follows, recorded in `frontend/CLAUDE.md` with that provenance.
+   Scenario Builder's frontend already follows, recorded in `frontend/CLAUDE.md` with
+   that provenance.
 5. **Grids are ag-grid community** behind one wrapper. Enterprise is not a dependency
    here; the fork replaces the edition file and supplies the key.
 
@@ -237,7 +237,7 @@ file in this part, and it is recorded here as the decision.
 render without, and `void context.queryClient.prefetchQuery(...)` for what it can. The
 component calls `useSuspenseQuery(getXQueryOptions(...))` with the same options, and
 gets a cache hit. The generated SDK exports every `getXQueryOptions` builder already, so
-no hook is written around one. This is what tz-frontend2 does on every route, and its
+no hook is written around one. This is what Scenario Builder's frontend does on every route, and its
 rule "don't wrap queries in helper hooks" comes with it.
 
 **Mutations** use the generated hooks. On success they invalidate by the generated query
@@ -315,7 +315,7 @@ typecheck, tests, build) is the gate.
 
 ## `frontend/CLAUDE.md` changes
 
-- **Data loading**: the loader-prefetch convention above, with its tz-frontend2
+- **Data loading**: the loader-prefetch convention above, with its Scenario Builder
   provenance, and the rule against wrapping queries in hooks.
 - **Grids**: the Stack line changes from TanStack Table to the data-grid wrapper; the
   wrapper joins the list of hand-written exceptions; the fork seam is described.
