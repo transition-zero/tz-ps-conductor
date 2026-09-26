@@ -37,64 +37,81 @@ test("<No Project> comes first, then the projects in the API's order", async () 
 	expect(tree().queryByText("_unassigned")).not.toBeInTheDocument();
 });
 
-test("the tree reads pages of the listing until it has the total", async () => {
-	// Arrange
-	const firstPage = Array.from({ length: 200 }, (_, i) =>
-		project(`project-${String(i).padStart(3, "0")}`),
-	);
-	const offsets: string[] = [];
-	const limits: string[] = [];
-	server.use(
-		http.get("*/projects", ({ request }) => {
-			const params = new URL(request.url).searchParams;
-			const offset = params.get("offset") ?? "0";
-			offsets.push(offset);
-			limits.push(params.get("limit") ?? "");
-			return HttpResponse.json(
-				offset === "0"
-					? projectPage(firstPage, { total: 201 })
-					: projectPage([project("the-last-one")], { total: 201, offset: 200 }),
-			);
-		}),
-	);
+// Each renders a full 200-project page into the tree, which a shared CI runner takes
+// longer than the default five seconds to do.
+const PAGING_TIMEOUT = 20_000;
 
-	// Act
-	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
+test(
+	"the tree reads pages of the listing until it has the total",
+	async () => {
+		// Arrange
+		const firstPage = Array.from({ length: 200 }, (_, i) =>
+			project(`project-${String(i).padStart(3, "0")}`),
+		);
+		const offsets: string[] = [];
+		const limits: string[] = [];
+		server.use(
+			http.get("*/projects", ({ request }) => {
+				const params = new URL(request.url).searchParams;
+				const offset = params.get("offset") ?? "0";
+				offsets.push(offset);
+				limits.push(params.get("limit") ?? "");
+				return HttpResponse.json(
+					offset === "0"
+						? projectPage(firstPage, { total: 201 })
+						: projectPage([project("the-last-one")], {
+								total: 201,
+								offset: 200,
+							}),
+				);
+			}),
+		);
 
-	// Assert
-	expect(
-		await tree().findByRole("link", { name: "the-last-one" }),
-	).toBeInTheDocument();
-	expect(offsets.sort()).toEqual(["0", "200"]);
-	expect(limits).toEqual(["200", "200"]);
-});
+		// Act
+		await renderWithRouter({ initialLocation: "/projects/_unassigned" });
 
-test("a project that shifts onto the next page is listed once", async () => {
-	// Arrange
-	const firstPage = Array.from({ length: 200 }, (_, i) =>
-		project(`project-${String(i).padStart(3, "0")}`),
-	);
-	server.use(
-		http.get("*/projects", ({ request }) => {
-			const offset = new URL(request.url).searchParams.get("offset") ?? "0";
-			return HttpResponse.json(
-				offset === "0"
-					? projectPage(firstPage, { total: 201 })
-					: projectPage([project("project-199"), project("the-last-one")], {
-							total: 201,
-							offset: 200,
-						}),
-			);
-		}),
-	);
+		// Assert
+		expect(
+			await tree().findByRole("link", { name: "the-last-one" }),
+		).toBeInTheDocument();
+		expect(offsets.sort()).toEqual(["0", "200"]);
+		expect(limits).toEqual(["200", "200"]);
+	},
+	PAGING_TIMEOUT,
+);
 
-	// Act
-	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
+test(
+	"a project that shifts onto the next page is listed once",
+	async () => {
+		// Arrange
+		const firstPage = Array.from({ length: 200 }, (_, i) =>
+			project(`project-${String(i).padStart(3, "0")}`),
+		);
+		server.use(
+			http.get("*/projects", ({ request }) => {
+				const offset = new URL(request.url).searchParams.get("offset") ?? "0";
+				return HttpResponse.json(
+					offset === "0"
+						? projectPage(firstPage, { total: 201 })
+						: projectPage([project("project-199"), project("the-last-one")], {
+								total: 201,
+								offset: 200,
+							}),
+				);
+			}),
+		);
 
-	// Assert
-	await tree().findByRole("link", { name: "the-last-one" });
-	expect(tree().getAllByRole("link", { name: "project-199" })).toHaveLength(1);
-});
+		// Act
+		await renderWithRouter({ initialLocation: "/projects/_unassigned" });
+
+		// Assert
+		await tree().findByRole("link", { name: "the-last-one" });
+		expect(tree().getAllByRole("link", { name: "project-199" })).toHaveLength(
+			1,
+		);
+	},
+	PAGING_TIMEOUT,
+);
 
 test("a warehouse with no projects shows <No Project> and says so", async () => {
 	// Arrange
