@@ -231,19 +231,20 @@ a `commit` callback that may reject).
 ### The `src/test/render.tsx` change
 
 Testing the explorer and the breadcrumbs needs a router. `render.tsx` is one of the three
-protected hand-written files in `src/test`; it gains a `renderWithRouter(routeTree,
-{ initialLocation })` beside `renderWithQuery`. This is the one change to a protected
-file in this part, and it is recorded here as the decision.
+protected hand-written files, with `src/sdk/client.ts` and `bundle-spec.ts`; it gains a
+`renderWithRouter({ initialLocation })` beside `renderWithQuery`. This is the one change
+to a protected file in this part, and it is recorded here as the decision.
 
 ## Data flow
 
 **Loaders prefetch, components read from the cache.** A route's loader calls
-`context.queryClient.ensureQueryData(getXQueryOptions(...))` for what the page cannot
-render without, and `void context.queryClient.prefetchQuery(...)` for what it can. The
-component calls `useSuspenseQuery(getXQueryOptions(...))` with the same options, and gets
-a cache hit. The generated SDK exports every `getXQueryOptions` builder already, so no
-hook is written around one. This is what Scenario Builder's frontend does on every route,
-and its rule "don't wrap queries in helper hooks" comes with it.
+`context.queryClient.ensureQueryData(getXSuspenseQueryOptions(...))` for what the page
+cannot render without, and `void context.queryClient.prefetchQuery(...)` for what it can.
+The component calls `useSuspenseQuery(getXSuspenseQueryOptions(...))` with the same
+options, and gets a cache hit. The generated SDK exports every `getXSuspenseQueryOptions`
+builder already, so no hook is written around one. This is what Scenario Builder's
+frontend does on every route, and its rule "don't wrap queries in helper hooks" comes
+with it.
 
 **Mutations** use the generated hooks. On success they invalidate by the generated query
 keys: a project create or delete invalidates the projects listing; a network create
@@ -358,3 +359,6 @@ into pull requests is decided when the plan is written.
 - #326: network delete and update (PR D) and their screens, which unlock deleting a project
   that holds networks.
 - #327: search and paging on the networks listing, in the API and the explorer.
+- #333: serving the built app from the API without the `/projects` path collision.
+- The network listing carrying `version_number` and `version_title`, so the Version column
+  stops reading one version listing per network (noted on #323).
