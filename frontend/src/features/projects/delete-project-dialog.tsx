@@ -44,15 +44,17 @@ export function DeleteProjectDialog({
 			toast.error(readProblem(error)?.detail ?? `Could not delete ${project}.`);
 			return;
 		}
-		// Leave before dropping the query: a re-render of the still-mounted page
-		// would refetch the deleted project and throw to the error state.
+		// The listing refreshes before leaving, or the projects page answers the
+		// cached one that still holds the project. The project's own query goes only
+		// after leaving: a re-render of the still-mounted page would refetch the
+		// deleted project and throw to the error state.
+		await queryClient.invalidateQueries({
+			queryKey: getListProjectsQueryKey(),
+		});
 		if (current === project) {
 			await navigate({ to: "/projects" });
 		}
 		queryClient.removeQueries({ queryKey: getGetProjectQueryKey(project) });
-		await queryClient.invalidateQueries({
-			queryKey: getListProjectsQueryKey(),
-		});
 		toast.success(`Deleted ${project}.`);
 	};
 

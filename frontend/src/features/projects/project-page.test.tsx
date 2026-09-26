@@ -1,4 +1,4 @@
-import { http } from "msw";
+import { delay, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import {
@@ -274,11 +274,22 @@ test("delete is disabled while the project holds networks", async () => {
 	).toBeInTheDocument();
 });
 
-test("deleting the project from its page goes back to Projects", async () => {
+test("deleting the project from its page goes back to Projects, without it", async () => {
 	// Arrange
 	projectWith("Sandbox", []);
 	let deleted = false;
 	server.use(
+		getListProjectsMockHandler(async () => {
+			if (!deleted) {
+				return projectPage([
+					project("_unassigned"),
+					project("Acme"),
+					project("Sandbox"),
+				]);
+			}
+			await delay(200);
+			return projectPage([project("_unassigned"), project("Acme")]);
+		}),
 		getDeleteProjectMockHandler(() => {
 			deleted = true;
 		}),
@@ -297,9 +308,21 @@ test("deleting the project from its page goes back to Projects", async () => {
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
 	// Assert
-	expect(await screen.findByText("Deleted Sandbox.")).toBeInTheDocument();
-	expect(deleted).toBe(true);
 	expect(
 		await screen.findByRole("heading", { name: "Projects" }),
 	).toBeInTheDocument();
+	expect(deleted).toBe(true);
+	expect(
+		await screen.findByTestId(gridTestId.rowNode("Acme")),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByTestId(gridTestId.rowNode("Sandbox")),
+	).not.toBeInTheDocument();
+	expect(
+		within(screen.getByRole("navigation", { name: "Projects" })).queryByRole(
+			"link",
+			{ name: "Sandbox" },
+		),
+	).not.toBeInTheDocument();
+	expect(await screen.findByText("Deleted Sandbox.")).toBeInTheDocument();
 });
