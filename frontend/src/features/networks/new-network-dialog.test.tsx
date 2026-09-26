@@ -80,6 +80,7 @@ test("a taken network name is shown on the name field", async () => {
 	expect(
 		await within(dialog).findByText("A network named scratch already exists."),
 	).toBeInTheDocument();
+	expect(dialog).toHaveTextContent("An empty network in Sandbox");
 	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
 		"aria-invalid",
 		"true",

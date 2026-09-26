@@ -124,12 +124,7 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 	}, [current]);
 
 	return (
-		<SidebarMenuItem
-			onContextMenu={(event) => {
-				event.preventDefault();
-				setMenuOpen(true);
-			}}
-		>
+		<SidebarMenuItem>
 			<div className="flex items-center gap-0.5">
 				<button
 					type="button"
@@ -144,6 +139,10 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 				</button>
 				<SidebarMenuButton
 					isActive={current && currentNetwork === undefined}
+					onContextMenu={(event) => {
+						event.preventDefault();
+						setMenuOpen(true);
+					}}
 					className={cn(reserved && "text-muted-foreground italic")}
 					render={
 						<Link
@@ -156,7 +155,12 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 					<span>{label}</span>
 				</SidebarMenuButton>
 				{networks.data && (
-					<span className="px-2 text-muted-foreground text-xs tabular-nums group-focus-within/menu-item:invisible group-hover/menu-item:invisible">
+					<span
+						className={cn(
+							"px-2 text-muted-foreground text-xs tabular-nums group-focus-within/menu-item:invisible group-hover/menu-item:invisible",
+							menuOpen && "invisible",
+						)}
+					>
 						{networks.data.items.length}
 						<span className="sr-only">
 							{networks.data.items.length === 1 ? " network" : " networks"}

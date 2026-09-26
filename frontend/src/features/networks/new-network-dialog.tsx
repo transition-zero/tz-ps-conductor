@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { nameProblem } from "#/features/projects/names";
 import { mapProblem, type ProblemMapping } from "#/features/projects/problem";
+import { projectLabel } from "#/features/projects/reserved-project";
 import type { Network } from "#/sdk/generated/model/network";
 import {
 	getListNetworksQueryKey,
@@ -139,8 +140,8 @@ function NewNetworkForm({
 			<DialogHeader>
 				<DialogTitle>New network</DialogTitle>
 				<DialogDescription>
-					An empty network on a modelling framework. Components go in
-					afterwards.
+					An empty network in {projectLabel(project)} on a modelling framework.
+					Components go in afterwards.
 				</DialogDescription>
 			</DialogHeader>
 			{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}

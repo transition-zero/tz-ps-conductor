@@ -12,6 +12,7 @@ import {
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
 import { openMenu } from "#/test/menu";
 import {
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -404,5 +405,33 @@ test("a collapsed project's menu disables Delete once its networks are known", a
 	await userEvent.hover(deleteItem());
 	expect(
 		await screen.findByText("Iberia 2035 holds 1 network. Delete them first."),
+	).toBeInTheDocument();
+});
+
+test("right-clicking a network does not open its project's menu", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getListNetworksMockHandler(
+			networkPage([network("Iberia 2035", "iberia-base")]),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	const projectLink = await tree().findByRole("link", { name: "Iberia 2035" });
+	const networkLink = await tree().findByRole("link", { name: "iberia-base" });
+
+	// Act
+	fireEvent.contextMenu(networkLink);
+	const afterNetwork = screen.queryAllByRole("menuitem").length;
+	fireEvent.contextMenu(projectLink);
+
+	// Assert
+	expect(afterNetwork).toBe(0);
+	expect(
+		await screen.findByRole("menuitem", { name: "New network" }),
 	).toBeInTheDocument();
 });
