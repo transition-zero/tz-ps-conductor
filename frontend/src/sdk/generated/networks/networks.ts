@@ -51,7 +51,8 @@
  */
 import {
   useMutation,
-  useQuery
+  useQuery,
+  useSuspenseQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
@@ -65,7 +66,9 @@ import type {
   UseMutationOptions,
   UseMutationResult,
   UseQueryOptions,
-  UseQueryResult
+  UseQueryResult,
+  UseSuspenseQueryOptions,
+  UseSuspenseQueryResult
 } from '@tanstack/react-query';
 
 import type {
@@ -193,6 +196,61 @@ export function useListNetworks<TData = Awaited<ReturnType<typeof listNetworks>>
   const queryOptions = getListNetworksQueryOptions(project,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListNetworksSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListNetworksQueryKey(project);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listNetworks>>> = ({ signal }) => listNetworks(project, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListNetworksSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworks>>>
+export type ListNetworksSuspenseQueryError = ErrorType<Error>
+
+
+export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
+ project: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
+ project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
+ project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List the project's networks.
+ */
+
+export function useListNetworksSuspense<TData = Awaited<ReturnType<typeof listNetworks>>, TError = ErrorType<Error>>(
+ project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListNetworksSuspenseQueryOptions(project,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -413,6 +471,71 @@ export function useGetNetwork<TData = Awaited<ReturnType<typeof getNetwork>>, TE
 
 
 
+export const getGetNetworkSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params?: GetNetworkParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetwork>>> = ({ signal }) => getNetwork(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetNetworkSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetwork>>>
+export type GetNetworkSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: undefined |  GetNetworkParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get one network.
+ */
+
+export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwork>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetwork>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkSuspenseQueryOptions(project,name,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getListNetworkVersionsUrl = (project: string,
     name: string,) => {
 
@@ -512,6 +635,66 @@ export function useListNetworkVersions<TData = Awaited<ReturnType<typeof listNet
   const queryOptions = getListNetworkVersionsQueryOptions(project,name,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListNetworkVersionsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListNetworkVersionsQueryKey(project,name);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listNetworkVersions>>> = ({ signal }) => listNetworkVersions(project,name, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListNetworkVersionsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworkVersions>>>
+export type ListNetworkVersionsSuspenseQueryError = ErrorType<Error>
+
+
+export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List the network's versions, oldest first.
+ */
+
+export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof listNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListNetworkVersionsSuspenseQueryOptions(project,name,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -635,6 +818,71 @@ export function useGetNetworkResults<TData = Awaited<ReturnType<typeof getNetwor
   const queryOptions = getGetNetworkResultsQueryOptions(project,name,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetNetworkResultsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params?: GetNetworkResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkResultsQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkResults>>> = ({ signal }) => getNetworkResults(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetNetworkResultsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkResults>>>
+export type GetNetworkResultsSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: undefined |  GetNetworkResultsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary What the solve that wrote this version produced.
+ */
+
+export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkResultsSuspenseQueryOptions(project,name,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

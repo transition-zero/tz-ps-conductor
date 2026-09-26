@@ -29,6 +29,8 @@ concrete demands it. `new QueryClient()` beats a configured singleton.
 
 Three things did demand it, and are not up for casual removal: `src/sdk/client.ts`,
 `src/sdk/bundle-spec.ts`, and `src/test/render.tsx`. Each says why below.
+`render.tsx` holds `renderWithQuery` and `renderWithRouter`; changing either is a
+decision, not a fix.
 
 ## Commands
 
@@ -133,10 +135,42 @@ stripping the trailing blank lines orval emits would fail the drift check.
   proxy prefixes from the contract's path roots via `apiPathRoots` in `spec.ts`.
   Hardcoding that list back in reintroduces a drift that reads as a 404 in dev and
   nowhere else.
+- **The app's pages share the API's path prefixes** (`/projects/...`), so the dev
+  proxy hands a request that accepts `text/html` to the app (`bypass` in
+  `vite.config.ts`). Drop that and a refresh on any project page reaches the API.
+- **Orval generates suspense builders** (`override.query.useSuspenseQuery`). Use
+  `getXSuspenseQueryOptions` with `useSuspenseQuery` and `ensureQueryData`: the plain
+  `getXQueryOptions` admit `skipToken` and do not type-check against
+  `useSuspenseQuery`. Both share `getXQueryKey`.
 - **`bundle-spec.ts` exists because Orval's external-`$ref` support is broken for this
   contract** — it rewrites `components.gen.yaml`'s root-level `#/Foo` refs to a doubled
   `#/x-ext/<hash>/x-ext/<hash>/Foo` that then fails validation. Deleting the pre-bundle
   step breaks `generate-api`.
+
+## Data loading
+
+Route loaders prefetch; components read from the cache. This is the convention
+Scenario Builder's frontend follows on every route, and its rule comes with it:
+don't wrap queries in helper hooks.
+
+- A loader calls `context.queryClient.ensureQueryData(getXSuspenseQueryOptions(...))`
+  for what the page cannot render without, and
+  `void context.queryClient.prefetchQuery(...)` for what it can.
+- The component calls `useSuspenseQuery(getXSuspenseQueryOptions(...))` with the same
+  arguments and gets a cache hit. A secondary read that must not suspend the page
+  uses `useQuery(getXQueryOptions(...))`.
+- Never write a hook around a generated builder. A plain function that returns
+  query options is fine.
+- Mutations use the generated hooks and, on success, invalidate by the generated
+  key: `queryClient.invalidateQueries({ queryKey: getListProjectsQueryKey() })`.
+  The explorer and the pages read the same queries, so one invalidation refreshes
+  both.
+- A loader turns a 404 into `notFound()`, and the route's `notFoundComponent`
+  renders it.
+- Every child route of `_shell` sets `pendingComponent`, `errorComponent` and
+  `notFoundComponent` from `src/features/shell`. TanStack Router renders a route's
+  error or not-found component in place of that route's own component, so set on
+  the layout route alone they would replace the rail and header.
 
 ## UI
 
@@ -148,17 +182,43 @@ stripping the trailing blank lines orval emits would fail the drift check.
 - Flat directory. Not atomic design. `src/ui` holds `styles.css` and the CLI's alias
   directories, `components/`, `hooks/` and `lib/`, each flat. `check:boundaries` fails on
   a nested directory or a file anywhere else in `src/ui`.
+- Hand-written, domain-free pieces sit beside the CLI output in `src/ui/components/`:
+  `app-shell`, `app-mark`, `page-header`, `editable-text`, `theme-toggle`. Nothing
+  there names a project or a network.
+- Five CLI files (`breadcrumb`, `field`, `input-group`, `label`, `sidebar`) trip
+  Biome's recommended rules; the `overrides` entry in `biome.json` turns those rules
+  off for those files only. A newly added component that trips a rule joins that
+  list; its bans still apply. `scroll-area` arrives with an unused React import that
+  `tsc` refuses; delete it.
 - No domain types in `src/ui`. If a component needs to know about a `Network`, a `Run`
   or a `Component`, it belongs in `src/features`. The check enforces this through the
   import ban on `src/sdk`; it does not police identifiers by name.
+
+## Copy
+
+- Sentence case for buttons, headings, menu items and dialog titles: "New project",
+  "Delete project", "Go to Projects" (Projects is the page's name).
+- British spelling.
+- Dates as `d MMM yyyy`: "26 Sep 2026".
+- Toasts are one short sentence with a full stop: "Created Iberia 2035.",
+  "Deleted Sandbox.".
+- The reserved project is `_unassigned` on the wire and `<No Project>` on screen.
+  Never show the token. `projectLabel` in `src/features/projects/reserved-project.ts`
+  is the one place it is translated, and the API sends no flag, so
+  `isReservedProject` is the one place it is recognised.
 
 ## Testing
 
 - Vitest + Testing Library + the generated MSW handlers and faker factories.
 - Tests sit next to the code they cover, as `*.test.tsx`.
-- **Render through `renderWithQuery` from `src/test/render.tsx`**, not Testing Library's
-  bare `render` — it supplies a per-test `QueryClient` with retries off, so a test fails
-  on an error response instead of stalling behind retries.
+- **Render through `renderWithQuery` or `renderWithRouter` from `src/test/render.tsx`**,
+  not Testing Library's bare `render`. Both supply a per-test `QueryClient` with
+  retries off, so a test fails on an error response instead of stalling behind
+  retries. `renderWithRouter({ initialLocation })` renders the app's own route tree,
+  loaders and layout included; use it for anything a route renders.
+- `src/test/setup.ts` shims what jsdom lacks (`matchMedia`, `ResizeObserver`,
+  `scrollIntoView`, `getAnimations`, `scrollTo`) and clears `localStorage` and the
+  root's classes after each test.
 - `src/test/server.ts` composes the generated per-tag handlers; override one endpoint
   for a single test with `server.use(...)`.
 - MSW is set to `onUnhandledRequest: "error"` in `src/test/setup.ts` — a test hitting an
@@ -216,8 +276,7 @@ broke the build with everything else green.
 
 ## Not yet set up
 
-`src/features/` and `src/lib/` do not exist yet. `check:boundaries` already knows both
-layers.
+`src/lib/` does not exist yet. `check:boundaries` already knows the layer.
 
 ## Style
 
