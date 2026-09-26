@@ -1320,7 +1320,8 @@ attribute `idx`, so the generated model carries `idx`.
 already says, so a reader has to find the iterable to learn what the variable is. Name
 the element for what it holds — `record`, `project`, `component`, `path` — in a `for`,
 a comprehension, a `lambda` and a parameter alike. Where that noun is already bound in
-the scope, take the next most specific one (`entry`, `resource`), never `item` or `x`.
+the scope, take the next most specific one (`entry`, `resource`), never `item`. A
+single letter stays allowed only in the small loop the abbreviation rule above admits.
 
 ### A name must not say the wrong thing
 
