@@ -1,8 +1,9 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { project, projectPage } from "#/test/fixtures";
-import { renderWithRouter, screen, within } from "#/test/render";
+import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import { renderWithRouter, screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
 
 function tree() {
@@ -70,4 +71,84 @@ test("a warehouse with no projects shows <No Project> and says so", async () => 
 			.map((link) => link.textContent),
 	).toEqual(["<No Project>"]);
 	expect(tree().getByText("No projects yet.")).toBeInTheDocument();
+});
+
+test("the current project is selected and expanded to its networks", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getListNetworksMockHandler(
+			networkPage([
+				network("Iberia 2035", "iberia-base"),
+				network("Iberia 2035", "iberia-highvre"),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	expect(tree().getByRole("link", { name: "Iberia 2035" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	expect(
+		await tree().findByRole("link", { name: "iberia-highvre" }),
+	).toBeInTheDocument();
+	expect(tree().getByText("2")).toBeInTheDocument();
+});
+
+test("on a network's page the network is selected, not its project", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getListNetworksMockHandler(
+			networkPage([network("Iberia 2035", "iberia-base")]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(
+		await tree().findByRole("link", { name: "iberia-base" }),
+	).toHaveAttribute("aria-current", "page");
+	expect(tree().getByRole("link", { name: "Iberia 2035" })).not.toHaveAttribute(
+		"aria-current",
+	);
+});
+
+test("expanding a project loads its networks once and shows the count", async () => {
+	// Arrange
+	let requests = 0;
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		getListNetworksMockHandler(() => {
+			requests += 1;
+			return networkPage([network("Sandbox", "scratch")]);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	expect(tree().queryByText("1")).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(tree().getByRole("button", { name: "Expand Sandbox" }));
+
+	// Assert
+	expect(await tree().findByRole("link", { name: "scratch" })).toHaveAttribute(
+		"href",
+		"/projects/Sandbox/networks/scratch",
+	);
+	expect(tree().getByText("1")).toBeInTheDocument();
+	expect(requests).toBe(1);
 });

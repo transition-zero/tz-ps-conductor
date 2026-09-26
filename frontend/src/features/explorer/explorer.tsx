@@ -1,7 +1,12 @@
-import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { CaretRightIcon } from "@phosphor-icons/react";
+import {
+	useQuery,
+	useSuspenseQueries,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
+import { Link, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
 	FIRST_PROJECTS_PAGE,
 	laterProjectPages,
@@ -11,6 +16,7 @@ import {
 	projectLabel,
 	RESERVED_PROJECT,
 } from "#/features/projects/reserved-project";
+import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
 import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import { ScrollArea } from "#/ui/components/scroll-area";
 import {
@@ -18,6 +24,9 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarMenuSkeleton,
+	SidebarMenuSub,
+	SidebarMenuSubButton,
+	SidebarMenuSubItem,
 } from "#/ui/components/sidebar";
 
 export function Explorer() {
@@ -49,6 +58,9 @@ function ExplorerTree() {
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
 	const projects = useSuspenseQueries(laterProjectPages(first));
+	const { project: current, name: currentNetwork } = useParams({
+		strict: false,
+	});
 	const others = projects.filter((project) => !isReservedProject(project.name));
 
 	return (
@@ -56,7 +68,12 @@ function ExplorerTree() {
 			<SidebarMenu>
 				{[RESERVED_PROJECT, ...others.map((project) => project.name)].map(
 					(name) => (
-						<ProjectNode key={name} name={name} />
+						<ProjectNode
+							key={name}
+							name={name}
+							current={name === current}
+							currentNetwork={name === current ? currentNetwork : undefined}
+						/>
 					),
 				)}
 			</SidebarMenu>
@@ -69,17 +86,90 @@ function ExplorerTree() {
 	);
 }
 
-function ProjectNode({ name }: { name: string }) {
+interface ProjectNodeProps {
+	name: string;
+	current: boolean;
+	currentNetwork: string | undefined;
+}
+
+function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
+	const [open, setOpen] = useState(current);
+	const networks = useQuery({
+		...getListNetworksQueryOptions(name),
+		enabled: open,
+	});
+	const label = projectLabel(name);
+	const reserved = isReservedProject(name);
+
+	useEffect(() => {
+		if (current) {
+			setOpen(true);
+		}
+	}, [current]);
+
 	return (
 		<SidebarMenuItem>
-			<SidebarMenuButton
-				className={cn(
-					isReservedProject(name) && "text-muted-foreground italic",
+			<div className="flex items-center gap-0.5">
+				<button
+					type="button"
+					aria-expanded={open}
+					aria-label={`${open ? "Collapse" : "Expand"} ${label}`}
+					onClick={() => setOpen(!open)}
+					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent"
+				>
+					<CaretRightIcon
+						className={cn("size-3 transition-transform", open && "rotate-90")}
+					/>
+				</button>
+				<SidebarMenuButton
+					isActive={current && currentNetwork === undefined}
+					className={cn(reserved && "text-muted-foreground italic")}
+					render={
+						<Link
+							to="/projects/$project"
+							params={{ project: name }}
+							activeOptions={{ exact: true }}
+						/>
+					}
+				>
+					<span>{label}</span>
+				</SidebarMenuButton>
+				{networks.data && (
+					<span className="px-2 text-muted-foreground text-xs tabular-nums group-hover/menu-item:invisible">
+						{networks.data.items.length}
+					</span>
 				)}
-				render={<Link to="/projects/$project" params={{ project: name }} />}
-			>
-				<span>{projectLabel(name)}</span>
-			</SidebarMenuButton>
+			</div>
+			{open && (
+				<SidebarMenuSub className="ms-6 me-0">
+					{networks.isPending && <SidebarMenuSkeleton />}
+					{networks.isError && (
+						<li className="px-2 py-1 text-muted-foreground text-xs">
+							Networks could not be loaded.
+						</li>
+					)}
+					{networks.data?.items.length === 0 && (
+						<li className="px-2 py-1 text-muted-foreground text-xs">
+							No networks
+						</li>
+					)}
+					{networks.data?.items.map((network) => (
+						<SidebarMenuSubItem key={network.name}>
+							<SidebarMenuSubButton
+								isActive={network.name === currentNetwork}
+								render={
+									<Link
+										to="/projects/$project/networks/$name"
+										params={{ project: name, name: network.name }}
+									/>
+								}
+							>
+								<span>{network.name}</span>
+							</SidebarMenuSubButton>
+						</SidebarMenuSubItem>
+					))}
+				</SidebarMenuSub>
+			)}
 		</SidebarMenuItem>
 	);
 }
