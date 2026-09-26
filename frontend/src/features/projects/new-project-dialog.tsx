@@ -40,6 +40,7 @@ export interface NewProjectDialogProps {
 	onOpenChange: (open: boolean) => void;
 }
 
+/** Opens a fresh form on each opening, discarding entered values when closed. */
 export function NewProjectDialog({
 	open,
 	onOpenChange,
@@ -73,6 +74,12 @@ export function NewProjectButton({
 	);
 }
 
+/**
+ * Suggests a name from cached project pages and displays create-request failures
+ * as field or form messages. After creation, invalidates the listing, announces
+ * success, calls `onDone`, and navigates to the project. Later failures are not
+ * caught as creation refusals. Cancel also calls `onDone` without creating.
+ */
 function NewProjectForm({ onDone }: { onDone: () => void }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();

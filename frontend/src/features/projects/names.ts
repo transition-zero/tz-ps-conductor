@@ -1,7 +1,11 @@
 import { isReservedProject } from "./reserved-project";
 
-// The API enforces these on every addressable name but does not publish them in
-// the contract, so they are restated here for feedback as the name is typed.
+/**
+ * Returns the first name validation message, or undefined when valid, without
+ * trimming the input. Rejects empty names, surrounding whitespace, /, ?, #,
+ * ASCII control characters, and the exact names "." and "..".
+ * These API rules are not published in the contract.
+ */
 export function nameProblem(name: string): string | undefined {
 	if (name.length === 0) {
 		return "Enter a name";
@@ -23,6 +27,7 @@ export function nameProblem(name: string): string | undefined {
 	return undefined;
 }
 
+/** Returns the name validation message, also rejecting the exact name "_unassigned". */
 export function projectNameProblem(name: string): string | undefined {
 	return (
 		nameProblem(name) ??
@@ -32,6 +37,11 @@ export function projectNameProblem(name: string): string | undefined {
 
 const NEW_PROJECT = /^new project(?: (\d+))?$/i;
 
+/**
+ * Suggests "New project N" using one more than the highest matching number in
+ * the supplied names, starting at 1. Matching is case-insensitive, and a bare
+ * "New project" counts as 1. This does not check availability on the server.
+ */
 export function nextNewProjectName(names: readonly string[]): string {
 	const numbers = names.flatMap((name) => {
 		const match = NEW_PROJECT.exec(name);
