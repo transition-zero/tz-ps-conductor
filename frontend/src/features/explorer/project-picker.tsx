@@ -1,0 +1,96 @@
+import { CaretUpDownIcon } from "@phosphor-icons/react";
+import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { Suspense, useState } from "react";
+import {
+	FIRST_PROJECTS_PAGE,
+	laterProjectPages,
+} from "#/features/projects/project-pages";
+import {
+	isReservedProject,
+	projectLabel,
+	RESERVED_PROJECT,
+} from "#/features/projects/reserved-project";
+import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
+import { Button } from "#/ui/components/button";
+import {
+	Command,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+} from "#/ui/components/command";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "#/ui/components/popover";
+import { Skeleton } from "#/ui/components/skeleton";
+
+export function ProjectPicker({ current }: { current: string }) {
+	const [open, setOpen] = useState(false);
+	const navigate = useNavigate();
+
+	const pick = (project: string) => {
+		setOpen(false);
+		void navigate({ to: "/projects/$project", params: { project } });
+	};
+
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger
+				render={
+					<Button variant="ghost" size="icon-xs" aria-label="Switch project" />
+				}
+			>
+				<CaretUpDownIcon />
+			</PopoverTrigger>
+			<PopoverContent align="start" className="w-64 p-0">
+				<Suspense fallback={<Skeleton className="m-2 h-8" />}>
+					<ProjectPickerList current={current} onPick={pick} />
+				</Suspense>
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+interface ProjectPickerListProps {
+	current: string;
+	onPick: (project: string) => void;
+}
+
+function ProjectPickerList({ current, onPick }: ProjectPickerListProps) {
+	const { data: first } = useSuspenseQuery(
+		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
+	);
+	const projects = useSuspenseQueries(laterProjectPages(first));
+	const names = [
+		RESERVED_PROJECT,
+		...projects
+			.map((project) => project.name)
+			.filter((name) => !isReservedProject(name)),
+	];
+
+	return (
+		<Command label="Filter projects">
+			<CommandInput placeholder="Filter projects" />
+			<CommandList>
+				<CommandEmpty>No projects match.</CommandEmpty>
+				<CommandGroup>
+					{names.map((name) => (
+						<CommandItem
+							key={name}
+							value={name}
+							keywords={[projectLabel(name)]}
+							data-checked={name === current}
+							onSelect={() => onPick(name)}
+						>
+							{projectLabel(name)}
+						</CommandItem>
+					))}
+				</CommandGroup>
+			</CommandList>
+		</Command>
+	);
+}
