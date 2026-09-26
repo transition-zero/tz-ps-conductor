@@ -4,7 +4,14 @@ import { gridTestId } from "#/lib/data-grid/testing";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { project, projectPage } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 test("the projects grid lists every project, most recently updated first", async () => {
@@ -50,6 +57,65 @@ test("the projects grid lists every project, most recently updated first", async
 			screen.getByTestId(gridTestId.cell("Iberia 2035", "name")),
 		).getByRole("link"),
 	).toHaveAttribute("href", "/projects/Iberia%202035");
+});
+
+// Under jsdom every pointer lands on the rail's resize handle, which takes focus,
+// so a click into the page cannot focus the filter; focus it directly.
+async function typeInFilter(text: string) {
+	act(() => screen.getByLabelText("Filter…").focus());
+	await userEvent.keyboard(text);
+}
+
+function threeProjects() {
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([
+				project("_unassigned"),
+				project("Iberia 2035", {
+					description: "Peninsular ES+PT",
+					updated_at: "2026-09-20T09:00:00Z",
+				}),
+				project("Sandbox", { updated_at: "2026-08-02T09:00:00Z" }),
+			]),
+		),
+	);
+}
+
+test("the quick filter matches a date as the grid shows it", async () => {
+	// Arrange
+	threeProjects();
+	await renderWithRouter({ initialLocation: "/projects" });
+	await screen.findByTestId(gridTestId.cell("Sandbox", "name"));
+
+	// Act
+	await typeInFilter("20 Sep");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Sandbox", "name")),
+		).not.toBeInTheDocument(),
+	);
+	expect(
+		screen.getByTestId(gridTestId.cell("Iberia 2035", "name")),
+	).toBeInTheDocument();
+});
+
+test("the quick filter does not match the empty-description placeholder", async () => {
+	// Arrange
+	threeProjects();
+	await renderWithRouter({ initialLocation: "/projects" });
+	await screen.findByTestId(gridTestId.cell("Sandbox", "name"));
+
+	// Act
+	await typeInFilter("No description");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Sandbox", "name")),
+		).not.toBeInTheDocument(),
+	);
 });
 
 test("a warehouse holding only <No Project> shows the empty state", async () => {

@@ -45,6 +45,8 @@ const config = defineConfig(({ mode }) => ({
 	],
 	test: {
 		environment: "jsdom",
+		// Dates render in the local zone, so a fixture's day depends on the machine's.
+		env: { TZ: "UTC" },
 		globals: true,
 		setupFiles: ["./src/test/setup.ts"],
 		exclude: ["node_modules/**", "dist/**"],
