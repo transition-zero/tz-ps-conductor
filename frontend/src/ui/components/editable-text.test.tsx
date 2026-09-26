@@ -58,7 +58,7 @@ test("Escape cancels without committing", async () => {
 	expect(commit).not.toHaveBeenCalled();
 	expect(
 		screen.getByRole("button", { name: "Edit description" }),
-	).toHaveTextContent("Old");
+	).toHaveTextContent(/^Old$/);
 });
 
 test("a rejected commit shows the old text again", async () => {
@@ -77,7 +77,7 @@ test("a rejected commit shows the old text again", async () => {
 	// Assert
 	expect(
 		await screen.findByRole("button", { name: "Edit description" }),
-	).toHaveTextContent("Old");
+	).toHaveTextContent(/^Old$/);
 	expect(screen.queryByText("Older")).not.toBeInTheDocument();
 });
 

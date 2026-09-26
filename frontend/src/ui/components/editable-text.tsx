@@ -6,9 +6,15 @@ export interface EditableTextProps {
 	value: string;
 	label: string;
 	placeholder?: string;
+	/**
+	 * Resolves only once `value` reflects the save. A rejection shows `value` again;
+	 * reporting the refusal is the caller's job.
+	 */
 	commit: (next: string) => Promise<unknown>;
 	className?: string;
 }
+
+const focusOnMount = (input: HTMLInputElement | null) => input?.focus();
 
 export function EditableText({
 	value,
@@ -42,7 +48,6 @@ export function EditableText({
 		try {
 			await commit(next);
 		} catch {
-			// The caller reports the refusal; showing `value` again is the revert.
 		} finally {
 			setSaving(undefined);
 		}
@@ -62,7 +67,7 @@ export function EditableText({
 		return (
 			<input
 				aria-label={label}
-				ref={(input) => input?.focus()}
+				ref={focusOnMount}
 				value={draft}
 				onChange={(event) => setDraft(event.target.value)}
 				onBlur={() => void finish(true)}

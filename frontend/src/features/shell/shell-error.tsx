@@ -1,3 +1,4 @@
+import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import {
 	type ErrorComponentProps,
 	Link,
@@ -15,6 +16,7 @@ import {
 
 export function ShellError({ error }: ErrorComponentProps) {
 	const router = useRouter();
+	const queryErrorResetBoundary = useQueryErrorResetBoundary();
 	const problem = readProblem(error);
 
 	return (
@@ -31,7 +33,13 @@ export function ShellError({ error }: ErrorComponentProps) {
 				</pre>
 			)}
 			<EmptyContent className="flex-row justify-center">
-				<Button variant="outline" onClick={() => router.invalidate()}>
+				<Button
+					variant="outline"
+					onClick={() => {
+						queryErrorResetBoundary.reset();
+						void router.invalidate();
+					}}
+				>
 					Try again
 				</Button>
 				<Link to="/projects" className={buttonVariants()}>

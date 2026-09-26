@@ -16,11 +16,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 function RootComponent() {
 	return (
-		<ThemeProvider
-			attribute="class"
-			storageKey="theme"
-			disableTransitionOnChange
-		>
+		<ThemeProvider attribute="class" disableTransitionOnChange>
 			<TooltipProvider>
 				<Outlet />
 				<Toaster position="bottom-center" />

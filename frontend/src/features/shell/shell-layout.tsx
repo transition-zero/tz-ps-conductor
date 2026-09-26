@@ -10,7 +10,7 @@ export function ShellLayout() {
 			brand={
 				<Link to="/projects" className="flex items-center gap-2">
 					<AppMark className="size-[18px] shrink-0 text-primary dark:text-foreground" />
-					<span className="@max-[56px]/rail:sr-only">Composer</span>
+					<span className="group-data-collapsed/rail:sr-only">Composer</span>
 				</Link>
 			}
 			rail={null}

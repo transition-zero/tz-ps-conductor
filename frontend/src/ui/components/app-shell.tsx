@@ -30,8 +30,14 @@ export function AppShell({
 	const railPanel = usePanelRef();
 	const [railOpen, setRailOpen] = useState(true);
 
-	const setRail = (open: boolean) =>
-		open ? railPanel.current?.expand() : railPanel.current?.collapse();
+	const setRail = (open: boolean) => {
+		setRailOpen(open);
+		if (open) {
+			railPanel.current?.expand();
+		} else {
+			railPanel.current?.collapse();
+		}
+	};
 
 	return (
 		<SidebarProvider
@@ -48,13 +54,17 @@ export function AppShell({
 					minSize={180}
 					defaultSize={240}
 					maxSize={320}
+					groupResizeBehavior="preserve-pixel-size"
 					onResize={(size) => setRailOpen(size.inPixels > RAIL_COLLAPSED_PX)}
 				>
-					<aside className="@container/rail flex h-full flex-col gap-2 overflow-hidden">
-						<div className="flex h-9 shrink-0 items-center gap-2 px-3 font-medium text-sm">
+					<aside
+						data-collapsed={railOpen ? undefined : ""}
+						className="group/rail flex h-full flex-col gap-2 overflow-hidden"
+					>
+						<div className="flex h-9 shrink-0 items-center gap-2 px-3 font-medium text-sm group-data-collapsed/rail:justify-center group-data-collapsed/rail:px-0">
 							{brand}
 						</div>
-						<div className="hidden min-h-0 flex-1 flex-col @min-[57px]/rail:flex">
+						<div className="flex min-h-0 flex-1 flex-col group-data-collapsed/rail:hidden">
 							{rail}
 						</div>
 					</aside>
