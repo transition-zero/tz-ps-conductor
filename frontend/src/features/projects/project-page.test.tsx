@@ -28,6 +28,14 @@ function projectWith(name: string, networks: ReturnType<typeof network>[]) {
 	return record;
 }
 
+function header() {
+	return within(
+		screen
+			.getByRole("heading", { level: 1 })
+			.closest("[data-slot=page-header]") as HTMLElement,
+	);
+}
+
 test("the description saves on Enter", async () => {
 	// Arrange
 	projectWith("Iberia 2035", []);
@@ -132,6 +140,9 @@ test("<No Project> has no description editor", async () => {
 	expect(
 		screen.queryByRole("button", { name: "Project actions" }),
 	).not.toBeInTheDocument();
+	expect(
+		header().getByRole("button", { name: "New network" }),
+	).toBeInTheDocument();
 });
 
 test("a missing project renders the not-found state naming it", async () => {
@@ -236,6 +247,9 @@ test("a project with no networks says so", async () => {
 
 	// Assert
 	expect(await screen.findByText("No networks yet")).toBeInTheDocument();
+	expect(screen.getAllByRole("button", { name: "New network" })).toHaveLength(
+		2,
+	);
 });
 
 test("delete is disabled while the project holds networks", async () => {

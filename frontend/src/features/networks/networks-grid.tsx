@@ -9,12 +9,14 @@ import type { Network } from "#/sdk/generated/model/network";
 import { Badge } from "#/ui/components/badge";
 import {
 	Empty,
+	EmptyContent,
 	EmptyDescription,
 	EmptyHeader,
 	EmptyTitle,
 } from "#/ui/components/empty";
 import { NetworkStatus } from "./network-status";
 import { NetworkVersion } from "./network-version";
+import { NewNetworkButton } from "./new-network-dialog";
 
 function NameCell({ data }: DataGridCellProps<Network>) {
 	return data ? (
@@ -77,6 +79,7 @@ const COLUMNS: DataGridColumn<Network>[] = [
 const networkId = (network: Network) => network.name;
 
 export function NetworksGrid({
+	project,
 	networks,
 }: {
 	project: string;
@@ -95,6 +98,9 @@ export function NetworksGrid({
 							A network is the power system you build, run and compare.
 						</EmptyDescription>
 					</EmptyHeader>
+					<EmptyContent>
+						<NewNetworkButton project={project} />
+					</EmptyContent>
 				</Empty>
 			}
 		/>
