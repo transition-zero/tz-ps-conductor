@@ -1,5 +1,10 @@
-import { Link, type NotFoundRouteProps } from "@tanstack/react-router";
+import {
+	Link,
+	type NotFoundRouteProps,
+	notFound,
+} from "@tanstack/react-router";
 import { NewProjectButton } from "#/features/projects/new-project-dialog";
+import { problemSlug, readProblem } from "#/features/projects/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { buttonVariants } from "#/ui/components/button";
 import {
@@ -24,6 +29,21 @@ function isMissingRecord(data: unknown): data is MissingRecord {
 		"name" in data &&
 		typeof data.name === "string"
 	);
+}
+
+export function notFoundFrom(
+	error: unknown,
+	names: { project: string; network?: string },
+): unknown {
+	const problem = readProblem(error);
+	if (problem?.status !== 404) {
+		return error;
+	}
+	const missing: MissingRecord =
+		problemSlug(problem) === "network-not-found" && names.network !== undefined
+			? { kind: "network", name: names.network }
+			: { kind: "project", name: names.project };
+	return notFound({ data: missing });
 }
 
 const TITLES = {
