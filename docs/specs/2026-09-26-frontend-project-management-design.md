@@ -313,27 +313,25 @@ typecheck, tests, build) is the gate.
 
 ## Prerequisites
 
-#313 branches from a `main` older than the projects CRUD stack, so its generated SDK
-lacks `Project.created_at` and `updated_at` and the reserved-project statuses. The
-first step merges `main` into #313's branch and runs `pnpm generate-api`. Nothing here
-starts before that.
+#313 was rebased onto `main` on 2026-09-26, so its generated SDK carries
+`Project.created_at` and `updated_at` and the reserved-project statuses. Nothing else
+has to land first.
 
 ## Steps
 
-Ordered units of work, each leaving `main` green. How they are sliced into pull requests
+Six ordered units of work, each leaving `main` green. How they are sliced into pull requests
 is decided when the plan is written.
 
-1. **Prerequisite**: merge `main` into the frontend branch, regenerate the SDK.
-2. **Shell**: the layout route, the shadcn components, the page header and edit-in-place
+1. **Shell**: the layout route, the shadcn components, the page header and edit-in-place
    pieces, the theme toggle, the pending, error and not-found components, the
    `render.tsx` router helper, the `CLAUDE.md` data-loading and copy rules.
-3. **Explorer**: the tree with paging, selection and `<No Project>`, and the breadcrumb
+2. **Explorer**: the tree with paging, selection and `<No Project>`, and the breadcrumb
    picker.
-4. **Data grid**: the wrapper, its theme, the boundary rule, its tests, the `CLAUDE.md`
+3. **Data grid**: the wrapper, its theme, the boundary rule, its tests, the `CLAUDE.md`
    grid lines.
-5. **Projects home**: the grid, New project, the empty state.
-6. **Project page**: the header, the description editor, delete, the networks grid.
-7. **Networks**: New network and the placeholder route.
+4. **Projects home**: the grid, New project, the empty state.
+5. **Project page**: the header, the description editor, delete, the networks grid.
+6. **Networks**: New network and the placeholder route.
 
 ## What this leaves to later parts
 
