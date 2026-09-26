@@ -12,7 +12,10 @@ export function NetworkVersion({ network }: { network: Network }) {
 	if (versions.isPending) {
 		return <Skeleton className="h-4 w-32" />;
 	}
-	const version = versions.data?.items.find(
+	if (versions.isError) {
+		return <span className="text-muted-foreground">Version unavailable</span>;
+	}
+	const version = versions.data.items.find(
 		(item) => item.version_id === network.version_id,
 	);
 	if (version === undefined) {

@@ -189,9 +189,11 @@ don't wrap queries in helper hooks.
 - `_shell` itself sets no `pendingComponent`. Measured on a first load, the router
   showed the layout route's pending component until the page's loader had settled as
   well, so on `_shell` it hid the rail and header for the whole load.
-- Every mutation refusal goes through `mapProblem` in
+- A form's refusal goes through `mapProblem` in
   `src/features/projects/problem.ts`: to the field its `location` names, else to the
-  field its slug from `type` concerns, else to the top of the form.
+  field its slug from `type` concerns, else to the top of the form. A mutation with
+  no form, such as an edit in place or a confirmed delete, toasts the problem
+  document's `detail` from `readProblem`.
 - Server refusals live in component state beside the TanStack Form, not in its error
   map, and a field's refusal clears when that field is edited.
 - A form dialog stays open while it submits: Cancel is disabled and the dialog ignores

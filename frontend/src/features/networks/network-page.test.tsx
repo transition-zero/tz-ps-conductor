@@ -77,3 +77,21 @@ test("a network under a missing project names the project, not the network", asy
 		screen.getByText("Gone", { selector: "[data-slot=empty-description]" }),
 	).toBeInTheDocument();
 });
+
+test("a version listing that fails says the version is unavailable", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(network("Iberia 2035", "iberia-base")),
+		http.get("*/projects/:project/networks/:name/versions", () =>
+			problemResponse(503, "storage-unavailable", "unreachable"),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(await screen.findByText("Version unavailable")).toBeInTheDocument();
+});
