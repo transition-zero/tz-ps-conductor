@@ -90,6 +90,19 @@ test("the clean tree passes", () => {
 	expect(violations).toEqual([]);
 });
 
+test("a quoted onUnhandledRequest key passes", () => {
+	// Arrange
+	const tree: Tree = {
+		"src/test/setup.ts": `import { server } from "./server";\nserver.listen({ "onUnhandledRequest": "error" });`,
+	};
+
+	// Act
+	const violations = check(tree);
+
+	// Assert
+	expect(violations).toEqual([]);
+});
+
 test("a tree with no features or lib layer yet passes", () => {
 	// Arrange
 	const tree: Tree = {
@@ -349,6 +362,14 @@ describe.each<[string, Rule, string, Tree]>([
 		"msw-unhandled",
 		"src/test/setup.ts",
 		{ "src/test/setup.ts": `server.listen({ onUnhandledRequest: "warn" });` },
+	],
+	[
+		"MSW listening in error mode in a helper beside a warning listen",
+		"msw-unhandled",
+		"src/test/setup.ts",
+		{
+			"src/test/setup.ts": `server.listen({ onUnhandledRequest: "warn" });\nexport const strict = () => server.listen({ onUnhandledRequest: "error" });`,
+		},
 	],
 	[
 		"MSW naming the error setting only in a comment",

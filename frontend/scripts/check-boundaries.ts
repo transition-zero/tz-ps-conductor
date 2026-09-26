@@ -369,7 +369,7 @@ function requestGlobals(source: ts.SourceFile): Reference[] {
 }
 
 function listensWithUnhandledError(source: ts.SourceFile) {
-	let found = false;
+	const listens: ts.CallExpression[] = [];
 	const visit = (node: ts.Node) => {
 		if (
 			ts.isCallExpression(node) &&
@@ -378,22 +378,33 @@ function listensWithUnhandledError(source: ts.SourceFile) {
 			node.expression.expression.text === "server" &&
 			node.expression.name.text === "listen"
 		) {
-			const [options] = node.arguments;
-			found ||=
-				options !== undefined &&
-				ts.isObjectLiteralExpression(options) &&
-				options.properties.some(
-					(property) =>
-						ts.isPropertyAssignment(property) &&
-						property.name.getText(source) === "onUnhandledRequest" &&
-						ts.isStringLiteralLike(property.initializer) &&
-						property.initializer.text === "error",
-				);
+			listens.push(node);
 		}
 		ts.forEachChild(node, visit);
 	};
 	visit(source);
-	return found;
+	return listens.length > 0 && listens.every(setsUnhandledRequestToError);
+}
+
+function setsUnhandledRequestToError(listen: ts.CallExpression) {
+	const [options] = listen.arguments;
+	return (
+		options !== undefined &&
+		ts.isObjectLiteralExpression(options) &&
+		options.properties.some(
+			(property) =>
+				ts.isPropertyAssignment(property) &&
+				propertyName(property.name) === "onUnhandledRequest" &&
+				ts.isStringLiteralLike(property.initializer) &&
+				property.initializer.text === "error",
+		)
+	);
+}
+
+function propertyName(name: ts.PropertyName) {
+	return ts.isIdentifier(name) || ts.isStringLiteralLike(name)
+		? name.text
+		: undefined;
 }
 
 function lineOf(source: ts.SourceFile, node: ts.Node) {
