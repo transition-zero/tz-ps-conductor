@@ -14,7 +14,7 @@ import {
 	EmptyHeader,
 	EmptyTitle,
 } from "#/ui/components/empty";
-import { NetworkStatus } from "./network-status";
+import { NetworkStatus, statusLabel } from "./network-status";
 import { NetworkVersion } from "./network-version";
 import { NewNetworkButton } from "./new-network-dialog";
 
@@ -59,7 +59,7 @@ const COLUMNS: DataGridColumn<Network>[] = [
 	{
 		colId: "status",
 		headerName: "Status",
-		field: "status",
+		valueGetter: ({ data }) => statusLabel(data?.status),
 		cellRenderer: ({ data }: DataGridCellProps<Network>) =>
 			data ? <NetworkStatus status={data.status} /> : null,
 		filter: "set",

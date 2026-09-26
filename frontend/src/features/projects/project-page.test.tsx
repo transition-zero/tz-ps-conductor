@@ -1,5 +1,6 @@
 import { delay, http } from "msw";
 import { expect, test } from "vitest";
+import { gridEdition } from "#/lib/data-grid";
 import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	getListNetworksMockHandler,
@@ -14,7 +15,15 @@ import {
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
 import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	act,
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 function projectWith(name: string, networks: ReturnType<typeof network>[]) {
@@ -325,4 +334,39 @@ test("deleting the project from its page goes back to Projects, without it", asy
 		),
 	).not.toBeInTheDocument();
 	expect(await screen.findByText("Deleted Sandbox.")).toBeInTheDocument();
+});
+
+test("the status column filters by the status as it is shown", async () => {
+	// Arrange
+	const community = gridEdition() === "community";
+	const statusFilter = { source: "column-filter" } as const;
+	projectWith("Iberia 2035", [
+		network("Iberia 2035", "iberia-base", { status: "not_run" }),
+		network("Iberia 2035", "iberia-nostorage", { status: "failed" }),
+	]);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	fireEvent.click(
+		await screen.findByTestId(gridTestId.headerFilterButton("status")),
+	);
+	const input = await screen.findByTestId(
+		community
+			? gridTestId.textFilterInstanceInput(statusFilter)
+			: gridTestId.setFilterInstanceMiniFilterInput(statusFilter),
+	);
+
+	// Act
+	act(() => input.focus());
+	await userEvent.keyboard("not run");
+
+	// Assert
+	if (community) {
+		await waitFor(() =>
+			expect(
+				screen.queryByTestId(gridTestId.rowNode("iberia-nostorage")),
+			).not.toBeInTheDocument(),
+		);
+	}
+	expect(
+		screen.getByTestId(gridTestId.rowNode("iberia-base")),
+	).toBeInTheDocument();
 });

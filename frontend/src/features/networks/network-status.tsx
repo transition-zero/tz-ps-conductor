@@ -9,11 +9,15 @@ const DOT: Record<Status, string> = {
 	infeasible: "bg-warning",
 };
 
+export function statusLabel(status: Status = "not_run"): string {
+	return status.replace("_", " ");
+}
+
 export function NetworkStatus({ status = "not_run" }: { status?: Status }) {
 	return (
 		<span className="inline-flex h-6 items-center gap-1.5 rounded-full border bg-background px-2 text-xs">
 			<span className={cn("size-2.5 rounded-full", DOT[status])} />
-			{status.replace("_", " ")}
+			{statusLabel(status)}
 		</span>
 	);
 }
