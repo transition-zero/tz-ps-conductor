@@ -6,11 +6,13 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import {
+	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
@@ -127,6 +129,9 @@ test("<No Project> has no description editor", async () => {
 	expect(
 		screen.queryByRole("button", { name: "Edit description" }),
 	).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: "Project actions" }),
+	).not.toBeInTheDocument();
 });
 
 test("a missing project renders the not-found state naming it", async () => {
@@ -231,4 +236,58 @@ test("a project with no networks says so", async () => {
 
 	// Assert
 	expect(await screen.findByText("No networks yet")).toBeInTheDocument();
+});
+
+test("delete is disabled while the project holds networks", async () => {
+	// Arrange
+	projectWith("Iberia 2035", [
+		network("Iberia 2035", "iberia-base"),
+		network("Iberia 2035", "iberia-highvre"),
+	]);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await openMenu(
+		await screen.findByRole("button", { name: "Project actions" }),
+	);
+
+	// Assert
+	const item = await screen.findByRole("menuitem", { name: "Delete project" });
+	expect(item).toHaveAttribute("aria-disabled", "true");
+	await userEvent.hover(item);
+	expect(
+		await screen.findByText("Iberia 2035 holds 2 networks. Delete them first."),
+	).toBeInTheDocument();
+});
+
+test("deleting the project from its page goes back to Projects", async () => {
+	// Arrange
+	projectWith("Sandbox", []);
+	let deleted = false;
+	server.use(
+		getDeleteProjectMockHandler(() => {
+			deleted = true;
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+
+	// Act
+	await openMenu(
+		await screen.findByRole("button", { name: "Project actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Delete",
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByText("Deleted Sandbox.")).toBeInTheDocument();
+	expect(deleted).toBe(true);
+	expect(
+		await screen.findByRole("heading", { name: "Projects" }),
+	).toBeInTheDocument();
 });

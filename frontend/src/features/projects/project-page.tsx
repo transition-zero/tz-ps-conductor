@@ -19,11 +19,13 @@ import {
 import { EditableText } from "#/ui/components/editable-text";
 import {
 	PageHeader,
+	PageHeaderActions,
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { readProblem } from "./problem";
+import { ProjectActions } from "./project-actions";
 import { isReservedProject, projectLabel } from "./reserved-project";
 
 export async function loadProjectPage(
@@ -90,6 +92,14 @@ export function ProjectPage({ project }: { project: string }) {
 						</PageHeaderSubtitle>
 					)}
 				</PageHeaderHeading>
+				<PageHeaderActions>
+					{!reserved && (
+						<ProjectActions
+							project={project}
+							networkCount={networks.items.length}
+						/>
+					)}
+				</PageHeaderActions>
 			</PageHeader>
 			<NetworksGrid project={project} networks={networks.items} />
 		</div>
