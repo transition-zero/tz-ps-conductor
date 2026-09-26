@@ -1,8 +1,9 @@
-import { CaretUpDownIcon } from "@phosphor-icons/react";
+import { CaretUpDownIcon, PlusIcon } from "@phosphor-icons/react";
 import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
+import { NewProjectDialog } from "#/features/projects/new-project-dialog";
 import {
 	FIRST_PROJECTS_PAGE,
 	laterProjectPages,
@@ -21,6 +22,7 @@ import {
 	CommandInput,
 	CommandItem,
 	CommandList,
+	CommandSeparator,
 } from "#/ui/components/command";
 import {
 	Popover,
@@ -31,6 +33,7 @@ import { Skeleton } from "#/ui/components/skeleton";
 
 export function ProjectPicker({ current }: { current: string }) {
 	const [open, setOpen] = useState(false);
+	const [creating, setCreating] = useState(false);
 	const navigate = useNavigate();
 
 	const pick = (project: string) => {
@@ -38,30 +41,51 @@ export function ProjectPicker({ current }: { current: string }) {
 		void navigate({ to: "/projects/$project", params: { project } });
 	};
 
+	const create = () => {
+		setOpen(false);
+		setCreating(true);
+	};
+
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger
-				render={
-					<Button variant="ghost" size="icon-xs" aria-label="Switch project" />
-				}
-			>
-				<CaretUpDownIcon />
-			</PopoverTrigger>
-			<PopoverContent align="start" className="w-64 p-0">
-				<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
-					<ProjectPickerList current={current} onPick={pick} />
-				</ProjectsBoundary>
-			</PopoverContent>
-		</Popover>
+		<>
+			<Popover open={open} onOpenChange={setOpen}>
+				<PopoverTrigger
+					render={
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							aria-label="Switch project"
+						/>
+					}
+				>
+					<CaretUpDownIcon />
+				</PopoverTrigger>
+				<PopoverContent align="start" className="w-64 p-0">
+					<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
+						<ProjectPickerList
+							current={current}
+							onPick={pick}
+							onCreate={create}
+						/>
+					</ProjectsBoundary>
+				</PopoverContent>
+			</Popover>
+			<NewProjectDialog open={creating} onOpenChange={setCreating} />
+		</>
 	);
 }
 
 interface ProjectPickerListProps {
 	current: string;
 	onPick: (project: string) => void;
+	onCreate: () => void;
 }
 
-function ProjectPickerList({ current, onPick }: ProjectPickerListProps) {
+function ProjectPickerList({
+	current,
+	onPick,
+	onCreate,
+}: ProjectPickerListProps) {
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
@@ -96,6 +120,13 @@ function ProjectPickerList({ current, onPick }: ProjectPickerListProps) {
 							)}
 						</CommandItem>
 					))}
+				</CommandGroup>
+				<CommandSeparator />
+				<CommandGroup>
+					<CommandItem value="new project" onSelect={onCreate}>
+						<PlusIcon />
+						New project
+					</CommandItem>
 				</CommandGroup>
 			</CommandList>
 		</Command>

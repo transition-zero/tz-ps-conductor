@@ -123,4 +123,9 @@ test("an unknown path renders the not-found state inside the shell", async () =>
 	expect(
 		screen.getByRole("navigation", { name: "breadcrumb" }),
 	).toBeInTheDocument();
+	expect(
+		within(screen.getByRole("main")).getByRole("button", {
+			name: "New project",
+		}),
+	).toBeInTheDocument();
 });

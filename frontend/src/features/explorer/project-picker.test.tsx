@@ -96,5 +96,28 @@ test("the picker lists the reserved project as <No Project>", async () => {
 	expect(options.map((option) => option.textContent)).toEqual([
 		"<No Project>",
 		"Acme (current)",
+		"New project",
 	]);
+});
+
+test("the picker's New project item opens the New project dialog", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Acme")]),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Acme" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Switch project" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "New project" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "New project" }),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("option")).not.toBeInTheDocument();
 });

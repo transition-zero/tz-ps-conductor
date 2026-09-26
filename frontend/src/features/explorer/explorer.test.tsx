@@ -125,6 +125,10 @@ test("a warehouse with no projects shows <No Project> and says so", async () => 
 		(await tree().findAllByRole("link")).map((link) => link.textContent),
 	).toEqual(["<No Project>"]);
 	expect(tree().getByText("No projects yet.")).toBeInTheDocument();
+	await userEvent.click(tree().getByRole("button", { name: "New project" }));
+	expect(
+		await screen.findByRole("dialog", { name: "New project" }),
+	).toBeInTheDocument();
 });
 
 test("the current project is selected and expanded to its networks", async () => {

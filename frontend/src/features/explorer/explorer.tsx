@@ -8,6 +8,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
+import { NewProjectButton } from "#/features/projects/new-project-dialog";
 import {
 	FIRST_PROJECTS_PAGE,
 	laterProjectPages,
@@ -79,9 +80,10 @@ function ExplorerTree() {
 				)}
 			</SidebarMenu>
 			{others.length === 0 && (
-				<p className="px-3 py-2 text-muted-foreground text-xs">
-					No projects yet.
-				</p>
+				<div className="flex flex-col gap-2 px-3 py-2">
+					<p className="text-muted-foreground text-xs">No projects yet.</p>
+					<NewProjectButton size="default" />
+				</div>
 			)}
 		</>
 	);
