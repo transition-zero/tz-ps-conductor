@@ -214,6 +214,28 @@ don't wrap queries in helper hooks.
   is the one place it is translated, and the API sends no flag, so
   `isReservedProject` is the one place it is recognised.
 
+## Devtools
+
+The TanStack devtools are not rendered. The packages stay installed, so enabling them
+locally is a paste into `src/main.tsx`, beside `<RouterProvider>`, and never committed:
+
+```tsx
+import { TanStackDevtools } from "@tanstack/react-devtools";
+import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
+import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
+
+<TanStackDevtools
+	config={{ position: "bottom-right" }}
+	plugins={[
+		{ name: "TanStack Router", render: <TanStackRouterDevtoolsPanel router={router} /> },
+		{ name: "TanStack Query", render: <ReactQueryDevtoolsPanel /> },
+	]}
+/>
+```
+
+`main.tsx`, not `__root.tsx`: rendered inside the route tree they throw on unmount
+under jsdom, which fails every `renderWithRouter` test.
+
 ## Testing
 
 - Vitest + Testing Library + the generated MSW handlers and faker factories.
