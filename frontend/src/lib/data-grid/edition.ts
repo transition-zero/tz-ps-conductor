@@ -7,9 +7,9 @@ export interface GridEdition {
 	modules: Module[];
 }
 
-// The fork seam. A build with a licence replaces this file with one that sets the
-// key, imports the enterprise modules lazily and answers "enterprise"; nothing
-// else changes. Contract: resolve before the first grid mounts, and never reject.
+// The fork seam. A licensed build replaces this file with one that sets the key,
+// imports the enterprise modules lazily and answers "enterprise". Contract:
+// resolve before the first grid mounts, and never reject.
 export async function loadGridEdition(): Promise<GridEdition> {
 	return { name: "community", modules: [AllCommunityModule] };
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
-import { DataGrid, type DataGridColumn } from ".";
+import { DataGrid, type DataGridColumn, gridEdition } from ".";
 import { gridTestId } from "./testing";
 
 interface Plant {
@@ -18,13 +18,27 @@ const PLANTS: Plant[] = [
 
 const COLUMNS: DataGridColumn<Plant>[] = [
 	{ field: "name", headerName: "Name", filter: "text" },
+	{ field: "technology", headerName: "Technology" },
+	{ field: "capacity", headerName: "Capacity", numeric: true, sort: "desc" },
+];
+
+const EDITION_SPECIFIC_COLUMNS: DataGridColumn<Plant>[] = [
+	{ field: "name", headerName: "Name" },
 	{
 		field: "technology",
 		headerName: "Technology",
 		filter: "set",
 		groupBy: true,
 	},
-	{ field: "capacity", headerName: "Capacity", numeric: true, sort: "desc" },
+];
+
+const CLASSED_NUMERIC_COLUMNS: DataGridColumn<Plant>[] = [
+	{
+		field: "capacity",
+		headerName: "Capacity",
+		numeric: true,
+		cellClass: "font-medium",
+	},
 ];
 
 const plantId = (plant: Plant) => plant.id;
@@ -60,17 +74,53 @@ test("a column's default sort orders the rows", async () => {
 	expect(order).toEqual(["0", "1", "2"]);
 });
 
-test("a set filter and grouping render flat under community without a diagnostic", async () => {
+test("a set filter and grouping map to the edition the grid has", async () => {
+	// Arrange
+	const community = gridEdition() === "community";
+	const technologyFilter = { source: "column-filter" } as const;
+
+	// Act
+	renderWithQuery(
+		<DataGrid
+			columns={EDITION_SPECIFIC_COLUMNS}
+			rows={PLANTS}
+			rowId={plantId}
+		/>,
+	);
+	await userEvent.click(
+		await screen.findByTestId(gridTestId.headerFilterButton("technology")),
+	);
+
+	// Assert
+	expect(
+		screen.getByTestId(
+			community
+				? gridTestId.cell("p3", "technology")
+				: gridTestId.autoGroupCell("row-group-technology-wind"),
+		),
+	).toHaveTextContent("wind");
+	expect(
+		await screen.findByTestId(
+			community
+				? gridTestId.textFilterInstanceInput(technologyFilter)
+				: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
+		),
+	).toBeInTheDocument();
+});
+
+test("a numeric column with a class of its own stays right-aligned", async () => {
 	// Arrange
 	const rows = PLANTS;
 
 	// Act
-	renderWithQuery(<DataGrid columns={COLUMNS} rows={rows} rowId={plantId} />);
+	renderWithQuery(
+		<DataGrid columns={CLASSED_NUMERIC_COLUMNS} rows={rows} rowId={plantId} />,
+	);
 
 	// Assert
 	expect(
-		await screen.findByTestId(gridTestId.cell("p3", "technology")),
-	).toHaveTextContent("wind");
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	).toHaveClass("ag-right-aligned-cell", "tabular-nums", "font-medium");
 });
 
 test("the quick filter hides the rows that do not match", async () => {

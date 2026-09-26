@@ -330,12 +330,7 @@ broke the build with everything else green.
 
 `src/lib/data-grid` is the only place ag-grid is imported (`grid-import` in
 `check:boundaries`). Call sites use `DataGrid<TRow>` with `DataGridColumn<TRow>[]`, a
-`rowId`, and the rows straight from a query.
-
-It is hand-written by the criterion under **UI**: the registry has no data grid, and
-nothing in it names a project or a network. It sits in `src/lib` rather than
-`src/ui/components` because it is a folder with its own dependency and fork seam, and
-`src/ui` stays flat and extractable.
+`rowId`, and the rows straight from a query. Do not move it into `src/ui`.
 
 - Columns take edition-neutral options: `filter: "set"`, `groupBy`, `numeric`. The
   wrapper translates them for the edition it has; community maps a set filter to a
@@ -346,14 +341,20 @@ nothing in it names a project or a network. It sits in `src/lib` rather than
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and
   dark follow `styles.css`.
 - **The fork seam is `edition.ts`.** Here it answers `"community"` with
-  `AllCommunityModule`. A licensed fork replaces that one file with one that sets the
-  key, imports the enterprise modules lazily and answers `"enterprise"`. Call sites,
-  the theme and the tests do not change. `registerGridModules()` is awaited in
+  `AllCommunityModule`. A licensed fork adds `ag-grid-enterprise` to
+  `package.json` and replaces that one file with one that sets the key, imports the
+  enterprise modules lazily and answers `"enterprise"`. The wrapper imports nothing
+  from `src/sdk`, so a one-file fork takes its key from a build-time `import.meta.env`
+  value; a key the API serves at runtime also changes `register.ts` or `main.tsx`.
+  Call sites and the theme do not change. `registerGridModules()` is awaited in
   `main.tsx` before the first render, because a grid reads its modules once, at
   creation.
 - Tests: `src/test/setup.ts` calls `configureGridForTests()`, which suppresses row
-  virtualisation and makes ag-grid's dev validations throw, so an enterprise-only
-  option fails the run. Keep grid fixtures to ten rows or fewer (a jsdom grid of 200
+  virtualisation, parents popups on `document.body` (jsdom gives the unstyled grid no
+  offset parent) and makes ag-grid's dev validations throw, so an enterprise-only
+  option fails the run. The tests are edition-aware rather than unchanged by a
+  fork: shared fixtures carry no edition-specific option, and a test of one asserts
+  per `gridEdition()`. Keep grid fixtures to ten rows or fewer (a jsdom grid of 200
   rows takes minutes) and assert through `gridTestId` from
   `#/lib/data-grid/testing`.
 
