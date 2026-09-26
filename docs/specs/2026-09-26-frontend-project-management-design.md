@@ -32,11 +32,11 @@ Out, and where it goes:
 
 | Not here | Because | Owner |
 | --- | --- | --- |
-| Network import | No HTTP route; import exists only in the Python API | a later backend part; the New network dialog grows into the mockup's two-way page |
-| Network delete and update | PR D of the networks design | PR D |
-| Search, and paging on the networks listing | Deferred by the projects and objects-by-default designs | later |
-| Network count and last activity on the project listing | The listing carries neither; a per-project fetch on load is the wrong cost | a backend note: `Project` gains `network_count` and `last_activity` |
-| A framework listing route | None exists; `PyPSA` is the only registered name | a backend note |
+| Network import | No HTTP route; import exists only in the Python API | #325; the New network dialog grows into the mockup's two-way page |
+| Network delete and update | PR D of the networks design | #326 |
+| Search, and paging on the networks listing | Deferred by the projects and objects-by-default designs | #327 |
+| Network count and last activity on the project listing | The listing carries neither; a per-project fetch on load is the wrong cost | #323 |
+| A framework listing route | None exists; `PyPSA` is the only registered name | #324 |
 | The network overview, components, runs, results | Product spec 4.3 onwards | later parts |
 | Enterprise ag-grid | Stays out of this repo; a private fork swaps one file | the fork |
 | Charts | Not needed by these screens | later |
@@ -330,8 +330,8 @@ has to land first.
 
 ## Steps
 
-Six ordered units of work, each leaving `main` green. How they are sliced into pull requests
-is decided when the plan is written.
+Five ordered units of work, each leaving `main` green, tracked in #322. How they are sliced
+into pull requests is decided when the plan is written.
 
 1. **Shell**: the layout route, the shadcn components, the page header and edit-in-place
    pieces, the icon and the rail mark, the theme toggle, the pending, error and not-found components, the
@@ -341,14 +341,15 @@ is decided when the plan is written.
 3. **Data grid**: the wrapper, its theme, the boundary rule, its tests, the `CLAUDE.md`
    grid lines.
 4. **Projects home**: the grid, New project, the empty state.
-5. **Project page**: the header, the description editor, delete, the networks grid.
-6. **Networks**: New network and the placeholder route.
+5. **Project page and networks**: the header, the description editor, delete, the networks
+   grid, New network, the placeholder network route.
 
 ## What this leaves to later parts
 
-- A `network_count` and `last_activity` on the project listing, so the home grid can show
-  the mockup's columns without a fetch per row.
-- A framework listing route, so New network offers a choice rather than a text field.
-- An import route, so New network becomes the mockup's two-way page.
-- Network delete and update (PR D), which unlocks deleting a project that holds them.
-- Search and paging on the networks listing.
+- #323: a `network_count` and `last_activity` on the project listing, so the home grid can
+  show the mockup's columns without a fetch per row.
+- #324: a framework listing route, so New network offers a choice rather than a text field.
+- #325: an import route, so New network becomes the mockup's two-way page.
+- #326: network delete and update (PR D) and their screens, which unlock deleting a project
+  that holds networks.
+- #327: search and paging on the networks listing, in the API and the explorer.
