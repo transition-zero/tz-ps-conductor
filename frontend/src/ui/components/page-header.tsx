@@ -1,5 +1,5 @@
-// Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md as
-// the page title row with a subtitle and an actions slot. `shadcn add` never touches it.
+// Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md. The page
+// title row with a subtitle and an actions slot. `shadcn add` never touches it.
 import { cn } from "cn";
 import type { ComponentProps } from "react";
 

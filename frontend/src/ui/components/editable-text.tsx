@@ -1,5 +1,5 @@
-// Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md as
-// edit-in-place text, which the registry does not offer. `shadcn add` never touches it.
+// Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md. Edit-in-place
+// text, which the registry does not offer. `shadcn add` never touches it.
 import { PencilSimpleIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { type KeyboardEvent, useRef, useState } from "react";
