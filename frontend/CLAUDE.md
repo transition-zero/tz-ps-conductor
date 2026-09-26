@@ -27,6 +27,14 @@ Configure every tool as close to its official quick start as possible. No custom
 no tuned defaults, no global error handlers, no clever abstractions, unless something
 concrete demands it. `new QueryClient()` beats a configured singleton.
 
+**Add a package only when the platform or an existing dependency cannot do the job in
+a few lines.** Before `pnpm add`, check the browser and JavaScript built-ins (`Intl`,
+`URL`, `fetch`, `structuredClone`, `crypto.randomUUID`), then what is already installed.
+A helper of under about twenty lines beats a dependency: formatting `d MMM yyyy` is a
+month list, not `date-fns`. When a package is warranted, say in the PR why the
+alternatives fall short, pin it exactly, and hold the `latest`-pinned packages at their
+locked versions during the add so the lockfile changes only by it.
+
 Three things did demand it, and are not up for casual removal: `src/sdk/client.ts`,
 `src/sdk/bundle-spec.ts`, and `src/test/render.tsx`. Each says why below.
 `render.tsx` holds `renderWithQuery` and `renderWithRouter`; changing either is a
