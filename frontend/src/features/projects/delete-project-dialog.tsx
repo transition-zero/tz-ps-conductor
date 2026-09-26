@@ -20,12 +20,14 @@ import { readProblem } from "./problem";
 
 export interface DeleteProjectDialogProps {
 	project: string;
+	networkCount?: number;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
 
 export function DeleteProjectDialog({
 	project,
+	networkCount,
 	open,
 	onOpenChange,
 }: DeleteProjectDialogProps) {
@@ -42,8 +44,8 @@ export function DeleteProjectDialog({
 			toast.error(readProblem(error)?.detail ?? `Could not delete ${project}.`);
 			return;
 		}
-		// Leave before dropping the query, or the page refetches a project that is
-		// gone and shows "Project not found".
+		// Leave before dropping the query: a re-render of the still-mounted page
+		// would refetch the deleted project and throw to the error state.
 		if (current === project) {
 			await navigate({ to: "/projects" });
 		}
@@ -60,8 +62,8 @@ export function DeleteProjectDialog({
 				<AlertDialogHeader>
 					<AlertDialogTitle>Delete {project}?</AlertDialogTitle>
 					<AlertDialogDescription>
-						This cannot be undone. The project and its description are removed.{" "}
-						{project} holds no networks.
+						This cannot be undone. The project and its description are removed.
+						{networkCount === 0 && ` ${project} holds no networks.`}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>

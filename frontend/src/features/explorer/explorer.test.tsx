@@ -11,7 +11,13 @@ import {
 } from "#/sdk/generated/projects/projects.msw";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
 import { openMenu } from "#/test/menu";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 function tree() {
@@ -370,4 +376,33 @@ test("deleting the open project from the tree goes back to Projects", async () =
 	).toBeInTheDocument();
 	expect(deletes).toBe(1);
 	expect(await screen.findByText("Deleted Sandbox.")).toBeInTheDocument();
+});
+
+test("a collapsed project's menu disables Delete once its networks are known", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getListNetworksMockHandler(
+			networkPage([network("Iberia 2035", "iberia-base")]),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Act
+	await openMenu(
+		await tree().findByRole("button", { name: "Iberia 2035 actions" }),
+	);
+
+	// Assert
+	const deleteItem = () =>
+		screen.getByRole("menuitem", { name: "Delete project" });
+	await waitFor(() =>
+		expect(deleteItem()).toHaveAttribute("aria-disabled", "true"),
+	);
+	await userEvent.hover(deleteItem());
+	expect(
+		await screen.findByText("Iberia 2035 holds 1 network. Delete them first."),
+	).toBeInTheDocument();
 });

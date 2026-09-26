@@ -19,8 +19,8 @@ function plural(count: number, noun: string) {
 	return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-// `networkCount` is undefined while the networks are not loaded; the item stays
-// enabled then, and the API's refusal arrives as a toast.
+// `networkCount` is undefined while the networks are loading or could not be
+// listed; the item stays enabled then, and the API's refusal arrives as a toast.
 export function DeleteProjectItem({
 	project,
 	networkCount,
@@ -83,6 +83,7 @@ export function ProjectActions({
 			</DropdownMenu>
 			<DeleteProjectDialog
 				project={project}
+				networkCount={networkCount}
 				open={deleting}
 				onOpenChange={setDeleting}
 			/>

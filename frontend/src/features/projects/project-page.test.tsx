@@ -292,11 +292,9 @@ test("deleting the project from its page goes back to Projects", async () => {
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Delete project" }),
 	);
-	await userEvent.click(
-		within(await screen.findByRole("alertdialog")).getByRole("button", {
-			name: "Delete",
-		}),
-	);
+	const dialog = await screen.findByRole("alertdialog");
+	expect(dialog).toHaveTextContent("Sandbox holds no networks.");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
 	// Assert
 	expect(await screen.findByText("Deleted Sandbox.")).toBeInTheDocument();

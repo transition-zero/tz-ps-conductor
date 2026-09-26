@@ -112,7 +112,7 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 	const [deleting, setDeleting] = useState(false);
 	const networks = useQuery({
 		...getListNetworksQueryOptions(name),
-		enabled: open,
+		enabled: open || menuOpen,
 	});
 	const label = projectLabel(name);
 	const reserved = isReservedProject(name);
@@ -193,6 +193,7 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 			{!reserved && (
 				<DeleteProjectDialog
 					project={name}
+					networkCount={networks.data?.items.length}
 					open={deleting}
 					onOpenChange={setDeleting}
 				/>
