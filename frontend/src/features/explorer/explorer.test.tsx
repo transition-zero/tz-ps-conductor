@@ -224,13 +224,15 @@ test("while the first page loads the rail shows skeleton rows", async () => {
 	);
 
 	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
+	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
 
 	// Assert
 	expect(
 		tree().getByRole("status", { name: "Loading projects" }),
 	).toBeInTheDocument();
-	expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+	expect(
+		screen.getByRole("heading", { name: "<No Project>" }),
+	).toBeInTheDocument();
 	release();
 	expect(
 		await tree().findByRole("link", { name: "<No Project>" }),
@@ -261,7 +263,7 @@ test("a failed listing shows an error in the rail and leaves the shell standing"
 	failTheListing();
 
 	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
+	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
 
 	// Assert
 	expect(
@@ -271,13 +273,15 @@ test("a failed listing shows an error in the rail and leaves the shell standing"
 	expect(
 		screen.getByRole("navigation", { name: "breadcrumb" }),
 	).toBeInTheDocument();
-	expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+	expect(
+		screen.getByRole("heading", { name: "<No Project>" }),
+	).toBeInTheDocument();
 });
 
 test("Try again reloads a listing that failed", async () => {
 	// Arrange
 	failTheListing();
-	await renderWithRouter({ initialLocation: "/projects" });
+	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
 	const retry = await tree().findByRole("button", { name: "Try again" });
 	server.use(
 		getListProjectsMockHandler(

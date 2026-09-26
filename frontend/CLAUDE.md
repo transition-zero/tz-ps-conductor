@@ -220,7 +220,8 @@ don't wrap queries in helper hooks.
 - Sentence case for buttons, headings, menu items and dialog titles: "New project",
   "Delete project", "Go to Projects" (Projects is the page's name).
 - British spelling.
-- Dates as `d MMM yyyy`: "26 Sep 2026".
+- Dates as `d MMM yyyy` ("26 Sep 2026"), through `formatDate` in
+  `src/lib/format-date.ts`. `Intl`'s `en-GB` short month is "Sept", so do not swap it in.
 - Toasts are one short sentence with a full stop: "Created Iberia 2035.",
   "Deleted Sandbox.".
 - The reserved project is `_unassigned` on the wire and `<No Project>` on screen.
