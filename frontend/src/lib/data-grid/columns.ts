@@ -6,6 +6,8 @@ import type { GridEditionName } from "./edition";
 type EditionSpecificKeys =
 	| "rowGroup"
 	| "rowGroupIndex"
+	| "initialRowGroup"
+	| "initialPivot"
 	| "enableRowGroup"
 	| "pivot"
 	| "pivotIndex"

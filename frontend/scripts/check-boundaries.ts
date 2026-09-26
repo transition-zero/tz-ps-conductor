@@ -135,7 +135,7 @@ export function checkBoundaries(root: string): Violation[] {
 					report(
 						"grid-import",
 						file,
-						`ag-grid is imported only in src/${GRID_WRAPPER}: ${where}`,
+						`ag-grid-* and ag-charts-* are imported only in src/${GRID_WRAPPER}: ${where}`,
 					);
 				}
 				continue;

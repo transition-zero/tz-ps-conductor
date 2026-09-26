@@ -294,8 +294,8 @@ imported; a `check:boundaries` rule holds that. It exports:
 
 **The fork seam** is one file, `edition.ts`. Here it answers `"community"` with that
 module set. The fork replaces it with one that reads a licence key, imports the enterprise
-package lazily as its own chunk, and answers `"enterprise"`. Call sites, the theme and the
-tests do not change, and the edition is settled before the first grid mounts, because a
+package lazily as its own chunk, and answers `"enterprise"`. Call sites and the theme do not
+change; the tests are edition-aware, asserting per `gridEdition()`, and the edition is settled before the first grid mounts, because a
 grid reads its modules once at creation.
 
 **Tests.** The wrapper's tests render it under jsdom with row virtualisation suppressed
