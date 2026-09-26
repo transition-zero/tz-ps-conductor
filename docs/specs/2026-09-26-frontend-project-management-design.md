@@ -4,8 +4,8 @@ Date: 2026-09-26
 
 Builds on the frontend layer rules (#313, `frontend/CLAUDE.md`) and the projects and
 networks CRUD stacks (#288 → #304, #306 → #319). The mockups it cites are in
-`2026-09-26-frontend-project-management-mockups/`, rendered from the app's own tokens by
-`build.py` there.
+`2026-09-26-frontend-project-management-mockups/`, rendered from the app's own tokens; the
+pages and the generator that drew them are in the history of that folder.
 
 ## Why
 
