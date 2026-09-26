@@ -80,14 +80,11 @@ Scenario Builder's composition, rebuilt rather than copied:
 
 ### The icon
 
-![Icon](2026-09-26-frontend-project-management-mockups/icon/preview.png)
-
 A busbar with two feeders above and one lit load below: the single-line diagram of a
-power system, in the primary navy with the TZ yellow on the load. Assets in
-`2026-09-26-frontend-project-management-mockups/icon/`: `favicon.svg`, PNGs at 16, 32,
-180, 192 and 512, and `mark.svg`, the monochrome mark drawn in `currentColor` for the
-rail's logo row. The shell step copies `favicon.svg` and the PNGs to `frontend/public/`,
-links them from `index.html`, and inlines the mark as a domain-free `src/ui` component.
+power system, in the primary navy with the TZ yellow on the load. The production files
+are the only copies: `frontend/public/favicon.svg` and its PNGs at 16, 32, 180, 192 and
+512, linked from `frontend/index.html`, and the monochrome mark drawn in `currentColor`
+as `frontend/src/ui/components/app-mark.tsx` for the rail's logo row.
 
 ## The explorer
 
