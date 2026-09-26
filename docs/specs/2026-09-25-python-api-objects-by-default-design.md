@@ -221,8 +221,9 @@ Iterator[Network]` yields every network filed under the project, one at a time, 
 yields nothing for a project with none, as the vocabulary's `iterate_` row says. It is a
 generator over `list_network_records()`: the records are read in one port call on the
 first step, and each network is loaded as it is yielded. `list_networks()` is
-`list(self.iterate_networks())`. A caller that keeps none of the networks holds one model
-at a time, and a caller that stops early pays for what it read. A network deleted before
+`list(self.iterate_networks())`. The iterator accumulates nothing: a caller that keeps
+none of the networks holds at most two models, the one its loop is on and the next one
+being built, and a caller that stops early pays for what it read. A network deleted before
 its step raises `NetworkNotFoundError` at that step. The port documents no order for
 `list_network_records`, and neither adds one.
 
@@ -644,11 +645,17 @@ Change:
     after the save, reading the current version rather than the one the save answered: a
     pinned read would raise `VersionNotFoundError` on `NON_VERSIONED` after any save in
     between, as **Current, not pinned** says for `list_networks`. `_build_created_record`
-    is deleted, and the save's answer is no longer bound.
+    is deleted, and the save's answer is no longer bound. That is the response's
+    contract, and the contract says it: the body reports the network's current version
+    as the response is built, which is the version this request wrote unless another
+    write landed first. No test interposes a write between the save and the read: it
+    would pin that the route makes two calls, which **Tests** rules out.
 - `contracts/openapi/core-api.yaml`: the `Network` schema keeps its shape. `metadata` is
   already declared, and stays out of `required` because `schemas.Network` keeps its `{}`
   default. Its description gains one sentence: it is read at the version this body
-  reports, on every route that answers a network. `pnpm generate-api` then regenerates
+  reports, on every route that answers a network. `create_network`'s `201` description
+  gains the sentence above, that the body reports the current version as the response
+  is built. `pnpm generate-api` then regenerates
   `frontend/src/sdk/generated`, where `model/network.ts` and `model/networkMetadata.ts`
   carry that description.
 
@@ -726,8 +733,8 @@ Ruled by the owner.
    loaded whole. The owner weighed a lazy `Network` and declined it on its cost. The lazy
    path is the record: `list_network_records()`, then `get_network(name)`. See **What a
    listing of networks costs**.
-2. **`iterate_networks()`.** Added, beside `list_networks()`. It bounds memory to one
-   model at a time.
+2. **`iterate_networks()`.** Added, beside `list_networks()`. It accumulates nothing:
+   a loop that keeps none of them holds at most two models, the current and the next.
 3. **`Project.list_projects()` classmethod.** Added as recommended, answering
    `list[Project]` over the shared warehouse, beside `create_project` and `get_project`.
 4. **`Project.is_reserved`.** Added as recommended, as a public property, so a loop over
