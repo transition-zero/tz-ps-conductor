@@ -3,8 +3,6 @@ import { type GridEditionName, loadGridEdition } from "./edition";
 
 let edition: GridEditionName | undefined;
 
-// A grid reads its modules once, when it is created, so this must settle before
-// the first DataGrid renders.
 export async function registerGridModules(): Promise<void> {
 	const loaded = await loadGridEdition();
 	ModuleRegistry.registerModules(loaded.modules);
