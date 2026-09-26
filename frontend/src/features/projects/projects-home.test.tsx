@@ -68,8 +68,7 @@ test("a warehouse holding only <No Project> shows the empty state", async () => 
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
 });
 
-test("a listing that fails shows its detail, and Try again reloads it", async () => {
-	// Arrange
+function failTheListing() {
 	server.use(
 		http.get("*/projects", () =>
 			problemResponse(
@@ -79,18 +78,73 @@ test("a listing that fails shows its detail, and Try again reloads it", async ()
 			),
 		),
 	);
-	await renderWithRouter({ initialLocation: "/projects" });
-	const main = within(await screen.findByRole("main"));
-	expect(await main.findByText("Something went wrong")).toBeInTheDocument();
-	expect(main.getByText("The warehouse is unreachable.")).toBeInTheDocument();
+}
+
+function restoreTheListing() {
 	server.use(
 		getListProjectsMockHandler(
 			projectPage([project("_unassigned"), project("Sandbox")]),
 		),
 	);
+}
+
+function rail() {
+	return within(screen.getByRole("navigation", { name: "Projects" }));
+}
+
+test("a listing that fails shows its detail, and Try again reloads it", async () => {
+	// Arrange
+	failTheListing();
+	await renderWithRouter({ initialLocation: "/projects" });
+	const main = within(await screen.findByRole("main"));
+	expect(await main.findByText("Something went wrong")).toBeInTheDocument();
+	expect(main.getByText("The warehouse is unreachable.")).toBeInTheDocument();
+	restoreTheListing();
 
 	// Act
 	await userEvent.click(main.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.rowNode("Sandbox")),
+	).toBeInTheDocument();
+	expect(main.queryByText("Something went wrong")).not.toBeInTheDocument();
+});
+
+test("Try again on the page restores the rail too", async () => {
+	// Arrange
+	failTheListing();
+	await renderWithRouter({ initialLocation: "/projects" });
+	const main = within(await screen.findByRole("main"));
+	await main.findByText("Something went wrong");
+	expect(
+		await rail().findByText("Projects could not be loaded."),
+	).toBeInTheDocument();
+	restoreTheListing();
+
+	// Act
+	await userEvent.click(main.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(
+		await rail().findByRole("link", { name: "Sandbox" }),
+	).toBeInTheDocument();
+	expect(
+		rail().queryByText("Projects could not be loaded."),
+	).not.toBeInTheDocument();
+});
+
+test("Try again in the rail restores the page too", async () => {
+	// Arrange
+	failTheListing();
+	await renderWithRouter({ initialLocation: "/projects" });
+	const main = within(await screen.findByRole("main"));
+	await main.findByText("Something went wrong");
+	const retry = await rail().findByRole("button", { name: "Try again" });
+	restoreTheListing();
+
+	// Act
+	await userEvent.click(retry);
 
 	// Assert
 	expect(
