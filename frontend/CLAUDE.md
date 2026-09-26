@@ -31,6 +31,7 @@ concrete demands it. `new QueryClient()` beats a configured singleton.
 Four things did demand it, and are not up for casual removal: `src/sdk/client.ts`,
 `src/sdk/bundle-spec.ts`, `src/test/render.tsx`, and `src/lib/data-grid`. Each says
 why below.
+
 `render.tsx` holds `renderWithQuery` and `renderWithRouter`; changing either is a
 decision, not a fix.
 
@@ -78,12 +79,13 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
 ## Layout
 
     src/
-      ui/          components/ (flat, CLI-generated), lib/utils.ts, styles.css
+      ui/          styles.css; components/ (CLI output plus the hand-written pieces,
+                   flat), hooks/, lib/utils.ts
       sdk/         client.ts, bundle-spec.ts, spec.ts + generated/
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
-      lib/         shared app utilities
-      test/        test helpers: render, MSW server, setup
+      lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts
+      test/        test helpers: render, server (MSW), setup, fixtures, problem, menu
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -112,8 +114,8 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
 - Generated files are members of their layer: `src/sdk/generated/**` is `src/sdk`,
   `routeTree.gen.ts` is app wiring.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`, tests
-  and stylesheets included. Everything else imports `DataGrid` and its types from there, and tests
-  import `gridTestId` from `#/lib/data-grid/testing`.
+  and stylesheets included (`grid-import`). Everything else imports `DataGrid` and its
+  types from there, and tests import `gridTestId` from `#/lib/data-grid/testing`.
 
 **`pnpm check:boundaries` enforces these**, as part of `make lint` — so of the root
 `make lint` and `make check`, and of the required `lint.yml` job. It reads `import`, `import type`, `export … from`, `import()` (value
@@ -189,6 +191,9 @@ don't wrap queries in helper hooks.
 - `_shell` itself sets no `pendingComponent`. Measured on a first load, the router
   showed the layout route's pending component until the page's loader had settled as
   well, so on `_shell` it hid the rail and header for the whole load.
+
+## Forms
+
 - A form's refusal goes through `mapProblem` in
   `src/features/projects/problem.ts`: to the field its `location` names, else to the
   field its slug from `type` concerns, else to the top of the form. A mutation with
@@ -225,6 +230,31 @@ don't wrap queries in helper hooks.
 - No domain types in `src/ui`. If a component needs to know about a `Network`, a `Run`
   or a `Component`, it belongs in `src/features`. The check enforces this through the
   import ban on `src/sdk`; it does not police identifiers by name.
+
+## Grids
+
+Call sites use `DataGrid<TRow>` from `src/lib/data-grid` with `DataGridColumn<TRow>[]`,
+a `rowId`, and the rows straight from a query. Do not move the wrapper into `src/ui`.
+
+- Columns take edition-neutral options: `filter: "set"`, `groupBy`, `numeric`. The
+  wrapper translates them for the edition it has; community maps a set filter to a
+  text filter and drops grouping. Never pass an enterprise option through.
+- Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
+- `columns` must be a module constant or memoised: a new array re-applies the
+  column definitions.
+- The theme is `themeQuartz` with every colour a token through `var()`, so light and
+  dark follow `styles.css`.
+- **The fork seam is `edition.ts`.** Here it answers `"community"` with a selective
+  set of community modules. A licensed fork adds `ag-grid-enterprise` to
+  `package.json` and replaces that one file with one that sets the key, imports the
+  enterprise modules lazily and answers `"enterprise"`. The wrapper imports nothing
+  from `src/sdk`, so a one-file fork takes its key from a build-time `import.meta.env`
+  value; a key the API serves at runtime also changes `register.ts` or `main.tsx`.
+  Call sites and the theme do not change. `registerGridModules()` is awaited in
+  `main.tsx` before the first render, because a grid reads its modules once, at
+  creation.
+- Add a module to `edition.ts` when a wrapper option needs it; the dev validations
+  fail the tests otherwise.
 
 ## Copy
 
@@ -297,6 +327,14 @@ under jsdom, which fails every `renderWithRouter` test.
 - MSW is set to `onUnhandledRequest: "error"` in `src/test/setup.ts` — a test hitting an
   unmocked endpoint is a missing handler, not a warning. `check:boundaries` fails if
   that setting changes.
+- Grid tests: `src/test/setup.ts` calls `configureGridForTests()`, which suppresses row
+  virtualisation, parents popups on `document.body` (jsdom gives the unstyled grid no
+  offset parent) and makes ag-grid's dev validations throw, so an option whose module
+  is missing fails the run. The tests are edition-aware rather than unchanged by a
+  fork: shared fixtures carry no edition-specific option, and a test of one asserts
+  per `gridEdition()`. Keep grid fixtures to ten rows or fewer (a jsdom grid of 200
+  rows takes minutes) and assert through `gridTestId` from
+  `#/lib/data-grid/testing`.
 - The generated mocks mean the whole UI can be built and tested with no backend running.
   Use that.
 
@@ -347,40 +385,6 @@ fails if the build changed `routeTree.gen.ts`, filtered on `frontend/**` and
 `tsc` and vitest and still fail the bundler, which is how a moved stylesheet once
 broke the build with everything else green.
 
-## Grids
-
-`src/lib/data-grid` is the only place ag-grid is imported (`grid-import` in
-`check:boundaries`). Call sites use `DataGrid<TRow>` with `DataGridColumn<TRow>[]`, a
-`rowId`, and the rows straight from a query. Do not move it into `src/ui`.
-
-- Columns take edition-neutral options: `filter: "set"`, `groupBy`, `numeric`. The
-  wrapper translates them for the edition it has; community maps a set filter to a
-  text filter and drops grouping. Never pass an enterprise option through.
-- Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
-- `columns` must be a module constant or memoised: a new array re-applies the
-  column definitions.
-- The theme is `themeQuartz` with every colour a token through `var()`, so light and
-  dark follow `styles.css`.
-- **The fork seam is `edition.ts`.** Here it answers `"community"` with a selective
-  set of community modules. A licensed fork adds `ag-grid-enterprise` to
-  `package.json` and replaces that one file with one that sets the key, imports the
-  enterprise modules lazily and answers `"enterprise"`. The wrapper imports nothing
-  from `src/sdk`, so a one-file fork takes its key from a build-time `import.meta.env`
-  value; a key the API serves at runtime also changes `register.ts` or `main.tsx`.
-  Call sites and the theme do not change. `registerGridModules()` is awaited in
-  `main.tsx` before the first render, because a grid reads its modules once, at
-  creation.
-- Add a module to `edition.ts` when a wrapper option needs it; the dev validations
-  fail the tests otherwise.
-- Tests: `src/test/setup.ts` calls `configureGridForTests()`, which suppresses row
-  virtualisation, parents popups on `document.body` (jsdom gives the unstyled grid no
-  offset parent) and makes ag-grid's dev validations throw, so an option whose module
-  is missing fails the run. The tests are edition-aware rather than unchanged by a
-  fork: shared fixtures carry no edition-specific option, and a test of one asserts
-  per `gridEdition()`. Keep grid fixtures to ten rows or fewer (a jsdom grid of 200
-  rows takes minutes) and assert through `gridTestId` from
-  `#/lib/data-grid/testing`.
-
 ## Pull requests
 
 - A PR that changes what the app looks like embeds screenshots of the affected screens
@@ -392,7 +396,5 @@ broke the build with everything else green.
 
 ## Style
 
-- Comments: default to none. Add one only where a reader would otherwise break the code
-  or lose time.
 - This repository is public. No internal links, no private repository names, no
   colleagues' names in code or comments.
