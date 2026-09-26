@@ -504,6 +504,30 @@ describe.each<[string, Rule, string, Tree]>([
 		},
 	],
 	[
+		"a feature deep-importing an ag-grid file",
+		"grid-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import "ag-grid-community/styles/ag-grid.css";`,
+		},
+	],
+	[
+		"a feature importing ag-grid dynamically",
+		"grid-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `const grid = () => import("ag-grid-react");`,
+		},
+	],
+	[
+		"a feature importing ag-charts",
+		"grid-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import { AgCharts } from "ag-charts-react";`,
+		},
+	],
+	[
 		"a lib module beside the wrapper importing ag-grid",
 		"grid-import",
 		"src/lib/format.ts",
