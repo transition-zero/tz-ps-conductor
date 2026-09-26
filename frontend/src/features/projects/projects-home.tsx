@@ -97,7 +97,11 @@ export function ProjectsHome() {
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
 	const projects = useSuspenseQueries(laterProjectPages(first));
-	const empty = projects.every((project) => isReservedProject(project.name));
+	const hasReserved = projects.some((project) =>
+		isReservedProject(project.name),
+	);
+	const count = hasReserved ? first.total - 1 : first.total;
+	const empty = count === 0;
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
@@ -105,7 +109,7 @@ export function ProjectsHome() {
 				<PageHeaderHeading>
 					<PageHeaderTitle>Projects</PageHeaderTitle>
 					<PageHeaderSubtitle>
-						{empty ? "No projects yet" : plural(first.total, "project")}
+						{empty ? "No projects yet" : plural(count, "project")}
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>

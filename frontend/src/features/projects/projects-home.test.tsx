@@ -39,7 +39,7 @@ test("the projects grid lists every project, most recently updated first", async
 	);
 	expect(order).toEqual(["0", "1", "2"]);
 	expect(
-		screen.getByText("3 projects", {
+		screen.getByText("2 projects", {
 			selector: "[data-slot=page-header-subtitle]",
 		}),
 	).toBeInTheDocument();

@@ -115,7 +115,7 @@ The rail is one tree:
 
 ### Projects home, `/projects`
 
-A page header: the title, the listing's `total` as "N projects", and New project as the
+A page header: the title, the number of projects as "N projects", and New project as the
 primary button. Below it the projects grid on the data-grid wrapper, columns Name,
 Description, Created and Updated, all four from the API, sorted by Updated descending by
 default, with client-side sort, filter and column resize. Name links to the project.
@@ -123,8 +123,9 @@ default, with client-side sort, filter and column resize. Name links to the proj
 includes it and it holds networks. "No description" stands in for an empty one.
 
 The empty state, one line and one button, shows when the listing holds only the reserved
-project, since that one is always listed. The count in the header is the listing's
-`total`, which includes the reserved project; the empty state replaces the count.
+project, since that one is always listed. The count in the header excludes the reserved
+project: the listing's `total`, less one when the listing includes it. The empty state
+replaces the count when there are no other projects.
 
 ### New project
 
