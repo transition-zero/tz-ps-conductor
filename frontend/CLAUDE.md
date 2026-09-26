@@ -307,6 +307,15 @@ broke the build with everything else green.
 
 `src/lib/` does not exist yet. `check:boundaries` already knows the layer.
 
+## Pull requests
+
+- A PR that changes what the app looks like embeds screenshots of the affected screens
+  in its description, light and dark where the theme matters: the built app under
+  `vite preview` against a stub API, 1440x860. The images live on the `pr-assets`
+  branch under `pr-<number>/` and are linked as
+  `https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/pr-<number>/<file>.png?raw=true`,
+  since the repository is private. Retake them when a change alters a screen.
+
 ## Style
 
 - Comments: default to none. Add one only where a reader would otherwise break the code
