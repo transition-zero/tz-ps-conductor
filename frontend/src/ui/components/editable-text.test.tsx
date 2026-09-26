@@ -100,3 +100,34 @@ test("an empty value shows the placeholder", () => {
 		screen.getByRole("button", { name: "Edit description" }),
 	).toHaveTextContent("No description");
 });
+
+test("a second edit waits for the pending save", async () => {
+	// Arrange
+	let settle: () => void = () => {};
+	const commit = vi.fn(
+		() =>
+			new Promise<void>((resolve) => {
+				settle = resolve;
+			}),
+	);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description" }),
+	);
+	await userEvent.keyboard("er{Enter}");
+
+	// Act
+	const trigger = screen.getByRole("button", { name: "Edit description" });
+	await userEvent.click(trigger);
+
+	// Assert
+	expect(trigger).toBeDisabled();
+	expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+	settle();
+	expect(
+		await screen.findByRole("button", { name: "Edit description" }),
+	).toBeEnabled();
+	expect(commit).toHaveBeenCalledTimes(1);
+});

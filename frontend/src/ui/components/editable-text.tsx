@@ -88,6 +88,7 @@ export function EditableText({
 		<button
 			type="button"
 			aria-label={`Edit ${label.toLowerCase()}`}
+			disabled={saving !== undefined}
 			onClick={start}
 			className={cn(
 				"group/editable inline-flex max-w-full items-center gap-1.5 text-start text-muted-foreground text-sm decoration-dotted hover:underline",

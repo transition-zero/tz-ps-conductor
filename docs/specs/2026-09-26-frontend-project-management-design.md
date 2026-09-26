@@ -124,7 +124,9 @@ default, with client-side sort, filter and column resize. Name links to the proj
 `<No Project>` is a row like any other, shown muted and italic, because the listing
 includes it and it holds networks. "No description" stands in for an empty one.
 
-The empty state is one line and one button.
+The empty state, one line and one button, shows when the listing holds only the reserved
+project, since that one is always listed. The count in the header is the listing's
+`total`, which includes the reserved project; the empty state replaces the count.
 
 ### New project
 
