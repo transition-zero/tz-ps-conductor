@@ -408,6 +408,34 @@ test("a collapsed project's menu disables Delete once its networks are known", a
 	).toBeInTheDocument();
 });
 
+test("a project whose networks cannot be listed keeps Delete disabled", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		http.get("*/projects/:project/networks", () =>
+			HttpResponse.json({}, { status: 500 }),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Act
+	await openMenu(
+		await tree().findByRole("button", { name: "Iberia 2035 actions" }),
+	);
+
+	// Assert
+	const deleteItem = screen.getByRole("menuitem", { name: "Delete project" });
+	expect(deleteItem).toHaveAttribute("aria-disabled", "true");
+	await userEvent.hover(deleteItem);
+	expect(
+		await screen.findByText(
+			"Delete is available once Iberia 2035's networks are listed.",
+		),
+	).toBeInTheDocument();
+});
+
 test("right-clicking a network does not open its project's menu", async () => {
 	// Arrange
 	server.use(

@@ -17,7 +17,7 @@ import { plural } from "./plural";
 import { projectLabel } from "./reserved-project";
 
 // `networkCount` is undefined while the networks are loading or could not be
-// listed; the item stays enabled then, and the API's refusal arrives as a toast.
+// listed; delete waits for a count of zero rather than risk the API's refusal.
 export function DeleteProjectItem({
 	project,
 	networkCount,
@@ -27,7 +27,7 @@ export function DeleteProjectItem({
 	networkCount: number | undefined;
 	onSelect: () => void;
 }) {
-	if (networkCount === undefined || networkCount === 0) {
+	if (networkCount === 0) {
 		return (
 			<DropdownMenuItem variant="destructive" onClick={onSelect}>
 				Delete project
@@ -40,8 +40,17 @@ export function DeleteProjectItem({
 				<DropdownMenuItem disabled>Delete project</DropdownMenuItem>
 			</TooltipTrigger>
 			<TooltipContent side="left" className="max-w-64">
-				{projectLabel(project)} holds {plural(networkCount, "network")}. Delete{" "}
-				{networkCount === 1 ? "it" : "them"} first.
+				{networkCount === undefined ? (
+					<>
+						Delete is available once {projectLabel(project)}'s networks are
+						listed.
+					</>
+				) : (
+					<>
+						{projectLabel(project)} holds {plural(networkCount, "network")}.
+						Delete {networkCount === 1 ? "it" : "them"} first.
+					</>
+				)}
 			</TooltipContent>
 		</Tooltip>
 	);
