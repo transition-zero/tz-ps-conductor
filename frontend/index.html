@@ -8,6 +8,20 @@
     <link rel="icon" href="/icon-16.png" sizes="16x16" type="image/png" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <title>Composer</title>
+    <!-- next-themes sets the class only once React has mounted; this sets it before
+    first paint, so it reads the key and values next-themes writes. -->
+    <script>
+      try {
+        const theme = localStorage.getItem("theme");
+        if (
+          theme === "dark" ||
+          (theme !== "light" &&
+            matchMedia("(prefers-color-scheme: dark)").matches)
+        ) {
+          document.documentElement.classList.add("dark");
+        }
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="app"></div>
