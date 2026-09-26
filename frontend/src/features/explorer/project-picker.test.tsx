@@ -1,11 +1,10 @@
 import { expect, test } from "vitest";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { project, projectPage } from "#/test/fixtures";
-import { renderWithRouter, screen, userEvent } from "#/test/render";
+import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
 import { server } from "#/test/server";
 
-test("the project crumb's picker filters the projects and opens the one picked", async () => {
-	// Arrange
+function threeProjects() {
 	server.use(
 		getListProjectsMockHandler(
 			projectPage([
@@ -15,14 +14,39 @@ test("the project crumb's picker filters the projects and opens the one picked",
 			]),
 		),
 	);
+}
+
+test("typing in the project crumb's picker filters the projects", async () => {
+	// Arrange
+	threeProjects();
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	await userEvent.click(screen.getByRole("button", { name: "Switch project" }));
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Switch project" }));
 	await userEvent.type(
 		await screen.findByRole("combobox", { name: "Filter projects" }),
 		"java",
 	);
+
+	// Assert
+	expect(
+		screen.getByRole("combobox", { name: "Filter projects" }),
+	).toBeInTheDocument();
+	expect(
+		screen.getByRole("option", { name: "Java-Bali dispatch" }),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByRole("option", { name: /Iberia 2035/ }),
+	).not.toBeInTheDocument();
+});
+
+test("picking a project in the picker opens it", async () => {
+	// Arrange
+	threeProjects();
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	await userEvent.click(screen.getByRole("button", { name: "Switch project" }));
+
+	// Act
 	await userEvent.click(
 		await screen.findByRole("option", { name: "Java-Bali dispatch" }),
 	);
@@ -31,9 +55,28 @@ test("the project crumb's picker filters the projects and opens the one picked",
 	expect(
 		await screen.findByRole("heading", { name: "Java-Bali dispatch" }),
 	).toBeInTheDocument();
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("combobox", { name: "Filter projects" }),
+		).not.toBeInTheDocument(),
+	);
+});
+
+test("the picker marks the current project", async () => {
+	// Arrange
+	threeProjects();
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Switch project" }));
+
+	// Assert
 	expect(
-		screen.queryByRole("option", { name: "Iberia 2035" }),
-	).not.toBeInTheDocument();
+		await screen.findByRole("option", { name: "Iberia 2035 (current)" }),
+	).toHaveAttribute("data-checked", "true");
+	expect(
+		screen.getByRole("option", { name: "Java-Bali dispatch" }),
+	).toHaveAttribute("data-checked", "false");
 });
 
 test("the picker lists the reserved project as <No Project>", async () => {
@@ -52,6 +95,6 @@ test("the picker lists the reserved project as <No Project>", async () => {
 	const options = await screen.findAllByRole("option");
 	expect(options.map((option) => option.textContent)).toEqual([
 		"<No Project>",
-		"Acme",
+		"Acme (current)",
 	]);
 });

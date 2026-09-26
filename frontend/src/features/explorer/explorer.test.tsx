@@ -10,6 +10,14 @@ function tree() {
 	return within(screen.getByRole("navigation", { name: "Projects" }));
 }
 
+async function projectItem(name: string) {
+	const item = (await tree().findByRole("link", { name })).closest("li");
+	if (item === null) {
+		throw new Error(`no tree item for ${name}`);
+	}
+	return within(item);
+}
+
 test("<No Project> comes first, then the projects in the API's order", async () => {
 	// Arrange
 	server.use(
@@ -35,10 +43,13 @@ test("the tree reads pages of the listing until it has the total", async () => {
 		project(`project-${String(i).padStart(3, "0")}`),
 	);
 	const offsets: string[] = [];
+	const limits: string[] = [];
 	server.use(
 		http.get("*/projects", ({ request }) => {
-			const offset = new URL(request.url).searchParams.get("offset") ?? "0";
+			const params = new URL(request.url).searchParams;
+			const offset = params.get("offset") ?? "0";
 			offsets.push(offset);
+			limits.push(params.get("limit") ?? "");
 			return HttpResponse.json(
 				offset === "0"
 					? projectPage(firstPage, { total: 201 })
@@ -55,6 +66,34 @@ test("the tree reads pages of the listing until it has the total", async () => {
 		await tree().findByRole("link", { name: "the-last-one" }),
 	).toBeInTheDocument();
 	expect(offsets.sort()).toEqual(["0", "200"]);
+	expect(limits).toEqual(["200", "200"]);
+});
+
+test("a project that shifts onto the next page is listed once", async () => {
+	// Arrange
+	const firstPage = Array.from({ length: 200 }, (_, i) =>
+		project(`project-${String(i).padStart(3, "0")}`),
+	);
+	server.use(
+		http.get("*/projects", ({ request }) => {
+			const offset = new URL(request.url).searchParams.get("offset") ?? "0";
+			return HttpResponse.json(
+				offset === "0"
+					? projectPage(firstPage, { total: 201 })
+					: projectPage([project("project-199"), project("the-last-one")], {
+							total: 201,
+							offset: 200,
+						}),
+			);
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
+
+	// Assert
+	await tree().findByRole("link", { name: "the-last-one" });
+	expect(tree().getAllByRole("link", { name: "project-199" })).toHaveLength(1);
 });
 
 test("a warehouse with no projects shows <No Project> and says so", async () => {
@@ -89,13 +128,14 @@ test("the current project is selected and expanded to its networks", async () =>
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Assert
-	expect(
-		await tree().findByRole("link", { name: "Iberia 2035" }),
-	).toHaveAttribute("aria-current", "page");
+	const link = await tree().findByRole("link", { name: "Iberia 2035" });
+	expect(link).toHaveAttribute("aria-current", "page");
+	expect(link).toHaveAttribute("data-active");
 	expect(
 		await tree().findByRole("link", { name: "iberia-highvre" }),
 	).toBeInTheDocument();
-	expect(tree().getByText("2")).toBeInTheDocument();
+	const item = await projectItem("Iberia 2035");
+	expect(item.getByText("2")).toBeInTheDocument();
 });
 
 test("on a network's page the network is selected, not its project", async () => {
@@ -115,12 +155,12 @@ test("on a network's page the network is selected, not its project", async () =>
 	});
 
 	// Assert
-	expect(
-		await tree().findByRole("link", { name: "iberia-base" }),
-	).toHaveAttribute("aria-current", "page");
-	expect(tree().getByRole("link", { name: "Iberia 2035" })).not.toHaveAttribute(
-		"aria-current",
-	);
+	const networkLink = await tree().findByRole("link", { name: "iberia-base" });
+	expect(networkLink).toHaveAttribute("aria-current", "page");
+	expect(networkLink).toHaveAttribute("data-active");
+	const projectLink = tree().getByRole("link", { name: "Iberia 2035" });
+	expect(projectLink).not.toHaveAttribute("aria-current");
+	expect(projectLink).not.toHaveAttribute("data-active");
 });
 
 test("expanding a project loads its networks once and shows the count", async () => {
@@ -136,8 +176,8 @@ test("expanding a project loads its networks once and shows the count", async ()
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
-	await tree().findByRole("link", { name: "Sandbox" });
-	expect(tree().queryByText("1")).not.toBeInTheDocument();
+	const item = await projectItem("Sandbox");
+	expect(item.queryByText("1")).not.toBeInTheDocument();
 
 	// Act
 	await userEvent.click(tree().getByRole("button", { name: "Expand Sandbox" }));
@@ -147,7 +187,7 @@ test("expanding a project loads its networks once and shows the count", async ()
 		"href",
 		"/projects/Sandbox/networks/scratch",
 	);
-	expect(tree().getByText("1")).toBeInTheDocument();
+	expect(item.getByText("1")).toBeInTheDocument();
 	expect(requests).toBe(1);
 });
 

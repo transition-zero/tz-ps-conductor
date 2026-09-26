@@ -136,7 +136,7 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 					<span>{label}</span>
 				</SidebarMenuButton>
 				{networks.data && (
-					<span className="px-2 text-muted-foreground text-xs tabular-nums group-hover/menu-item:invisible">
+					<span className="px-2 text-muted-foreground text-xs tabular-nums">
 						{networks.data.items.length}
 					</span>
 				)}
@@ -151,7 +151,7 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 					)}
 					{networks.data?.items.length === 0 && (
 						<li className="px-2 py-1 text-muted-foreground text-xs">
-							No networks
+							No networks.
 						</li>
 					)}
 					{networks.data?.items.map((network) => (

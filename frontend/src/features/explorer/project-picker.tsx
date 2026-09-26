@@ -88,6 +88,12 @@ function ProjectPickerList({ current, onPick }: ProjectPickerListProps) {
 							onSelect={() => onPick(name)}
 						>
 							{projectLabel(name)}
+							{name === current && (
+								<>
+									{" "}
+									<span className="sr-only">(current)</span>
+								</>
+							)}
 						</CommandItem>
 					))}
 				</CommandGroup>
