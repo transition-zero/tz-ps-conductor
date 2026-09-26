@@ -12,6 +12,25 @@ import {
 import { SidebarProvider } from "./sidebar";
 
 const RAIL_COLLAPSED_PX = 56;
+const RAIL_DEFAULT_PX = 240;
+// After a reload in the collapsed state the saved layout holds only the collapsed
+// width, so `expand()` would fall back to `minSize`. The last open width is kept here.
+const RAIL_WIDTH_KEY = "shell:rail-width";
+
+function readRailWidth() {
+	try {
+		const width = Number(localStorage.getItem(RAIL_WIDTH_KEY));
+		return width > RAIL_COLLAPSED_PX ? width : RAIL_DEFAULT_PX;
+	} catch {
+		return RAIL_DEFAULT_PX;
+	}
+}
+
+function writeRailWidth(width: number) {
+	try {
+		localStorage.setItem(RAIL_WIDTH_KEY, String(Math.round(width)));
+	} catch {}
+}
 
 export interface AppShellProps {
 	brand: ReactNode;
@@ -35,7 +54,7 @@ export function AppShell({
 	const setRail = (open: boolean) => {
 		setRailOpen(open);
 		if (open) {
-			railPanel.current?.expand();
+			railPanel.current?.resize(readRailWidth());
 		} else {
 			railPanel.current?.collapse();
 		}
@@ -54,10 +73,16 @@ export function AppShell({
 					collapsible
 					collapsedSize={RAIL_COLLAPSED_PX}
 					minSize={180}
-					defaultSize={240}
+					defaultSize={RAIL_DEFAULT_PX}
 					maxSize={320}
 					groupResizeBehavior="preserve-pixel-size"
-					onResize={(size) => setRailOpen(size.inPixels > RAIL_COLLAPSED_PX)}
+					onResize={(size) => {
+						const open = size.inPixels > RAIL_COLLAPSED_PX;
+						setRailOpen(open);
+						if (open) {
+							writeRailWidth(size.inPixels);
+						}
+					}}
 				>
 					<aside
 						data-collapsed={railOpen ? undefined : ""}
