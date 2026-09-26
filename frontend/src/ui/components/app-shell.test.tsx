@@ -88,6 +88,8 @@ function railWidth() {
 test("expanding after a reload in the collapsed state restores the open width", async () => {
 	// Arrange
 	const first = renderShell();
+	// The harness cannot drag the handle; this is the width a drag would have saved.
+	localStorage.setItem("shell:rail-width", "300");
 	await userEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
 	settle();
 	first.unmount();
@@ -97,5 +99,5 @@ test("expanding after a reload in the collapsed state restores the open width", 
 	await userEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
 
 	// Assert
-	expect(railWidth()).toBe(240);
+	expect(railWidth()).toBe(300);
 });

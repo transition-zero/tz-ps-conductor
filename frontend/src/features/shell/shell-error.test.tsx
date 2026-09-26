@@ -31,3 +31,32 @@ test("an error with no problem document says the server could not be reached", a
 		await screen.findByText("The server could not be reached."),
 	).toBeInTheDocument();
 });
+
+test("a failure to reach the server at all says so", async () => {
+	// Arrange
+	const error = new TypeError("Failed to fetch");
+
+	// Act
+	renderShellError(error);
+
+	// Assert
+	expect(
+		await screen.findByText("The server could not be reached."),
+	).toBeInTheDocument();
+});
+
+test("an error from the page itself blames no server", async () => {
+	// Arrange
+	const error = new Error("boom");
+
+	// Act
+	renderShellError(error);
+
+	// Assert
+	expect(
+		await screen.findByText("Try again, or go back to Projects."),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByText("The server could not be reached."),
+	).not.toBeInTheDocument();
+});

@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { renderWithQuery, screen, userEvent } from "#/test/render";
+import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
 import { EditableText } from "./editable-text";
 
 test("Enter commits the edited text", async () => {
@@ -126,8 +126,6 @@ test("a second edit waits for the pending save", async () => {
 	expect(trigger).toBeDisabled();
 	expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
 	settle();
-	expect(
-		await screen.findByRole("button", { name: "Edit description" }),
-	).toBeEnabled();
+	await waitFor(() => expect(trigger).toBeEnabled());
 	expect(commit).toHaveBeenCalledTimes(1);
 });
