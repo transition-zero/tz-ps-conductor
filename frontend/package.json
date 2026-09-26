@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.18 <23 || >=23.6"
   },
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": ">=22.18",
+      "version": ">=22.18 <23 || >=23.6",
       "onFail": "error"
     }
   },

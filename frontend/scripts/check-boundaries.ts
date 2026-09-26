@@ -388,21 +388,27 @@ function listensWithUnhandledError(source: ts.SourceFile) {
 
 function setsUnhandledRequestToError(listen: ts.CallExpression) {
 	const [options] = listen.arguments;
-	return (
-		options !== undefined &&
-		ts.isObjectLiteralExpression(options) &&
-		options.properties.some(
-			(property) =>
+	if (options === undefined || !ts.isObjectLiteralExpression(options)) {
+		return false;
+	}
+	let effective: string | undefined;
+	for (const property of options.properties) {
+		if (ts.isSpreadAssignment(property)) {
+			effective = undefined;
+		} else if (propertyName(property.name) === "onUnhandledRequest") {
+			effective =
 				ts.isPropertyAssignment(property) &&
-				propertyName(property.name) === "onUnhandledRequest" &&
-				ts.isStringLiteralLike(property.initializer) &&
-				property.initializer.text === "error",
-		)
-	);
+				ts.isStringLiteralLike(property.initializer)
+					? property.initializer.text
+					: undefined;
+		}
+	}
+	return effective === "error";
 }
 
-function propertyName(name: ts.PropertyName) {
-	return ts.isIdentifier(name) || ts.isStringLiteralLike(name)
+function propertyName(name: ts.PropertyName | undefined) {
+	return name !== undefined &&
+		(ts.isIdentifier(name) || ts.isStringLiteralLike(name))
 		? name.text
 		: undefined;
 }
