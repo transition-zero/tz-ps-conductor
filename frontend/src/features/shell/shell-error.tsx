@@ -20,9 +20,16 @@ function describe(error: unknown) {
 	if (problem) {
 		return problem.detail;
 	}
-	// A fetch that never reached the server rejects with a TypeError.
-	if (error instanceof ApiError || error instanceof TypeError) {
+	// A fetch that never reached the server rejects with a TypeError; a gateway
+	// status is the dev proxy or a load balancer answering for an API that is down.
+	if (
+		error instanceof TypeError ||
+		(error instanceof ApiError && [502, 503, 504].includes(error.status))
+	) {
 		return "The server could not be reached.";
+	}
+	if (error instanceof ApiError) {
+		return `The server answered ${error.status}.`;
 	}
 	return "Try again, or go back to Projects.";
 }

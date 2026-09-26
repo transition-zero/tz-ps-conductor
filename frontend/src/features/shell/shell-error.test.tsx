@@ -60,3 +60,19 @@ test("an error from the page itself blames no server", async () => {
 		screen.queryByText("The server could not be reached."),
 	).not.toBeInTheDocument();
 });
+
+test("a refusal without a problem document names its status, not the connection", async () => {
+	// Arrange
+	const error = new ApiError(403, "");
+
+	// Act
+	renderShellError(error);
+
+	// Assert
+	expect(
+		await screen.findByText("The server answered 403."),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByText("The server could not be reached."),
+	).not.toBeInTheDocument();
+});
