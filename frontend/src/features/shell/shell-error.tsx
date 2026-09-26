@@ -23,9 +23,9 @@ export function ShellError({ error }: ErrorComponentProps) {
 		<Empty className="absolute inset-0">
 			<EmptyHeader>
 				<EmptyTitle className="text-2xl">Something went wrong</EmptyTitle>
-				{problem?.detail && (
-					<EmptyDescription>{problem.detail}</EmptyDescription>
-				)}
+				<EmptyDescription>
+					{problem ? problem.detail : "The server could not be reached."}
+				</EmptyDescription>
 			</EmptyHeader>
 			{import.meta.env.DEV && (
 				<pre className="max-w-full overflow-auto text-start text-muted-foreground text-xs">

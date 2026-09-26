@@ -186,7 +186,8 @@ overview lands later.
 - **Not found.** "Project not found" or "Network not found", the name, a link to Projects
   and a New project button, rendered by the layout route's not-found component.
 - **Error.** "Something went wrong", Try again and Go to Projects, at the layout route.
-  A problem document's `detail` is shown; the raw error only in development.
+  A problem document's `detail` is shown, else "The server could not be reached."; the
+  raw error only in development.
 
 ## Structure
 
