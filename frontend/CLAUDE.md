@@ -13,7 +13,8 @@ secrets, specs, comments.
 - TanStack Router (file-based, `autoCodeSplitting`), TanStack Query v5, TanStack Form
 - Tailwind v4, CSS-first. There is no `tailwind.config`.
 - Components from the shadcn CLI, `style: "base-nova"` -> Base UI. Never Radix.
-- Phosphor icons. TanStack Table for grids. shadcn `chart` (Recharts) for charts.
+- Phosphor icons. Grids are ag-grid community behind `src/lib/data-grid`. shadcn
+  `chart` (Recharts) for charts. Sonner for toasts, next-themes for the `dark` class.
 - Plain `fetch` API. No `axios`, no `ky`, no wrapper around it outside `src/sdk/client.ts`.
 - Orval for the API client. Biome for lint and format. Vitest + Testing Library + MSW.
 
@@ -27,8 +28,9 @@ Configure every tool as close to its official quick start as possible. No custom
 no tuned defaults, no global error handlers, no clever abstractions, unless something
 concrete demands it. `new QueryClient()` beats a configured singleton.
 
-Three things did demand it, and are not up for casual removal: `src/sdk/client.ts`,
-`src/sdk/bundle-spec.ts`, and `src/test/render.tsx`. Each says why below.
+Four things did demand it, and are not up for casual removal: `src/sdk/client.ts`,
+`src/sdk/bundle-spec.ts`, `src/test/render.tsx`, and `src/lib/data-grid`. Each says
+why below.
 `render.tsx` holds `renderWithQuery` and `renderWithRouter`; changing either is a
 decision, not a fix.
 
@@ -324,9 +326,36 @@ fails if the build changed `routeTree.gen.ts`, filtered on `frontend/**` and
 `tsc` and vitest and still fail the bundler, which is how a moved stylesheet once
 broke the build with everything else green.
 
-## Not yet set up
+## Grids
 
-`src/lib/` does not exist yet. `check:boundaries` already knows the layer.
+`src/lib/data-grid` is the only place ag-grid is imported (`grid-import` in
+`check:boundaries`). Call sites use `DataGrid<TRow>` with `DataGridColumn<TRow>[]`, a
+`rowId`, and the rows straight from a query.
+
+It is hand-written by the criterion under **UI**: the registry has no data grid, and
+nothing in it names a project or a network. It sits in `src/lib` rather than
+`src/ui/components` because it is a folder with its own dependency and fork seam, and
+`src/ui` stays flat and extractable.
+
+- Columns take edition-neutral options: `filter: "set"`, `groupBy`, `numeric`. The
+  wrapper translates them for the edition it has; community maps a set filter to a
+  text filter and drops grouping. Never pass an enterprise option through.
+- Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
+- `columns` must be a module constant or memoised: a new array re-applies the
+  column definitions.
+- The theme is `themeQuartz` with every colour a token through `var()`, so light and
+  dark follow `styles.css`.
+- **The fork seam is `edition.ts`.** Here it answers `"community"` with
+  `AllCommunityModule`. A licensed fork replaces that one file with one that sets the
+  key, imports the enterprise modules lazily and answers `"enterprise"`. Call sites,
+  the theme and the tests do not change. `registerGridModules()` is awaited in
+  `main.tsx` before the first render, because a grid reads its modules once, at
+  creation.
+- Tests: `src/test/setup.ts` calls `configureGridForTests()`, which suppresses row
+  virtualisation and makes ag-grid's dev validations throw, so an enterprise-only
+  option fails the run. Keep grid fixtures to ten rows or fewer (a jsdom grid of 200
+  rows takes minutes) and assert through `gridTestId` from
+  `#/lib/data-grid/testing`.
 
 ## Pull requests
 
