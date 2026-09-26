@@ -66,3 +66,21 @@ test("the theme toggle puts the dark class on the root and remembers it", async 
 		screen.getByRole("button", { name: "Switch to light theme" }),
 	).toBeInTheDocument();
 });
+
+test("an unknown path renders the not-found state inside the shell", async () => {
+	// Arrange
+	const location = "/nowhere";
+
+	// Act
+	await renderWithRouter({ initialLocation: location });
+
+	// Assert
+	expect(await screen.findByText("Page not found")).toBeInTheDocument();
+	expect(screen.getByRole("link", { name: "Go to Projects" })).toHaveAttribute(
+		"href",
+		"/projects",
+	);
+	expect(
+		screen.getByRole("navigation", { name: "breadcrumb" }),
+	).toBeInTheDocument();
+});
