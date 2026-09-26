@@ -77,6 +77,17 @@ Scenario Builder's composition, rebuilt rather than copied:
 
 ![Dark](2026-09-26-frontend-project-management-mockups/08-project-page-dark.png)
 
+### The icon
+
+![Icon](2026-09-26-frontend-project-management-mockups/icon/preview.png)
+
+A busbar with two feeders above and one lit load below: the single-line diagram of a
+power system, in the primary navy with the TZ yellow on the load. Assets in
+`2026-09-26-frontend-project-management-mockups/icon/`: `favicon.svg`, PNGs at 16, 32,
+180, 192 and 512, and `mark.svg`, the monochrome mark drawn in `currentColor` for the
+rail's logo row. The shell step copies `favicon.svg` and the PNGs to `frontend/public/`,
+links them from `index.html`, and inlines the mark as a domain-free `src/ui` component.
+
 ## The explorer
 
 The rail is one tree:
@@ -323,7 +334,7 @@ Six ordered units of work, each leaving `main` green. How they are sliced into p
 is decided when the plan is written.
 
 1. **Shell**: the layout route, the shadcn components, the page header and edit-in-place
-   pieces, the theme toggle, the pending, error and not-found components, the
+   pieces, the icon and the rail mark, the theme toggle, the pending, error and not-found components, the
    `render.tsx` router helper, the `CLAUDE.md` data-loading and copy rules.
 2. **Explorer**: the tree with paging, selection and `<No Project>`, and the breadcrumb
    picker.

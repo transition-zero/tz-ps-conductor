@@ -58,6 +58,7 @@ body {{ background: var(--page); color: var(--foreground); font-family: "DM Sans
 .crumbs {{ display: flex; align-items: center; gap: 4px; font-size: 14px; }}
 .crumbs a {{ color: var(--primary); text-decoration: none; padding: 4px 8px; border-radius: calc(var(--radius) * .8); }}
 .dark .crumbs a {{ color: var(--foreground); }}
+.dark .logo svg {{ color: var(--foreground) !important; }}
 .crumbs .sep {{ color: var(--muted-foreground); }}
 .crumbs .picker {{ font-size: 11px; color: var(--muted-foreground); margin-left: -4px; }}
 .crumbs .current {{ color: var(--foreground); padding: 4px 8px; }}
@@ -153,7 +154,7 @@ def tree(*, current: str = "", expanded: str = "", empty: bool = False) -> str:
 def shell(*, crumbs: str, content: str, tree_html: str, dark: bool = False, extra: str = "") -> str:
     return f"""<!DOCTYPE html><html class="{'dark' if dark else ''}"><head><meta charset="utf-8"><style>{CSS}</style></head>
 <body><div class="shell">
-  <aside class="rail"><div class="logo"><span class="mark"></span>Composer</div>{tree_html}</aside>
+  <aside class="rail"><div class="logo"><svg viewBox="0 0 64 64" width="18" height="18" style="color:var(--primary)"><g stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"><path d="M22 32 V17 M42 32 V17 M32 32 V47"/></g><g fill="currentColor"><circle cx="22" cy="15" r="5.5"/><circle cx="42" cy="15" r="5.5"/></g><rect x="10" y="29" width="44" height="6" rx="3" fill="currentColor"/><circle cx="32" cy="48" r="7" fill="#FFB405"/></svg>Composer</div>{tree_html}</aside>
   <div class="body">
     <div class="header">
       <div class="crumbs"><span class="icon">▤</span>{crumbs}</div>
