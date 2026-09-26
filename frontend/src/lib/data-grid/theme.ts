@@ -1,7 +1,7 @@
 import { themeQuartz } from "ag-grid-community";
 
-// Every colour is a shadcn token through var(), so the `dark` class on the root
-// restyles the grid with no second theme and no re-render.
+// No literal colours and no second theme for dark: the tokens already switch on the
+// root's `dark` class.
 export const gridTheme = themeQuartz.withParams({
 	fontFamily: "var(--font-sans)",
 	fontSize: 13,
@@ -14,12 +14,13 @@ export const gridTheme = themeQuartz.withParams({
 	headerTextColor: "var(--muted-foreground)",
 	headerFontSize: 12,
 	headerFontWeight: 400,
+	headerColumnResizeHandleColor: "transparent",
 	rowHoverColor: "var(--muted)",
 	oddRowBackgroundColor: "transparent",
 	menuBackgroundColor: "var(--popover)",
 	menuTextColor: "var(--popover-foreground)",
 	borderRadius: "calc(var(--radius) * 0.6)",
-	wrapperBorderRadius: "calc(var(--radius) * 0.8)",
+	wrapperBorder: false,
 	rowHeight: 36,
 	headerHeight: 40,
 	cellHorizontalPadding: 12,

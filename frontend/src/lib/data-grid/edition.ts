@@ -1,4 +1,13 @@
-import { AllCommunityModule, type Module } from "ag-grid-community";
+import {
+	CellStyleModule,
+	ClientSideRowModelModule,
+	DateFilterModule,
+	type Module,
+	NumberFilterModule,
+	QuickFilterModule,
+	RowStyleModule,
+	TextFilterModule,
+} from "ag-grid-community";
 
 export type GridEditionName = "community" | "enterprise";
 
@@ -11,5 +20,16 @@ export interface GridEdition {
 // imports the enterprise modules lazily and answers "enterprise". Contract:
 // resolve before the first grid mounts, and never reject.
 export async function loadGridEdition(): Promise<GridEdition> {
-	return { name: "community", modules: [AllCommunityModule] };
+	return {
+		name: "community",
+		modules: [
+			ClientSideRowModelModule,
+			QuickFilterModule,
+			TextFilterModule,
+			NumberFilterModule,
+			DateFilterModule,
+			CellStyleModule,
+			RowStyleModule,
+		],
+	};
 }

@@ -340,8 +340,8 @@ broke the build with everything else green.
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and
   dark follow `styles.css`.
-- **The fork seam is `edition.ts`.** Here it answers `"community"` with
-  `AllCommunityModule`. A licensed fork adds `ag-grid-enterprise` to
+- **The fork seam is `edition.ts`.** Here it answers `"community"` with a selective
+  set of community modules. A licensed fork adds `ag-grid-enterprise` to
   `package.json` and replaces that one file with one that sets the key, imports the
   enterprise modules lazily and answers `"enterprise"`. The wrapper imports nothing
   from `src/sdk`, so a one-file fork takes its key from a build-time `import.meta.env`
@@ -349,10 +349,12 @@ broke the build with everything else green.
   Call sites and the theme do not change. `registerGridModules()` is awaited in
   `main.tsx` before the first render, because a grid reads its modules once, at
   creation.
+- Add a module to `edition.ts` when a wrapper option needs it; the dev validations
+  fail the tests otherwise.
 - Tests: `src/test/setup.ts` calls `configureGridForTests()`, which suppresses row
   virtualisation, parents popups on `document.body` (jsdom gives the unstyled grid no
-  offset parent) and makes ag-grid's dev validations throw, so an enterprise-only
-  option fails the run. The tests are edition-aware rather than unchanged by a
+  offset parent) and makes ag-grid's dev validations throw, so an option whose module
+  is missing fails the run. The tests are edition-aware rather than unchanged by a
   fork: shared fixtures carry no edition-specific option, and a test of one asserts
   per `gridEdition()`. Keep grid fixtures to ten rows or fewer (a jsdom grid of 200
   rows takes minutes) and assert through `gridTestId` from
