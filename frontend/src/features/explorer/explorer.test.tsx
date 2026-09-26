@@ -404,7 +404,7 @@ test("a collapsed project's menu disables Delete once its networks are known", a
 	);
 	await userEvent.hover(deleteItem());
 	expect(
-		await screen.findByText("Iberia 2035 holds 1 network. Delete them first."),
+		await screen.findByText("Iberia 2035 holds 1 network. Delete it first."),
 	).toBeInTheDocument();
 });
 

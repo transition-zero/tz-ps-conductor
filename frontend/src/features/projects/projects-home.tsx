@@ -24,12 +24,9 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { NewProjectButton } from "./new-project-dialog";
+import { plural } from "./plural";
 import { FIRST_PROJECTS_PAGE, laterProjectPages } from "./project-pages";
 import { isReservedProject, projectLabel } from "./reserved-project";
-
-function plural(count: number, noun: string) {
-	return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
 
 function ProjectNameCell({ data }: DataGridCellProps<Project>) {
 	if (data === undefined) {

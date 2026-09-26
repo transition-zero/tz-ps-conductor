@@ -13,11 +13,8 @@ import {
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
 import { DeleteProjectDialog } from "./delete-project-dialog";
+import { plural } from "./plural";
 import { projectLabel } from "./reserved-project";
-
-function plural(count: number, noun: string) {
-	return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
 
 // `networkCount` is undefined while the networks are loading or could not be
 // listed; the item stays enabled then, and the API's refusal arrives as a toast.
@@ -43,8 +40,8 @@ export function DeleteProjectItem({
 				<DropdownMenuItem disabled>Delete project</DropdownMenuItem>
 			</TooltipTrigger>
 			<TooltipContent side="left" className="max-w-64">
-				{projectLabel(project)} holds {plural(networkCount, "network")}. Delete
-				them first.
+				{projectLabel(project)} holds {plural(networkCount, "network")}. Delete{" "}
+				{networkCount === 1 ? "it" : "them"} first.
 			</TooltipContent>
 		</Tooltip>
 	);
