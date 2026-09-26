@@ -135,7 +135,11 @@ export function ProjectsHome() {
 					rows={projects}
 					rowId={projectId}
 					filterPlaceholder="Filter…"
-					summary={plural(projects.length, "project")}
+					summary={plural(
+						projects.filter((project) => !isReservedProject(project.name))
+							.length,
+						"project",
+					)}
 				/>
 			)}
 		</div>

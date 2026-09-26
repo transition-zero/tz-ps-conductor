@@ -43,6 +43,8 @@ test("the projects grid lists every project, most recently updated first", async
 			selector: "[data-slot=page-header-subtitle]",
 		}),
 	).toBeInTheDocument();
+	expect(screen.getAllByText("2 projects")).toHaveLength(2);
+	expect(screen.queryByText("3 projects")).not.toBeInTheDocument();
 	expect(
 		screen.getByTestId(gridTestId.cell("_unassigned", "name")),
 	).toHaveTextContent("<No Project>");
