@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import type { Project } from "#/sdk/generated/model/project";
 import {
 	getListProjectsQueryKey,
 	useCreateProject,
@@ -83,20 +84,22 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 		defaultValues: { name: "", description: "" },
 		onSubmit: async ({ value }) => {
 			setRefusal({ fields: {} });
+			let created: Project;
 			try {
-				const created = await createProject.mutateAsync({ data: value });
-				await queryClient.invalidateQueries({
-					queryKey: getListProjectsQueryKey(),
-				});
-				toast.success(`Created ${created.name}.`);
-				onDone();
-				await navigate({
-					to: "/projects/$project",
-					params: { project: created.name },
-				});
+				created = await createProject.mutateAsync({ data: value });
 			} catch (error) {
 				setRefusal(mapProblem(error, FIELDS));
+				return;
 			}
+			await queryClient.invalidateQueries({
+				queryKey: getListProjectsQueryKey(),
+			});
+			toast.success(`Created ${created.name}.`);
+			onDone();
+			await navigate({
+				to: "/projects/$project",
+				params: { project: created.name },
+			});
 		},
 	});
 
@@ -165,7 +168,11 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 									field.handleChange(event.target.value);
 								}}
 								onKeyDown={(event) => {
-									if (event.key === "Enter" && !event.shiftKey) {
+									if (
+										event.key === "Enter" &&
+										!event.shiftKey &&
+										!event.nativeEvent.isComposing
+									) {
 										event.preventDefault();
 										if (!form.state.isSubmitting) {
 											void form.handleSubmit();
@@ -189,7 +196,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 				<form.Subscribe selector={(state) => state.isSubmitting}>
 					{(submitting) => (
 						<Button type="submit" disabled={submitting}>
-							{submitting ? "Creating..." : "Create project"}
+							{submitting ? "Creating…" : "Create project"}
 						</Button>
 					)}
 				</form.Subscribe>

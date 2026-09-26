@@ -84,6 +84,8 @@ test("a created project is announced, listed and opened", async () => {
 });
 
 describe.each([
+	["", "Enter a name"],
+	["a\tb", "A name cannot contain control characters"],
 	["_unassigned", "This name is reserved"],
 	["north/south", "A name cannot contain /, ? or #"],
 	[" padded", "Remove the spaces at the start or end"],

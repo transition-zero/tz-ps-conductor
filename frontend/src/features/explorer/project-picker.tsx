@@ -123,7 +123,11 @@ function ProjectPickerList({
 				</CommandGroup>
 				<CommandSeparator />
 				<CommandGroup>
-					<CommandItem value="new project" onSelect={onCreate}>
+					<CommandItem
+						value="/new"
+						keywords={["New project"]}
+						onSelect={onCreate}
+					>
 						<PlusIcon />
 						New project
 					</CommandItem>
