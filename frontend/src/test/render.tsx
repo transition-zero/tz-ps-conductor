@@ -9,9 +9,11 @@ import type { ReactElement, ReactNode } from "react";
 import { routeTree } from "#/routeTree.gen";
 
 // Retries would stall a test behind MSW's error responses rather than failing it.
+// staleTime matches the app's: at 0, a component mounting after a prefetch has
+// resolved refetches, and a test counting requests fails on a slow runner.
 function createTestQueryClient() {
 	return new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: 0 } },
+		defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
 	});
 }
 
