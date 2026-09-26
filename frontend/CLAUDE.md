@@ -172,6 +172,9 @@ don't wrap queries in helper hooks.
   error or not-found component in place of that route's own component, so set on
   the layout route alone they would replace the rail and header. The splat route
   `_shell/$` only ever throws `notFound()`, so it sets only `notFoundComponent`.
+- `_shell` itself sets no `pendingComponent`. A route that shows its pending
+  component on a first load keeps it until every loader in the load settles, so on
+  `_shell` it would hide the rail and header for the whole load.
 
 ## UI
 

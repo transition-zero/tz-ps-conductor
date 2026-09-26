@@ -26,6 +26,10 @@ export function getRouter(queryClient: QueryClient = createQueryClient()) {
 		scrollRestoration: true,
 		defaultPreload: "intent",
 		defaultPreloadStaleTime: 0,
+		// At the defaults (1000 and 500) a first load is a blank page until every
+		// matched loader settles or a second passes.
+		defaultPendingMs: 0,
+		defaultPendingMinMs: 0,
 	});
 
 	return router;

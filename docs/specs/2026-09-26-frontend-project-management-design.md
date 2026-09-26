@@ -180,8 +180,9 @@ overview lands later.
 
 ### Shared states
 
-- **Pending.** The layout route shows a centred logo while a loader waits; lists inside a
-  page show skeletons in the real layout.
+- **Pending.** A page shows a centred logo in the content panel while its loader waits,
+  with the rail and header already drawn; lists inside a page show skeletons in the real
+  layout.
 - **Not found.** "Project not found" or "Network not found", the name, a link to Projects
   and a New project button, rendered by the layout route's not-found component.
 - **Error.** "Something went wrong", Try again and Go to Projects, at the layout route.
