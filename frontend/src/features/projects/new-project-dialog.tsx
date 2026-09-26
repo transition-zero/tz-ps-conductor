@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { Project } from "#/sdk/generated/model/project";
+import type { ProjectPage } from "#/sdk/generated/model/projectPage";
 import {
 	getListProjectsQueryKey,
 	useCreateProject,
@@ -27,7 +28,7 @@ import {
 } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
 import { Textarea } from "#/ui/components/textarea";
-import { projectNameProblem } from "./names";
+import { nextNewProjectName, projectNameProblem } from "./names";
 import { mapProblem, type ProblemMapping } from "./problem";
 
 type ProjectField = "name" | "description";
@@ -80,8 +81,18 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 		fields: {},
 	});
 
+	const [defaultName] = useState(() =>
+		nextNewProjectName(
+			queryClient
+				.getQueriesData<ProjectPage>({ queryKey: getListProjectsQueryKey() })
+				.flatMap(
+					([, page]) => page?.items.map((project) => project.name) ?? [],
+				),
+		),
+	);
+
 	const form = useForm({
-		defaultValues: { name: "", description: "" },
+		defaultValues: { name: defaultName, description: "" },
 		onSubmit: async ({ value }) => {
 			setRefusal({ fields: {} });
 			let created: Project;

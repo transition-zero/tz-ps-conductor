@@ -29,3 +29,13 @@ export function projectNameProblem(name: string): string | undefined {
 		(isReservedProject(name) ? "This name is reserved" : undefined)
 	);
 }
+
+const NEW_PROJECT = /^new project(?: (\d+))?$/i;
+
+export function nextNewProjectName(names: readonly string[]): string {
+	const numbers = names.flatMap((name) => {
+		const match = NEW_PROJECT.exec(name);
+		return match ? [Number(match[1] ?? 1)] : [];
+	});
+	return `New project ${Math.max(0, ...numbers) + 1}`;
+}

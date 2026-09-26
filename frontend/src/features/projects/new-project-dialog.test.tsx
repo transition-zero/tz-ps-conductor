@@ -9,6 +9,13 @@ import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
 
+// The name field opens holding a suggested name; a test types over it.
+async function typeName(dialog: HTMLElement, text: string) {
+	const field = within(dialog).getByLabelText("Name");
+	await userEvent.clear(field);
+	await userEvent.type(field, text);
+}
+
 async function openDialog() {
 	await renderWithRouter({ initialLocation: "/projects" });
 	await userEvent.click(
@@ -33,7 +40,7 @@ test("a refusal because the name is taken is shown on the name field", async () 
 	const dialog = await openDialog();
 
 	// Act
-	await userEvent.type(within(dialog).getByLabelText("Name"), "Sandbox{Enter}");
+	await typeName(dialog, "Sandbox{Enter}");
 
 	// Assert
 	expect(
@@ -63,7 +70,7 @@ test("a created project is announced, listed and opened", async () => {
 	const dialog = await openDialog();
 
 	// Act
-	await userEvent.type(within(dialog).getByLabelText("Name"), "Iberia 2035");
+	await typeName(dialog, "Iberia 2035");
 	await userEvent.type(within(dialog).getByLabelText("Description"), "Hourly");
 	await userEvent.click(
 		within(dialog).getByRole("button", { name: "Create project" }),
@@ -103,10 +110,7 @@ describe.each([
 		const dialog = await openDialog();
 
 		// Act
-		await userEvent.type(
-			within(dialog).getByLabelText("Name"),
-			`${name}{Enter}`,
-		);
+		await typeName(dialog, `${name}{Enter}`);
 
 		// Assert
 		expect(await within(dialog).findByText(message)).toBeInTheDocument();
@@ -126,7 +130,7 @@ test("a validation refusal is shown on the field its location names", async () =
 	const dialog = await openDialog();
 
 	// Act
-	await userEvent.type(within(dialog).getByLabelText("Name"), "Long{Enter}");
+	await typeName(dialog, "Long{Enter}");
 
 	// Assert
 	expect(
@@ -148,7 +152,7 @@ test("a refusal no field owns is shown at the top of the form", async () => {
 	const dialog = await openDialog();
 
 	// Act
-	await userEvent.type(within(dialog).getByLabelText("Name"), "Acme{Enter}");
+	await typeName(dialog, "Acme{Enter}");
 
 	// Assert
 	expect(
@@ -173,10 +177,7 @@ test("pressing Enter twice in the name creates the project once", async () => {
 	const dialog = await openDialog();
 
 	// Act
-	await userEvent.type(
-		within(dialog).getByLabelText("Name"),
-		"Acme{Enter}{Enter}",
-	);
+	await typeName(dialog, "Acme{Enter}{Enter}");
 
 	// Assert
 	expect(await screen.findByText("Created Acme.")).toBeInTheDocument();
@@ -194,7 +195,7 @@ test("pressing Enter twice in the description creates the project once", async (
 		}),
 	);
 	const dialog = await openDialog();
-	await userEvent.type(within(dialog).getByLabelText("Name"), "Acme");
+	await typeName(dialog, "Acme");
 
 	// Act
 	await userEvent.type(
@@ -205,4 +206,40 @@ test("pressing Enter twice in the description creates the project once", async (
 	// Assert
 	expect(await screen.findByText("Created Acme.")).toBeInTheDocument();
 	expect(posts).toBe(1);
+});
+
+test("the name field suggests the next New project number", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(() =>
+			projectPage([
+				project("_unassigned"),
+				project("New project"),
+				project("new project 7"),
+				project("New project 3"),
+				project("New project draft"),
+			]),
+		),
+	);
+
+	// Act
+	const dialog = await openDialog();
+
+	// Assert
+	expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 8");
+});
+
+test("with no New project yet the suggestion is New project 1", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(() =>
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+	);
+
+	// Act
+	const dialog = await openDialog();
+
+	// Assert
+	expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 1");
 });
