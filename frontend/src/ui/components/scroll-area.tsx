@@ -1,3 +1,6 @@
+// shadcn CLI output with one hand edit: the unused `React` import the CLI emits is
+// removed, because tsc rejects it. Re-adding this component with `--overwrite` brings it
+// back.
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area";
 import { cn } from "cn";
 

@@ -1,3 +1,5 @@
+// Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md as
+// the app's icon as an inline SVG, so it takes currentColor. `shadcn add` never touches it.
 import type { ComponentProps } from "react";
 
 export function AppMark(props: ComponentProps<"svg">) {

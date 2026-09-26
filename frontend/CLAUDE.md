@@ -177,7 +177,9 @@ don't wrap queries in helper hooks.
 
 - Add components with `pnpm dlx shadcn@latest add <component>`. Hand-write one only
   when the registry has no equivalent and the piece is domain-free; it goes flat
-  beside the CLI output in `src/ui/components/`.
+  beside the CLI output in `src/ui/components/`. A hand-written file opens with a
+  comment saying so, and a CLI file carrying a hand edit opens with a comment naming
+  the edit, because `--overwrite` silently discards it.
 - `style: "base-nova"` in `components.json` -> Base UI, Phosphor icons. **Never Radix,
   never Lucide.** Biome's `noRestrictedImports` in `biome.json` bans `@radix-ui/*`,
   `radix-ui`, `lucide-react`, `lucide`, `axios`, `ky` and `@tanstack/react-start`
