@@ -12,8 +12,10 @@ gh api "repos/transition-zero/tz-ps-composer/pulls/<pr>/reviews" --paginate
 gh pr checks <pr>
 ```
 
-- **Bots** are logins matching `copilot|claude\[bot\]|coderabbit`, case-insensitively.
-  Everything else except `jdunkerley` is a person, handled by the nightly skill's drafts.
+- **Bots** are exactly these logins: `coderabbitai[bot]`, `Copilot`,
+  `copilot-pull-request-reviewer[bot]` and `claude[bot]`. Match the whole login, never a
+  substring: a person's login can contain a bot's name. Everyone else except `jdunkerley`
+  is a person, handled by the nightly skill's drafts.
 - A thread is open when no reply by `jdunkerley` follows the bot's last message in it.
 - **Read the review bodies too.** Copilot lists findings under
   `### Suppressed comments (N)`; CodeRabbit puts findings about unchanged lines in a

@@ -33,9 +33,10 @@ One scheduled routine starts Opus on a fresh checkout of `main` and runs the rep
 `/nightly`. The phases run in order, each independent: one failing is reported and the
 next still runs.
 
-0. **Preflight.** Install `gh` if missing, make sure the labels exist, find or create the
-   pinned issue, stop if it carries `nightly:paused`, and read the approvals left on last
-   night's digest.
+0. **Preflight.** Install a pinned, checksum-verified `gh` if missing; find or create the
+   pinned issue; stop there if it carries `nightly:paused`, before anything changes; make
+   sure the labels exist; read the approvals left on last night's digest. A failure before
+   the pinned issue exists is reported in the run's own log.
 1. **Your open PRs (Opus).** Post approved replies; fix bot threads with a proven test;
    skip branches you pushed in the last 12 hours or that carry `review-fix-running`; draft
    replies to people; cascade fixes up a stack.
@@ -224,8 +225,12 @@ is where to look when a night misbehaves.
 ## Decisions
 
 - **GitHub access:** a test run on 2026-09-27 cloned the repo and passed a dry-run push.
-  The cloud has `GH_TOKEN` set but no `gh` CLI, so the preflight installs `gh` from
-  GitHub's release, and it authenticates from `GH_TOKEN`.
+  The cloud has `GH_TOKEN` set but no `gh` CLI, so the preflight installs a pinned `gh`
+  release after checking it against the release's checksums, and it authenticates from
+  `GH_TOKEN`.
+- **Which logins are bots:** exactly `coderabbitai[bot]`, `Copilot`,
+  `copilot-pull-request-reviewer[bot]` and `claude[bot]`, matched whole; any other login
+  is a person and gets only a drafted reply.
 - **Skills in the cloud:** the team's `/pr-address`, `/prove-the-test` and `/pr` live in
   tz-ai-toolkit, which the cloud does not have. The steps `/nightly` needs are adapted into
   supporting files of the skill, under `.claude/skills/nightly/`, so the experiment touches
