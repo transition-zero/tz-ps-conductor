@@ -74,11 +74,11 @@ instead of `cd`. `make -C backend lint` points pre-commit at this root config vi
 `--config`, and skips the frontend's Biome hook so that target needs no Node
 toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
 
-**The hook runs from the main checkout's `backend/.venv`, in every worktree.** A plain
-`uv sync --all-packages --all-extras` there drops the dev group, and every commit in
-every worktree then fails with "No module named pre_commit". Sync it with
-`uv sync --all-packages --all-extras --all-groups --no-group registry`. Do not judge a
-commit by filtering its output for `Failed` alone; check that the commit exists.
+**The hook runs from the main checkout's `backend/.venv`, in every worktree.** A sync
+there that leaves out the `dev` group (`--no-dev`, `--only-group`) removes `pre-commit`,
+and every commit in every worktree then fails with "No module named pre_commit"; run
+`make -C backend install` in the main checkout. Do not judge a commit by filtering its
+output for `Failed` alone; check that the commit exists.
 
 ## Secrets
 
@@ -113,7 +113,9 @@ commit by filtering its output for `Failed` alone; check that the commit exists.
 - **Cascade a stack with `git rebase --onto <new parent> <old parent tip> <child>`**,
   lowest rung first, and push with `--force-with-lease`. Check the rebase's exit status
   before pushing; a piped `tail` hides a stopped rebase. When a parent merges, rebase
-  its child `--onto origin/main` and retarget the child's PR to `main`.
+  its child with `git rebase --onto origin/main <old parent tip> <child>`, never the
+  two-argument form, which takes the child's own upstream as the range, and retarget
+  the child's PR to `main`.
 - **Bring `main` into a PR under review by merging, not rebasing.** A rebase rewrites
   the reviewed commits and detaches resolved threads; GitHub squashes on merge anyway.
   The stack-rebase rules above are for rungs replaying onto a parent.
