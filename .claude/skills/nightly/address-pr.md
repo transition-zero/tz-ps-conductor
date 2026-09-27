@@ -6,10 +6,12 @@ question, and nothing here answers a person.
 ## 1. Collect the findings
 
 ```bash
-gh pr view <pr> --json number,headRefName,baseRefName,headRefOid
-gh api "repos/transition-zero/tz-ps-composer/pulls/<pr>/comments" --paginate
-gh api "repos/transition-zero/tz-ps-composer/pulls/<pr>/reviews" --paginate
-gh pr checks <pr>
+R=repos/transition-zero/tz-ps-composer
+gh api "$R/pulls/<pr>" --jq '{number, head: .head.ref, base: .base.ref, sha: .head.sha}'
+gh api --paginate "$R/pulls/<pr>/comments"
+gh api --paginate "$R/pulls/<pr>/reviews"
+gh api "$R/pulls/<pr>/ccr/review_threads"
+gh api "$R/commits/<head sha>/check-runs" --jq '.check_runs[] | {id, name, conclusion}'
 ```
 
 - **Bots** are exactly these logins: `coderabbitai[bot]`, `Copilot`,
@@ -21,7 +23,7 @@ gh pr checks <pr>
   `### Suppressed comments (N)`; CodeRabbit puts findings about unchanged lines in a
   `> [!CAUTION]` block headed `⚠️ Outside diff range comments (N)`. These never reach
   the inline-comments endpoint and are often the most serious ones.
-- A failed check is a finding: read its log (`gh run view <run> --log-failed`) and find
+- A failed check is a finding: read its log (`gh api "$R/actions/jobs/<check run id>/logs"`) and find
   the root cause, a platform-specific or flaky test included, before changing anything.
 
 ## 2. Verify each finding before acting
@@ -71,10 +73,12 @@ git push
 On each inline thread acted on, reply on its root comment:
 
 ```bash
-gh api -X POST "repos/transition-zero/tz-ps-composer/pulls/<pr>/comments/<root id>/replies" \
+gh api -X POST "$R/pulls/<pr>/comments/<root id>/replies" \
   -f body="Fixed in <sha>. <one line on the change>"
 ```
 
 A decline gets a short technical reason on the same endpoint. Findings from review bodies
-have no thread: answer them in one PR comment (`gh pr comment`) naming each and what was
-done. Resolve a bot's thread once it is fixed; never resolve a person's.
+have no thread: answer them in one PR comment (`gh api "$R/issues/<pr>/comments" -F body=@<file>`) naming each and what was
+done. Resolve a bot's thread once it is fixed
+(`gh api -X POST "$R/pulls/<pr>/ccr/comments/<comment id>/resolve"`); never resolve a
+person's. The skill's "GitHub from the cloud" section has why none of this uses `gh pr`.
