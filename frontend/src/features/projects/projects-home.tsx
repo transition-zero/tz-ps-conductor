@@ -92,11 +92,6 @@ const COLUMNS: DataGridColumn<Project>[] = [
 
 const projectId = (project: Project) => project.name;
 
-/**
- * Loads all project pages for the grid. Counts exclude the reserved project;
- * with no other projects, an empty state replaces the grid. Suspends while
- * loading and lets query errors reach the enclosing error boundary.
- */
 export function ProjectsHome() {
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),

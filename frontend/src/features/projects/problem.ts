@@ -35,9 +35,6 @@ const FIELD_BY_SLUG: Record<string, string> = {
  * message for the form. Otherwise, known problem slugs route `detail` to an
  * allowed field; remaining problems use `detail` as the form message.
  * Errors not recognized by `readProblem` produce a generic form message.
- *
- * @throws {TypeError} If a recognized problem has malformed validation errors,
- * such as an entry with a non-string location; these are not validated or caught.
  */
 export function mapProblem<TField extends string>(
 	error: unknown,

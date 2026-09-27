@@ -10,11 +10,6 @@ interface ProjectsBoundaryProps {
 	children: ReactNode;
 }
 
-/**
- * Shows `fallback` while children suspend and a retry action for render errors.
- * Retry resets query errors and reloads failed routes; updating the first
- * projects page also resets this boundary after a retry elsewhere.
- */
 export function ProjectsBoundary({
 	fallback,
 	children,
