@@ -1,0 +1,57 @@
+import { InfoIcon, WarningIcon } from "@phosphor-icons/react";
+import { FieldDescription, FieldError } from "#/ui/components/field";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/ui/components/tooltip";
+import { isUntrimmed } from "./names";
+
+// The line under a field always takes its height, so a message appearing or
+// changing does not move the rest of the form.
+export function FieldMessage({
+	error,
+	value,
+	description,
+}: {
+	error?: string;
+	value?: string;
+	description?: string;
+}) {
+	return (
+		<div className="min-h-5 text-sm">
+			{error !== undefined ? (
+				<FieldError className="animate-in duration-150 fade-in-0">
+					{error}
+				</FieldError>
+			) : value !== undefined && isUntrimmed(value) ? (
+				<TrimWarning value={value} />
+			) : (
+				description !== undefined && (
+					<FieldDescription>{description}</FieldDescription>
+				)
+			)}
+		</div>
+	);
+}
+
+function TrimWarning({ value }: { value: string }) {
+	return (
+		<p className="flex animate-in items-center gap-1 text-warning duration-150 fade-in-0">
+			<WarningIcon aria-hidden className="size-4 shrink-0" />
+			The spaces at the start and end will be removed.
+			<Tooltip>
+				<TooltipTrigger
+					render={<button type="button" aria-label="What is saved" />}
+					className="inline-flex text-muted-foreground hover:text-foreground"
+				>
+					<InfoIcon className="size-4" />
+				</TooltipTrigger>
+				<TooltipContent className="max-w-64">
+					A name cannot start or end with a space, so this is saved as “
+					{value.trim()}”.
+				</TooltipContent>
+			</Tooltip>
+		</p>
+	);
+}

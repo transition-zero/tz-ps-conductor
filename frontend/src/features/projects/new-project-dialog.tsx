@@ -21,14 +21,14 @@ import {
 } from "#/ui/components/dialog";
 import {
 	Field,
-	FieldDescription,
 	FieldError,
 	FieldGroup,
 	FieldLabel,
 } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
 import { Textarea } from "#/ui/components/textarea";
-import { nextNewProjectName, projectNameProblem } from "./names";
+import { FieldMessage } from "./field-message";
+import { nextNewName, projectNameProblem } from "./names";
 import { mapProblem, type ProblemMapping } from "./problem";
 
 type ProjectField = "name" | "description";
@@ -102,7 +102,8 @@ function NewProjectForm({
 	});
 
 	const [defaultName] = useState(() =>
-		nextNewProjectName(
+		nextNewName(
+			"New project",
 			queryClient
 				.getQueriesData<ProjectPage>({ queryKey: getListProjectsQueryKey() })
 				.flatMap(
@@ -119,7 +120,9 @@ function NewProjectForm({
 			try {
 				let created: Project;
 				try {
-					created = await createProject.mutateAsync({ data: value });
+					created = await createProject.mutateAsync({
+						data: { ...value, name: value.name.trim() },
+					});
 				} catch (error) {
 					setRefusal(mapProblem(error, FIELDS));
 					return;
@@ -185,7 +188,7 @@ function NewProjectForm({
 									}}
 									aria-invalid={message !== undefined}
 								/>
-								<FieldError>{message}</FieldError>
+								<FieldMessage error={message} value={field.state.value} />
 							</Field>
 						);
 					}}
@@ -216,11 +219,10 @@ function NewProjectForm({
 									}
 								}}
 							/>
-							{refusal.fields.description !== undefined ? (
-								<FieldError>{refusal.fields.description}</FieldError>
-							) : (
-								<FieldDescription>Optional.</FieldDescription>
-							)}
+							<FieldMessage
+								error={refusal.fields.description}
+								description="Optional."
+							/>
 						</Field>
 					)}
 				</form.Field>

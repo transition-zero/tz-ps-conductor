@@ -4,10 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { nameProblem } from "#/features/projects/names";
+import { FieldMessage } from "#/features/projects/field-message";
+import { nameProblem, nextNewName } from "#/features/projects/names";
 import { mapProblem, type ProblemMapping } from "#/features/projects/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import type { Network } from "#/sdk/generated/model/network";
+import type { NetworkPage } from "#/sdk/generated/model/networkPage";
 import {
 	getListNetworksQueryKey,
 	useCreateNetwork,
@@ -23,7 +25,6 @@ import {
 } from "#/ui/components/dialog";
 import {
 	Field,
-	FieldDescription,
 	FieldError,
 	FieldGroup,
 	FieldLabel,
@@ -38,12 +39,7 @@ const FIELDS: readonly NetworkField[] = ["name", "framework"];
 const DEFAULT_FRAMEWORK = "PyPSA";
 
 function frameworkProblem(framework: string): string | undefined {
-	if (framework.length === 0) {
-		return "Enter a framework";
-	}
-	return framework.trim() === framework
-		? undefined
-		: "Remove the spaces at the start or end";
+	return framework.trim().length === 0 ? "Enter a framework" : undefined;
 }
 
 export interface NewNetworkDialogProps {
@@ -99,13 +95,29 @@ function NewNetworkForm({
 		fields: {},
 	});
 
+	const [defaultName] = useState(() =>
+		nextNewName(
+			"New network",
+			queryClient
+				.getQueriesData<NetworkPage>({
+					queryKey: getListNetworksQueryKey(project),
+				})
+				.flatMap(
+					([, page]) => page?.items.map((network) => network.name) ?? [],
+				),
+		),
+	);
+
 	const form = useForm({
-		defaultValues: { name: "", framework: DEFAULT_FRAMEWORK },
+		defaultValues: { name: defaultName, framework: DEFAULT_FRAMEWORK },
 		onSubmit: async ({ value }) => {
 			setRefusal({ fields: {} });
 			let created: Network;
 			try {
-				created = await createNetwork.mutateAsync({ project, data: value });
+				created = await createNetwork.mutateAsync({
+					project,
+					data: { name: value.name.trim(), framework: value.framework.trim() },
+				});
 			} catch (error) {
 				setRefusal(mapProblem(error, FIELDS));
 				return;
@@ -169,7 +181,7 @@ function NewNetworkForm({
 									}}
 									aria-invalid={message !== undefined}
 								/>
-								<FieldError>{message}</FieldError>
+								<FieldMessage error={message} value={field.state.value} />
 							</Field>
 						);
 					}}
@@ -199,13 +211,11 @@ function NewNetworkForm({
 									}}
 									aria-invalid={message !== undefined}
 								/>
-								{message !== undefined ? (
-									<FieldError>{message}</FieldError>
-								) : (
-									<FieldDescription>
-										The framework the network is modelled in.
-									</FieldDescription>
-								)}
+								<FieldMessage
+									error={message}
+									value={field.state.value}
+									description="The framework the network is modelled in."
+								/>
 							</Field>
 						);
 					}}

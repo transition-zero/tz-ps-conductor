@@ -15,6 +15,13 @@ import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
 
+// The name field opens holding a suggested name; a test types over it.
+async function typeName(dialog: HTMLElement, text: string) {
+	const field = within(dialog).getByLabelText("Name");
+	await userEvent.clear(field);
+	await userEvent.type(field, text);
+}
+
 async function openDialog() {
 	server.use(
 		getListProjectsMockHandler(
@@ -50,7 +57,7 @@ test("an unknown framework is shown on the framework field", async () => {
 	const framework = within(dialog).getByLabelText("Framework");
 	await userEvent.clear(framework);
 	await userEvent.type(framework, "Calliope");
-	await userEvent.type(within(dialog).getByLabelText("Name"), "scratch{Enter}");
+	await typeName(dialog, "scratch{Enter}");
 
 	// Assert
 	expect(
@@ -74,7 +81,7 @@ test("a taken network name is shown on the name field", async () => {
 	const dialog = await openDialog();
 
 	// Act
-	await userEvent.type(within(dialog).getByLabelText("Name"), "scratch{Enter}");
+	await typeName(dialog, "scratch{Enter}");
 
 	// Assert
 	expect(
@@ -104,7 +111,7 @@ test("a created network is announced and opened, framework PyPSA by default", as
 	const dialog = await openDialog();
 
 	// Act
-	await userEvent.type(within(dialog).getByLabelText("Name"), "scratch{Enter}");
+	await typeName(dialog, "scratch{Enter}");
 
 	// Assert
 	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
@@ -118,4 +125,65 @@ test("a created network is announced and opened, framework PyPSA by default", as
 			{ name: "scratch" },
 		),
 	).toBeInTheDocument();
+});
+
+test("the name field suggests the next New network number in the project, whatever the case", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler(
+			networkPage([
+				network("Sandbox", "New network"),
+				network("Sandbox", "new network 4"),
+				network("Sandbox", "New network draft"),
+			]),
+		),
+	);
+
+	// Act
+	const dialog = await openDialog();
+
+	// Assert
+	expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 5");
+});
+
+test("with no New network in the project the suggestion is New network 1", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler(networkPage([])));
+
+	// Act
+	const dialog = await openDialog();
+
+	// Assert
+	expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 1");
+});
+
+test("spaces around the name are warned about and trimmed before it is sent", async () => {
+	// Arrange
+	let sent: unknown;
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return network("Sandbox", "scratch");
+		}),
+		getGetNetworkMockHandler(network("Sandbox", "scratch")),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "  scratch ");
+
+	// Assert
+	expect(
+		within(dialog).getByText(
+			"The spaces at the start and end will be removed.",
+		),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent).toEqual({ name: "scratch", framework: "PyPSA" });
 });

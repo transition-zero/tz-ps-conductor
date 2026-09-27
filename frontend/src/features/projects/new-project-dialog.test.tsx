@@ -155,7 +155,7 @@ describe.each([
 	["a\tb", "A name cannot contain control characters"],
 	["_unassigned", "This name is reserved"],
 	["north/south", "A name cannot contain /, ? or #"],
-	[" padded", "Remove the spaces at the start or end"],
+	["   ", "Enter a name"],
 	["..", "A name cannot be . or .."],
 ])("the name %j", (name, message) => {
 	test(`is refused before it is sent: ${message}`, async () => {
@@ -322,4 +322,39 @@ test("with no New project yet the suggestion is New project 1", async () => {
 
 	// Assert
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 1");
+});
+
+test("spaces around the name are warned about and trimmed before it is sent", async () => {
+	// Arrange
+	let sent: { name: string } | undefined;
+	server.use(
+		getCreateProjectMockHandler(async ({ request }) => {
+			sent = (await request.json()) as { name: string };
+			return project(sent.name);
+		}),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, " Iberia 2035 ");
+
+	// Assert
+	expect(
+		within(dialog).getByText(
+			"The spaces at the start and end will be removed.",
+		),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
+		"aria-invalid",
+		"false",
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create project" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Created Iberia 2035.")).toBeInTheDocument();
+	expect(sent?.name).toBe("Iberia 2035");
 });
