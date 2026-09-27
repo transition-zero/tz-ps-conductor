@@ -33,8 +33,10 @@ For a change to what a screen shows, put this line first in the body:
 `> **Screenshots needed** — the nightly run has no browser; a local session adds them.`
 
 ```bash
-gh pr create --draft --base main --title "<title under 70 characters>" \
-  --body-file <file> --label nightly:generated
+R=repos/transition-zero/tz-ps-composer
+number=$(gh api "$R/pulls" -f title="<title under 70 characters>" -f head=<branch> \
+  -f base=main -F body=@<file> -F draft=true --jq .number)
+gh api -X POST "$R/issues/$number/labels" -f "labels[]=nightly:generated"
 ```
 
 The title stands alone, with no issue-number prefix. Never mark the PR ready and never

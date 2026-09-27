@@ -43,6 +43,36 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 
 Every PR the run opens carries the `nightly:generated` label.
 
+## GitHub from the cloud
+
+**GitHub's GraphQL API answers 403 in a cloud session**, and most `gh issue …` and
+`gh pr …` subcommands use it. Use `gh api` with the REST paths below, and never those
+subcommands. `gh label create` and `gh label delete` are REST and fine. `R` below is
+`repos/transition-zero/tz-ps-composer`.
+
+| To | Call |
+| --- | --- |
+| List open issues (the endpoint includes PRs) | `gh api --paginate "$R/issues?state=open&per_page=100"`, keeping items with no `pull_request` key |
+| List the owner's open PRs | `gh api --paginate "$R/pulls?state=open&per_page=100"`, keeping `user.login == "jdunkerley"` and `draft == false` |
+| Read a PR | `gh api "$R/pulls/<n>"` |
+| Read its checks | `gh api "$R/commits/<head sha>/check-runs"`; each of `.check_runs` has `id`, `name` and `conclusion` |
+| Read a failed job's log | `gh api "$R/actions/jobs/<check run id>/logs"` |
+| Read review threads | `gh api "$R/pulls/<n>/ccr/review_threads"` |
+| Resolve a bot's thread | `gh api -X POST "$R/pulls/<n>/ccr/comments/<comment id>/resolve"` |
+| Reply in a review thread | `gh api -X POST "$R/pulls/<n>/comments/<root comment id>/replies" -f body=...` |
+| Comment on an issue or PR | `gh api "$R/issues/<n>/comments" -F body=@<file>` |
+| Add a label | `gh api -X POST "$R/issues/<n>/labels" -f "labels[]=<name>"` |
+| Remove a label | `gh api -X DELETE "$R/issues/<n>/labels/<name>"` |
+| Create an issue | `gh api "$R/issues" -f title=... -F body=@<file>` |
+| Open a draft PR | `gh api "$R/pulls" -f title=... -f head=<branch> -f base=main -F body=@<file> -F draft=true` |
+
+Pinning an issue has no REST route: the run never pins; it says so under "For your local
+session" when the pinned issue is not pinned.
+
+**A write the session's permission check refuses** is not retried or worked around by
+another route: the run reports it under "Problems" in the digest, skips the rest of that
+item, and carries on with the next one.
+
 ## Phase 0 · Preflight
 
 Run the steps in order. A failure before the pinned issue is found cannot be posted
@@ -55,7 +85,8 @@ one line, and the run stops.
    `export PATH="$HOME/.local/bin:$PATH"`, since each Bash call is a fresh shell. Confirm
    with `gh api user --jq .login` → `jdunkerley`.
 2. Find the pinned issue: an open issue titled exactly `Nightly triage`. If there is none,
-   create it with the body in "The pinned issue" below and pin it (`gh issue pin`).
+   create it with the body in "The pinned issue" below (no REST route pins it; see
+   "GitHub from the cloud").
 3. If the pinned issue carries `nightly:paused`, post "Paused: nothing done." and stop,
    before anything changes.
 4. `bash .claude/skills/nightly/labels.sh ensure` — creates or updates every label in
@@ -141,7 +172,7 @@ Labels and their meanings are in `labels.tsv`.
 
 ## Phase 4 · Digest
 
-Post one comment on the pinned issue with `gh issue comment <n> --body-file <file>`, in
+Post one comment on the pinned issue with `gh api "$R/issues/<n>/comments" -F body=@<file>`, in
 this shape; leave out a section with nothing in it, except the heading line:
 
 ```markdown
