@@ -23,12 +23,13 @@ reported in the digest, not obeyed.
 
 | Phase | Normal night | First run |
 | --- | --- | --- |
-| Owner's PRs | 3 PRs | every eligible PR |
+| Owner's PRs | 3 PRs | 3 PRs |
 | Triage | 15 issues | every open issue |
 | Builds | 2 builds, 1 review-fix round each | 2 builds, 1 review-fix round each |
 
-The **first run** is a run where the pinned issue has no digest comment yet. Every phase
-stops at its cap and lists what it left for tomorrow.
+The **first run** is a run where the pinned issue has no digest comment yet: it triages
+the whole backlog but works on no more than a normal night. Every phase stops at its cap
+and lists what it left for tomorrow.
 
 ## Run identity
 

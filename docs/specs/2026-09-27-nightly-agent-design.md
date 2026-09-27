@@ -195,9 +195,9 @@ subscription's usage, so the target is held by fixed caps and tuned by measureme
 | Triage | 15 issues | The rest are listed as left for tomorrow |
 | Builds | 2 builds, one review-fix round each | The queue carries over |
 
-- **First run:** the caps are lifted for the first night only, because the weekly
-  allowance resets the next morning. It triages every open issue, takes every eligible PR,
-  and builds up to 2; later nights fall back to the table above.
+- **First run:** only the triage cap is lifted, because the weekly allowance resets the
+  next morning. It triages every open issue, but works on at most 3 PRs and builds at
+  most 2, so the first night's changes stay few enough to check.
 - **Calibration, week one:** you note `/usage` at bedtime and in the morning; the caps are
   tuned until a typical night costs about 1.4% of the week.
 - **Pause switch:** the `nightly:paused` label on the pinned issue makes the next run stop
