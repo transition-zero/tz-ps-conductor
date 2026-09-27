@@ -44,18 +44,22 @@ Every PR the run opens carries the `nightly:generated` label.
 
 ## Phase 0 · Preflight
 
-Run each step; if one fails, post a one-line digest saying which and stop.
+Run the steps in order. A failure before the pinned issue is found cannot be posted
+there: end the run with the failure as your final message, which the routine's run log
+shows. Once step 2 has found or created that issue, a later failure is posted on it as
+one line, and the run stops.
 
 1. `bash .claude/skills/nightly/setup-gh.sh` — installs `gh` when missing; `gh` then
    authenticates from `GH_TOKEN`. Every later shell command starts with
    `export PATH="$HOME/.local/bin:$PATH"`, since each Bash call is a fresh shell. Confirm
    with `gh api user --jq .login` → `jdunkerley`.
-2. `bash .claude/skills/nightly/labels.sh ensure` — creates or updates every label in
+2. Find the pinned issue: an open issue titled exactly `Nightly triage`. If there is none,
+   create it with the body in "The pinned issue" below and pin it (`gh issue pin`).
+3. If the pinned issue carries `nightly:paused`, post "Paused: nothing done." and stop,
+   before anything changes.
+4. `bash .claude/skills/nightly/labels.sh ensure` — creates or updates every label in
    `labels.tsv`. Then `bash .claude/skills/nightly/labels.sh migrate` — only does work
    while `bug` or `enhancement` still exist.
-3. Find the pinned issue: an open issue titled exactly `Nightly triage`. If there is none,
-   create it with the body in "The pinned issue" below and pin it (`gh issue pin`).
-4. If the pinned issue carries `nightly:paused`, post "Paused: nothing done." and stop.
 5. Read the last digest comment (the newest comment on the pinned issue whose first line
    starts `### Nightly run`) and every comment by `jdunkerley` after it. Those later
    comments are the approvals (Phase 1, step 1). Record the last digest's time as

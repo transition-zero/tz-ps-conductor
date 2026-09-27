@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Installs the GitHub CLI into ~/.local/bin when it is missing. The cloud environment sets
 # GH_TOKEN, which gh reads, so no login step follows.
+#
+# The checksum comes from the same release as the archive, so it catches a corrupt or
+# truncated download, not a compromised release: the install trusts github.com/cli/cli.
 set -euo pipefail
+
+version=2.101.0
 
 command -v gh >/dev/null && exit 0
 
@@ -14,15 +19,16 @@ aarch64 | arm64) arch=arm64 ;;
 	;;
 esac
 
-version=$(curl -fsSL https://api.github.com/repos/cli/cli/releases/latest | python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')
+archive="gh_${version}_linux_${arch}.tar.gz"
+base="https://github.com/cli/cli/releases/download/v${version}"
 dir=$(mktemp -d)
-curl -fsSL "https://github.com/cli/cli/releases/download/v${version}/gh_${version}_linux_${arch}.tar.gz" | tar -xz -C "$dir"
+trap 'rm -rf "$dir"' EXIT
+
+curl -fsSL -o "$dir/$archive" "$base/$archive"
+curl -fsSL -o "$dir/checksums.txt" "$base/gh_${version}_checksums.txt"
+(cd "$dir" && grep " ${archive}\$" checksums.txt | sha256sum -c -)
+
+tar -xzf "$dir/$archive" -C "$dir"
 mkdir -p "$HOME/.local/bin"
 install "$dir/gh_${version}_linux_${arch}/bin/gh" "$HOME/.local/bin/gh"
-rm -rf "$dir"
-
-case ":$PATH:" in
-*":$HOME/.local/bin:"*) ;;
-*) echo "setup-gh: add \$HOME/.local/bin to PATH" >&2 ;;
-esac
 "$HOME/.local/bin/gh" --version

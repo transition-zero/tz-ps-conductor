@@ -48,7 +48,8 @@ and the Decisions rule.
   how a dependency is reached);
 - change `contracts/`, `.github/`, `ci_scripts/`, `.pre-commit-config.yaml` or any
   `CLAUDE.md`;
-- need more than the issue describes, or the issue turns out bigger than `size:S`.
+- need more than the issue describes, or turn out bigger than its `size:` label
+  (`<size label>`).
 
 **Report**, as your final message: the branch name; the test you wrote and what you broke
 to prove it; the check results; whether a screen changed; and anything you stopped on.
