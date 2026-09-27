@@ -28,7 +28,7 @@ import {
 import { Input } from "#/ui/components/input";
 import { Textarea } from "#/ui/components/textarea";
 import { FieldMessage } from "./field-message";
-import { nextNewName, projectNameProblem } from "./names";
+import { nameInUse, nextNewName, projectNameProblem } from "./names";
 import { mapProblem, type ProblemMapping } from "./problem";
 
 type ProjectField = "name" | "description";
@@ -101,16 +101,12 @@ function NewProjectForm({
 		fields: {},
 	});
 
-	const [defaultName] = useState(() =>
-		nextNewName(
-			"New project",
-			queryClient
-				.getQueriesData<ProjectPage>({ queryKey: getListProjectsQueryKey() })
-				.flatMap(
-					([, page]) => page?.items.map((project) => project.name) ?? [],
-				),
-		),
+	const [names] = useState(() =>
+		queryClient
+			.getQueriesData<ProjectPage>({ queryKey: getListProjectsQueryKey() })
+			.flatMap(([, page]) => page?.items.map((project) => project.name) ?? []),
 	);
+	const [defaultName] = useState(() => nextNewName("New project", names));
 
 	const form = useForm({
 		defaultValues: { name: defaultName, description: "" },
@@ -167,7 +163,17 @@ function NewProjectForm({
 			<FieldGroup>
 				<form.Field
 					name="name"
-					validators={{ onChange: ({ value }) => projectNameProblem(value) }}
+					validators={{
+						onChange: ({ value }) => {
+							const held = nameInUse(value, names);
+							return (
+								projectNameProblem(value) ??
+								(held === undefined
+									? undefined
+									: `A project named ${held} already exists.`)
+							);
+						},
+					}}
 				>
 					{(field) => {
 						const message =

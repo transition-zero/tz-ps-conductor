@@ -5,7 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FieldMessage } from "#/features/projects/field-message";
-import { nameProblem, nextNewName } from "#/features/projects/names";
+import { nameInUse, nameProblem, nextNewName } from "#/features/projects/names";
 import { mapProblem, type ProblemMapping } from "#/features/projects/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import type { Network } from "#/sdk/generated/model/network";
@@ -95,18 +95,14 @@ function NewNetworkForm({
 		fields: {},
 	});
 
-	const [defaultName] = useState(() =>
-		nextNewName(
-			"New network",
-			queryClient
-				.getQueriesData<NetworkPage>({
-					queryKey: getListNetworksQueryKey(project),
-				})
-				.flatMap(
-					([, page]) => page?.items.map((network) => network.name) ?? [],
-				),
-		),
+	const [names] = useState(() =>
+		queryClient
+			.getQueriesData<NetworkPage>({
+				queryKey: getListNetworksQueryKey(project),
+			})
+			.flatMap(([, page]) => page?.items.map((network) => network.name) ?? []),
 	);
+	const [defaultName] = useState(() => nextNewName("New network", names));
 
 	const form = useForm({
 		defaultValues: { name: defaultName, framework: DEFAULT_FRAMEWORK },
@@ -160,7 +156,17 @@ function NewNetworkForm({
 			<FieldGroup>
 				<form.Field
 					name="name"
-					validators={{ onChange: ({ value }) => nameProblem(value) }}
+					validators={{
+						onChange: ({ value }) => {
+							const held = nameInUse(value, names);
+							return (
+								nameProblem(value) ??
+								(held === undefined
+									? undefined
+									: `A network named ${held} already exists.`)
+							);
+						},
+					}}
 				>
 					{(field) => {
 						const message =

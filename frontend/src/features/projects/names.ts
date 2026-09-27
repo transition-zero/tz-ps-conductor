@@ -42,3 +42,13 @@ export function nextNewName(base: string, names: readonly string[]): string {
 	});
 	return `${base} ${Math.max(0, ...numbers) + 1}`;
 }
+
+// Names are compared without case, which is stricter than the API, so a name
+// held in another spelling is not created alongside it.
+export function nameInUse(
+	name: string,
+	names: readonly string[],
+): string | undefined {
+	const wanted = name.trim().toLowerCase();
+	return names.find((held) => held.toLowerCase() === wanted);
+}

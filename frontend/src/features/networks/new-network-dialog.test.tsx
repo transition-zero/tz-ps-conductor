@@ -1,4 +1,4 @@
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import {
 	getCreateNetworkMockHandler,
@@ -186,4 +186,28 @@ test("spaces around the name are warned about and trimmed before it is sent", as
 	// Assert
 	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
 	expect(sent).toEqual({ name: "scratch", framework: "PyPSA" });
+});
+
+test("a network name already in the project in any case is refused before it is sent", async () => {
+	// Arrange
+	let posted = false;
+	server.use(
+		getListNetworksMockHandler(networkPage([network("Sandbox", "scratch")])),
+		http.post("*/projects/:project/networks", () => {
+			posted = true;
+			return HttpResponse.json(network("Sandbox", "Scratch"), {
+				status: 201,
+			});
+		}),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "Scratch{Enter}");
+
+	// Assert
+	expect(
+		await within(dialog).findByText("A network named scratch already exists."),
+	).toBeInTheDocument();
+	expect(posted).toBe(false);
 });

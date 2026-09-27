@@ -358,3 +358,27 @@ test("spaces around the name are warned about and trimmed before it is sent", as
 	expect(await screen.findByText("Created Iberia 2035.")).toBeInTheDocument();
 	expect(sent?.name).toBe("Iberia 2035");
 });
+
+test("a name already in use in any case is refused before it is sent", async () => {
+	// Arrange
+	let posted = false;
+	server.use(
+		getListProjectsMockHandler(() =>
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		http.post("*/projects", () => {
+			posted = true;
+			return HttpResponse.json(project("sandbox"), { status: 201 });
+		}),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, " sandbox{Enter}");
+
+	// Assert
+	expect(
+		await within(dialog).findByText("A project named Sandbox already exists."),
+	).toBeInTheDocument();
+	expect(posted).toBe(false);
+});
