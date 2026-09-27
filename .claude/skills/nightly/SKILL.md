@@ -64,7 +64,9 @@ Run each step; if one fails, post a one-line digest saying which and stop.
    `make -C backend install` and `make -C frontend install`. A failure here is reported
    and only skips the phases that need that side.
 
-With the argument `preflight`, stop here and post a digest of what preflight found.
+With the argument `preflight`, stop here and post one comment headed
+`### Preflight check · <YYYY-MM-DD>` listing what each step found. It is not a digest, so
+it does not end the first run's lifted caps.
 
 ## Phase 1 · The owner's PRs
 
