@@ -44,8 +44,8 @@ required check pending forever.
 - **No `branches:` filter on `pull_request`.** A stack merges rung by rung into the
   one below; with `branches: [main]` only the bottom rung would ever run CI. `push`
   stays scoped to `main`.
-- **A draft onto a feature branch runs nothing.** Every job carries
-  `if: github.event_name != 'pull_request' || !…draft || …base.ref == 'main'`.
+- **A draft onto a feature branch runs only the unguarded jobs below.** Every other
+  job carries `if: github.event_name != 'pull_request' || !…draft || …base.ref == 'main'`.
   `ready_for_review` is in `types:` because it is not a default type; without it a
   PR opened as a draft never re-evaluates the guard.
 - **`versions` and `pypsa-registry-drift` carry no guard.**
