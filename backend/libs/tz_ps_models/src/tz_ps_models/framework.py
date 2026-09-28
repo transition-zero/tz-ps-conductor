@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Callable
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -14,6 +15,12 @@ if TYPE_CHECKING:
 
 
 _frameworks: dict[str, Framework] = {}
+_discover: Callable[[], None] | None = None
+
+
+def _discover_if_set() -> None:
+    if _discover is not None:
+        _discover()
 
 
 @runtime_checkable
@@ -26,6 +33,18 @@ class Framework(Protocol):
     def _normalise_name(cls, framework_name: str) -> str:
         """Tidy a framework model name (strip surrounding whitespace and lowercase)."""
         return NamedModel.normalise_name(framework_name, "framework name")
+
+    @classmethod
+    def set_discovery(cls, discover: Callable[[], None] | None) -> None:
+        """Set what fills the registry before each read, or None to read it as it is.
+
+        Every read calls it, so after its first run it must return at once. It must also
+        allow a read made while it runs, from a framework it is loading: that call has
+        to return rather than start again. ``register`` does not call it, because the
+        discovery itself registers.
+        """
+        global _discover
+        _discover = discover
 
     @classmethod
     def register(cls, framework: Framework) -> Framework:
@@ -47,6 +66,7 @@ class Framework(Protocol):
     @classmethod
     def list_framework_names(cls) -> list[str]:
         """Gets a list of framework names currently registered"""
+        _discover_if_set()
         return [fw.name for fw in _frameworks.values()]
 
     @classmethod
@@ -56,6 +76,7 @@ class Framework(Protocol):
         :param framework_name:
         :return:
         """
+        _discover_if_set()
         normalised_name = cls._find_normalised_name(framework_name)
         if normalised_name is None or normalised_name not in _frameworks:
             raise UnknownFrameworkError(f"framework {framework_name!r} not registered")
@@ -73,11 +94,13 @@ class Framework(Protocol):
     @classmethod
     def list_frameworks(cls) -> list[Framework]:
         """Gets a list of framework models currently registered"""
+        _discover_if_set()
         return [*_frameworks.values()]
 
     @classmethod
     def is_registered(cls, framework_name: str) -> bool:
         """Check if a framework is registered."""
+        _discover_if_set()
         return cls._find_normalised_name(framework_name) in _frameworks
 
     @classmethod
@@ -201,6 +224,7 @@ class ComponentModelFramework(Framework):
 
 
 def get_framework_or_fallback(framework_name: str) -> Framework:
+    _discover_if_set()
     normalised_name = NamedModel.normalise_name(framework_name, "framework name")
     if normalised_name in _frameworks:
         return _frameworks[normalised_name]

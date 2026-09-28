@@ -145,6 +145,25 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   degrades to a generic `ComponentModel`, `validate_values` stops checking value
   kinds because nothing declares one, and a later series write is refused as not
   series-capable without naming the framework as the cause.
+- **Every registry read discovers first, through a setting the composer installs.**
+  `tz_ps_models` sits below every framework and does not load entry points itself
+  (`tests/test_framework_discovery.py` checks it), so `Framework.set_discovery` holds a
+  function that `get`, `is_registered`, `list_frameworks`, `list_framework_names` and
+  `get_framework_or_fallback` call before reading. Importing `tz_ps_composer.dependencies`
+  sets it to configure logging and then run `discover_frameworks`, so naming an installed
+  framework needs no import of its package, with or without a `Network`. `register` never
+  calls it, because discovery registers.
+  Consequences:
+  - The first registry read in a process configures logging from the config, so the
+    package loggers stop propagating: a notebook's own handlers no longer receive
+    their records.
+  - A config that cannot be read, or a log file that cannot be opened, does not fail a
+    registry read. Discovery runs anyway, with a warning, and `get_runner` and
+    `get_warehouse` still raise the error.
+  - In the pytest process the setting is off: `tz_ps_testing`'s autouse
+    `registry_without_discovery` unsets it, so a test that patches `_frameworks` keeps
+    the registry it chose, and `caplog` keeps receiving records. A test of discovery on
+    a registry read runs in a child process, as `tests/test_framework_discovery.py` does.
 - **Each framework is its own package.** Framework packages are siblings in the
   import-linter layers: none may import another, and nothing above may name one. How a
   package declares component capability is its own choice - PyPSA generates a typed class

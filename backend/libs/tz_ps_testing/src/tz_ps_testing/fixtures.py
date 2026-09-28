@@ -32,6 +32,16 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return home
 
 
+@pytest.fixture(autouse=True)
+def registry_without_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Once tz_ps_composer is imported, every registry read discovers first. In the test
+    process that would fill a registry a test patched to control which frameworks exist,
+    and configure logging so caplog stops seeing records. Discovery on a registry read is
+    proven in child processes, in tests/test_framework_discovery.py.
+    """
+    monkeypatch.setattr("tz_ps_models.framework._discover", None)
+
+
 @pytest.fixture
 def object_store() -> ObjectStore:
     """The in-memory object store, so a suite gets it without naming an adapter."""
