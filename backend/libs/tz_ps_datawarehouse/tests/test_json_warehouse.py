@@ -1256,3 +1256,39 @@ def test_a_record_whose_network_block_lacks_an_identity_reports_corruption(tmp_p
         warehouse.list_records("acme")
     with pytest.raises(CorruptRecordError):
         warehouse.list("acme")
+
+
+class TestAReadAnswersTheKeyItWasAskedFor:
+    def test_get_version(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        # Arrange
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        _rewrite(path, network={**stored["network"], "project_name": "elsewhere"})
+
+        # Act
+        found = network_warehouse.get_version(KEY)
+
+        # Assert
+        assert found.network.network_key == KEY
+
+    def test_get_record(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        # Arrange
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        _rewrite(path, network={**stored["network"], "project_name": "elsewhere"})
+
+        # Act
+        found = network_warehouse.get_record(KEY)
+
+        # Assert
+        assert found.key == KEY

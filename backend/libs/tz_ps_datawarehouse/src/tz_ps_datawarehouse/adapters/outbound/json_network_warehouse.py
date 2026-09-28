@@ -392,7 +392,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             key.project,
             info.version_number,
         )
-        return NetworkVersion(network=stored.network, version=info)
+        return NetworkVersion(
+            network=build_network_as_written(key, stored.network, None), version=info
+        )
 
     def build_diff(
         self, network: NetworkModel, *, version_id: VersionId | None = None
@@ -427,7 +429,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if version_id is not None and version_id != record.version.version_id:
             raise_logged(logger, VersionNotFoundError(key, version_id))
         logger.debug("read record for network %r (project %r)", key.name, key.project)
-        return record
+        return record if record.key == key else record.model_copy(update={"key": key})
 
     def list_versions(
         self,
