@@ -11,7 +11,7 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
     ReservedProjectError,
 )
-from tz_ps_models import NetworkKey
+from tz_ps_models import NetworkKey, ProjectRecord
 
 from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
@@ -39,6 +39,28 @@ class TestGet:
     def test_get_unknown_raises(self) -> None:
         with pytest.raises(ProjectNotFoundError):
             Project.get_project("ghost")
+
+    def test_the_record_is_the_one_the_record_listing_holds(self) -> None:
+        # Arrange
+        Project.create_project("acme", description="Acme's networks")
+        factory = Project.build_factory(get_warehouse())
+        (listed,) = [
+            record for record in factory.list_project_records() if record.project.name == "acme"
+        ]
+
+        # Act
+        found = factory.get_project_record("acme")
+
+        # Assert
+        assert found == listed
+
+    def test_the_record_of_an_unknown_name_raises(self) -> None:
+        # Arrange
+        factory = Project.build_factory(get_warehouse())
+
+        # Act / Assert
+        with pytest.raises(ProjectNotFoundError):
+            factory.get_project_record("ghost")
 
 
 class TestListNetworks:
@@ -160,6 +182,16 @@ class TestUpdateDescription:
         assert project.updated_at > created_at
         assert Project.get_project("acme").description == "2035 pathways"
 
+    def test_the_record_carries_the_new_description(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+
+        # Act
+        project.update_description("2035 pathways")
+
+        # Assert
+        assert project.record.project.description == "2035 pathways"
+
 
 class TestDelete:
     def test_a_deleted_project_is_gone(self) -> None:
@@ -184,7 +216,7 @@ class TestDelete:
 
 
 class TestList:
-    def test_it_returns_every_project_by_name_after_the_reserved_one(self) -> None:
+    def test_it_answers_every_project_as_a_project_after_the_reserved_one(self) -> None:
         # Arrange
         Project.create_project("zeta")
         Project.create_project("alpha")
@@ -193,7 +225,46 @@ class TestList:
         found = Project.build_factory(get_warehouse()).list_projects()
 
         # Assert
+        assert all(isinstance(project, Project) for project in found)
+        assert [project.name for project in found] == ["", "alpha", "zeta"]
+
+    def test_a_listed_project_can_be_described(self) -> None:
+        # Arrange
+        Project.create_project("acme")
+        (listed,) = [
+            project
+            for project in Project.build_factory(get_warehouse()).list_projects()
+            if project.name == "acme"
+        ]
+
+        # Act
+        listed.update_description("2035 pathways")
+
+        # Assert
+        assert Project.get_project("acme").description == "2035 pathways"
+
+    def test_it_returns_every_project_by_name_after_the_reserved_one(self) -> None:
+        # Arrange
+        zeta = Project.create_project("zeta")
+        alpha = Project.create_project("alpha")
+
+        # Act
+        found = Project.build_factory(get_warehouse()).list_project_records()
+
+        # Assert
+        assert all(isinstance(record, ProjectRecord) for record in found)
         assert [record.project.name for record in found] == ["", "alpha", "zeta"]
+        assert [record.created_at for record in found[1:]] == [alpha.created_at, zeta.created_at]
+
+    def test_the_classmethod_lists_over_the_shared_warehouse(self) -> None:
+        # Arrange
+        Project.create_project("acme")
+
+        # Act
+        found = Project.list_projects()
+
+        # Assert
+        assert [project.name for project in found] == ["", "acme"]
 
 
 class TestTheReservedProject:
@@ -212,3 +283,17 @@ class TestTheReservedProject:
         # Act / Assert
         with pytest.raises(ReservedProjectError):
             project.delete()
+
+    def test_it_is_reserved(self) -> None:
+        # Act
+        project = Project.get_project("")
+
+        # Assert
+        assert project.is_reserved
+
+    def test_a_created_project_is_not_reserved(self) -> None:
+        # Act
+        project = Project.create_project("acme")
+
+        # Assert
+        assert not project.is_reserved

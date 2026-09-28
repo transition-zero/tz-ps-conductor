@@ -17,6 +17,7 @@ from tz_ps_models import (
     NetworkRef,
     NetworkStatus,
     Outcome,
+    ProjectRecord,
     Run,
     VersionId,
     VersionInfo,
@@ -87,7 +88,7 @@ def create_project(
 ) -> schemas.Project:
     project = Project.build_factory(warehouse).create_project(body.name, body.description)
     response.headers["Location"] = _build_path("projects", serialize_project_name(project.name))
-    return _build_project_resource(project)
+    return _build_project_resource(project.record)
 
 
 @router.get(
@@ -104,19 +105,11 @@ def list_projects(
     offset: int = Query(default=0, ge=0),
 ) -> schemas.ProjectPage:
     projects = sorted(
-        Project.build_factory(warehouse).list_projects(),
+        Project.build_factory(warehouse).list_project_records(),
         key=lambda record: serialize_project_name(record.project.name),
     )
     return schemas.ProjectPage(
-        items=[
-            schemas.Project(
-                name=serialize_project_name(each.project.name),
-                description=each.project.description,
-                created_at=each.created_at,
-                updated_at=each.updated_at,
-            )
-            for each in projects[offset : offset + limit]
-        ],
+        items=[_build_project_resource(record) for record in projects[offset : offset + limit]],
         total=len(projects),
         limit=limit,
         offset=offset,
@@ -131,7 +124,7 @@ def list_projects(
     tags=["projects"],
 )
 def get_project(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.Project:
-    return _build_project_resource(Project.build_factory(warehouse).get_project(project))
+    return _build_project_resource(Project.build_factory(warehouse).get_project_record(project))
 
 
 @router.patch(
@@ -147,7 +140,7 @@ def update_project(
 ) -> schemas.Project:
     found = Project.build_factory(warehouse).get_project(project)
     found.update_description(body.description)
-    return _build_project_resource(found)
+    return _build_project_resource(found.record)
 
 
 @router.delete(
@@ -162,12 +155,12 @@ def delete_project(project: ProjectSegment, warehouse: WarehouseDep) -> None:
     Project.build_factory(warehouse).get_project(project).delete()
 
 
-def _build_project_resource(project: Project) -> schemas.Project:
+def _build_project_resource(record: ProjectRecord) -> schemas.Project:
     return schemas.Project(
-        name=serialize_project_name(project.name),
-        description=project.description,
-        created_at=project.created_at,
-        updated_at=project.updated_at,
+        name=serialize_project_name(record.project.name),
+        description=record.project.description,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
     )
 
 

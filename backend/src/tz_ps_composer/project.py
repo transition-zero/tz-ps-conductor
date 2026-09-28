@@ -1,5 +1,5 @@
-"""``Project.create``/``get`` use the shared warehouse. A caller with its own goes
-through ``Project.build_factory(warehouse)``."""
+"""``Project.create_project``/``get_project``/``list_projects`` use the shared warehouse.
+A caller with its own goes through ``Project.build_factory(warehouse)``."""
 
 from __future__ import annotations
 
@@ -29,7 +29,8 @@ class Project:
     _warehouse: Warehouse
 
     def __init__(self, record: ProjectRecord, warehouse: Warehouse) -> None:
-        """Internal - use Project.create_project() or Project.get_project()."""
+        """Internal - use Project.create_project(), Project.get_project() or
+        Project.list_projects()."""
         self._record = record
         self._warehouse = warehouse
 
@@ -44,6 +45,18 @@ class Project:
     @classmethod
     def get_project(cls, name: str) -> Project:
         return ProjectFactory(get_warehouse()).get_project(name)
+
+    @classmethod
+    def list_projects(cls) -> list[Project]:
+        return ProjectFactory(get_warehouse()).list_projects()
+
+    @property
+    def record(self) -> ProjectRecord:
+        return self._record
+
+    @property
+    def is_reserved(self) -> bool:
+        return self.name == ""
 
     @property
     def name(self) -> str:
@@ -272,5 +285,11 @@ class ProjectFactory:
     def get_project(self, name: str) -> Project:
         return Project(self.warehouse.projects.get(name), self.warehouse)
 
-    def list_projects(self) -> list[ProjectRecord]:
+    def get_project_record(self, name: str) -> ProjectRecord:
+        return self.warehouse.projects.get(name)
+
+    def list_projects(self) -> list[Project]:
+        return [Project(record, self.warehouse) for record in self.warehouse.projects.list()]
+
+    def list_project_records(self) -> list[ProjectRecord]:
         return self.warehouse.projects.list()
