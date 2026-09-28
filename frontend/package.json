@@ -2,6 +2,16 @@
   "name": "frontend",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.18 <23 || >=23.6"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=22.18 <23 || >=23.6",
+      "onFail": "error"
+    }
+  },
   "imports": {
     "#/*": "./src/*"
   },
@@ -15,6 +25,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
+    "check:boundaries": "node scripts/check-boundaries.ts",
     "format": "biome format",
     "lint": "biome lint",
     "check": "biome check"
