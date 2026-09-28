@@ -350,7 +350,25 @@ function requestName(node: ts.Node): string | undefined {
 			return node.argumentExpression.text;
 		}
 	}
+	if (
+		ts.isBindingElement(node) &&
+		ts.isObjectBindingPattern(node.parent) &&
+		destructuresGlobalObject(node.parent.parent)
+	) {
+		return propertyName(
+			node.propertyName ?? (ts.isIdentifier(node.name) ? node.name : undefined),
+		);
+	}
 	return undefined;
+}
+
+function destructuresGlobalObject(declaration: ts.Node) {
+	return (
+		ts.isVariableDeclaration(declaration) &&
+		declaration.initializer !== undefined &&
+		ts.isIdentifier(declaration.initializer) &&
+		GLOBAL_OBJECTS.includes(declaration.initializer.text)
+	);
 }
 
 // `{ fetch }` names a declared property and reads the variable, so it is a value.

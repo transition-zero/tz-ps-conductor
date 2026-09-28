@@ -135,6 +135,19 @@ test("ui naming XMLHttpRequest only as a type passes", () => {
 	expect(violations).toEqual([]);
 });
 
+test("ui destructuring fetch from a local object passes", () => {
+	// Arrange
+	const tree: Tree = {
+		"src/ui/hooks/use-mobile.ts": `export const pick = (options: { fetch: () => void }) => {\n\tconst { fetch: load } = options;\n\treturn load;\n};`,
+	};
+
+	// Act
+	const violations = check(tree);
+
+	// Assert
+	expect(violations).toEqual([]);
+});
+
 describe.each<[string, Rule, string, Tree]>([
 	[
 		"ui importing sdk by a relative path",
@@ -386,6 +399,22 @@ describe.each<[string, Rule, string, Tree]>([
 		"src/ui/hooks/use-mobile.ts",
 		{
 			"src/ui/hooks/use-mobile.ts": `export const request = window.fetch;`,
+		},
+	],
+	[
+		"ui destructuring fetch from window under another name",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `const { fetch: request } = window;\nexport const load = () => request("/networks");`,
+		},
+	],
+	[
+		"ui destructuring XMLHttpRequest from globalThis by a string key",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `const { "XMLHttpRequest": Request } = globalThis;\nexport const xhr = new Request();`,
 		},
 	],
 	[
