@@ -15,8 +15,9 @@ def seed() -> bool:
     one that has lost its network."""
     if any(project.name == SAMPLE_PROJECT for project in Project.list_projects()):
         return False
+    network = build_sample_network()
     project = Project.create_project(SAMPLE_PROJECT, _SAMPLE_DESCRIPTION)
-    project.save_network(build_sample_network(), title="Seed the sample network")
+    project.save_network(network, title="Seed the sample network")
     return True
 
 

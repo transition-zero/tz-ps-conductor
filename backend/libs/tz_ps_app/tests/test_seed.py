@@ -19,7 +19,7 @@ _TIMEOUT_SECONDS = 120.0
 _OBJECTIVE = 14100.0
 
 
-def _seed_in_a_fresh_process(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+def _seed_afresh(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
     # Set before it is deleted, so the teardown also removes what configure_run writes.
     monkeypatch.setenv(ENV_VAR, "")
     monkeypatch.delenv(ENV_VAR)
@@ -30,7 +30,7 @@ def _seed_in_a_fresh_process(monkeypatch: pytest.MonkeyPatch, root: Path) -> Non
 @pytest.fixture
 def seeded_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     root = tmp_path / "root"
-    _seed_in_a_fresh_process(monkeypatch, root)
+    _seed_afresh(monkeypatch, root)
     return root
 
 
@@ -39,11 +39,10 @@ def test_seeding_twice_leaves_one_project_with_one_network(
 ) -> None:
     capsys.readouterr()
 
-    _seed_in_a_fresh_process(monkeypatch, seeded_root)
+    _seed_afresh(monkeypatch, seeded_root)
 
     assert "already exists" in capsys.readouterr().out
-    # The warehouse's own home for unassigned networks lists with an empty name.
-    names = [project.name for project in Project.list_projects() if project.name]
+    names = [project.name for project in Project.list_projects() if not project.is_reserved]
     assert names == [SAMPLE_PROJECT]
     records = Project.get_project(SAMPLE_PROJECT).list_network_records()
     assert [record.key.name for record in records] == [SAMPLE_NETWORK]
