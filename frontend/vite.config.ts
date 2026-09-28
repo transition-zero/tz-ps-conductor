@@ -7,7 +7,7 @@ import viteReact from "@vitejs/plugin-react";
 // loadEnv comes from vite: vitest/config re-exports its type but not the value.
 import { loadEnv, type ProxyOptions } from "vite";
 import { defineConfig } from "vitest/config";
-import { apiPathRoots } from "./src/sdk/spec";
+import { apiPathRoots } from "./src/sdk/spec.ts";
 
 // `.env*` files are not in process.env while the config itself is evaluated, so
 // they are read explicitly — otherwise VITE_API_PROXY_TARGET would work from the
