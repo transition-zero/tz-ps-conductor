@@ -524,11 +524,11 @@ repeated here.
   lifecycle transition is the exception: `mark_running` and `record_outcome` report a
   `RecordResult` disposition instead of raising, because a redelivered event is normal.
 - **A read answers in one call what the caller needs, and there is one read per
-  shape.** `NetworkWarehouse` reads a network four ways: `get_version` (the model with
-  its `VersionInfo`, as `NetworkVersion`), `get_summary` (key, framework, version,
-  status and metadata, off the stored document — **an implementer may not build a
-  `NetworkModel` or touch a partition to answer it**), `get_record`, and `list_records`.
-  There is no plain `get`. An adapter wanting the model alone internally uses a private
+  shape.** `NetworkWarehouse` reads a network three ways: `get_version` (the model with
+  its `VersionInfo`, as `NetworkVersion`), `get_record` (everything the stored document
+  says about one version, at `version_id` or current, without the values it holds —
+  **an implementer may not build a `NetworkModel` or touch a partition to answer it**),
+  and `list_records` for those across a project. There is no plain `get`. An adapter wanting the model alone internally uses a private
   helper. `list` walks keys only, because a `NetworkRecord` costs more git calls.
 - **Versions are listed through one method with filters.** `list_versions` on
   `NetworkWarehouse`, `Project` and `Network`, narrowed by `solved`, `status`, `run_id`
@@ -538,11 +538,11 @@ repeated here.
   outputs. A read that wants results narrows on `status`, which is also the only one a
   `NON_VERSIONED` backend can answer.
 - **A network's `created_at` belongs to the record, not to a version.** `NetworkRecord`
-  (tz_ps_models) carries the key, framework, creation time and current version. The
-  JSON adapter stores the creation time in the record document and carries it forward;
-  the git adapter reads it off the first commit reachable from current. It is a required
-  field of the stored document (`stored_network.py`); a document missing it is
-  `CorruptRecordError`.
+  (tz_ps_models) carries the key, framework, creation time, the version it was read at
+  and that version's metadata. The JSON adapter stores the creation time in the record
+  document and carries it forward; the git adapter reads it off the first commit
+  reachable from current. It is a required field of the stored document
+  (`stored_network.py`); a document missing it is `CorruptRecordError`.
 - **`update` takes the new version's content in whichever form the caller has it** —
   `NetworkModel | NetworkHandover | None` — and the `NetworkWarehouse.update` docstring
   is the contract. The traps:
@@ -875,7 +875,7 @@ lost.
   wrong step.
 - **`SolveRequest.solve_id` is the run id,** so it stays the same across retries. The
   worker reads it through `JobLifecycle.get_run_of_job`.
-- **The worker picks its solver from `get_summary`, never from `get_version`,** so no
+- **The worker picks its solver from `get_record`, never from `get_version`,** so no
   input number becomes a Python object in this process.
 
 ### Results
@@ -903,7 +903,7 @@ lost.
 - **`get_results` takes no status and no version.** `SUCCEEDED` is the question, and the
   only arguments narrow the search: `run_id` and `parent_version_id` on `Project`,
   nothing on `Network`. Another outcome is found with `list_versions(name, status=...)`;
-  one version is read with `get_network_version(name, version_id=...)`.
+  one version is read with `get_network(name, version_id=...)`.
 
 ### Handover & object store
 
@@ -1169,6 +1169,23 @@ when the network holds none, and `Project.has_results(...)` is the question form
 `get_` promises a read, so a `get_x()` that builds `x` on first call breaks it. The
 composition root is the one place that does, recorded under **The exceptions to every
 rule above**.
+
+### An object read and a record read
+
+On `tz_ps_composer`'s Python API, the plain name answers the object a caller acts on, and
+the name that carries `_record` answers the stored value without building the object's
+model. `list_projects()` answers `Project`s and `list_project_records()` answers
+`ProjectRecord`s; `get_project(name)` and `get_project_record(name)` are the same pair. A
+record is frozen, so it can be displayed, sorted, compared and serialised.
+
+The web service reads the `_record` form, and so does any caller that serves a listing. A
+route reaches for an object only to act on it (create, update, delete, save, solve) or to
+read a model, which has no record form. A route that acts builds its body from the record
+the object holds after the action, such as `Project.record`, and does not read again.
+
+The rule stops at the composer. The warehouse ports keep one set of methods under plain
+names that answer records (`ProjectWarehouse.get`, `.list`, `NetworkWarehouse.get_record`,
+`.list_records`), and must not gain object/record pairs.
 
 ### One word for a guard
 

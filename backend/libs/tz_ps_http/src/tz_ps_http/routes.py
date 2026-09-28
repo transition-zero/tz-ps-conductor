@@ -17,6 +17,7 @@ from tz_ps_models import (
     NetworkRef,
     NetworkStatus,
     Outcome,
+    ProjectRecord,
     Run,
     VersionId,
     VersionInfo,
@@ -87,7 +88,7 @@ def create_project(
 ) -> schemas.Project:
     project = Project.build_factory(warehouse).create_project(body.name, body.description)
     response.headers["Location"] = _build_path("projects", serialize_project_name(project.name))
-    return _build_project_resource(project)
+    return _build_project_resource(project.record)
 
 
 @router.get(
@@ -104,19 +105,11 @@ def list_projects(
     offset: int = Query(default=0, ge=0),
 ) -> schemas.ProjectPage:
     projects = sorted(
-        Project.build_factory(warehouse).list_projects(),
+        Project.build_factory(warehouse).list_project_records(),
         key=lambda record: serialize_project_name(record.project.name),
     )
     return schemas.ProjectPage(
-        items=[
-            schemas.Project(
-                name=serialize_project_name(each.project.name),
-                description=each.project.description,
-                created_at=each.created_at,
-                updated_at=each.updated_at,
-            )
-            for each in projects[offset : offset + limit]
-        ],
+        items=[_build_project_resource(record) for record in projects[offset : offset + limit]],
         total=len(projects),
         limit=limit,
         offset=offset,
@@ -131,7 +124,7 @@ def list_projects(
     tags=["projects"],
 )
 def get_project(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.Project:
-    return _build_project_resource(Project.build_factory(warehouse).get_project(project))
+    return _build_project_resource(Project.build_factory(warehouse).get_project_record(project))
 
 
 @router.patch(
@@ -147,7 +140,7 @@ def update_project(
 ) -> schemas.Project:
     found = Project.build_factory(warehouse).get_project(project)
     found.update_description(body.description)
-    return _build_project_resource(found)
+    return _build_project_resource(found.record)
 
 
 @router.delete(
@@ -162,12 +155,12 @@ def delete_project(project: ProjectSegment, warehouse: WarehouseDep) -> None:
     Project.build_factory(warehouse).get_project(project).delete()
 
 
-def _build_project_resource(project: Project) -> schemas.Project:
+def _build_project_resource(record: ProjectRecord) -> schemas.Project:
     return schemas.Project(
-        name=serialize_project_name(project.name),
-        description=project.description,
-        created_at=project.created_at,
-        updated_at=project.updated_at,
+        name=serialize_project_name(record.project.name),
+        description=record.project.description,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
     )
 
 
@@ -194,13 +187,11 @@ def create_network(
     Framework.validate_framework_name(body.framework)
     owner = Project.build_factory(warehouse).get_project(project)
     network = Network(name=body.name, framework=body.framework)
-    info = owner.save_network(
-        network, title="create network", description=_build_request_note(request)
-    )
+    owner.save_network(network, title="create network", description=_build_request_note(request))
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
     )
-    return _build_network_resource(_build_created_record(network, info))
+    return _build_network_resource(owner.get_network_record(body.name))
 
 
 @router.get(
@@ -232,19 +223,7 @@ def get_network(
     project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.Network:
     holder = Project.build_factory(warehouse).get_project(project)
-    # Two reads, because the body mixes the two levels: created_at belongs to the record
-    # and never moves, while the status and the metadata belong to the version asked for.
-    record = holder.get_network_record(name)
-    summary = holder.get_network_summary(name, version_id=version)
-    return schemas.Network(
-        project=serialize_project_name(record.key.project),
-        name=record.key.name,
-        framework=record.framework_name,
-        created_at=record.created_at,
-        version_id=summary.version.version_id,
-        status=summary.status,
-        metadata=dict(summary.metadata),
-    )
+    return _build_network_resource(holder.get_network_record(name, version_id=version))
 
 
 @router.get(
@@ -281,19 +260,9 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         name=record.key.name,
         framework=record.framework_name,
         created_at=record.created_at,
-        version_id=record.current_version.version_id,
-        status=record.current_version.status,
-    )
-
-
-def _build_created_record(network: Network, info: VersionInfo) -> NetworkRecord:
-    """Only sound for a first version, where the write created the record and so the
-    version's timestamp is the record's; on any later version the two part company."""
-    return NetworkRecord(
-        key=network.model.network_key,
-        framework_name=network.model.framework_name,
-        created_at=info.created_at,
-        current_version=info,
+        version_id=record.version.version_id,
+        status=record.version.status,
+        metadata=dict(record.metadata),
     )
 
 
@@ -317,7 +286,7 @@ def create_component(
     response: Response,
     warehouse: WarehouseDep,
 ) -> schemas.ComponentBody:
-    network = _load_network(project, name, warehouse)
+    network = _get_network(project, name, warehouse)
     vocabulary = Vocabulary.build_for_framework(network.framework_name)
     declared = vocabulary.get_component_type_by_segment(component_type)
     _validate_component_type_matches(declared, body.component_type)
@@ -345,7 +314,7 @@ def list_components(
     warehouse: WarehouseDep,
     version: VersionQuery = None,
 ) -> schemas.ComponentPage:
-    network = _load_network(project, name, warehouse, version)
+    network = _get_network(project, name, warehouse, version)
     vocabulary = Vocabulary.build_for_framework(network.framework_name)
     components = network.list_components_of_type(
         vocabulary.get_component_type_by_segment(component_type).name
@@ -366,7 +335,7 @@ def list_components(
 def list_all_components(
     project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.NetworkComponents:
-    network = _load_network(project, name, warehouse, version)
+    network = _get_network(project, name, warehouse, version)
     vocabulary = Vocabulary.build_for_framework(network.framework_name)
     grouped: schemas.ComponentsByType = {}
     for component in network.model.components:
@@ -396,15 +365,13 @@ def get_network_results(
     holder = Project.build_factory(warehouse).get_project(project)
     if version is None:
         network = holder.get_results(name)
-        info = network.version_info
-        assert info is not None  # loaded from storage, so it was read at a version
-        model = network.model
     else:
-        stored = holder.get_network_version(name, version_id=version)
-        if stored.version.status is not NetworkStatus.SUCCEEDED:
-            raise NetworkNotSolvedError(holder.name, name, stored.version.status.value)
-        info, model = stored.version, stored.network
-    result = build_run_result(model)
+        network = holder.get_network(name, version_id=version)
+    info = network.version_info
+    assert info is not None  # loaded from storage, so it was read at a version
+    if info.status is not NetworkStatus.SUCCEEDED:
+        raise NetworkNotSolvedError(holder.name, name, info.status.value)
+    result = build_run_result(network.model)
     return schemas.NetworkResults(
         version_id=info.version_id,
         authoring_run_id=info.authoring_run_id,
@@ -479,7 +446,7 @@ def create_run(
     warehouse: WarehouseDep,
     idempotency_key: IdempotencyKey = None,
 ) -> schemas.Run:
-    network = _load_network(project, name, warehouse)
+    network = _get_network(project, name, warehouse)
     submitted = network.solve(runner=runner, idempotency_key=idempotency_key)
     response.headers["Location"] = _build_path("runs", submitted.run_id)
     return _build_run_resource(
@@ -560,13 +527,13 @@ def _build_failure_reason(outcome: Outcome) -> str:
 # -- shared ------------------------------------------------------------------
 
 
-def _load_network(
+def _get_network(
     project: str, name: str, warehouse: Warehouse, version_id: VersionId | None = None
 ) -> Network:
     return (
         Project.build_factory(warehouse)
         .get_project(project)
-        .load_network(name, version_id=version_id)
+        .get_network(name, version_id=version_id)
     )
 
 

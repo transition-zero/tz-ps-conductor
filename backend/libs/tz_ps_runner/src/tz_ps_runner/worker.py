@@ -21,8 +21,8 @@ from tz_ps_models import (
     FailureReason,
     JobStatus,
     NetworkKey,
+    NetworkRecord,
     NetworkRef,
-    NetworkSummary,
     Outcome,
     RecordResult,
     Run,
@@ -178,16 +178,16 @@ class LocalSolveWorker:
     def _solve_the_stored_version(self, task: SolveTask) -> SolveAttempt:
         key = _build_network_key(task.network)
         version_id = task.network.version_id or VersionId.LATEST
-        summary = self._read_the_summary(key, version_id)
-        solver = self._get_solver(summary.framework_name)
+        record = self._read_the_record(key, version_id)
+        solver = self._get_solver(record.framework_name)
         with _report_a_storage_failure():
             self._lifecycle.mark_running(task.job_id)
         request = self._build_solve_request(task, key, version_id)
         return SolveAttempt(Outcome.build_success(), solver.solve(request).as_record())
 
-    def _read_the_summary(self, key: NetworkKey, version_id: VersionId) -> NetworkSummary:
+    def _read_the_record(self, key: NetworkKey, version_id: VersionId) -> NetworkRecord:
         with _report_a_storage_failure():
-            return self._networks.get_summary(key, version_id=version_id)
+            return self._networks.get_record(key, version_id=version_id)
 
     def _build_solve_request(
         self, task: SolveTask, key: NetworkKey, version_id: VersionId

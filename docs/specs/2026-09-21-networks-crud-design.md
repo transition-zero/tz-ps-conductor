@@ -51,9 +51,18 @@ independently releasable.
   network body reports `metadata` at every fidelity, where the listing omitted it.
 - **PR D — the CRUD surface.** Everything else.
 
+PR C is no longer a pull request of its own. `2026-09-25-python-api-objects-by-default-design.md`
+delivers it: the `Project.list_networks` removal as its step 2, and the rest of the
+collapse as its step 5. The `expected_version_id` contract test moves to PR D, which
+adds the write that takes the parameter.
+
 ---
 
 # PR C — One network record type
+
+Delivered by `2026-09-25-python-api-objects-by-default-design.md`, steps 2 and 5, which
+point back here for the reasoning. The `expected_version_id` test under **Tests** below
+belongs to PR D.
 
 ## The finding
 
