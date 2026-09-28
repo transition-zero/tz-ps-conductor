@@ -1,4 +1,5 @@
 import { Link, Outlet } from "@tanstack/react-router";
+import { Explorer } from "#/features/explorer/explorer";
 import { AppMark } from "#/ui/components/app-mark";
 import { AppShell } from "#/ui/components/app-shell";
 import { ThemeToggle } from "#/ui/components/theme-toggle";
@@ -13,7 +14,7 @@ export function ShellLayout() {
 					<span className="group-data-collapsed/rail:sr-only">Composer</span>
 				</Link>
 			}
-			rail={null}
+			rail={<Explorer />}
 			breadcrumbs={<ShellBreadcrumbs />}
 			actions={<ThemeToggle />}
 		>

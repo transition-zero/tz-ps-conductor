@@ -261,6 +261,14 @@ under jsdom, which fails every `renderWithRouter` test.
   root's classes after each test.
 - `src/test/server.ts` composes the generated per-tag handlers; override one endpoint
   for a single test with `server.use(...)`.
+- Build bodies with `src/test/fixtures.ts` (`project`, `projectPage`, `network`,
+  `networkPage`) and pass them to the generated handlers:
+  `server.use(getListProjectsMockHandler(projectPage([...])))`. Never assert on names
+  or `total` from a faker body: they are random, so `_unassigned` never appears in
+  them and a listing's `total` is unrelated to its items.
+- Keep the reserved-project default listing in `src/test/server.ts` ahead of the
+  generated handlers: the explorer reads pages until `total`, and the generated
+  `total` is a random integer, so without it every test that renders the shell hangs.
 - MSW is set to `onUnhandledRequest: "error"` in `src/test/setup.ts` — a test hitting an
   unmocked endpoint is a missing handler, not a warning. `check:boundaries` fails if
   that setting changes.

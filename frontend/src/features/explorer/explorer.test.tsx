@@ -1,0 +1,293 @@
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import { server } from "#/test/server";
+
+function tree() {
+	return within(screen.getByRole("navigation", { name: "Projects" }));
+}
+
+async function projectItem(name: string) {
+	const item = (await tree().findByRole("link", { name })).closest("li");
+	if (item === null) {
+		throw new Error(`no tree item for ${name}`);
+	}
+	return within(item);
+}
+
+test("<No Project> comes first, then the projects in the API's order", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("Acme"), project("_unassigned"), project("beta")]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	const names = (await tree().findAllByRole("link")).map(
+		(link) => link.textContent,
+	);
+	expect(names).toEqual(["<No Project>", "Acme", "beta"]);
+	expect(tree().queryByText("_unassigned")).not.toBeInTheDocument();
+});
+
+// Each renders a full 200-project page into the tree, which a shared CI runner takes
+// longer than the default five seconds to do.
+const PAGING_TIMEOUT = 20_000;
+
+test(
+	"the tree reads pages of the listing until it has the total",
+	async () => {
+		// Arrange
+		const firstPage = Array.from({ length: 200 }, (_, i) =>
+			project(`project-${String(i).padStart(3, "0")}`),
+		);
+		const offsets: string[] = [];
+		const limits: string[] = [];
+		server.use(
+			http.get("*/projects", ({ request }) => {
+				const params = new URL(request.url).searchParams;
+				const offset = params.get("offset") ?? "0";
+				offsets.push(offset);
+				limits.push(params.get("limit") ?? "");
+				return HttpResponse.json(
+					offset === "0"
+						? projectPage(firstPage, { total: 201 })
+						: projectPage([project("the-last-one")], {
+								total: 201,
+								offset: 200,
+							}),
+				);
+			}),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: "/projects/_unassigned" });
+
+		// Assert
+		expect(
+			await tree().findByRole("link", { name: "the-last-one" }),
+		).toBeInTheDocument();
+		expect(offsets.sort()).toEqual(["0", "200"]);
+		expect(limits).toEqual(["200", "200"]);
+	},
+	PAGING_TIMEOUT,
+);
+
+test(
+	"a project that shifts onto the next page is listed once",
+	async () => {
+		// Arrange
+		const firstPage = Array.from({ length: 200 }, (_, i) =>
+			project(`project-${String(i).padStart(3, "0")}`),
+		);
+		server.use(
+			http.get("*/projects", ({ request }) => {
+				const offset = new URL(request.url).searchParams.get("offset") ?? "0";
+				return HttpResponse.json(
+					offset === "0"
+						? projectPage(firstPage, { total: 201 })
+						: projectPage([project("project-199"), project("the-last-one")], {
+								total: 201,
+								offset: 200,
+							}),
+				);
+			}),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: "/projects/_unassigned" });
+
+		// Assert
+		await tree().findByRole("link", { name: "the-last-one" });
+		expect(tree().getAllByRole("link", { name: "project-199" })).toHaveLength(
+			1,
+		);
+	},
+	PAGING_TIMEOUT,
+);
+
+test("a warehouse with no projects shows <No Project> and says so", async () => {
+	// Arrange
+	server.use(getListProjectsMockHandler(projectPage([project("_unassigned")])));
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		(await tree().findAllByRole("link")).map((link) => link.textContent),
+	).toEqual(["<No Project>"]);
+	expect(tree().getByText("No projects yet.")).toBeInTheDocument();
+});
+
+test("the current project is selected and expanded to its networks", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getListNetworksMockHandler(
+			networkPage([
+				network("Iberia 2035", "iberia-base"),
+				network("Iberia 2035", "iberia-highvre"),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	const link = await tree().findByRole("link", { name: "Iberia 2035" });
+	expect(link).toHaveAttribute("aria-current", "page");
+	expect(link).toHaveAttribute("data-active");
+	expect(
+		await tree().findByRole("link", { name: "iberia-highvre" }),
+	).toBeInTheDocument();
+	const item = await projectItem("Iberia 2035");
+	expect(
+		item.getByText((_, element) => element?.textContent === "2 networks"),
+	).toBeInTheDocument();
+});
+
+test("on a network's page the network is selected, not its project", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getListNetworksMockHandler(
+			networkPage([network("Iberia 2035", "iberia-base")]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	const networkLink = await tree().findByRole("link", { name: "iberia-base" });
+	expect(networkLink).toHaveAttribute("aria-current", "page");
+	expect(networkLink).toHaveAttribute("data-active");
+	const projectLink = tree().getByRole("link", { name: "Iberia 2035" });
+	expect(projectLink).not.toHaveAttribute("aria-current");
+	expect(projectLink).not.toHaveAttribute("data-active");
+});
+
+test("expanding a project loads its networks once and shows the count", async () => {
+	// Arrange
+	let requests = 0;
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		getListNetworksMockHandler(() => {
+			requests += 1;
+			return networkPage([network("Sandbox", "scratch")]);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	const item = await projectItem("Sandbox");
+	expect(item.queryByText("1")).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(tree().getByRole("button", { name: "Expand Sandbox" }));
+
+	// Assert
+	expect(await tree().findByRole("link", { name: "scratch" })).toHaveAttribute(
+		"href",
+		"/projects/Sandbox/networks/scratch",
+	);
+	expect(item.getByText("1")).toBeInTheDocument();
+	expect(requests).toBe(1);
+});
+
+test("while the first page loads the rail shows skeleton rows", async () => {
+	// Arrange
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get("*/projects", async () => {
+			await released;
+			return HttpResponse.json(projectPage([project("_unassigned")]));
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		tree().getByRole("status", { name: "Loading projects" }),
+	).toBeInTheDocument();
+	expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+	release();
+	expect(
+		await tree().findByRole("link", { name: "<No Project>" }),
+	).toBeInTheDocument();
+});
+
+function failTheListing() {
+	server.use(
+		http.get("*/projects", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/internal",
+					title: "Internal",
+					status: 500,
+					detail: "boom",
+				},
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+}
+
+test("a failed listing shows an error in the rail and leaves the shell standing", async () => {
+	// Arrange
+	failTheListing();
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		await tree().findByText("Projects could not be loaded."),
+	).toBeInTheDocument();
+	expect(screen.getByRole("complementary")).toBeInTheDocument();
+	expect(
+		screen.getByRole("navigation", { name: "breadcrumb" }),
+	).toBeInTheDocument();
+	expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+});
+
+test("Try again reloads a listing that failed", async () => {
+	// Arrange
+	failTheListing();
+	await renderWithRouter({ initialLocation: "/projects" });
+	const retry = await tree().findByRole("button", { name: "Try again" });
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Acme")]),
+		),
+	);
+
+	// Act
+	await userEvent.click(retry);
+
+	// Assert
+	expect(await tree().findByRole("link", { name: "Acme" })).toBeInTheDocument();
+});

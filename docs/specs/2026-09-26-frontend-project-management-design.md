@@ -179,15 +179,18 @@ overview lands later.
 ### Shared states
 
 - **Pending.** A page shows a centred logo in the content panel while its loader waits,
-  with the rail and header already drawn; lists inside a page show skeletons in the real
-  layout.
+  with the rail and header already drawn; the tree and lists inside a page show skeletons
+  in the real layout.
 - **Not found.** "Project not found" or "Network not found", the name, a link to Projects
-  and a New project button, rendered by the layout route's not-found component.
-- **Error.** "Something went wrong", Try again and Go to Projects, at the layout route.
+  and a New project button, rendered in the content panel by the page route's not-found
+  component.
+- **Error.** "Something went wrong", Try again and Go to Projects, in the content panel.
   The message is a problem document's `detail`; else "The server could not be reached."
   when the request never reached the API or a gateway answered 502, 503 or 504; else "The
   server answered {status}." for any other error status; else "Try again, or go back to
-  Projects.". The raw error shows only in development.
+  Projects.". The raw error shows only in development. The shell always renders: the tree
+  loads inside it, and a failed listing shows "Projects could not be loaded." and Try
+  again in the rail.
 
 ## Structure
 
@@ -196,7 +199,7 @@ overview lands later.
 | Route | File | Loader |
 | --- | --- | --- |
 | `/` | `routes/index.tsx` | redirect to `/projects` |
-| pathless layout | `routes/_shell.tsx` | ensures the first page of projects for the tree |
+| pathless layout | `routes/_shell.tsx` | prefetches the first page of projects for the tree |
 | `/projects` | `routes/_shell/projects/index.tsx` | ensures the first page of projects |
 | `/projects/$project` | `routes/_shell/projects/$project/index.tsx` | ensures the project and its networks |
 | `/projects/$project/networks/$name` | `routes/_shell/projects/$project/networks/$name.tsx` | ensures the network |
@@ -208,9 +211,9 @@ in a feature.
 
 | Path | Holds | May import |
 | --- | --- | --- |
-| `src/features/explorer` | the tree, its paging, its node menu | ui, sdk, lib |
-| `src/features/projects` | the home grid, the page header, the two project dialogs, the edit-in-place binding, the problem-document mapping | ui, sdk, lib |
-| `src/features/networks` | the networks grid, the New network dialog, the placeholder page | ui, sdk, lib |
+| `src/features/explorer` | the tree, the project picker, the tree's node menu | `features/projects` (paging, dialogs, the reserved project), `features/networks` (the New network dialog), ui, sdk, lib |
+| `src/features/projects` | the home grid, the page header, the two project dialogs, the edit-in-place binding, the problem-document mapping, the projects paging, the reserved project | `features/networks` (the grid and New network dialog on the project page), `features/shell` (not found), ui, sdk, lib |
+| `src/features/networks` | the networks grid, the New network dialog, the placeholder page | `features/projects` (names, the problem-document mapping, the reserved project), `features/shell` (not found), ui, sdk, lib |
 | `src/ui` | shadcn output, plus five domain-free pieces: `app-shell`, `app-mark`, `page-header`, `editable-text`, `theme-toggle` | itself |
 | `src/lib/data-grid` | the grid wrapper | ui |
 
@@ -252,7 +255,7 @@ invalidates that project's networks. The tree and the page read the same queries
 invalidation refreshes both.
 
 **Errors.** The generated client throws an `ApiError` carrying the parsed problem
-document. A loader failure reaches the layout route's error component; a 404 is turned
+document. A loader failure reaches the page route's error component; a 404 is turned
 into `notFound()` in the loader so the not-found component renders. A mutation failure
 is mapped to fields where the document names them, else shown at the top of the form.
 

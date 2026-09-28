@@ -1,4 +1,5 @@
 import { Link, useParams } from "@tanstack/react-router";
+import { ProjectPicker } from "#/features/explorer/project-picker";
 import { projectLabel } from "#/features/projects/reserved-project";
 import {
 	Breadcrumb,
@@ -39,6 +40,7 @@ export function ShellBreadcrumbs() {
 									{projectLabel(project)}
 								</BreadcrumbLink>
 							)}
+							<ProjectPicker current={project} />
 						</BreadcrumbItem>
 					</>
 				)}
