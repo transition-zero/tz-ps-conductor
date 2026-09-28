@@ -236,11 +236,10 @@ def rename(
 
 
 def _restamp_the_alias(root: Path, intent: RenameIntent) -> None:
-    """A read takes no lock on git, so a run can read the old name until the ref
-    transaction commits. Restamped after it, and before the locks that keep a new project
-    off the old name are released, the alias puts every run that read the old name
-    before its ``renamed_at``. The mirror's copy goes first: a stop between the two
-    leaves it for the next construction to import beside the transaction's."""
+    """A git read takes no lock, so a run can read the old name until the ref transaction
+    commits; restamping after it, still under the locks, puts every such run before
+    ``renamed_at``. The mirror's copy goes first, so a stop between the two leaves it for
+    the next construction to import."""
     written = _build_alias(intent)
     restamped = written.model_copy(update={"renamed_at": datetime.now(UTC)})
     _json_rename.replace_alias(root, written, restamped)

@@ -94,10 +94,8 @@ class JsonProjectWarehouse(ProjectWarehouse):
         ProjectModel(name=new_name)
 
     def _start_rename(self, old: str, new_name: str, description: str | None) -> ProjectRecord:
-        """Call under ``hold_both_projects``. ``renamed_at`` is taken once every network
-        lock is held, because a read takes its network's lock: a run that read the old
-        name was created before it, and a project that takes the old name later is
-        created after it."""
+        """Call under ``hold_both_projects``. ``renamed_at`` is taken under every network
+        lock, since a read takes its network's lock, so no run reads the old name after it."""
         with _json_rename.hold_every_network_and_the_aliases(self._root, old) as paths:
             payloads = _json_rename.read_network_payloads(paths)
             intent = RenameIntent(
@@ -115,8 +113,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def _move_every_record(
         self, intent: RenameIntent, paths: list[Path], payloads: list[dict[str, Any]]
     ) -> ProjectRecord:
-        """The intent is written first and cleared last, so a process stopping anywhere in
-        between leaves the next construction enough to finish."""
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(self._root, path, payload, intent.new)
         record = self._move_project_record(intent)

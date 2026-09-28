@@ -267,9 +267,8 @@ _HELD_SECONDS = 10.0
 def _the_rename_paused_before_it_locks_the_networks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[threading.Event]:
-    """Both adapters list the old project's networks through the JSON rename's steps
-    before they lock them: the JSON rename first thing, the git one in its mirror step,
-    before the ref transaction. Released on the way out, so a failed assertion leaves
+    """Both adapters list the old project's networks through ``_json_rename`` before
+    locking them, git in its mirror step. Released on exit, so a failed assertion leaves
     nothing waiting."""
     paused, release = threading.Event(), threading.Event()
 
