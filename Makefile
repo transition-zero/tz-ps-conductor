@@ -1,4 +1,6 @@
-.PHONY: install dev lint test check
+.PHONY: install dev lint test check bundle
+
+STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
 # Set the whole repo up. The backend half also installs the shared git hook, so
 # run this rather than either subproject's install on a fresh clone.
@@ -31,3 +33,11 @@ test:
 check: lint test
 	$(MAKE) -C frontend typecheck
 	$(MAKE) -C frontend build
+
+# The built frontend, copied into tz_ps_app so it serves the app and the API from one
+# origin.
+bundle:
+	$(MAKE) -C frontend build
+	rm -rf $(STATIC_DIR)
+	mkdir -p $(STATIC_DIR)
+	cp -R frontend/dist/. $(STATIC_DIR)/
