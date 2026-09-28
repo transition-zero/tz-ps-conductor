@@ -67,8 +67,9 @@ Scenario Builder's composition, rebuilt rather than copied:
   page owns its own scroll and draws no second frame.
 - The rail is a resizable panel, 180 to 320px, default 240, collapsible to 56px, with no
   fill of its own. Its width persists per browser. The logo row is 36px.
-- The header is a 36px row: rail toggle and breadcrumbs on the left, a theme toggle and
-  an overflow on the right. No avatar, since there is no user.
+- The header is a 36px row: rail toggle and breadcrumbs on the left, a theme toggle on
+  the right. An overflow menu joins it with its first item. No avatar, since there is no
+  user.
 - Breadcrumbs come from the route: Projects, the project, the network. The project crumb
   is a picker, a popover with a filter box listing every project and a New project item.
 - DM Sans, `text-sm` for content and `text-xs` for chrome, weights 400 and 500, one
@@ -183,8 +184,10 @@ overview lands later.
 - **Not found.** "Project not found" or "Network not found", the name, a link to Projects
   and a New project button, rendered by the layout route's not-found component.
 - **Error.** "Something went wrong", Try again and Go to Projects, at the layout route.
-  A problem document's `detail` is shown, else "The server could not be reached."; the
-  raw error only in development.
+  The message is a problem document's `detail`; else "The server could not be reached."
+  when the request never reached the API or a gateway answered 502, 503 or 504; else "The
+  server answered {status}." for any other error status; else "Try again, or go back to
+  Projects.". The raw error shows only in development.
 
 ## Structure
 
