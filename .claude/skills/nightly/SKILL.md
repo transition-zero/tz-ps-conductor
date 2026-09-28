@@ -83,7 +83,10 @@ one line, and the run stops.
 1. `bash .claude/skills/nightly/setup-gh.sh` — installs `gh` when missing; `gh` then
    authenticates from `GH_TOKEN`. Every later shell command starts with
    `export PATH="$HOME/.local/bin:$PATH"`, since each Bash call is a fresh shell. Confirm
-   with `gh api user --jq .login` → `jdunkerley`.
+   with `gh api user --jq .login` → `jdunkerley`. Then
+   `bash .claude/skills/nightly/setup-trufflehog.sh`, which installs the pinned TruffleHog
+   where the pre-commit hook looks for it. Commit with `SKIP=trufflehog` only if that
+   step failed, and say so under "Problems" in the digest.
 2. Find the pinned issue: an open issue titled exactly `Nightly triage`. If there is none,
    create it with the body in "The pinned issue" below (no REST route pins it; see
    "GitHub from the cloud").
