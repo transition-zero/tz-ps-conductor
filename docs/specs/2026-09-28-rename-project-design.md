@@ -181,8 +181,8 @@ mtime restored** (`os.utime(path, ns=…)`), so the version id and every
   description as an optional argument, so the rename commit (or the JSON record) holds the
   new name and the new description together. A body carrying both never leaves half of it applied.
 - **The current name.** A no-op for the name. With a description, it is today's
-  description update. With the name alone, it answers 200 with the current record and
-  writes nothing.
+  description update. With the name alone, or with the description it already holds, it
+  answers 200 with the current record and writes nothing.
 - **The response.** 200 with the `Project` body under its new name. On a rename,
   `Content-Location: /projects/{new}` is set, built with `_build_path` (`routes.py:545-548`).
   RFC 9110 has `Content-Location` identify the representation's resource, while
@@ -308,12 +308,13 @@ one.
   `ProjectModel` because a model always carries a description (default `""`), so it
   could not say "keep it". `new_name` is checked against the rules `ProjectModel`
   enforces.
-  - Raises `ProjectNotFoundError` when `old` is absent.
+  - Raises `ProjectNotFoundError` when `old` is absent, before `new_name` is checked.
   - Raises `ProjectAlreadyExistsError` when `new_name` is taken.
   - Raises `ReservedProjectError` when `old` is `""`, and when `new_name` is `""`.
   - Raises `ValueError`, as `ProjectModel` does, for `_unassigned` or an unaddressable
     `new_name`.
-  - An `old` equal to `new_name` is an `update` of the description, or a no-op without one.
+  - An `old` equal to `new_name` is an `update` of the description, or a no-op without
+    one or with the one it holds.
 
   Update the `update` docstring (`warehouse.py:123-135`), which calls rename out of scope.
 - `ProjectWarehouse.find_renamed_project(name, *, as_of) -> str | None`, and
