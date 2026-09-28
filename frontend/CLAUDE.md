@@ -13,8 +13,9 @@ secrets, specs, comments.
 - TanStack Router (file-based, `autoCodeSplitting`), TanStack Query v5, TanStack Form
 - Tailwind v4, CSS-first. There is no `tailwind.config`.
 - Components from the shadcn CLI, `style: "base-nova"` -> Base UI. Never Radix.
-- Phosphor icons. Grids are ag-grid community behind `src/lib/data-grid`. shadcn
-  `chart` (Recharts) for charts. Sonner for toasts, next-themes for the `dark` class.
+- Phosphor icons. Grids are ag-grid community behind `src/lib/data-grid`. No charts
+  yet; when they come, shadcn `chart` (Recharts). Sonner for toasts, next-themes for
+  the `dark` class.
 - Plain `fetch` API. No `axios`, no `ky`, no wrapper around it outside `src/sdk/client.ts`.
 - Orval for the API client. Biome for lint and format. Vitest + Testing Library + MSW.
 
@@ -29,10 +30,8 @@ no tuned defaults, no global error handlers, no clever abstractions, unless some
 concrete demands it. `new QueryClient()` beats a configured singleton.
 
 Four things did demand it, and are not up for casual removal: `src/sdk/client.ts`,
-`src/sdk/bundle-spec.ts`, `src/test/render.tsx`, and `src/lib/data-grid`. Each says
-why below.
-`render.tsx` holds `renderWithQuery` and `renderWithRouter`; changing either is a
-decision, not a fix.
+`src/sdk/bundle-spec.ts`, `src/test/render.tsx`, and `src/lib/data-grid`. The SDK,
+Testing and Grids sections say why.
 
 **Add a package only when the platform or an existing dependency cannot do the job in
 a few lines.** Before `pnpm add`, check the browser and JavaScript built-ins (`Intl`,
@@ -44,14 +43,10 @@ locked versions during the add so the lockfile changes only by it.
 
 ## Commands
 
-`package.json` states the Node range, `>=22.18 <23 || >=23.6`, twice and on purpose:
-`engines.node` is the field every tool and reader knows, and `devEngines.runtime` is the
-one pnpm 12 enforces — with `onFail: "error"` it refuses to install or run a script on a
-Node outside it, where `engines` alone is ignored for the project itself. The range is
-where `node scripts/check-boundaries.ts` runs without a type-stripping flag: Node turned
-stripping on by default in 22.18 and again in 23.6, so 23.0 to 23.5 are out. Keep the
-two ranges identical. There is no `packageManager` pin: pnpm 12 answers one by writing
-its own binaries into the lockfile as a second YAML document, on every run.
+`engines.node` and `devEngines.runtime` in `package.json` must stay identical; pnpm 12
+enforces only the second. The range, `>=22.18 <23 || >=23.6`, is where Node strips types
+by default, which `scripts/` needs. There is no `packageManager` pin: pnpm 12 answers
+one by rewriting the lockfile on every run.
 
 `Makefile` wraps the pnpm scripts and mirrors the backend's target names — `make check`
 is lint + typecheck + test + build, and lint is Biome plus the boundary check. Run either, from `frontend/`:
@@ -59,6 +54,7 @@ is lint + typecheck + test + build, and lint is Biome plus the boundary check. R
 ```
 pnpm dev              # dev server on :3000
 pnpm build            # production build to dist/
+pnpm preview          # serve dist/ on :4173, proxied to the API like dev
 pnpm test             # vitest, once
 pnpm test:watch       # vitest, watching
 pnpm test:coverage    # vitest with v8 coverage
@@ -78,12 +74,13 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
 ## Layout
 
     src/
-      ui/          components/ (flat, CLI-generated), lib/utils.ts, styles.css
+      ui/          styles.css; components/ (CLI output plus the hand-written pieces,
+                   flat), hooks/, lib/utils.ts
       sdk/         client.ts, bundle-spec.ts, spec.ts + generated/
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
-      lib/         shared app utilities
-      test/        test helpers: render, MSW server, setup
+      lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts
+      test/        test helpers: render, server (MSW), setup, fixtures, problem, menu
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -112,11 +109,10 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
 - Generated files are members of their layer: `src/sdk/generated/**` is `src/sdk`,
   `routeTree.gen.ts` is app wiring.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`, tests
-  and stylesheets included. Everything else imports `DataGrid` and its types from there, and tests
-  import `gridTestId` from `#/lib/data-grid/testing`.
+  and stylesheets included (`grid-import`). Everything else imports `DataGrid` and its
+  types from there, and tests import `gridTestId` from `#/lib/data-grid/testing`.
 
-**`pnpm check:boundaries` enforces these**, as part of `make lint` — so of the root
-`make lint` and `make check`, and of the required `lint.yml` job. It reads `import`, `import type`, `export … from`, `import()` (value
+**`pnpm check:boundaries` enforces these**, as part of `make lint`. It reads `import`, `import type`, `export … from`, `import()` (value
 and type), `require()`, `import.meta.glob` and `vi.mock`-family paths, resolving relative paths and the
 `#/` and `@/` aliases from `tsconfig.json`, and a stylesheet's `@import`s for the grid
 rule. Its own tests, in
@@ -127,10 +123,8 @@ rule there and in this table together.
 
 Generated by Orval from `../contracts/openapi/core-api.yaml` into `src/sdk/generated`,
 `mode: "tags-split"` — one module per tag, plus `.msw.ts` handlers and `.faker.ts`
-factories. The output is committed, and `frontend.yml` regenerates it and fails on a
-diff — so the generator's output and the committed tree must stay byte-identical.
-That is why the whitespace fixers in `.pre-commit-config.yaml` skip this directory:
-stripping the trailing blank lines orval emits would fail the drift check.
+factories. The output is committed and must stay byte-identical to the generator's,
+which is why the whitespace fixers in `.pre-commit-config.yaml` skip this directory.
 
 - Never hand-edit `src/sdk/generated/**` or `routeTree.gen.ts`. `frontend.yml`
   regenerates both and fails on a diff. To change the client, change the contract.
@@ -163,9 +157,8 @@ stripping the trailing blank lines orval emits would fail the drift check.
 
 ## Data loading
 
-Route loaders prefetch; components read from the cache. This is the convention
-Scenario Builder's frontend follows on every route, and its rule comes with it:
-don't wrap queries in helper hooks.
+Route loaders prefetch; components read from the cache. Don't wrap queries in helper
+hooks.
 
 - A loader calls `context.queryClient.ensureQueryData(getXSuspenseQueryOptions(...))`
   for what the page cannot render without, and
@@ -179,21 +172,42 @@ don't wrap queries in helper hooks.
   key: `queryClient.invalidateQueries({ queryKey: getListProjectsQueryKey() })`.
   The explorer and the pages read the same queries, so one invalidation refreshes
   both.
-- A loader turns a 404 into `notFound()`, and the route's `notFoundComponent`
-  renders it.
+- A loader throws `notFoundFrom(error, { project, network? })` from
+  `src/features/shell/shell-not-found.tsx`: a 404 problem document becomes
+  `notFound()` carrying which record is missing, and the route's `notFoundComponent`
+  renders it. Any other error passes through unchanged.
 - Every page route under `_shell` sets `pendingComponent`, `errorComponent` and
   `notFoundComponent` from `src/features/shell`. TanStack Router renders a route's
   error or not-found component in place of that route's own component, so set on
   the layout route alone they would replace the rail and header. The splat route
   `_shell/$` only ever throws `notFound()`, so it sets only `notFoundComponent`.
-- `_shell` itself sets no `pendingComponent`. Measured on a first load, the router
-  showed the layout route's pending component until the page's loader had settled as
-  well, so on `_shell` it hid the rail and header for the whole load.
-- Every mutation refusal goes through `mapProblem` in
+- `_shell` sets `errorComponent` for its own loader's failure, and no
+  `pendingComponent`: the router would show it until the page's loader settled too,
+  hiding the rail and header for the whole load.
+
+## Forms
+
+- A form's refusal goes through `mapProblem` in
   `src/features/projects/problem.ts`: to the field its `location` names, else to the
-  field its slug from `type` concerns, else to the top of the form.
+  field its slug from `type` concerns, else to the top of the form. A mutation with
+  no form, such as an edit in place or a confirmed delete, toasts the problem
+  document's `detail` from `readProblem`.
 - Server refusals live in component state beside the TanStack Form, not in its error
   map, and a field's refusal clears when that field is edited.
+- **Every field's message goes through `FieldMessage`** in
+  `src/features/projects/field-message.tsx`. Its line keeps its height whether it
+  shows an error, a warning, a description or nothing, so a message appearing does not
+  resize the form. Do not render `FieldError` or `FieldDescription` under a field
+  directly.
+- **Names are trimmed, not refused.** Spaces at either end show a warning, with a
+  tooltip giving the saved name, and the trimmed value is sent. `nameProblem` and
+  `projectNameProblem` in `src/features/projects/names.ts` check the trimmed name.
+- **A name already in use is refused in any case.** `nameInUse` compares the trimmed
+  name, ignoring case, with the names already listed for that scope (all projects, or
+  the project's networks), and the message names the spelling held. The API compares
+  exactly until it too ignores case; the listed names are all the check sees.
+- A create dialog suggests the next free `"New <thing> N"` with `nextNewName`, over
+  the same listed names, ignoring case.
 - A form dialog stays open while it submits: Cancel is disabled and the dialog ignores
   Escape, outside clicks and its close button until the submission settles, including
   the invalidation after it. Otherwise a request finishing after a cancel closes a
@@ -205,7 +219,8 @@ don't wrap queries in helper hooks.
   when the registry has no equivalent and the piece is domain-free; it goes flat
   beside the CLI output in `src/ui/components/`. A hand-written file opens with a
   comment saying so, and a CLI file carrying a hand edit opens with a comment naming
-  the edit, because `--overwrite` silently discards it.
+  the edit, because `--overwrite` silently discards it. These headers are a
+  constraint the code cannot state, so they pass the root Comments test.
 - `style: "base-nova"` in `components.json` -> Base UI, Phosphor icons. **Never Radix,
   never Lucide.** Biome's `noRestrictedImports` in `biome.json` bans `@radix-ui/*`,
   `radix-ui`, `lucide-react`, `lucide`, `axios`, `ky` and `@tanstack/react-start`
@@ -223,6 +238,31 @@ don't wrap queries in helper hooks.
 - No domain types in `src/ui`. If a component needs to know about a `Network`, a `Run`
   or a `Component`, it belongs in `src/features`. The check enforces this through the
   import ban on `src/sdk`; it does not police identifiers by name.
+
+## Grids
+
+Call sites use `DataGrid<TRow>` from `src/lib/data-grid` with `DataGridColumn<TRow>[]`,
+a `rowId`, and the rows straight from a query. Do not move the wrapper into `src/ui`.
+
+- Columns take edition-neutral options: `filter: "set"`, `groupBy`, `numeric`. The
+  wrapper translates them for the edition it has; community maps a set filter to a
+  text filter and drops grouping. Never pass an enterprise option through.
+- Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
+- `columns` must be a module constant or memoised: a new array re-applies the
+  column definitions.
+- The theme is `themeQuartz` with every colour a token through `var()`, so light and
+  dark follow `styles.css`.
+- **The fork seam is `edition.ts`.** Here it answers `"community"` with a selective
+  set of community modules. A licensed fork adds `ag-grid-enterprise` to
+  `package.json` and replaces that one file with one that sets the key, imports the
+  enterprise modules lazily and answers `"enterprise"`. The wrapper imports nothing
+  from `src/sdk`, so a one-file fork takes its key from a build-time `import.meta.env`
+  value; a key the API serves at runtime also changes `register.ts` or `main.tsx`.
+  Call sites and the theme do not change. `registerGridModules()` is awaited in
+  `main.tsx` before the first render, because a grid reads its modules once, at
+  creation.
+- Add a module to `edition.ts` when a wrapper option needs it; the dev validations
+  fail the tests otherwise.
 
 ## Copy
 
@@ -262,13 +302,19 @@ under jsdom, which fails every `renderWithRouter` test.
 
 ## Testing
 
-- Vitest + Testing Library + the generated MSW handlers and faker factories.
-- Tests sit next to the code they cover, as `*.test.tsx`.
+- Vitest + Testing Library + the generated MSW handlers and faker factories. The
+  whole UI can be built and tested with no backend running.
+- Tests sit next to the code they cover, as `*.test.ts(x)`. **Test through what the
+  user sees**: a screen through `renderWithRouter`, not its internal functions. A
+  test of a single function is for logic that warrants pinning on its own, like
+  `formatDate`. Structure tests with bare `// Arrange`, `// Act`, `// Assert`.
 - **Render through `renderWithQuery` or `renderWithRouter` from `src/test/render.tsx`**,
-  not Testing Library's bare `render`. Both supply a per-test `QueryClient` with
-  retries off, so a test fails on an error response instead of stalling behind
-  retries. `renderWithRouter({ initialLocation })` renders the app's own route tree,
-  loaders and layout included; use it for anything a route renders.
+  not Testing Library's bare `render`. Changing either is a decision, not a fix. Both
+  supply a per-test `QueryClient` with retries off, so a test fails on an error
+  response instead of stalling behind retries, and with the app's `staleTime`, so a
+  component mounting after a loader's prefetch does not fetch again.
+  `renderWithRouter({ initialLocation })` renders the app's own route tree, loaders
+  and layout included; use it for anything a route renders.
 - A test router comes from the app's `getRouter` with a memory history, never from
   its own `createRouter` call, so the router options tests run under cannot drift
   from the app's.
@@ -285,88 +331,17 @@ under jsdom, which fails every `renderWithRouter` test.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.
+- Open a menu inside the shell with `openMenu(trigger)` from `src/test/menu.ts`, not
+  `userEvent.click`. jsdom measures every element as zero, so every pointer lands on
+  the shell's resize handle, which calls `preventDefault` on the `pointerdown` a
+  Base UI menu opens on. Popovers and dialogs open on click and are unaffected.
 - Keep the reserved-project default listing in `src/test/server.ts` ahead of the
   generated handlers: the explorer reads pages until `total`, and the generated
   `total` is a random integer, so without it every test that renders the shell hangs.
 - MSW is set to `onUnhandledRequest: "error"` in `src/test/setup.ts` — a test hitting an
   unmocked endpoint is a missing handler, not a warning. `check:boundaries` fails if
   that setting changes.
-- The generated mocks mean the whole UI can be built and tested with no backend running.
-  Use that.
-
-## Conventions
-
-- **Formatting is Biome's, not yours**: tabs, double quotes, sorted imports. Run
-  `biome check --write` rather than hand-formatting.
-- **`biome.json`'s `$schema` version must match the installed `@biomejs/biome`**, or
-  `check` fails to deserialize the config. Bump both together.
-- **No `.gitignore` here.** The repo keeps one at the root; add frontend entries to its
-  `## Frontend` section. That file's Python block ignores `lib/` at any depth, so a new
-  `lib/` directory under `src/` needs the negation extending or it silently never
-  commits.
-- Biome's `files.includes` excludes `src/routeTree.gen.ts`, `src/sdk/generated/` and
-  `src/ui/styles.css`. Moving any of them means moving its exclusion too.
-- `scripts/` holds repo tooling run by Node directly, with no build step, so its
-  TypeScript must be erasable: no `enum`, no `namespace`, no parameter properties.
-
-## Known traps
-
-`check:boundaries` fails on either of these.
-
-- Recharts 3.8 expects the app to provide `react-is` package. Add it explicitly and match the installed React version.
-- `src/ui/styles.css` imports `shadcn/tailwind.css`. Several generated components use
-  utilities defined there. Do not remove that import.
-
-## Pre-commit
-
-The root `.pre-commit-config.yaml` runs `biome check --write` on a staged change under
-`frontend/`. It rewrites files, so a commit that trips it aborts and the fixes need
-re-staging. It needs `pnpm install` to have been run — `pnpm exec` resolves Biome from
-`node_modules`, which is what keeps the version pinned in `package.json` alone.
-
-`check:boundaries` is not a pre-commit hook: `make -C backend lint` runs every hook but
-the ones it lists in `SKIP`, so a second Node hook would have to be added there too.
-It runs from `make lint` instead, which every route to CI already goes through.
-
-## CI
-
-Two workflows cover this side. `lint.yml` runs the root `make lint`, which runs the
-repo-wide pre-commit hooks (Biome's skipped) and then `make -C frontend lint`, which runs
-Biome and `check:boundaries`; it has no path filter, so it is the check that can be
-required. `frontend.yml` runs the SDK drift check, `typecheck`, `test`, `build`, and then
-fails if the build changed `routeTree.gen.ts`, filtered on `frontend/**` and
-`contracts/**`.
-
-`build` is a gate in its own right, locally and in CI: an import can resolve for
-`tsc` and vitest and still fail the bundler, which is how a moved stylesheet once
-broke the build with everything else green.
-
-## Grids
-
-`src/lib/data-grid` is the only place ag-grid is imported (`grid-import` in
-`check:boundaries`). Call sites use `DataGrid<TRow>` with `DataGridColumn<TRow>[]`, a
-`rowId`, and the rows straight from a query. Do not move it into `src/ui`.
-
-- Columns take edition-neutral options: `filter: "set"`, `groupBy`, `numeric`. The
-  wrapper translates them for the edition it has; community maps a set filter to a
-  text filter and drops grouping. Never pass an enterprise option through.
-- Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
-- `columns` must be a module constant or memoised: a new array re-applies the
-  column definitions.
-- The theme is `themeQuartz` with every colour a token through `var()`, so light and
-  dark follow `styles.css`.
-- **The fork seam is `edition.ts`.** Here it answers `"community"` with a selective
-  set of community modules. A licensed fork adds `ag-grid-enterprise` to
-  `package.json` and replaces that one file with one that sets the key, imports the
-  enterprise modules lazily and answers `"enterprise"`. The wrapper imports nothing
-  from `src/sdk`, so a one-file fork takes its key from a build-time `import.meta.env`
-  value; a key the API serves at runtime also changes `register.ts` or `main.tsx`.
-  Call sites and the theme do not change. `registerGridModules()` is awaited in
-  `main.tsx` before the first render, because a grid reads its modules once, at
-  creation.
-- Add a module to `edition.ts` when a wrapper option needs it; the dev validations
-  fail the tests otherwise.
-- Tests: `src/test/setup.ts` calls `configureGridForTests()`, which suppresses row
+- Grid tests: `src/test/setup.ts` calls `configureGridForTests()`, which suppresses row
   virtualisation, parents popups on `document.body` (jsdom gives the unstyled grid no
   offset parent) and makes ag-grid's dev validations throw, so an option whose module
   is missing fails the run. The tests are edition-aware rather than unchanged by a
@@ -375,18 +350,65 @@ broke the build with everything else green.
   rows takes minutes) and assert through `gridTestId` from
   `#/lib/data-grid/testing`.
 
+## Docstrings
+
+The root Comments rules, applied to TypeScript. **Write no more JSDoc than is
+necessary.** A function, component or type whose name and signature say what it does,
+or whose body is trivial, gets none, and that is most of them. Where one is earned, it
+carries only what the reader cannot get from the name and the code, in the fewest
+sentences: no restating the name, no `@param`/`@returns` that repeat the types, no
+`@throws` for what the code does not guard, no history. Delete a JSDoc block that
+paraphrases its name, including one a bot generated.
+
+## Conventions
+
+- **Formatting is Biome's, not yours**: tabs, double quotes, sorted imports. Run
+  `biome check --write` rather than hand-formatting.
+- **`biome.json`'s `$schema` version must match the installed `@biomejs/biome`**, or
+  `check` fails to deserialize the config. Bump both together.
+- **No `.gitignore` here.** The repo keeps one at the root; add frontend entries to its
+  `## Frontend` section. Its Python block ignores `lib/` at any depth, and
+  `!frontend/src/**/lib/` re-includes every one under `src/`; keep that negation.
+- Biome's `files.includes` excludes `src/routeTree.gen.ts`, `src/sdk/generated/` and
+  `src/ui/styles.css`. Moving any of them means moving its exclusion too.
+- `scripts/` holds repo tooling run by Node directly, with no build step, so its
+  TypeScript must be erasable: no `enum`, no `namespace`, no parameter properties.
+
+## Known traps
+
+`check:boundaries` checks both.
+
+- When Recharts arrives, it expects the app to provide `react-is`: add it explicitly,
+  matching the installed React version. The check runs once `recharts` is a dependency.
+- `src/ui/styles.css` imports `shadcn/tailwind.css`. Several generated components use
+  utilities defined there. Do not remove that import.
+
+## Pre-commit and CI
+
+- The root pre-commit config runs `biome check --write` on staged `frontend/` files. It
+  rewrites them, so a commit that trips it aborts and the fixes need re-staging. It
+  needs `pnpm install` first: `pnpm exec` resolves Biome from `node_modules`.
+- `check:boundaries` is not a hook; it runs in `make lint`, as `lint.yml` does.
+  `make -C backend lint` runs every hook but those in its `SKIP`, so a second Node
+  hook would have to join that list too.
+- `frontend.yml`, filtered on `frontend/**` and `contracts/**`, runs the SDK drift
+  check, `typecheck`, `test` and `build`, then fails if the build changed
+  `routeTree.gen.ts`. `build` is a gate of its own: an import can resolve for `tsc`
+  and vitest and still fail the bundler.
+
 ## Pull requests
 
 - A PR that changes what the app looks like embeds screenshots of the affected screens
-  in its description, light and dark where the theme matters: the built app under
-  `vite preview` against a stub API, 1440x860. The images live on the `pr-assets`
-  branch under `pr-<number>/` and are linked as
+  in its description, light and dark where the theme matters, at 1440x860. Take them
+  from `make -C backend serve` (its data lives under `.context/`, so seed what the
+  screen needs through the API) and `make -C frontend build preview`; `vite preview`
+  proxies the API as the dev server does. The images live on the `pr-assets` branch
+  under `pr-<number>/` and are linked as
   `https://github.com/transition-zero/tz-ps-composer/blob/pr-assets/pr-<number>/<file>.png?raw=true`,
-  since the repository is private. Retake them when a change alters a screen.
+  because raw links do not render while the repository is private. Retake them when a
+  change alters a screen.
 
 ## Style
 
-- Comments: default to none. Add one only where a reader would otherwise break the code
-  or lose time.
-- This repository is public. No internal links, no private repository names, no
+- This repository will be public. No internal links, no private repository names, no
   colleagues' names in code or comments.

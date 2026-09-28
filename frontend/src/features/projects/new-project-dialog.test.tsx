@@ -155,7 +155,7 @@ describe.each([
 	["a\tb", "A name cannot contain control characters"],
 	["_unassigned", "This name is reserved"],
 	["north/south", "A name cannot contain /, ? or #"],
-	[" padded", "Remove the spaces at the start or end"],
+	["   ", "Enter a name"],
 	["..", "A name cannot be . or .."],
 ])("the name %j", (name, message) => {
 	test(`is refused before it is sent: ${message}`, async () => {
@@ -309,6 +309,47 @@ test("the name field suggests the next New project number", async () => {
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 8");
 });
 
+test("a dialog opened before the listing loads follows it once it arrives", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListProjectsMockHandler(async () => {
+			await held;
+			return projectPage([project("_unassigned"), project("New project 1")]);
+		}),
+		http.get("*/projects/:project", () =>
+			problemResponse(404, "project-not-found", "No project 'Missing'."),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Missing" });
+	await userEvent.click(
+		await within(screen.getByRole("main")).findByRole("button", {
+			name: "New project",
+		}),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "New project" });
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 2"),
+	);
+
+	// Act
+	await typeName(dialog, "new project 1");
+	await userEvent.tab();
+
+	// Assert
+	expect(
+		within(dialog).getByText("A project named New project 1 already exists."),
+	).toBeInTheDocument();
+});
+
 test("with no New project yet the suggestion is New project 1", async () => {
 	// Arrange
 	server.use(
@@ -322,4 +363,63 @@ test("with no New project yet the suggestion is New project 1", async () => {
 
 	// Assert
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 1");
+});
+
+test("spaces around the name are warned about and trimmed before it is sent", async () => {
+	// Arrange
+	let sent: { name: string } | undefined;
+	server.use(
+		getCreateProjectMockHandler(async ({ request }) => {
+			sent = (await request.json()) as { name: string };
+			return project(sent.name);
+		}),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, " Iberia 2035 ");
+
+	// Assert
+	expect(
+		within(dialog).getByText(
+			"The spaces at the start and end will be removed.",
+		),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
+		"aria-invalid",
+		"false",
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create project" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Created Iberia 2035.")).toBeInTheDocument();
+	expect(sent?.name).toBe("Iberia 2035");
+});
+
+test("a name already in use in any case is refused before it is sent", async () => {
+	// Arrange
+	let posted = false;
+	server.use(
+		getListProjectsMockHandler(() =>
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		http.post("*/projects", () => {
+			posted = true;
+			return HttpResponse.json(project("sandbox"), { status: 201 });
+		}),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, " sandbox{Enter}");
+
+	// Assert
+	expect(
+		await within(dialog).findByText("A project named Sandbox already exists."),
+	).toBeInTheDocument();
+	expect(posted).toBe(false);
 });

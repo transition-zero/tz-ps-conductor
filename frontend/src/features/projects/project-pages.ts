@@ -7,14 +7,18 @@ const PAGE_SIZE = 200;
 
 export const FIRST_PROJECTS_PAGE = { limit: PAGE_SIZE, offset: 0 };
 
-export function laterProjectPages(first: ProjectPage) {
-	const offsets: number[] = [];
-	for (let offset = PAGE_SIZE; offset < first.total; offset += PAGE_SIZE) {
-		offsets.push(offset);
+export function laterProjectPageParams(total: number) {
+	const params: (typeof FIRST_PROJECTS_PAGE)[] = [];
+	for (let offset = PAGE_SIZE; offset < total; offset += PAGE_SIZE) {
+		params.push({ limit: PAGE_SIZE, offset });
 	}
+	return params;
+}
+
+export function laterProjectPages(first: ProjectPage) {
 	return {
-		queries: offsets.map((offset) =>
-			getListProjectsSuspenseQueryOptions({ limit: PAGE_SIZE, offset }),
+		queries: laterProjectPageParams(first.total).map((params) =>
+			getListProjectsSuspenseQueryOptions(params),
 		),
 		combine: (pages: UseSuspenseQueryResult<ProjectPage>[]) => {
 			const items = [

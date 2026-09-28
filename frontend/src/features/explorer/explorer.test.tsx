@@ -1,9 +1,24 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import {
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import {
+	getDeleteProjectMockHandler,
+	getGetProjectMockHandler,
+	getListProjectsMockHandler,
+} from "#/sdk/generated/projects/projects.msw";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import { openMenu } from "#/test/menu";
+import {
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 function tree() {
@@ -298,4 +313,153 @@ test("Try again reloads a listing that failed", async () => {
 
 	// Assert
 	expect(await tree().findByRole("link", { name: "Acme" })).toBeInTheDocument();
+});
+
+test("a project's node menu offers New network and Delete, <No Project>'s only New network", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Act
+	await openMenu(
+		await tree().findByRole("button", { name: "Sandbox actions" }),
+	);
+	const sandboxItems = (await screen.findAllByRole("menuitem")).map(
+		(item) => item.textContent,
+	);
+	await userEvent.keyboard("{Escape}");
+	await openMenu(tree().getByRole("button", { name: "<No Project> actions" }));
+	const reservedItems = (await screen.findAllByRole("menuitem")).map(
+		(item) => item.textContent,
+	);
+
+	// Assert
+	expect(sandboxItems).toEqual(["New network", "Delete project"]);
+	expect(reservedItems).toEqual(["New network"]);
+});
+
+test("deleting the open project from the tree goes back to Projects", async () => {
+	// Arrange
+	let deletes = 0;
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		getGetProjectMockHandler(project("Sandbox")),
+		getListNetworksMockHandler(networkPage([])),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getDeleteProjectMockHandler(() => {
+			deletes += 1;
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+
+	// Act
+	await openMenu(
+		await tree().findByRole("button", { name: "Sandbox actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Delete",
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Projects" }),
+	).toBeInTheDocument();
+	expect(deletes).toBe(1);
+	expect(await screen.findByText("Deleted Sandbox.")).toBeInTheDocument();
+});
+
+test("a collapsed project's menu disables Delete once its networks are known", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getListNetworksMockHandler(
+			networkPage([network("Iberia 2035", "iberia-base")]),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Act
+	await openMenu(
+		await tree().findByRole("button", { name: "Iberia 2035 actions" }),
+	);
+
+	// Assert
+	const deleteItem = () =>
+		screen.getByRole("menuitem", { name: "Delete project" });
+	await waitFor(() =>
+		expect(deleteItem()).toHaveAttribute("aria-disabled", "true"),
+	);
+	await userEvent.hover(deleteItem());
+	expect(
+		await screen.findByText("Iberia 2035 holds 1 network. Delete it first."),
+	).toBeInTheDocument();
+});
+
+test("a project whose networks cannot be listed keeps Delete disabled", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		http.get("*/projects/:project/networks", () =>
+			HttpResponse.json({}, { status: 500 }),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Act
+	await openMenu(
+		await tree().findByRole("button", { name: "Iberia 2035 actions" }),
+	);
+
+	// Assert
+	const deleteItem = screen.getByRole("menuitem", { name: "Delete project" });
+	expect(deleteItem).toHaveAttribute("aria-disabled", "true");
+	await userEvent.hover(deleteItem);
+	expect(
+		await screen.findByText(
+			"Delete is available once Iberia 2035's networks are listed.",
+		),
+	).toBeInTheDocument();
+});
+
+test("right-clicking a network does not open its project's menu", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getListNetworksMockHandler(
+			networkPage([network("Iberia 2035", "iberia-base")]),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	const projectLink = await tree().findByRole("link", { name: "Iberia 2035" });
+	const networkLink = await tree().findByRole("link", { name: "iberia-base" });
+
+	// Act
+	fireEvent.contextMenu(networkLink);
+	const afterNetwork = screen.queryAllByRole("menuitem").length;
+	fireEvent.contextMenu(projectLink);
+
+	// Assert
+	expect(afterNetwork).toBe(0);
+	expect(
+		await screen.findByRole("menuitem", { name: "New network" }),
+	).toBeInTheDocument();
 });

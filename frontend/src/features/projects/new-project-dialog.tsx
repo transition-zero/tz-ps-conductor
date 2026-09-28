@@ -1,13 +1,13 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useForm } from "@tanstack/react-form";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { Project } from "#/sdk/generated/model/project";
-import type { ProjectPage } from "#/sdk/generated/model/projectPage";
 import {
 	getListProjectsQueryKey,
+	getListProjectsQueryOptions,
 	useCreateProject,
 } from "#/sdk/generated/projects/projects";
 import { Button } from "#/ui/components/button";
@@ -21,15 +21,16 @@ import {
 } from "#/ui/components/dialog";
 import {
 	Field,
-	FieldDescription,
 	FieldError,
 	FieldGroup,
 	FieldLabel,
 } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
 import { Textarea } from "#/ui/components/textarea";
-import { nextNewProjectName, projectNameProblem } from "./names";
+import { FieldMessage } from "./field-message";
+import { nameInUse, nextNewName, projectNameProblem } from "./names";
 import { mapProblem, type ProblemMapping } from "./problem";
+import { FIRST_PROJECTS_PAGE, laterProjectPageParams } from "./project-pages";
 
 type ProjectField = "name" | "description";
 
@@ -101,15 +102,17 @@ function NewProjectForm({
 		fields: {},
 	});
 
-	const [defaultName] = useState(() =>
-		nextNewProjectName(
-			queryClient
-				.getQueriesData<ProjectPage>({ queryKey: getListProjectsQueryKey() })
-				.flatMap(
-					([, page]) => page?.items.map((project) => project.name) ?? [],
-				),
+	const first = useQuery(getListProjectsQueryOptions(FIRST_PROJECTS_PAGE));
+	const later = useQueries({
+		queries: laterProjectPageParams(first.data?.total ?? 0).map((params) =>
+			getListProjectsQueryOptions(params),
 		),
+	});
+	const names = [first, ...later].flatMap(
+		({ data }) => data?.items.map((project) => project.name) ?? [],
 	);
+	const suggestion = nextNewName("New project", names);
+	const [defaultName] = useState(suggestion);
 
 	const form = useForm({
 		defaultValues: { name: defaultName, description: "" },
@@ -119,7 +122,9 @@ function NewProjectForm({
 			try {
 				let created: Project;
 				try {
-					created = await createProject.mutateAsync({ data: value });
+					created = await createProject.mutateAsync({
+						data: { ...value, name: value.name.trim() },
+					});
 				} catch (error) {
 					setRefusal(mapProblem(error, FIELDS));
 					return;
@@ -138,6 +143,12 @@ function NewProjectForm({
 			}
 		},
 	});
+
+	useEffect(() => {
+		if (!form.getFieldMeta("name")?.isDirty) {
+			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
+		}
+	}, [form, suggestion]);
 
 	const clearRefusal = (field: ProjectField) =>
 		setRefusal((current) => ({
@@ -164,7 +175,17 @@ function NewProjectForm({
 			<FieldGroup>
 				<form.Field
 					name="name"
-					validators={{ onChange: ({ value }) => projectNameProblem(value) }}
+					validators={{
+						onChange: ({ value }) => {
+							const held = nameInUse(value, names);
+							return (
+								projectNameProblem(value) ??
+								(held === undefined
+									? undefined
+									: `A project named ${held} already exists.`)
+							);
+						},
+					}}
 				>
 					{(field) => {
 						const message =
@@ -185,7 +206,7 @@ function NewProjectForm({
 									}}
 									aria-invalid={message !== undefined}
 								/>
-								<FieldError>{message}</FieldError>
+								<FieldMessage error={message} value={field.state.value} />
 							</Field>
 						);
 					}}
@@ -216,11 +237,10 @@ function NewProjectForm({
 									}
 								}}
 							/>
-							{refusal.fields.description !== undefined ? (
-								<FieldError>{refusal.fields.description}</FieldError>
-							) : (
-								<FieldDescription>Optional.</FieldDescription>
-							)}
+							<FieldMessage
+								error={refusal.fields.description}
+								description="Optional."
+							/>
 						</Field>
 					)}
 				</form.Field>

@@ -39,12 +39,26 @@ notebooks) and `contracts/` (the generated OpenAPI schemas — see
 
 ### Prerequisites
 
-- [uv](https://docs.astral.sh/uv/) — manages the backend's Python version, virtual
-  environment, and dependencies. Install it via uv's
+Install these yourself; everything else the project uses (Python, ruff, mypy, biome,
+TruffleHog, the HiGHS solver) is fetched by `make install` or on first use.
+
+- **Git.**
+- **GNU Make**, **bash** and **curl.** Every task is a `make` target, the targets and
+  the pre-commit hooks are bash scripts, and the secret-scanning hook fetches
+  TruffleHog with curl. On macOS and Linux these are present or one package away. On
+  Windows, Git for Windows provides bash and curl but not make: install it separately
+  (for example `winget install ezwinports.make`) and run `make` from Git Bash, or work
+  in WSL.
+- [**uv**](https://docs.astral.sh/uv/) — manages the backend's Python version, virtual
+  environment, and dependencies. It installs a suitable Python itself (3.11 to 3.13),
+  so no separate Python is needed. Install it via uv's
   [installation instructions](https://docs.astral.sh/uv/getting-started/installation/).
-- [pnpm](https://pnpm.io/) — manages the frontend's dependencies. Only needed if you
-  are working on the frontend.
-- Git.
+- [**Node.js**](https://nodejs.org/) 22.18 or later (23.6 or later on the 23 line; CI
+  uses 22) and [**pnpm**](https://pnpm.io/) 12 — the frontend's runtime and package
+  manager. The root `make install` and `make dev` need them; only a backend-only
+  setup run through `make -C backend` does without.
+- [**Docker**](https://www.docker.com/) — optional, only to build and run the service
+  image from `backend/Dockerfile`.
 
 ### Getting started
 

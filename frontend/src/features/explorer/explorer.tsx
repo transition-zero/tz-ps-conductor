@@ -1,4 +1,4 @@
-import { CaretRightIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, DotsThreeIcon } from "@phosphor-icons/react";
 import {
 	useQuery,
 	useSuspenseQueries,
@@ -8,7 +8,10 @@ import { Link, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
+import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
+import { DeleteProjectDialog } from "#/features/projects/delete-project-dialog";
 import { NewProjectButton } from "#/features/projects/new-project-dialog";
+import { DeleteProjectItem } from "#/features/projects/project-actions";
 import {
 	FIRST_PROJECTS_PAGE,
 	laterProjectPages,
@@ -20,9 +23,16 @@ import {
 } from "#/features/projects/reserved-project";
 import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
 import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "#/ui/components/dropdown-menu";
 import { ScrollArea } from "#/ui/components/scroll-area";
 import {
 	SidebarMenu,
+	SidebarMenuAction,
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarMenuSkeleton,
@@ -97,9 +107,12 @@ interface ProjectNodeProps {
 
 function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 	const [open, setOpen] = useState(current);
+	const [menuOpen, setMenuOpen] = useState(false);
+	const [creating, setCreating] = useState(false);
+	const [deleting, setDeleting] = useState(false);
 	const networks = useQuery({
 		...getListNetworksQueryOptions(name),
-		enabled: open,
+		enabled: open || menuOpen,
 	});
 	const label = projectLabel(name);
 	const reserved = isReservedProject(name);
@@ -126,6 +139,10 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 				</button>
 				<SidebarMenuButton
 					isActive={current && currentNetwork === undefined}
+					onContextMenu={(event) => {
+						event.preventDefault();
+						setMenuOpen(true);
+					}}
 					className={cn(reserved && "text-muted-foreground italic")}
 					render={
 						<Link
@@ -138,7 +155,12 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 					<span>{label}</span>
 				</SidebarMenuButton>
 				{networks.data && (
-					<span className="px-2 text-muted-foreground text-xs tabular-nums">
+					<span
+						className={cn(
+							"px-2 text-muted-foreground text-xs tabular-nums group-focus-within/menu-item:invisible group-hover/menu-item:invisible",
+							menuOpen && "invisible",
+						)}
+					>
 						{networks.data.items.length}
 						<span className="sr-only">
 							{networks.data.items.length === 1 ? " network" : " networks"}
@@ -146,6 +168,40 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 					</span>
 				)}
 			</div>
+			<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+				<DropdownMenuTrigger
+					render={
+						<SidebarMenuAction showOnHover aria-label={`${label} actions`} />
+					}
+				>
+					<DotsThreeIcon />
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="start" className="min-w-48">
+					<DropdownMenuItem onClick={() => setCreating(true)}>
+						New network
+					</DropdownMenuItem>
+					{!reserved && (
+						<DeleteProjectItem
+							project={name}
+							networkCount={networks.data?.items.length}
+							onSelect={() => setDeleting(true)}
+						/>
+					)}
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<NewNetworkDialog
+				project={name}
+				open={creating}
+				onOpenChange={setCreating}
+			/>
+			{!reserved && (
+				<DeleteProjectDialog
+					project={name}
+					networkCount={networks.data?.items.length}
+					open={deleting}
+					onOpenChange={setDeleting}
+				/>
+			)}
 			{open && (
 				<SidebarMenuSub className="ms-6 me-0">
 					{networks.isPending && <SidebarMenuSkeleton />}
