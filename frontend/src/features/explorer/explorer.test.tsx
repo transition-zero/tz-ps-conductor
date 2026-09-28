@@ -152,7 +152,9 @@ test("the current project is selected and expanded to its networks", async () =>
 		await tree().findByRole("link", { name: "iberia-highvre" }),
 	).toBeInTheDocument();
 	const item = await projectItem("Iberia 2035");
-	expect(item.getByText("2")).toBeInTheDocument();
+	expect(
+		item.getByText((_, element) => element?.textContent === "2 networks"),
+	).toBeInTheDocument();
 });
 
 test("on a network's page the network is selected, not its project", async () => {

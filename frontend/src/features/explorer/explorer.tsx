@@ -138,6 +138,9 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 				{networks.data && (
 					<span className="px-2 text-muted-foreground text-xs tabular-nums">
 						{networks.data.items.length}
+						<span className="sr-only">
+							{networks.data.items.length === 1 ? " network" : " networks"}
+						</span>
 					</span>
 				)}
 			</div>
