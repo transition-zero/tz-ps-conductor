@@ -1,0 +1,343 @@
+# Install and deploy: one package, one process, previews on demand
+
+Date: 2026-09-28
+
+Builds on the HTTP API (`tz_ps_http`), the composition root
+(`tz_ps_composer.dependencies`), the config document, and the frontend SPA as it stands
+after the project-management stack (#328 → #332).
+
+## Why
+
+Today the only way to run Composer is a checkout: `make install` needs uv, Node, pnpm
+and git, and `make dev` runs two servers on two ports. There is no published package,
+the backend wheel carries no frontend, port 8080 serves no app, and the only deployment
+artifact is a backend-only Dockerfile that nothing builds or runs. A modeller cannot
+install Composer, and a reviewer cannot open a branch's frontend without checking it
+out.
+
+This design gives three things:
+
+1. **One install.** `uv tool install tz-ps-composer` or `pip install tz-ps-composer`
+   puts the backend, the PyPSA framework and solver, and the built frontend on a
+   machine, and `tz-ps-composer serve` runs them as one process on one port, with
+   defaults that need no config file.
+2. **One preview.** A pull request that carries the `preview` label gets its own
+   instance on Cloud Run, seeded with sample data, with the URL posted on the PR.
+3. **One image for a live release later.** The same image that serves a preview can
+   serve a live backend with a persistent git warehouse, with the frontend on GitHub
+   Pages. That shape is designed here and built later.
+
+## Scope
+
+In: the published distribution and how it is assembled; the `tz-ps-composer` command
+and its defaults; serving the SPA and the API from one origin with the API under
+`/api`; the release workflow; the preview workflow and image; the two build-time knobs
+and one config key that keep the live shape a workflow away; the tests.
+
+Out, and where it goes:
+
+| Not here | Because | Owner |
+| --- | --- | --- |
+| Hosting the live release | Needs authentication first; see **A live release** | a later design, after the auth decision |
+| Authentication and tenancy | The app has neither; a public API with neither is not a product | its own design |
+| Per-lib publishing | One name on PyPI is the decision; see **Rulings** | not planned |
+| A changelog or release notes | Version is the tag; notes are the GitHub release's default | later, if wanted |
+| Persistent preview data | A preview is ephemeral by decision | not planned |
+
+## Rulings
+
+Ruled by the owner during design, in order.
+
+1. **Modellers install from PyPI.** The repository is public and the package is too.
+2. **The bare minimum of published projects.** One distribution, `tz-ps-composer`, and
+   no others. The workspace's libs stay separate for development and are not
+   published one by one.
+3. **The API moves under `/api`.** The SPA and the API share an origin, and the browser
+   route `/projects/{project}` and the API path `/projects/{project}` are the same
+   string today, which only works because in-app navigation never requests a page URL.
+4. **Previews run on Cloud Run, one per PR, only for PRs carrying the `preview`
+   label**, ephemeral, seeded on start, reachable by anyone with the link.
+5. **No git means the non-versioned warehouse**, chosen automatically and announced at
+   start, not a hard error.
+6. **Releases are a dispatched workflow with a chosen bump** (`major`, `minor`,
+   `patch`), which computes the next version from the newest tag, publishes, and only
+   then tags.
+7. **The live shape is frontend on GitHub Pages and backend as the image with a git
+   warehouse on a persistent disk.** Designed now, built later.
+
+## What ships
+
+One distribution on PyPI, `tz-ps-composer`, one wheel, one sdist, no extras. The wheel
+holds every shipped import package from the workspace: `tz_ps_composer`,
+`tz_ps_models`, `tz_ps_ports`, `tz_ps_datawarehouse`, `tz_ps_duckdb_filesystem`,
+`tz_ps_local_objectstore`, `tz_ps_runner`, `tz_ps_durable_runner`, `tz_ps_http`,
+`tz_ps_pypsa`, `tz_ps_reader_pypsa`, `tz_ps_solver_pypsa`, and a new package
+`tz_ps_app`. `tz_ps_testing` stays out: it is dev-only and import-linter already
+forbids shipped code from importing it. PyPSA and HiGHS are plain dependencies, because
+"everything a modeller needs" includes solving.
+
+**`tz_ps_app`** is a new workspace member at `backend/libs/tz_ps_app`, distribution
+name `tz-ps-app` inside the workspace. It holds the `tz-ps-composer` console script,
+the outer ASGI app that mounts the API and serves the frontend, the `seed` command, and
+the built frontend under `tz_ps_app/static/`. In the layers contract it sits above
+`tz_ps_http` and `tz_ps_composer`, and it is the only package that may import both.
+Its `static/` directory is gitignored. `make -C frontend build` followed by the new
+root target `make bundle` fills it, so `uv run tz-ps-composer serve` in a checkout
+serves whatever was last built. With no build present, `/` answers a one-line page
+saying to run `make bundle`, and the API is unaffected.
+
+**The release manifest.** The workspace stays as it is for development, and the wheel
+is built from a generated release project. `backend/ci_scripts/generate_release_manifest.py`
+reads every member's `pyproject.toml` and writes `backend/release/pyproject.toml`:
+
+- `dependencies` is the union of the members' third-party dependencies, with every
+  workspace reference dropped and every member extra the composer path needs folded in
+  (`tz-ps-datawarehouse[sqlite]` becomes `sqlalchemy` and `alembic`);
+- `[project.entry-points]` is the union of the members' entry points, so frameworks,
+  file loaders and solvers are discovered from one wheel exactly as they are from
+  many;
+- `[project.scripts]` carries `tz-ps-composer` and `tz-ps-http`;
+- `[tool.hatch.build.targets.wheel] packages` lists every member's `src/<package>`
+  directory, relative to `backend/`;
+- there is no `version`. The release workflow stamps it.
+
+`backend/tests/test_release_manifest.py` pins that the committed manifest equals the
+generator's output, the same pattern as the registry and OpenAPI drift checks, so a
+dependency added to a member without regenerating fails CI rather than shipping a
+wheel that cannot import. `make release-manifest` regenerates it and
+`make release-manifest-check` is the CI target.
+
+Two things this deliberately does not do. It does not publish the libs individually,
+and it does not make `tz-ps-composer-backend` the published name: that project's
+dependencies are workspace references that mean nothing outside the checkout.
+
+## The command and its defaults
+
+The console script is `tz-ps-composer`. With no arguments it prints usage. Two
+subcommands exist in this design, and the entry point is a plain `argparse` parser so
+later ones need no redesign.
+
+**`tz-ps-composer serve [--root PATH] [--port N] [--no-open]`** starts one uvicorn
+process serving the API and the frontend, prints the URL, and opens the browser unless
+`--no-open` is given. `--root` sets the storage root for that run without writing a
+config file, so two datasets can run side by side. Everything else is a default:
+
+| Setting | Default | Today |
+| --- | --- | --- |
+| Root directory | `~/tz-ps-composer` | `~/tz_ps_composer` |
+| Config file | `~/tz-ps-composer/config.json` | `~/tz_ps_composer/config.json` |
+| Warehouse | git when `git` is on the path, else non-versioned, announced at start | git, `GitNotInstalledError` without it |
+| Log file | `~/tz-ps-composer/logs/tz-ps-composer.log`, INFO, rotated at midnight | none unless configured |
+| Console log | WARNING | WARNING |
+| Host | `127.0.0.1` | `0.0.0.0` |
+| Port | 8080 | 8080 |
+
+The root directory rename is safe now: nobody outside the team holds data in the old
+location, and `backend/scripts/serve.sh` already points dev checkouts elsewhere. The
+`DEFAULT_ROOT_PATH` and `DEFAULT_CONFIG_DIRECTORY` constants change, and the config
+document's structure does not.
+
+The git fallback lives in the composition root and nowhere else. `build_warehouse`
+in `dependencies.py` reads `StorageConfig`; when the document names no
+`warehouse_kind` and `shutil.which("git")` is `None`, the root passes
+`WarehouseKind.NON_VERSIONED` in explicitly and logs one WARNING naming the choice and
+the reason. The storage library's rule that construction never guesses is untouched: it
+still raises `GitNotInstalledError` when asked for git without git. A document that
+names `git` explicitly still gets the error, because the person asked for it.
+
+The file log is a default of `LoggingConfig`, not a new mechanism: `file` defaults to
+a `FileLoggingConfig` at `<root>/logs/tz-ps-composer.log` rather than `None`, and a
+document that sets `"file": null` turns it off. The lifespan already configures
+logging before anything else runs, so the file catches startup.
+
+`HttpServerConfig.host` defaults to `127.0.0.1`. The container config file sets
+`0.0.0.0` explicitly, as it does now.
+
+**`tz-ps-composer seed`** creates one sample project holding one small solvable PyPSA
+network, and does nothing when the project already exists. It is what previews run at
+start, and it is useful on a laptop too.
+
+`tz-ps-http`, `backend/scripts/serve.sh` and the root `make dev` stay as they are. A
+developer working on the frontend wants Vite's hot reload, not the built bundle.
+
+## One origin, API under `/api`
+
+The contract's server URL becomes `http://localhost:8080/api`. The operation paths do
+not change, so `/projects` is still `/projects` in the document, in the generated SDK
+and in every problem `type`. On the server, `tz_ps_http.build_app` includes its router
+with `prefix="/api"`. `root_path` is not used, because it would change the OpenAPI
+document FastAPI generates and break the check that compares it with the contract both
+ways. `/api/docs` and `/api/openapi.json` keep the interactive docs reachable.
+
+The generated SDK's default base URL, `VITE_API_BASE_URL` in `client.ts`, changes from
+empty to `/api`. Vite's dev proxy forwards `/api` alone, replacing the list derived
+from the contract's path roots; `apiPathRoots` in `spec.ts` goes with it, since its
+only caller was the proxy.
+
+`tz_ps_app.build_app` takes the API app from `tz_ps_http.build_app` and adds the
+frontend to it as plain Starlette routes, after the API's own, so an API path always
+matches first and none of them enters the OpenAPI document:
+
+- `static/assets/` is mounted at `/assets` and served at the hashed paths with
+  `Cache-Control: public, max-age=31536000, immutable`;
+- a catch-all `GET /{path:path}` answers `static/index.html` with
+  `Cache-Control: no-cache`, so a reload on `/projects/acme` lands in the router, and
+  answers 404 for anything under `/api/` so an unknown API path is not an HTML page;
+- a missing `static/` directory answers the build hint at `/` and a 404 elsewhere.
+
+Those routes live in `tz_ps_app`, so `tz_ps_http` keeps no knowledge of the frontend,
+and the API app's own tests keep running against it unchanged apart from the prefix.
+
+## The release workflow
+
+`.github/workflows/release.yml` runs on `workflow_dispatch` from `main` with two inputs:
+`bump`, a choice of `major`, `minor` or `patch`, and `dry_run`, a boolean, off by
+default. It computes the next version from the newest `v*` tag (`v0.1.0` when there is
+none, whatever the bump) and runs five steps:
+
+1. **Build the frontend.** `make -C frontend install`, `make -C frontend build`, then
+   `make bundle` copies `frontend/dist/` into `tz_ps_app/static/`.
+2. **Assemble the wheel.** `make release-manifest-check` first, so a stale manifest
+   stops the release before anything is built. Then `make release VERSION=X.Y.Z`
+   stages the release project in `backend/build/release/`: the manifest with the
+   version stamped in, every member's `src/` package, and the static bundle. `uv
+   build` there produces one wheel and one sdist. Nothing in the repository carries a
+   version.
+3. **Smoke-test the artifact.** In a fresh virtualenv on the runner, `pip install` the
+   wheel, run `tz-ps-composer serve --no-open --root <tmp>`, and curl `/` for the
+   index and `/api/projects` for the reserved project. This is the only test that the
+   wheel is complete: a missing entry point, a lost static file or a dependency the
+   manifest dropped are invisible to the workspace tests.
+4. **Publish** with PyPI trusted publishing, so no token lives in GitHub.
+5. **Tag and release.** Push the `vX.Y.Z` tag and create the GitHub release with the
+   wheel attached. Tagging after publishing means a failed release leaves no tag, and
+   the next attempt computes the same number.
+
+With `dry_run`, the workflow stops after step 3 and uploads the wheel as a workflow
+artifact. That is how the workflow itself, and any packaging change, is exercised
+from a branch without publishing.
+
+One manual step precedes the first release: registering the `tz-ps-composer` project on
+PyPI with this repository and workflow as its trusted publisher.
+
+## Previews on Cloud Run
+
+A preview exists for a pull request while it carries the `preview` label.
+`.github/workflows/preview.yml` triggers on `pull_request` with types `labeled`,
+`synchronize`, `unlabeled` and `closed`; every job's `if` checks the label, so an
+unlabeled PR runs nothing and costs nothing.
+
+**The image.** A multi-stage `Dockerfile` at the repository root replaces
+`backend/Dockerfile`:
+
+1. a Node stage runs `make -C frontend install` and `make -C frontend build`;
+2. a uv stage assembles the wheel exactly as the release does, with the version
+   `0.0.0+pr<number>.<sha>`;
+3. a slim runtime stage installs that wheel and nothing else.
+
+`deploy/config.json`, moved from `backend/deploy/`, sets host `0.0.0.0`, root `/data`
+and `warehouse_kind: non_versioned`, because git history is worthless on a disk that
+vanishes and the non-versioned adapter is the cheaper write. The entrypoint runs
+`tz-ps-composer seed` before `serve` when `TZ_PS_COMPOSER_SEED` is set, so a
+scale-to-zero restart, which wipes the disk, comes back seeded too.
+
+**On `labeled` or `synchronize` with the label present:**
+
+1. build the image and push it to Artifact Registry tagged `pr-<number>` and the
+   commit SHA, authenticating through Workload Identity Federation, so GitHub holds no
+   service-account key;
+2. deploy a Cloud Run service `tz-ps-composer-pr-<number>` from it: maximum one
+   instance because the job store and the DBOS database are SQLite, minimum zero,
+   unauthenticated access, 2 GiB memory, `TZ_PS_COMPOSER_SEED=1`;
+3. post or update one sticky comment on the PR with the URL and the SHA it was built
+   from.
+
+**On `unlabeled` or `closed`:** delete the service, delete the PR's images from the
+registry, and delete the sticky comment.
+
+One-off setup in Google Cloud, recorded in the workflow's header: an Artifact Registry
+repository, a Workload Identity pool and provider trusting this repository, and a
+service account with Cloud Run admin and registry writer roles. The project id and
+region are workflow variables, not secrets.
+
+## A live release
+
+The live shape is the frontend as a static site on GitHub Pages and the backend as the
+same image, with a git-versioned warehouse on a disk that persists. Nothing above
+stands in its way, and two build-time knobs plus one config key are all the code needs.
+Those three land in this epic; the hosting does not.
+
+- **Frontend on Pages.** The release workflow builds the SPA a second time with
+  `VITE_BASE_PATH=/tz-ps-composer/`, because Pages serves a project site under the
+  repository name, and `VITE_API_BASE_URL` set to the backend's origin plus `/api`.
+  `VITE_BASE_PATH` feeds Vite's `base` and the router's `basepath`, which are unset
+  today; `VITE_API_BASE_URL` already exists. A `deploy-pages` job publishes that build,
+  with `404.html` a copy of `index.html` so a deep-route reload lands in the router.
+- **Backend as the image.** The release workflow pushes the preview image tagged with
+  the release version too, so a live backend is a version pin rather than a separate
+  build. Calls are cross-origin here, so `HttpServerConfig` gains `allowed_origins`, an
+  empty list by default, and only a non-empty list adds CORS middleware. Local and
+  preview deployments stay same-origin and never enable it.
+- **Where it runs.** A git warehouse needs a real filesystem: git on a GCS FUSE mount
+  is slow and the SQLite job store on one is unsafe, which is why previews use the
+  non-versioned adapter. The cheapest host with a persistent disk is one small
+  Compute Engine VM on Container-Optimized OS, running the declared container from
+  Artifact Registry with a persistent disk at `/data`. Cloud Run with a Filestore
+  volume also works at a much higher floor cost. Either is one instance, which the
+  SQLite stores require. Backups are a daily disk snapshot, and because the warehouse
+  is a git repository, `git clone` from the disk is a full export.
+- **What must land first.** The backend has no authentication and no tenancy, so a
+  public Pages site talking to a public API lets anyone create, solve and delete. The
+  live release has a hard prerequisite of an identity-aware proxy in front of the VM
+  or authentication in the app. That decision is its own design.
+
+## Tests
+
+- **Manifest drift:** `test_release_manifest.py` pins the committed manifest against
+  the generator, like the registry checks.
+- **The outer app**, in `backend/libs/tz_ps_app/tests`: `/` serves the index; an
+  unknown path serves the index; an asset path serves the asset with the immutable
+  cache header; `/api/projects` reaches the API; a missing `static/` serves the build
+  hint at `/`.
+- **Defaults**, in `backend/tests/test_dependencies.py`: the root path and config path
+  constants; the log file location; the warehouse kind chosen with and without `git`,
+  by monkeypatching `shutil.which`; an explicit `git` in the document still raises
+  without git.
+- **The prefix:** the BDD HTTP scenarios and `tests/steps/api_client.py` move to
+  `/api` paths; the contract check keeps comparing the app's document with the contract
+  both ways.
+- **The CLI:** `serve --no-open` starts and answers `/`; `seed` twice leaves one
+  project.
+- **The wheel:** the release workflow's smoke step and the dry run, since only an
+  installed wheel proves it is complete.
+- **The preview:** the first PR to carry the label. The frontend stack open now is the
+  candidate.
+
+## The work, in order
+
+1. **Record this design** in `docs/specs/2026-09-28-install-and-deploy-design.md`.
+2. **API under `/api`:** contract server URL, router prefix, SDK base URL, Vite proxy,
+   BDD steps. Contract change, both packages.
+3. **`tz_ps_app` and the outer app:** the workspace member, the static handler, the
+   build hint, the layers row, `make bundle`.
+4. **`tz-ps-composer serve` and the defaults:** the console script, the root rename,
+   host, the git fallback, the file log default, `--root`, `--no-open`.
+5. **`tz-ps-composer seed`.**
+6. **The release manifest** generator, the committed manifest and its drift test.
+7. **The release workflow** with `bump` and `dry_run`, and the trusted-publisher setup.
+8. **The image:** the root Dockerfile, `deploy/config.json`, the seeding entrypoint.
+9. **The preview workflow** and the Google Cloud setup.
+10. **Live-release preparation:** `VITE_BASE_PATH`, `allowed_origins`.
+11. **Docs:** the README's getting-started for the installed package, the backend
+    README's install and Docker sections, and its out-of-date results paragraph.
+
+Steps 2 to 5 are one stack; 6 and 7 are a second; 8 and 9 depend on 3 and 6; 10 and 11
+can follow any of them.
+
+## What this leaves to a later part
+
+- Hosting the live release, and the authentication it needs first.
+- A `config` subcommand that prints the effective document and paths.
+- Windows: the install works, and `git` detection uses the same `shutil.which`; a
+  Windows leg for the smoke test is worth adding once the workflow is stable.
+- Removing `tz-ps-http` as a second script, once nothing scripts the API alone.
