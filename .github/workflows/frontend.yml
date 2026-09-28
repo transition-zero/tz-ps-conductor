@@ -9,12 +9,14 @@ on:
     branches: [main]
     paths:
       - "frontend/**"
+      - "!frontend/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "frontend/**"
+      - "!frontend/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend.yml"
 
