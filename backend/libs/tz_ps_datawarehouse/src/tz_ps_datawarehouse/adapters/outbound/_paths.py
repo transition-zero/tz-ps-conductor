@@ -76,6 +76,25 @@ SERIES_DIRECTORY = "series"
 PROJECT_FILE = "project.json"
 NETWORK_FILE = "network.json"
 
+PROJECT_ALIASES_FILE = "_aliases.json"
+RENAMES_DIRECTORY = "_renames"
+"""Both beside the project directories and out of the encoder's range, as
+``_UNASSIGNED_PROJECT_SEGMENT`` is. Neither holds a ``project.json``, so no listing of
+projects or networks reads them."""
+
+
+def build_project_aliases_path(root: Path) -> Path:
+    return root / PROJECTS_DIRECTORY / PROJECT_ALIASES_FILE
+
+
+def build_rename_intent_path(root: Path, old: str) -> Path:
+    return root / PROJECTS_DIRECTORY / RENAMES_DIRECTORY / f"{encode_project_segment(old)}.json"
+
+
+def list_rename_intent_paths(root: Path) -> list[Path]:
+    directory = root / PROJECTS_DIRECTORY / RENAMES_DIRECTORY
+    return sorted(directory.glob("*.json")) if directory.is_dir() else []
+
 
 def build_project_directory(root: Path, name: str | ProjectModel) -> Path:
     return root / PROJECTS_DIRECTORY / encode_project_segment(get_project_name(name))

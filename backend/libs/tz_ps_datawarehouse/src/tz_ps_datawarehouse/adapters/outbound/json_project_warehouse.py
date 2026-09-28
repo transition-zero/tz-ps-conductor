@@ -1,8 +1,9 @@
-"""JSON-file ProjectWarehouse adapter: one JSON file per project, at
-``<root>/projects/<name-slug>.json``.
+"""JSON-file ProjectWarehouse adapter: one directory per project, at
+``<root>/projects/<project-segment>/``, holding ``project.json``.
 
-Shares its ``root`` with a JsonNetworkWarehouse passed in at construction
-(``<root>/networks/...`` - see that module).
+Shares its ``root`` with a JsonNetworkWarehouse passed in at construction, whose
+networks sit inside the project's directory (``<project-segment>/networks/...`` - see
+that module).
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from pydantic import ValidationError
 from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound import _json_rename
+from tz_ps_datawarehouse.adapters.outbound._json_rename import RenameIntent
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     build_project_record_path,
     list_project_record_paths,
@@ -36,7 +39,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     ReservedProjectError,
 )
-from tz_ps_datawarehouse.warehouse import ProjectWarehouse
+from tz_ps_datawarehouse.warehouse import ProjectWarehouse, find_renamed_project
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +48,68 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def __init__(self, root: Path, networks: JsonNetworkWarehouse) -> None:
         self._root = root
         self._networks = networks
+
+    def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
+        self._validate_renameable(old, new_name)
+        if old == new_name:
+            if description is None:
+                return self.get(old)
+            return self.update(ProjectModel(name=old, description=description))
+        if not self.exists(old):
+            raise_logged(logger, ProjectNotFoundError(old))
+        with _json_rename.hold_both_projects(self._root, old, new_name):
+            if not self._build_record_path(old).exists():
+                raise_logged(logger, ProjectNotFoundError(old))
+            if self._build_record_path(new_name).exists():
+                raise_logged(logger, ProjectAlreadyExistsError(new_name))
+            intent = RenameIntent(
+                old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
+            )
+            record = self._finish_rename(intent, write_the_intent=True)
+        logger.info("renamed project %r to %r", old, new_name)
+        return record
+
+    def _validate_renameable(self, old: str, new_name: str) -> None:
+        for name in (old, new_name):
+            if name == "":
+                raise_logged(logger, ReservedProjectError(name))
+        ProjectModel(name=new_name)
+
+    def _finish_rename(
+        self, intent: RenameIntent, *, write_the_intent: bool = False
+    ) -> ProjectRecord:
+        """Call under ``hold_both_projects``. The intent is written first and cleared
+        last, so a process stopping anywhere in between leaves the next construction
+        enough to finish."""
+        with _json_rename.hold_every_network_and_the_aliases(self._root, intent.old) as paths:
+            payloads = _json_rename.read_network_payloads(paths)
+            if write_the_intent:
+                _json_rename.write_intent(self._root, intent)
+            for path, payload in zip(paths, payloads, strict=True):
+                _json_rename.move_network(self._root, path, payload, intent.new)
+            record = self._move_project_record(intent)
+            _json_rename.add_alias(self._root, intent)
+            _json_rename.clear_intent(self._root, intent)
+        return record
+
+    def _move_project_record(self, intent: RenameIntent) -> ProjectRecord:
+        old_path = self._build_record_path(intent.old)
+        if not old_path.exists():
+            return self._read(self._build_record_path(intent.new))
+        existing = self._read(old_path)
+        description = (
+            existing.project.description if intent.description is None else intent.description
+        )
+        record = self._write_record(
+            ProjectModel(name=intent.new, description=description),
+            created_at=existing.created_at,
+            updated_at=intent.renamed_at,
+        )
+        old_path.unlink()
+        return record
+
+    def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
+        return find_renamed_project(_json_rename.read_aliases(self._root), name, as_of=as_of)
 
     def _build_record_path(self, name: str) -> Path:
         return build_project_record_path(self._root, name)

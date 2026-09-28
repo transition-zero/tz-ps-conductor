@@ -3,11 +3,49 @@ ProjectWarehouse answers."""
 
 from __future__ import annotations
 
+import threading
 import time
+from collections.abc import Iterator
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import ProjectNotFoundError, ProjectWarehouse, ReservedProjectError
-from tz_ps_models import ProjectModel
+from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
+    NetworkWarehouse,
+    ProjectAlreadyExistsError,
+    ProjectNotFoundError,
+    ProjectWarehouse,
+    ReservedProjectError,
+)
+from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    ExtendedFloat,
+    NetworkKey,
+    NetworkModel,
+    Parameter,
+    ProjectModel,
+    ProjectRecord,
+)
+
+_HELD_SECONDS = 30.0
+"""Upper bound on how long a deliberately paused writer stays paused."""
+
+_BLOCKED_SECONDS = 0.5
+"""How long something blocked is given to prove it is blocked. It expires on every run,
+so a generous value only slows the suite."""
+
+
+@pytest.fixture(autouse=True)
+def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stored component is rebuilt through whichever framework is registered for
+    its name, so no test here may depend on what another module's import left behind."""
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
 
 
 def test_create_answers_a_record_whose_stamps_are_equal(projects: ProjectWarehouse) -> None:
@@ -123,3 +161,468 @@ def test_deleting_the_reserved_project_is_refused_and_leaves_it(
 
     # Assert
     assert projects.get("").project.name == ""
+
+
+def _long_values(offset: float = 0.0) -> tuple[float, ...]:
+    return tuple(float(index) + offset for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+
+
+def _network(project: str, name: str, values: tuple[float, ...] | None = None) -> NetworkModel:
+    """A network whose series is long enough to leave the document for a partition."""
+    held = values if values is not None else _long_values()
+    network = NetworkModel(project_name=project, name=name, framework_name="pypsa")
+    network.timesteps = tuple(f"t{index}" for index in range(len(held)))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(Parameter(attribute="p", values=held), check_capability=False)
+    return network
+
+
+def _read_series(networks: NetworkWarehouse, key: NetworkKey) -> tuple[ExtendedFloat, ...]:
+    held = networks.get_version(key).network.find_component(
+        ComponentKey(name="gas", component_type="Generator")
+    )
+    assert held is not None
+    return {each.attribute: each.values for each in held.parameters}["p"]
+
+
+class _Stored(NamedTuple):
+    projects: list[ProjectRecord]
+    networks: list[NetworkKey]
+
+
+def _read_everything(projects: ProjectWarehouse, networks: NetworkWarehouse) -> _Stored:
+    return _Stored(projects.list(), networks.list())
+
+
+@pytest.fixture()
+def acme(projects: ProjectWarehouse, networks: NetworkWarehouse) -> ProjectRecord:
+    """A described project holding two networks."""
+    record = projects.create(ProjectModel(name="acme", description="2030 pathways"))
+    networks.add(_network("acme", "baseline"), "create network")
+    networks.add(_network("acme", "peak", _long_values(100.0)), "create network")
+    return record
+
+
+@pytest.mark.usefixtures("git_rename_pending")
+class TestRename:
+    def test_the_record_keeps_its_description_and_created_at_and_moves_updated_at(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        time.sleep(1.1)  # git dates a commit to the whole second
+
+        # Act
+        renamed = projects.rename("acme", "zenith")
+
+        # Assert
+        assert renamed.project == ProjectModel(name="zenith", description="2030 pathways")
+        assert renamed.created_at == acme.created_at
+        assert renamed.updated_at > acme.updated_at
+
+    def test_the_new_name_reads_back_the_record_rename_answered(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        renamed = projects.rename("acme", "zenith")
+
+        # Act
+        found = projects.get("zenith")
+
+        # Assert
+        assert found == renamed
+
+    def test_the_old_name_is_gone(self, projects: ProjectWarehouse, acme: ProjectRecord) -> None:
+        # Act
+        projects.rename("acme", "zenith")
+
+        # Assert
+        assert not projects.exists("acme")
+        with pytest.raises(ProjectNotFoundError):
+            projects.get("acme")
+        assert [record.project.name for record in projects.list()] == ["", "zenith"]
+
+    def test_every_network_moves_with_its_project(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Act
+        projects.rename("acme", "zenith")
+
+        # Assert
+        assert [record.key for record in projects.list_network_records("zenith")] == [
+            NetworkKey(project="zenith", name="baseline"),
+            NetworkKey(project="zenith", name="peak"),
+        ]
+        assert networks.list("acme") == []
+
+    def test_every_network_keeps_its_numbers(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Act
+        projects.rename("acme", "zenith")
+
+        # Assert
+        assert _read_series(networks, NetworkKey(project="zenith", name="baseline")) == (
+            _long_values()
+        )
+        assert _read_series(networks, NetworkKey(project="zenith", name="peak")) == (
+            _long_values(100.0)
+        )
+
+    def test_every_earlier_version_reads_back_under_the_new_key(
+        self,
+        projects: ProjectWarehouse,
+        networks: NetworkWarehouse,
+        acme: ProjectRecord,
+        keeps_every_version: bool,
+    ) -> None:
+        # Arrange
+        before = networks.list_versions(NetworkKey(project="acme", name="baseline"))
+        moved = NetworkKey(project="zenith", name="baseline")
+
+        # Act
+        projects.rename("acme", "zenith")
+
+        # Assert
+        after = networks.list_versions(moved)
+        assert [each.version_id for each in after[: len(before)]] == [
+            each.version_id for each in before
+        ]
+        if keeps_every_version:
+            assert [each.title for each in after[len(before) :]] == ["Rename project"]
+        else:
+            assert len(after) == len(before)
+        earliest = before[0].version_id
+        assert networks.get_version(moved, version_id=earliest).network.network_key == moved
+        assert networks.get_record(moved, version_id=earliest).key == moved
+
+    def test_a_description_given_is_written_with_the_new_name(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Act
+        renamed = projects.rename("acme", "zenith", description="2035 pathways")
+
+        # Assert
+        assert renamed.project == ProjectModel(name="zenith", description="2035 pathways")
+        assert projects.get("zenith").project.description == "2035 pathways"
+
+    def test_the_current_name_with_a_description_updates_the_description(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Act
+        renamed = projects.rename("acme", "acme", description="2035 pathways")
+
+        # Assert
+        assert renamed.project == ProjectModel(name="acme", description="2035 pathways")
+        assert renamed.created_at == acme.created_at
+
+    def test_the_current_name_alone_writes_nothing(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Act
+        renamed = projects.rename("acme", "acme")
+
+        # Assert
+        assert renamed == acme
+        assert projects.get("acme") == acme
+
+    def test_a_renamed_project_takes_new_networks_under_its_new_name(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        projects.rename("acme", "zenith")
+
+        # Act
+        networks.add(_network("zenith", "fresh"), "create network")
+
+        # Assert
+        assert networks.exists(NetworkKey(project="zenith", name="fresh"))
+
+    def test_the_old_name_can_be_created_again_and_starts_empty(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        projects.rename("acme", "zenith")
+
+        # Act
+        projects.create(ProjectModel(name="acme"))
+
+        # Assert
+        assert projects.list_network_records("acme") == []
+        assert len(projects.list_network_records("zenith")) == 2
+
+
+@pytest.mark.usefixtures("git_rename_pending")
+class TestARefusedRenameMovesNothing:
+    def test_an_absent_project(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        before = _read_everything(projects, networks)
+
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            projects.rename("ghost", "zenith")
+
+        # Assert
+        assert _read_everything(projects, networks) == before
+
+    def test_a_name_already_taken(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name="zenith"))
+        before = _read_everything(projects, networks)
+
+        # Act
+        with pytest.raises(ProjectAlreadyExistsError):
+            projects.rename("acme", "zenith")
+
+        # Assert
+        assert _read_everything(projects, networks) == before
+
+    @pytest.mark.parametrize(("old", "new"), [("", "zenith"), ("acme", "")])
+    def test_the_reserved_project_on_either_side(
+        self,
+        projects: ProjectWarehouse,
+        networks: NetworkWarehouse,
+        acme: ProjectRecord,
+        old: str,
+        new: str,
+    ) -> None:
+        # Arrange
+        before = _read_everything(projects, networks)
+
+        # Act
+        with pytest.raises(ReservedProjectError):
+            projects.rename(old, new)
+
+        # Assert
+        assert _read_everything(projects, networks) == before
+
+    @pytest.mark.parametrize("new", ["_unassigned", "a/b", " zenith", "zenith "])
+    def test_a_name_no_project_may_carry(
+        self,
+        projects: ProjectWarehouse,
+        networks: NetworkWarehouse,
+        acme: ProjectRecord,
+        new: str,
+    ) -> None:
+        # Arrange
+        before = _read_everything(projects, networks)
+
+        # Act
+        with pytest.raises(ValueError):
+            projects.rename("acme", new)
+
+        # Assert
+        assert _read_everything(projects, networks) == before
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+@pytest.mark.usefixtures("git_rename_pending")
+class TestFindRenamedProject:
+    def test_a_name_never_renamed_answers_none(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Act
+        found = projects.find_renamed_project("acme", as_of=acme.created_at)
+
+        # Assert
+        assert found is None
+
+    def test_a_run_before_the_rename_answers_the_new_name(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        solved_at = _now()
+        projects.rename("acme", "zenith")
+
+        # Act
+        found = projects.find_renamed_project("acme", as_of=solved_at)
+
+        # Assert
+        assert found == "zenith"
+
+    def test_a_run_after_the_rename_answers_none(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        projects.rename("acme", "zenith")
+        solved_at = _now()
+
+        # Act
+        found = projects.find_renamed_project("acme", as_of=solved_at)
+
+        # Assert
+        assert found is None
+
+    def test_chained_renames_answer_the_last_name(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        solved_at = _now()
+        projects.rename("acme", "zenith")
+        projects.rename("zenith", "apex")
+
+        # Act
+        found = projects.find_renamed_project("acme", as_of=solved_at)
+
+        # Assert
+        assert found == "apex"
+
+    def test_a_run_between_two_renames_follows_only_the_later_one(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        projects.rename("acme", "zenith")
+        solved_at = _now()
+        projects.rename("zenith", "apex")
+
+        # Act
+        found = projects.find_renamed_project("zenith", as_of=solved_at)
+
+        # Assert
+        assert found == "apex"
+
+    def test_a_rename_and_its_reverse_answer_the_first_name(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        solved_at = _now()
+        projects.rename("acme", "zenith")
+        projects.rename("zenith", "acme")
+
+        # Act
+        found = projects.find_renamed_project("acme", as_of=solved_at)
+
+        # Assert
+        assert found == "acme"
+
+    def test_a_reused_name_sends_old_runs_to_the_renamed_project(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        solved_at = _now()
+        projects.rename("acme", "zenith")
+        projects.create(ProjectModel(name="acme"))
+
+        # Act
+        found = projects.find_renamed_project("acme", as_of=solved_at)
+
+        # Assert
+        assert found == "zenith"
+
+    def test_a_reused_name_keeps_new_runs_on_the_new_project(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        projects.rename("acme", "zenith")
+        projects.create(ProjectModel(name="acme"))
+        solved_at = _now()
+
+        # Act
+        found = projects.find_renamed_project("acme", as_of=solved_at)
+
+        # Assert
+        assert found is None
+
+
+class _APausedWrite(NamedTuple):
+    entered: threading.Event
+    release: threading.Event
+
+
+@contextmanager
+def _the_first_write_paused(monkeypatch: pytest.MonkeyPatch) -> Iterator[_APausedWrite]:
+    """Pause the first ``Path.write_text``, which every record write reaches while it
+    holds its record lock. Only the first, so the other thread's writes are not paused
+    with it; released on the way out, so a failed assertion leaves nothing waiting."""
+    paused = _APausedWrite(threading.Event(), threading.Event())
+    real_write_text = Path.write_text
+
+    def pausing_write_text(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
+        if not paused.entered.is_set():
+            paused.entered.set()
+            paused.release.wait(timeout=_HELD_SECONDS)
+        return real_write_text(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", pausing_write_text)
+    try:
+        yield paused
+    finally:
+        paused.release.set()
+
+
+def _wait_for_the_pause(paused: _APausedWrite, pausing: Future[Any]) -> None:
+    """A call that failed before it reached the pause raises its own error here, so an
+    adapter that refuses outright reports that rather than a timeout."""
+    while not paused.entered.wait(timeout=0.05):
+        if pausing.done():
+            pausing.result()
+            raise AssertionError("the call finished without reaching the pause")
+
+
+BASELINE = NetworkKey(project="acme", name="baseline")
+RENAMED_BASELINE = NetworkKey(project="zenith", name="baseline")
+
+
+@pytest.mark.usefixtures("git_rename_pending")
+class TestTheRenameHoldsEveryNetworkLock:
+    def test_a_save_during_a_rename_waits_then_finds_the_network_gone(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        projects: ProjectWarehouse,
+        networks: NetworkWarehouse,
+        acme: ProjectRecord,
+    ) -> None:
+        # Arrange
+        edited = _network("acme", "baseline", _long_values(1000.0))
+
+        # Act
+        with (
+            _the_first_write_paused(monkeypatch) as paused,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            renaming = pool.submit(projects.rename, "acme", "zenith")
+            _wait_for_the_pause(paused, renaming)
+            saving = pool.submit(networks.update, BASELINE, edited, "edit")
+            waited = not wait([saving], timeout=_BLOCKED_SECONDS).done
+            paused.release.set()
+            renaming.result(timeout=_HELD_SECONDS)
+
+            # Assert
+            assert waited, "the save proceeded while the rename held its network"
+            with pytest.raises(NetworkNotFoundError):
+                saving.result(timeout=_HELD_SECONDS)
+        assert _read_series(networks, RENAMED_BASELINE) == _long_values()
+
+    def test_a_rename_waits_for_a_save_holding_a_network(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        projects: ProjectWarehouse,
+        networks: NetworkWarehouse,
+        acme: ProjectRecord,
+    ) -> None:
+        # Arrange
+        edited = _network("acme", "baseline", _long_values(1000.0))
+
+        # Act
+        with (
+            _the_first_write_paused(monkeypatch) as paused,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            saving = pool.submit(networks.update, BASELINE, edited, "edit")
+            _wait_for_the_pause(paused, saving)
+            renaming = pool.submit(projects.rename, "acme", "zenith")
+            waited = not wait([renaming], timeout=_BLOCKED_SECONDS).done
+            paused.release.set()
+            saving.result(timeout=_HELD_SECONDS)
+            renaming.result(timeout=_HELD_SECONDS)
+
+        # Assert
+        assert waited, "the rename proceeded while a save held one of its networks"
+        assert _read_series(networks, RENAMED_BASELINE) == _long_values(1000.0)
