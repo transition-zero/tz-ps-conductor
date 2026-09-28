@@ -71,6 +71,31 @@ Feature: Every API error is an RFC 9457 problem document
       | a network name already in the project   | 409    | network-exists  |
       | a project name already in the warehouse | 409    | project-exists  |
 
+  # A rename moves every record under the project, differently on each backend, so each
+  # refusal is checked on both.
+  Scenario Outline: A rename refused for <case> is <status> <slug> on a <backend> warehouse
+    Given an API whose warehouse is <backend>
+    When the request that provokes <case> is sent
+    Then the failure is <status>
+    And the failure is served as application/problem+json
+    And the failure carries a type, title, status and detail
+    And the failure type reads "/problems/<slug>"
+    And the failure status in the body is <status>
+    And the failure instance is a urn:uuid
+
+    Examples:
+      | case                                  | backend     | status | slug              |
+      | a rename to a name already taken      | git-backed  | 409    | project-exists    |
+      | a rename to a name already taken      | file-backed | 409    | project-exists    |
+      | a rename of the unassigned project    | git-backed  | 409    | reserved-project  |
+      | a rename of the unassigned project    | file-backed | 409    | reserved-project  |
+      | a rename of a project that is absent  | git-backed  | 404    | project-not-found |
+      | a rename of a project that is absent  | file-backed | 404    | project-not-found |
+      | a rename to _unassigned               | git-backed  | 422    | validation-failed |
+      | a rename to _unassigned               | file-backed | 422    | validation-failed |
+      | a project change holding only a null  | git-backed  | 422    | validation-failed |
+      | a project change holding only a null  | file-backed | 422    | validation-failed |
+
   # These three are the responses FastAPI writes itself, which were plain
   # application/json with a bare detail before this feature existed.
   Scenario: A body that fails validation reports each field separately

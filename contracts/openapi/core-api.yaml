@@ -181,9 +181,16 @@ components:
 
     ProjectUpdate:
       type: object
-      required: [description]
       additionalProperties: false
+      minProperties: 1
+      description: A field left out keeps its stored value.
       properties:
+        name:
+          type: string
+          minLength: 1
+          description: >-
+            The project's new name, under the rules `ProjectCreate.name` follows. The
+            current name changes nothing.
         description: {type: string}
 
     ProjectPage:
@@ -568,10 +575,12 @@ paths:
     patch:
       tags: [projects]
       operationId: update_project
-      summary: Change a project's description.
+      summary: Rename a project or change its description.
       description: |
-        The name is the record's identity and cannot change. Create a new project
-        instead.
+        Renames the project, changes its description, or both in one write. A rename
+        keeps the project's creation time, its networks and every version of them.
+        The old name is not redirected: it answers 404 `project-not-found` once the
+        rename is written. Runs solved before the rename still report their results.
       requestBody:
         required: true
         content:
@@ -579,22 +588,31 @@ paths:
             schema: {$ref: '#/components/schemas/ProjectUpdate'}
       responses:
         '200':
-          description: The updated project.
+          description: The updated project, under its new name after a rename.
+          headers:
+            Content-Location:
+              description: >-
+                Set on a rename only: the project's URL under its new name.
+              schema: {type: string}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Project'}
         '404':
-          description: Project not found.
+          description: Project not found (`project-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: The project is the reserved unassigned project (`reserved-project`).
+          description: >-
+            The new name is taken (`project-exists`), or the project is the reserved
+            unassigned project (`reserved-project`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: Validation error.
+          description: >-
+            Validation error (`validation-failed`): an empty body, or a new name that is
+            `_unassigned`, blank, padded or not addressable.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

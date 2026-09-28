@@ -519,9 +519,11 @@ export const getUpdateProjectUrl = (project: string,) => {
 }
 
 /**
- * The name is the record's identity and cannot change. Create a new project
- * instead.
- * @summary Change a project's description.
+ * Renames the project, changes its description, or both in one write. A rename
+ * keeps the project's creation time, its networks and every version of them.
+ * The old name is not redirected: it answers 404 `project-not-found` once the
+ * rename is written. Runs solved before the rename still report their results.
+ * @summary Rename a project or change its description.
  */
 export const updateProject = async (project: string,
     projectUpdate: ProjectUpdate, options?: Parameters<typeof customFetch>[1]): Promise<Project> => {
@@ -588,7 +590,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateProjectMutationVariables = {project: string;data: ProjectUpdate}
 
     /**
- * @summary Change a project's description.
+ * @summary Rename a project or change its description.
  */
 export const useUpdateProject = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateProject>>, TError,UpdateProjectMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

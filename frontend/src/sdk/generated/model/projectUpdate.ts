@@ -50,6 +50,14 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * A field left out keeps its stored value.
+ */
 export interface ProjectUpdate {
-  description: string;
+  /**
+     * The project's new name, under the rules `ProjectCreate.name` follows. The current name changes nothing.
+     * @minLength 1
+     */
+  name?: string;
+  description?: string;
 }
