@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -148,6 +155,44 @@ test("ui destructuring fetch from a local object passes", () => {
 	expect(violations).toEqual([]);
 });
 
+test("ui globbing its own layer and excluding sdk passes", () => {
+	// Arrange
+	const tree: Tree = {
+		"src/ui/hooks/use-mobile.ts": `export const modules = import.meta.glob(["./*.ts", "!../../sdk/**"]);`,
+	};
+
+	// Act
+	const violations = check(tree);
+
+	// Assert
+	expect(violations).toEqual([]);
+});
+
+test("the script checks the tree when run through a symlinked path", () => {
+	// Arrange
+	const script = join(import.meta.dirname, "check-boundaries.ts");
+	const linked = join(
+		mkdtempSync(join(tmpdir(), "boundaries-link-")),
+		"check.ts",
+	);
+	symlinkSync(script, linked);
+	const run = (path: string) => {
+		const { status, stdout, stderr } = spawnSync(process.execPath, [path], {
+			encoding: "utf8",
+		});
+		return { status, output: stdout + stderr };
+	};
+
+	// Act
+	const direct = run(script);
+	const throughLink = run(linked);
+
+	// Assert
+	expect(direct.output).not.toBe("");
+	expect(throughLink).toEqual(direct);
+	rmSync(dirname(linked), { recursive: true, force: true });
+});
+
 describe.each<[string, Rule, string, Tree]>([
 	[
 		"ui importing sdk by a relative path",
@@ -155,6 +200,22 @@ describe.each<[string, Rule, string, Tree]>([
 		"src/ui/components/button.tsx",
 		{
 			"src/ui/components/button.tsx": `import { customFetch } from "../../sdk/client";`,
+		},
+	],
+	[
+		"ui loading sdk modules through import.meta.glob",
+		"layer",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const modules = import.meta.glob("../../sdk/generated/**/*.ts");`,
+		},
+	],
+	[
+		"ui loading sdk modules through an import.meta.glob list",
+		"layer",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const modules = import.meta.glob(["./*.ts", "#/sdk/**/*.ts"]);`,
 		},
 	],
 	[

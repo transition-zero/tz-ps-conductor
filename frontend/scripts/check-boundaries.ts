@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -310,11 +310,30 @@ function references(source: ts.SourceFile): Reference[] {
 			add(node.argument.literal);
 		} else if (ts.isCallExpression(node) && takesModulePath(node)) {
 			add(node.arguments[0]);
+		} else if (ts.isCallExpression(node) && isImportMetaGlob(node)) {
+			const [argument] = node.arguments;
+			const patterns =
+				argument && ts.isArrayLiteralExpression(argument)
+					? argument.elements
+					: [argument];
+			for (const pattern of patterns) {
+				add(pattern);
+			}
 		}
 		ts.forEachChild(node, visit);
 	};
 	visit(source);
 	return found;
+}
+
+function isImportMetaGlob(call: ts.CallExpression) {
+	const callee = call.expression;
+	return (
+		ts.isPropertyAccessExpression(callee) &&
+		callee.name.text === "glob" &&
+		ts.isMetaProperty(callee.expression) &&
+		callee.expression.keywordToken === ts.SyntaxKind.ImportKeyword
+	);
 }
 
 function takesModulePath(call: ts.CallExpression) {
@@ -471,7 +490,10 @@ function toPosix(path: string) {
 	return path.split(sep).join("/");
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (
+	process.argv[1] !== undefined &&
+	realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
 	const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 	const violations = checkBoundaries(root);
 	for (const { rule, file, detail } of violations) {
