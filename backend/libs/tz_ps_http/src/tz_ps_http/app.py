@@ -62,7 +62,7 @@ from tz_ps_http.errors import (
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
 )
-from tz_ps_http.routes import router
+from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import PROBLEM_JSON, LocatedError, build_problem_schemas
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
@@ -365,10 +365,16 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
 
 def build_app() -> FastAPI:
     app = FastAPI(
-        title="TransitionZero Open Core API", version="0.1.0", lifespan=_build_dependencies
+        title="TransitionZero Open Core API",
+        version="0.1.0",
+        lifespan=_build_dependencies,
+        openapi_url=f"{API_PREFIX}/openapi.json",
+        docs_url=f"{API_PREFIX}/docs",
+        redoc_url=f"{API_PREFIX}/redoc",
+        swagger_ui_oauth2_redirect_url=f"{API_PREFIX}/docs/oauth2-redirect",
     )
     app.add_middleware(CorrelationIdMiddleware)
-    app.include_router(router)
+    app.include_router(router, prefix=API_PREFIX)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
         app.add_exception_handler(error_type, problem.build_handler())
     app.add_exception_handler(RequestValidationError, _handle_invalid_request)

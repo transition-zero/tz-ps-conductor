@@ -205,9 +205,9 @@ The API runs networks that are already in the warehouse, so create one first wit
 library (`Project.create` + `Network.save`), then:
 
 ```bash
-curl -s localhost:8080/runs                                   # []
-curl -s -X POST localhost:8080/projects/acme/networks/baseline/runs
-curl -s localhost:8080/runs                                   # poll until the run is terminal
+curl -s localhost:8080/api/runs                               # []
+curl -s -X POST localhost:8080/api/projects/acme/networks/baseline/runs
+curl -s localhost:8080/api/runs                               # poll until the run is terminal
 ```
 
 A run is the solve itself, not one attempt at it, so a retried attempt reports under

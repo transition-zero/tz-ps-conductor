@@ -95,6 +95,9 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 ComponentTypeSegment = Annotated[str, Path(alias="type")]
 RunIdSegment = Annotated[str, Path(alias="id")]
 
+# The contract's server URL, the frontend's base URL and its dev proxy name the same prefix.
+API_PREFIX = "/api"
+
 router = APIRouter()
 
 
@@ -652,4 +655,4 @@ def _build_request_note(request: Request) -> str:
 def _build_path(*segments: str) -> str:
     """A URL path built from names, each percent-encoded. A name still admits a space
     and a percent sign, which an f-string would put on the wire raw."""
-    return "/" + "/".join(quote(segment, safe="") for segment in segments)
+    return API_PREFIX + "/" + "/".join(quote(segment, safe="") for segment in segments)

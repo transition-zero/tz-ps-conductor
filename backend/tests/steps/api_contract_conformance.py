@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -65,7 +66,11 @@ def _success_schema(operation: dict[str, Any], status: str) -> dict[str, Any] | 
 
 @given("the published contract and the API's own description")
 def _(conformance_context: ConformanceContext) -> None:
-    conformance_context.contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    # The contract's paths are relative to its server URL; the app's include that prefix.
+    base = urlsplit(contract["servers"][0]["url"]).path
+    contract["paths"] = {base + path: item for path, item in contract["paths"].items()}
+    conformance_context.contract = contract
     conformance_context.served = build_app().openapi()
 
 

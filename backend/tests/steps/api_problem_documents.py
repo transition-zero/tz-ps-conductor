@@ -135,7 +135,7 @@ def _unknown_network(client: TestClient) -> Response:
 
 
 def _unknown_run(client: TestClient) -> Response:
-    return get(client, "/runs/does-not-exist")
+    return get(client, "/api/runs/does-not-exist")
 
 
 def _unregistered_framework(client: TestClient) -> Response:
@@ -224,7 +224,7 @@ def _duplicate_project(client: TestClient) -> Response:
 def _results_before_the_end(client: TestClient) -> Response:
     store_dispatch_network(client)
     run_id = post(client, f"{network_url()}/runs").json()["id"]
-    return get(client, f"/runs/{run_id}/results")
+    return get(client, f"/api/runs/{run_id}/results")
 
 
 def _results_that_cannot_be_read(client: TestClient) -> Response:
@@ -235,7 +235,7 @@ def _results_that_cannot_be_read(client: TestClient) -> Response:
     run_id = post(client, f"{network_url()}/runs").json()["id"]
     poll_until_terminal(client, run_id)
     get_warehouse().networks.delete(NetworkKey(project=PROJECT, name=NETWORK))
-    return get(client, f"/runs/{run_id}/results")
+    return get(client, f"/api/runs/{run_id}/results")
 
 
 def _an_objective_no_number_can_hold(client: TestClient) -> Response:
@@ -246,7 +246,7 @@ def _an_objective_no_number_can_hold(client: TestClient) -> Response:
     run_id = post(client, f"{network_url()}/runs").json()["id"]
     poll_until_terminal(client, run_id)
     get_runner().networks = _ReportingAnUnboundedObjective(get_warehouse().networks)
-    return get(client, f"/runs/{run_id}/results")
+    return get(client, f"/api/runs/{run_id}/results")
 
 
 class _ReportingAnUnboundedObjective:
@@ -278,15 +278,15 @@ def _a_version_saved_not_solved(client: TestClient) -> Response:
 
 
 def _unparseable_body(client: TestClient) -> Response:
-    return post(client, "/projects", {"description": "no name here"})
+    return post(client, "/api/projects", {"description": "no name here"})
 
 
 def _blank_project_name(client: TestClient) -> Response:
-    return post(client, "/projects", {"name": " "})
+    return post(client, "/api/projects", {"name": " "})
 
 
 def _padded_project_name(client: TestClient) -> Response:
-    return post(client, "/projects", {"name": "acme "})
+    return post(client, "/api/projects", {"name": "acme "})
 
 
 def _network_name_holding_a_slash(client: TestClient) -> Response:
@@ -304,7 +304,7 @@ def _no_such_route(client: TestClient) -> Response:
 
 
 def _wrong_method(client: TestClient) -> Response:
-    return delete(client, f"/projects/{PROJECT}/networks/{NETWORK}")
+    return delete(client, f"/api/projects/{PROJECT}/networks/{NETWORK}")
 
 
 def _storage_refusing_its_lock_file(client: TestClient) -> Response:
