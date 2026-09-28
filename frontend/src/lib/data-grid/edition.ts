@@ -5,7 +5,6 @@ import {
 	type Module,
 	NumberFilterModule,
 	QuickFilterModule,
-	RowStyleModule,
 	TextFilterModule,
 } from "ag-grid-community";
 
@@ -30,7 +29,6 @@ export async function loadGridEdition(): Promise<GridEdition> {
 			NumberFilterModule,
 			DateFilterModule,
 			CellStyleModule,
-			RowStyleModule,
 		],
 	};
 }
