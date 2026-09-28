@@ -35,12 +35,11 @@ Three things did demand it, and are not up for casual removal: `src/sdk/client.t
 `package.json` states the Node range, `>=22.18 <23 || >=23.6`, twice and on purpose:
 `engines.node` is the field every tool and reader knows, and `devEngines.runtime` is the
 one pnpm 12 enforces — with `onFail: "error"` it refuses to install or run a script on a
-Node outside it, where `engines` alone is ignored for the project itself, even with
-`engineStrict`. The range is where `node scripts/check-boundaries.ts` runs without a
-type-stripping flag: Node turned stripping on by default in 22.18 and again in 23.6, so
-23.0 to 23.5 are out. Keep the two ranges identical. There is no `packageManager` pin:
-pnpm 12 answers one by writing its own binaries into the lockfile as a second YAML
-document, on every run.
+Node outside it, where `engines` alone is ignored for the project itself. The range is
+where `node scripts/check-boundaries.ts` runs without a type-stripping flag: Node turned
+stripping on by default in 22.18 and again in 23.6, so 23.0 to 23.5 are out. Keep the
+two ranges identical. There is no `packageManager` pin: pnpm 12 answers one by writing
+its own binaries into the lockfile as a second YAML document, on every run.
 
 `Makefile` wraps the pnpm scripts and mirrors the backend's target names — `make check`
 is lint + typecheck + test + build, and lint is Biome plus the boundary check. Run either, from `frontend/`:
@@ -103,7 +102,7 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
 
 **`pnpm check:boundaries` enforces these**, as part of `make lint` — so of the root
 `make lint` and `make check`, and of the required `lint.yml` job. It reads `import`, `import type`, `export … from`, `import()` (value
-and type), `require()` and `vi.mock`-family paths, resolving relative paths and the
+and type), `require()`, `import.meta.glob` and `vi.mock`-family paths, resolving relative paths and the
 `#/` and `@/` aliases from `tsconfig.json`. Its own tests, in
 `scripts/check-boundaries.test.ts`, build a tree per rule and show it failing. Change a
 rule there and in this table together.
@@ -204,11 +203,12 @@ It runs from `make lint` instead, which every route to CI already goes through.
 
 ## CI
 
-Two workflows cover this side. `lint.yml` runs the root `make lint`, which is Biome
-through the repo-wide pre-commit config and then `check:boundaries`; it has no path
-filter, so it is the check that can be required. `frontend.yml` runs the SDK drift
-check, `typecheck`, `test`, `build`, and then fails if the build changed `routeTree.gen.ts`,
-filtered on `frontend/**` and `contracts/**`.
+Two workflows cover this side. `lint.yml` runs the root `make lint`, which runs the
+repo-wide pre-commit hooks (Biome's skipped) and then `make -C frontend lint`, which runs
+Biome and `check:boundaries`; it has no path filter, so it is the check that can be
+required. `frontend.yml` runs the SDK drift check, `typecheck`, `test`, `build`, and then
+fails if the build changed `routeTree.gen.ts`, filtered on `frontend/**` and
+`contracts/**`.
 
 `build` is a gate in its own right, locally and in CI: an import can resolve for
 `tsc` and vitest and still fail the bundler, which is how a moved stylesheet once
