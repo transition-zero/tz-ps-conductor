@@ -3,6 +3,7 @@ A caller with its own goes through ``Project.build_factory(warehouse)``."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -92,6 +93,15 @@ class Project:
 
     def list_network_records(self) -> list[NetworkRecord]:
         return self._warehouse.projects.list_network_records(self.name)
+
+    def list_networks(self) -> list[Network]:
+        return list(self.iterate_networks())
+
+    def iterate_networks(self) -> Iterator[Network]:
+        """Each network is loaded whole, series included, as it is yielded;
+        ``list_network_records`` is the listing that loads none."""
+        for record in self.list_network_records():
+            yield self._build_network(self._warehouse.networks.get_version(record.key))
 
     def get_network_summary(
         self, name: str, *, version_id: VersionId | None = None
