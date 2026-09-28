@@ -59,7 +59,9 @@ test("the description saves on Enter", async () => {
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Edit description" }),
+		await screen.findByRole("button", {
+			name: "Edit description: Hourly ES+PT",
+		}),
 	);
 	await userEvent.clear(screen.getByRole("textbox", { name: "Description" }));
 	await userEvent.keyboard("Hourly, high VRE{Enter}");
@@ -67,7 +69,9 @@ test("the description saves on Enter", async () => {
 	// Assert
 	expect(sent).toEqual({ description: "Hourly, high VRE" });
 	expect(
-		await screen.findByRole("button", { name: "Edit description" }),
+		await screen.findByRole("button", {
+			name: "Edit description: Hourly, high VRE",
+		}),
 	).toHaveTextContent("Hourly, high VRE");
 });
 
@@ -87,7 +91,9 @@ test("a refused description reverts and says why", async () => {
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Edit description" }),
+		await screen.findByRole("button", {
+			name: "Edit description: Hourly ES+PT",
+		}),
 	);
 	await userEvent.keyboard(" and more{Enter}");
 
@@ -96,7 +102,7 @@ test("a refused description reverts and says why", async () => {
 		await screen.findByText("The warehouse is unreachable."),
 	).toBeInTheDocument();
 	expect(
-		screen.getByRole("button", { name: "Edit description" }),
+		screen.getByRole("button", { name: "Edit description: Hourly ES+PT" }),
 	).toHaveTextContent("Hourly ES+PT");
 });
 
@@ -111,20 +117,24 @@ test("clearing the description saves an empty one, and an unchanged one saves no
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
-	const edit = await screen.findByRole("button", { name: "Edit description" });
+	const edit = await screen.findByRole("button", {
+		name: "Edit description: Hourly ES+PT",
+	});
 
 	// Act
 	await userEvent.click(edit);
 	await userEvent.keyboard("{Enter}");
 	await userEvent.click(
-		screen.getByRole("button", { name: "Edit description" }),
+		screen.getByRole("button", { name: "Edit description: Hourly ES+PT" }),
 	);
 	await userEvent.clear(screen.getByRole("textbox", { name: "Description" }));
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Edit description" }),
+		await screen.findByRole("button", {
+			name: "Edit description: No description",
+		}),
 	).toHaveTextContent("No description");
 	expect(sent).toEqual([{ description: "" }]);
 });
@@ -144,7 +154,7 @@ test("<No Project> has no description editor", async () => {
 		await screen.findByRole("heading", { name: "<No Project>" }),
 	).toBeInTheDocument();
 	expect(
-		screen.queryByRole("button", { name: "Edit description" }),
+		screen.queryByRole("button", { name: /^Edit description/ }),
 	).not.toBeInTheDocument();
 	expect(
 		screen.queryByRole("button", { name: "Project actions" }),
