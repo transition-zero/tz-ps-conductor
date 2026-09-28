@@ -6,7 +6,13 @@ import {
 } from "#/sdk/generated/projects/projects.msw";
 import { project, projectPage } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 // The name field opens holding a suggested name; a test types over it.
@@ -88,6 +94,60 @@ test("a created project is announced, listed and opened", async () => {
 		),
 	).toBeInTheDocument();
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("the dialog stays open until a create in flight settles", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getCreateProjectMockHandler(async () => {
+			await held;
+			return project("Iberia 2035");
+		}),
+	);
+	const dialog = await openDialog();
+	await typeName(dialog, "Iberia 2035{Enter}");
+	await within(dialog).findByRole("button", { name: "Creating…" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "New project" })).toBe(dialog);
+	expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+	release();
+	expect(
+		await screen.findByRole("heading", { name: "Iberia 2035" }),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("after a refusal the dialog closes on Escape", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects", () =>
+			problemResponse(
+				503,
+				"storage-unavailable",
+				"The warehouse is unreachable.",
+			),
+		),
+	);
+	const dialog = await openDialog();
+	await typeName(dialog, "Acme{Enter}");
+	await within(dialog).findByText("The warehouse is unreachable.");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
 });
 
 describe.each([

@@ -194,6 +194,10 @@ don't wrap queries in helper hooks.
   field its slug from `type` concerns, else to the top of the form.
 - Server refusals live in component state beside the TanStack Form, not in its error
   map, and a field's refusal clears when that field is edited.
+- A form dialog stays open while it submits: Cancel is disabled and the dialog ignores
+  Escape, outside clicks and its close button until the submission settles, including
+  the invalidation after it. Otherwise a request finishing after a cancel closes a
+  reopened dialog and navigates anyway.
 
 ## UI
 

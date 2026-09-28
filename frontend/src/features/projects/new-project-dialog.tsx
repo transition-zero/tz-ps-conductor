@@ -44,10 +44,24 @@ export function NewProjectDialog({
 	open,
 	onOpenChange,
 }: NewProjectDialogProps) {
+	const [submitting, setSubmitting] = useState(false);
+
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next || !submitting) {
+					onOpenChange(next);
+				}
+			}}
+		>
 			<DialogContent className="sm:max-w-md">
-				{open && <NewProjectForm onDone={() => onOpenChange(false)} />}
+				{open && (
+					<NewProjectForm
+						onSubmittingChange={setSubmitting}
+						onDone={() => onOpenChange(false)}
+					/>
+				)}
 			</DialogContent>
 		</Dialog>
 	);
@@ -73,7 +87,13 @@ export function NewProjectButton({
 	);
 }
 
-function NewProjectForm({ onDone }: { onDone: () => void }) {
+function NewProjectForm({
+	onSubmittingChange,
+	onDone,
+}: {
+	onSubmittingChange: (submitting: boolean) => void;
+	onDone: () => void;
+}) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const createProject = useCreateProject();
@@ -95,22 +115,27 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 		defaultValues: { name: defaultName, description: "" },
 		onSubmit: async ({ value }) => {
 			setRefusal({ fields: {} });
-			let created: Project;
+			onSubmittingChange(true);
 			try {
-				created = await createProject.mutateAsync({ data: value });
-			} catch (error) {
-				setRefusal(mapProblem(error, FIELDS));
-				return;
+				let created: Project;
+				try {
+					created = await createProject.mutateAsync({ data: value });
+				} catch (error) {
+					setRefusal(mapProblem(error, FIELDS));
+					return;
+				}
+				await queryClient.invalidateQueries({
+					queryKey: getListProjectsQueryKey(),
+				});
+				toast.success(`Created ${created.name}.`);
+				onDone();
+				await navigate({
+					to: "/projects/$project",
+					params: { project: created.name },
+				});
+			} finally {
+				onSubmittingChange(false);
 			}
-			await queryClient.invalidateQueries({
-				queryKey: getListProjectsQueryKey(),
-			});
-			toast.success(`Created ${created.name}.`);
-			onDone();
-			await navigate({
-				to: "/projects/$project",
-				params: { project: created.name },
-			});
 		},
 	});
 
@@ -200,18 +225,23 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
 					)}
 				</form.Field>
 			</FieldGroup>
-			<DialogFooter>
-				<Button type="button" variant="outline" onClick={onDone}>
-					Cancel
-				</Button>
-				<form.Subscribe selector={(state) => state.isSubmitting}>
-					{(submitting) => (
+			<form.Subscribe selector={(state) => state.isSubmitting}>
+				{(submitting) => (
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={submitting}
+							onClick={onDone}
+						>
+							Cancel
+						</Button>
 						<Button type="submit" disabled={submitting}>
 							{submitting ? "Creating…" : "Create project"}
 						</Button>
-					)}
-				</form.Subscribe>
-			</DialogFooter>
+					</DialogFooter>
+				)}
+			</form.Subscribe>
 		</form>
 	);
 }
