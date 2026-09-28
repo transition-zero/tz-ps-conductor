@@ -48,6 +48,16 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def __init__(self, root: Path, networks: JsonNetworkWarehouse) -> None:
         self._root = root
         self._networks = networks
+        self._finish_every_pending_rename()
+
+    def _finish_every_pending_rename(self) -> None:
+        for listed in _json_rename.list_intents(self._root):
+            with _json_rename.hold_both_projects(self._root, listed.old, listed.new):
+                intent = _json_rename.find_intent(self._root, listed.old)
+                if intent is None:
+                    continue
+                self._finish_rename(intent)
+            logger.warning("finished the rename of project %r to %r", intent.old, intent.new)
 
     def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
         self._validate_renameable(old, new_name)
