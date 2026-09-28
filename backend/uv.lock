@@ -3221,6 +3221,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "tz-ps-composer-backend", extra = ["pypsa"] },
     { name = "tz-ps-http" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -3233,6 +3234,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.141.1" },
     { name = "tz-ps-composer-backend", extras = ["pypsa"], editable = "." },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
 
 [package.metadata.requires-dev]
