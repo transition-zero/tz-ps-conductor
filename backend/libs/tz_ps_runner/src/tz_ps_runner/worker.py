@@ -247,8 +247,8 @@ class LocalSolveWorker:
     def _update_under_the_current_name(
         self, job_id: str, run: Run, network: NetworkRef, attempt: SolveAttempt
     ) -> VersionInfo:
-        """A rename committing between the lookup and the save moves the network from
-        under it, so the save is retried once where a fresh read of the run finds it."""
+        """Retried once under a fresh lookup: a rename committing between the lookup and
+        the save moves the network."""
         key = read_current_key(self._projects, run, network)
         try:
             return self._update_the_network(

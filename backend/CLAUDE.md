@@ -977,10 +977,9 @@ lost.
   by design, because `get_version` materialises the model — a year of hourly results is
   about 3.5 GB of floats.
 - **A run keeps the project name it was solved under.** `get_result` and the worker's
-  publish find its network through `find_renamed_project(name, as_of=run.created_at)`
-  (`worker.read_current_key`). A publish that meets `NetworkNotFoundError` reads the run
-  again and retries once when the name now resolves differently: a rename committing
-  between the lookup and the save would otherwise drop a succeeded solve's version.
+  publish resolve it with `worker.read_current_key`. A publish meeting
+  `NetworkNotFoundError` retries once if the name now resolves differently, or a rename
+  landing mid-publish would drop a succeeded solve's version.
 - **The objective and the solve time are network metadata, not an outcome.** A solver
   writes them into the output document's `metadata` as `OBJECTIVE` and `SOLVE_TIME`;
   `build_solved_document` copies them, and `build_run_result` reads them back as
