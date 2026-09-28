@@ -193,6 +193,20 @@ points at a deleted file is worse than no comment.
   implementation plans that `superpowers:writing-plans` writes to
   `docs/superpowers/plans/`.
 
+### A feature larger than one PR is an epic
+
+- Its issue carries `epic` and `type:design`, and its body holds the design: each
+  decision marked **Decided** or **Open** until the owner settles it.
+- The body ends with `## Sub-issues (draft)`: one `###` per sub-issue, in build order,
+  each with its title and the full description it will be created with.
+- The design stays in the epic's body until the first sub-issue's PR commits it verbatim
+  to `docs/specs/YYYY-MM-DD-<topic>-design.md`, beside that sub-issue's own work. There
+  is no sub-issue for the spec alone. Once it is on `main` the spec is the source, and
+  the epic's body links to it in place of the design.
+- **Create no sub-issues until the owner approves the epic.** A draft is revised in the
+  epic's body, not as issues. On approval, create each as a GitHub sub-issue of the
+  epic, in order, and replace the draft section with the list of them.
+
 ## Decisions
 
 - When work requires choosing a convention rather than applying an existing one —
