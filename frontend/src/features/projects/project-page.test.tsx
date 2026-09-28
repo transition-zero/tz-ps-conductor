@@ -346,6 +346,43 @@ test("deleting the project from its page goes back to Projects, without it", asy
 	expect(await screen.findByText("Deleted Sandbox.")).toBeInTheDocument();
 });
 
+test("a refused delete says why and leaves the project open", async () => {
+	// Arrange
+	projectWith("Sandbox", []);
+	server.use(
+		http.delete("*/projects/:project", () =>
+			problemResponse(
+				409,
+				"project-has-networks",
+				"Sandbox holds networks. Delete them first.",
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+
+	// Act
+	await openMenu(
+		await screen.findByRole("button", { name: "Project actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Delete",
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Sandbox holds networks. Delete them first."),
+	).toBeInTheDocument();
+	expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+		"Sandbox",
+	);
+	expect(screen.queryByText("Deleted Sandbox.")).not.toBeInTheDocument();
+});
+
 test("the status column filters by the status as it is shown", async () => {
 	// Arrange
 	const community = gridEdition() === "community";

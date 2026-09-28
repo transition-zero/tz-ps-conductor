@@ -78,6 +78,34 @@ test("a network under a missing project names the project, not the network", asy
 	).toBeInTheDocument();
 });
 
+test("a version listing without the network's version says the version is unknown", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
+		),
+		getListNetworkVersionsMockHandler({
+			items: [
+				{
+					version_id: "v-6",
+					version_number: 6,
+					title: "Baseline",
+					created_at: "2026-08-10T09:00:00Z",
+				},
+			],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(await screen.findByText("Unknown version")).toBeInTheDocument();
+	expect(screen.queryByText("Baseline")).not.toBeInTheDocument();
+});
+
 test("a version listing that fails says the version is unavailable", async () => {
 	// Arrange
 	server.use(
