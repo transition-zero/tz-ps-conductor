@@ -5,6 +5,8 @@ requires-python = ">=3.11,<3.14"
 dependencies = [
     "tz-ps-composer-backend[pypsa]",
     "tz-ps-http",
+    "tz-ps-models",
+    "tz-ps-pypsa",
     "fastapi>=0.141.1",
     "uvicorn>=0.30",
 ]
@@ -13,7 +15,8 @@ dependencies = [
 tz-ps-composer = "tz_ps_app.__main__:main"
 
 [dependency-groups]
-dev = ["tz-ps-testing"]
+# The seed's solve test discovers the PyPSA solver by entry point, so nothing imports it.
+dev = ["tz-ps-ports", "tz-ps-runner", "tz-ps-solver-pypsa", "tz-ps-testing"]
 
 [build-system]
 requires = ["hatchling"]
@@ -30,6 +33,11 @@ packages = ["src/tz_ps_app"]
 [tool.uv.sources]
 tz-ps-composer-backend = { workspace = true }
 tz-ps-http = { workspace = true }
+tz-ps-models = { workspace = true }
+tz-ps-ports = { workspace = true }
+tz-ps-pypsa = { workspace = true }
+tz-ps-runner = { workspace = true }
+tz-ps-solver-pypsa = { workspace = true }
 tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]

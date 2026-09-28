@@ -3221,11 +3221,16 @@ dependencies = [
     { name = "fastapi" },
     { name = "tz-ps-composer-backend", extra = ["pypsa"] },
     { name = "tz-ps-http" },
+    { name = "tz-ps-models" },
+    { name = "tz-ps-pypsa" },
     { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "tz-ps-ports" },
+    { name = "tz-ps-runner" },
+    { name = "tz-ps-solver-pypsa" },
     { name = "tz-ps-testing" },
 ]
 
@@ -3234,11 +3239,18 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.141.1" },
     { name = "tz-ps-composer-backend", extras = ["pypsa"], editable = "." },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "tz-ps-testing", editable = "libs/tz_ps_testing" }]
+dev = [
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
+    { name = "tz-ps-solver-pypsa", editable = "libs/tz_ps_solver_pypsa" },
+    { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
+]
 
 [[package]]
 name = "tz-ps-composer-backend"
