@@ -16,9 +16,15 @@ from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
 from tz_ps_composer import get_config
-from tz_ps_composer.dependencies import ENV_VAR
+from tz_ps_composer.dependencies import (
+    DEFAULT_CONFIG_DIRECTORY,
+    DEFAULT_CONFIG_FILENAME,
+    ENV_VAR,
+)
 
 _STARTUP_POLL_SECONDS = 0.1
+_WILDCARD_HOSTS = frozenset({"0.0.0.0", "::"})
+_LOOPBACK_HOST = "127.0.0.1"
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -42,10 +48,11 @@ def build_parser() -> argparse.ArgumentParser:
 def configure_run(
     parser: argparse.ArgumentParser, *, root: Path | None, port: int | None = None
 ) -> None:
-    """Must run before anything reads config, which is read once per process."""
+    """Must run before anything reads config, which is read once per process. The flags
+    are laid over the default config file, which the variable would otherwise hide."""
     overrides: dict[str, dict[str, object]] = {}
     if root is not None:
-        overrides["storage"] = {"root_path": str(root.resolve())}
+        overrides["storage"] = {"root_path": str(root.expanduser().resolve())}
     if port is not None:
         overrides["http_server"] = {"port": port}
     if not overrides:
@@ -55,13 +62,37 @@ def configure_run(
             flag for flag, value in (("--root", root), ("--port", port)) if value is not None
         )
         parser.error(f"{flags} cannot be used while {ENV_VAR} is set; set it in that document")
-    os.environ[ENV_VAR] = json.dumps(overrides)
+    document = _read_default_document(parser)
+    for key, values in overrides.items():
+        section = document.get(key, {})
+        if not isinstance(section, dict):
+            parser.error(f"{_build_default_config_path()}: {key!r} must be a mapping")
+        document[key] = {**section, **values}
+    os.environ[ENV_VAR] = json.dumps(document)
+
+
+def _build_default_config_path() -> Path:
+    return Path(DEFAULT_CONFIG_DIRECTORY).expanduser() / DEFAULT_CONFIG_FILENAME
+
+
+def _read_default_document(parser: argparse.ArgumentParser) -> dict[str, object]:
+    path = _build_default_config_path()
+    if not path.is_file():
+        return {}
+    try:
+        text = path.read_text(encoding="utf-8")
+        document = json.loads(text) if text.strip() else {}
+    except (OSError, json.JSONDecodeError) as exc:
+        parser.error(f"{path} is not a readable JSON document: {exc}")
+    if not isinstance(document, dict):
+        parser.error(f"{path} must hold a mapping of config keys")
+    return document
 
 
 def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     configure_run(parser, root=args.root, port=args.port)
     http_server = get_config(HttpServerConfig)
-    url = f"http://{http_server.host}:{http_server.port}/"
+    url = build_url(http_server.host, http_server.port)
     server = uvicorn.Server(
         uvicorn.Config(build_app(), host=http_server.host, port=http_server.port)
     )
@@ -71,6 +102,12 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     server.run()
     if not server.started:
         sys.exit(STARTUP_FAILURE)
+
+
+def build_url(host: str, port: int) -> str:
+    """A wildcard is where the server listens, not an address a browser can reach."""
+    reachable = _LOOPBACK_HOST if host in _WILDCARD_HOSTS else host
+    return f"http://{reachable}:{port}/"
 
 
 def _open_when_started(server: uvicorn.Server, url: str) -> None:

@@ -15,9 +15,13 @@ from typing import Any, NamedTuple
 
 import pytest
 import uvicorn
-from tz_ps_app.__main__ import build_parser, configure_run, main
+from tz_ps_app.__main__ import build_parser, build_url, configure_run, main
 
-from tz_ps_composer.dependencies import ENV_VAR
+from tz_ps_composer.dependencies import (
+    DEFAULT_CONFIG_DIRECTORY,
+    DEFAULT_CONFIG_FILENAME,
+    ENV_VAR,
+)
 
 _STARTUP_TIMEOUT_SECONDS = 60.0
 _SHUTDOWN_TIMEOUT_SECONDS = 30.0
@@ -72,6 +76,78 @@ def test_root_and_port_become_the_config_for_the_run(tmp_path: Path) -> None:
         "storage": {"root_path": str(tmp_path.resolve())},
         "http_server": {"port": 9123},
     }
+
+
+def _write_default_config(text: str) -> Path:
+    directory = Path(DEFAULT_CONFIG_DIRECTORY).expanduser()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / DEFAULT_CONFIG_FILENAME
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+_DEFAULT_DOCUMENT: dict[str, dict[str, object]] = {
+    "storage": {"root_path": "/from-file", "warehouse_kind": "NON_VERSIONED"},
+    "logging": {"file": {"path": "/logs/composer.log"}},
+    "http_server": {"host": "0.0.0.0", "port": 8081},
+}
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_root_overlays_the_default_config_file(tmp_path: Path) -> None:
+    _write_default_config(json.dumps(_DEFAULT_DOCUMENT))
+
+    configure_run(build_parser(), root=tmp_path)
+
+    expected = {**_DEFAULT_DOCUMENT}
+    expected["storage"] = {**_DEFAULT_DOCUMENT["storage"], "root_path": str(tmp_path.resolve())}
+    assert json.loads(os.environ[ENV_VAR]) == expected
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_port_overlays_the_default_config_file() -> None:
+    _write_default_config(json.dumps(_DEFAULT_DOCUMENT))
+
+    configure_run(build_parser(), root=None, port=9123)
+
+    expected = {**_DEFAULT_DOCUMENT}
+    expected["http_server"] = {**_DEFAULT_DOCUMENT["http_server"], "port": 9123}
+    assert json.loads(os.environ[ENV_VAR]) == expected
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_a_default_config_file_that_is_not_json_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = _write_default_config("{not json")
+
+    with pytest.raises(SystemExit) as exit_info:
+        configure_run(build_parser(), root=None, port=9123)
+
+    assert exit_info.value.code == 2
+    assert str(path) in capsys.readouterr().err
+    assert ENV_VAR not in os.environ
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_root_expands_a_tilde(isolated_home: Path) -> None:
+    configure_run(build_parser(), root=Path("~/data"))
+
+    stored = json.loads(os.environ[ENV_VAR])["storage"]["root_path"]
+    assert stored == str((isolated_home / "data").resolve())
+
+
+@pytest.mark.parametrize(
+    ("host", "url"),
+    [
+        ("0.0.0.0", "http://127.0.0.1:8080/"),
+        ("::", "http://127.0.0.1:8080/"),
+        ("127.0.0.1", "http://127.0.0.1:8080/"),
+        ("composer.local", "http://composer.local:8080/"),
+    ],
+)
+def test_the_url_names_a_reachable_host(host: str, url: str) -> None:
+    assert build_url(host, 8080) == url
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
