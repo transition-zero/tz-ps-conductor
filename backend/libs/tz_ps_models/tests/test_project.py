@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models import ProjectModel
+from tz_ps_models import ProjectModel, ProjectRecord
 
 
 def _project(**overrides: Any) -> ProjectModel:
@@ -41,6 +42,11 @@ class TestProjectModel:
         project = _project(name="")
         assert project.name == ""
 
+    def test_rejects_the_reserved_token_as_a_name(self) -> None:
+        # Act / Assert
+        with pytest.raises(ValidationError):
+            _project(name="_unassigned")
+
     def test_rejects_whitespace_only_name(self) -> None:
         with pytest.raises(ValidationError, match="name must be non-empty"):
             _project(name="   ")
@@ -65,3 +71,22 @@ class TestProjectModel:
 
     def test_accepts_a_name_a_path_can_carry_once_encoded(self) -> None:
         assert _project(name="north south%1").name == "north south%1"
+
+
+class TestProjectRecord:
+    def test_carries_the_project_and_both_stamps(self) -> None:
+        # Arrange
+        created_at = datetime(2026, 9, 21, 9, 14, tzinfo=UTC)
+        updated_at = datetime(2026, 9, 21, 11, 2, tzinfo=UTC)
+
+        # Act
+        record = ProjectRecord(
+            project=_project(description="2030 pathways"),
+            created_at=created_at,
+            updated_at=updated_at,
+        )
+
+        # Assert
+        assert record.project == _project(description="2030 pathways")
+        assert record.created_at == created_at
+        assert record.updated_at == updated_at

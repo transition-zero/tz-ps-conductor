@@ -60,7 +60,7 @@ def _get_results_of_the_held_version(project: Project, name: str, info: VersionI
     if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
         # Held version is itself what a solve wrote. Reloaded rather than returned
         # as self, so every get_results answers a fresh object.
-        return project.load_network(name, version_id=info.version_id)
+        return project.get_network(name, version_id=info.version_id)
     return project.get_results(name, parent_version_id=info.version_id)
 
 
@@ -220,7 +220,7 @@ class Network:
         A rebind rather than a reload: unsaved edits on the object in hand are not
         silently dropped by a read.
         """
-        return self.project.load_network(self.name)
+        return self.project.get_network(self.name)
 
     @property
     def version(self) -> VersionId | None:

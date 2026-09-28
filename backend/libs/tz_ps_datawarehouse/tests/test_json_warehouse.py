@@ -8,7 +8,10 @@ says what each of those methods does under that constraint.
 from __future__ import annotations
 
 import json
+import os
+import time
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +25,7 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    ReservedProjectError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import json_network_warehouse
@@ -103,7 +107,7 @@ def project_warehouse(
 class TestProjectCreate:
     def test_create_stores_the_project(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Acme's networks"))
-        assert project_warehouse.get("acme").description == "Acme's networks"
+        assert project_warehouse.get("acme").project.description == "Acme's networks"
 
     def test_create_twice_raises_already_exists(
         self, project_warehouse: JsonProjectWarehouse
@@ -132,21 +136,96 @@ class TestProjectCreate:
         project_warehouse.create(ProjectModel(name=traversal))
         written = list_project_record_paths(tmp_path)
         assert {file.parent.parent for file in written} == {tmp_path / "projects"}
-        assert project_warehouse.get(traversal).name == traversal
+        assert project_warehouse.get(traversal).project.name == traversal
 
-    def test_allows_creating_the_unassigned_project_explicitly(
+    def test_refuses_creating_the_unassigned_project_explicitly(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        project_warehouse.create(_project(name="", description="catch-all"))
-        assert project_warehouse.get("").description == "catch-all"
+        with pytest.raises(ReservedProjectError):
+            project_warehouse.create(_project(name="", description="catch-all"))
+        assert project_warehouse.get("").project.description == ""
 
-    def test_a_name_resembling_the_reserved_segment_is_an_ordinary_project(
-        self, project_warehouse: JsonProjectWarehouse
+
+class TestProjectEnvelope:
+    def test_create_writes_both_stamps_beside_the_project(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        # No name can encode to the reserved segment, so this needs no special case.
-        project_warehouse.create(_project(name="_unassigned", description="a real project"))
-        assert project_warehouse.get("_unassigned").description == "a real project"
-        assert project_warehouse.get("").description == ""
+        # Act
+        project_warehouse.create(_project(description="2030 pathways"))
+
+        # Assert
+        stored = json.loads(build_project_record_path(tmp_path, "acme").read_text())
+        assert set(stored) == {"created_at", "updated_at", "project"}
+        assert stored["project"] == {"name": "acme", "description": "2030 pathways"}
+        assert stored["created_at"] == stored["updated_at"]
+        assert datetime.fromisoformat(stored["created_at"]).utcoffset() == timedelta(0)
+
+    def test_update_moves_updated_at_and_not_created_at(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        path = build_project_record_path(tmp_path, "acme")
+        project_warehouse.create(_project())
+        created = json.loads(path.read_text())
+        time.sleep(0.01)
+
+        # Act
+        project_warehouse.update(_project(description="2035 pathways"))
+
+        # Assert
+        updated = json.loads(path.read_text())
+        assert updated["created_at"] == created["created_at"]
+        assert datetime.fromisoformat(updated["updated_at"]) > datetime.fromisoformat(
+            created["updated_at"]
+        )
+
+    def test_an_envelope_with_an_unknown_key_is_corrupt(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        path = build_project_record_path(tmp_path, "acme")
+        stored = json.loads(path.read_text())
+        stored["stray"] = 1
+        path.write_text(json.dumps(stored))
+
+        # Act / Assert
+        with pytest.raises(CorruptRecordError):
+            project_warehouse.get("acme")
+
+    def test_a_pre_envelope_file_reads_back(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        path = build_project_record_path(tmp_path, "acme")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_project(description="kept").model_dump_json())
+
+        # Act
+        found = project_warehouse.get("acme")
+
+        # Assert
+        assert found.project == _project(description="kept")
+
+    def test_an_update_rewrites_a_pre_envelope_file_into_an_envelope(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        path = build_project_record_path(tmp_path, "acme")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_project().model_dump_json())
+        touched = datetime(2024, 1, 1, tzinfo=UTC)
+        os.utime(path, (touched.timestamp(), touched.timestamp()))
+
+        # Act
+        project_warehouse.update(_project(description="2035 pathways"))
+
+        # Assert
+        stored = json.loads(path.read_text())
+        assert set(stored) == {"created_at", "updated_at", "project"}
+        assert stored["project"] == {"name": "acme", "description": "2035 pathways"}
+        assert datetime.fromisoformat(stored["created_at"]) == touched
+        assert datetime.fromisoformat(stored["updated_at"]) > touched
 
 
 class TestCaseSensitivity:
@@ -160,8 +239,8 @@ class TestCaseSensitivity:
     ) -> None:
         project_warehouse.create(_project(name="acme", description="lower"))
         project_warehouse.create(_project(name="Acme", description="upper"))
-        assert project_warehouse.get("acme").description == "lower"
-        assert project_warehouse.get("Acme").description == "upper"
+        assert project_warehouse.get("acme").project.description == "lower"
+        assert project_warehouse.get("Acme").project.description == "upper"
 
     def test_a_project_is_not_found_under_a_different_case(
         self, project_warehouse: JsonProjectWarehouse
@@ -207,7 +286,7 @@ class TestProjectUpdate:
     def test_update_changes_description(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Original"))
         project_warehouse.update(_project(description="Updated"))
-        assert project_warehouse.get("acme").description == "Updated"
+        assert project_warehouse.get("acme").project.description == "Updated"
 
     def test_update_unknown_project_raises(self, project_warehouse: JsonProjectWarehouse) -> None:
         with pytest.raises(ProjectNotFoundError):
@@ -217,7 +296,7 @@ class TestProjectUpdate:
 class TestProjectGet:
     def test_get_returns_the_record(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Acme's networks"))
-        assert project_warehouse.get("acme") == _project(description="Acme's networks")
+        assert project_warehouse.get("acme").project == _project(description="Acme's networks")
 
     def test_get_unknown_project_raises(self, project_warehouse: JsonProjectWarehouse) -> None:
         with pytest.raises(ProjectNotFoundError):
@@ -233,29 +312,32 @@ class TestProjectGet:
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
         # "" is never explicitly created, yet get() succeeds and materializes it.
-        project = project_warehouse.get("")
-        assert project.name == ""
-        assert project.description == ""
+        record = project_warehouse.get("")
+        assert record.project.name == ""
+        assert record.project.description == ""
 
     def test_auto_created_unassigned_project_persists(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
         project_warehouse.get("")
-        assert project_warehouse.get("").name == ""
+        assert project_warehouse.get("").project.name == ""
 
     def test_a_create_that_lands_first_is_not_overwritten_by_the_read_that_missed_it(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
         # get() finds "" absent before it takes the lock, so the materialize behind it
-        # is what a create landing in between has to survive. Driven directly, because
+        # is what a write landing in between has to survive. Driven directly, because
         # the two cannot be interleaved from outside.
-        project_warehouse.create(_project(name="", description="catch-all"))
+        stamped = datetime.now(UTC)
+        project_warehouse._write_record(
+            _project(name="", description="catch-all"), created_at=stamped, updated_at=stamped
+        )
 
         materialized = project_warehouse._create_unassigned_project(
             project_warehouse._build_record_path("")
         )
 
-        assert materialized.description == "catch-all"
+        assert materialized.project.description == "catch-all"
 
 
 class TestProjectDelete:
@@ -353,17 +435,17 @@ class TestProjectListing:
     def test_list_returns_all_known_projects(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(name="acme"))
         project_warehouse.create(_project(name="beta"))
-        assert [p.name for p in project_warehouse.list()] == ["acme", "beta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["", "acme", "beta"]
 
     def test_list_is_sorted_by_name(self, project_warehouse: JsonProjectWarehouse) -> None:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="acme"))
-        assert [p.name for p in project_warehouse.list()] == ["acme", "zeta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["", "acme", "zeta"]
 
-    def test_list_with_no_projects_yet_returns_empty(
+    def test_list_with_no_projects_yet_answers_the_reserved_project(
         self, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        assert project_warehouse.list() == []
+        assert [record.project.name for record in project_warehouse.list()] == [""]
 
 
 class TestAdd:
@@ -429,13 +511,15 @@ class TestAdd:
         assert len(files) == 1
 
 
-class TestProjectListNetworks:
+class TestProjectListNetworkRecords:
     def test_lists_networks_by_project_name(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project(name="acme"))
         network_warehouse.add(_network(project="acme", name="a"), "v1")
-        assert project_warehouse.list_networks("acme") == [NetworkKey(project="acme", name="a")]
+        assert [record.key for record in project_warehouse.list_network_records("acme")] == [
+            NetworkKey(project="acme", name="a")
+        ]
 
     def test_lists_networks_by_project_model(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
@@ -443,21 +527,25 @@ class TestProjectListNetworks:
         project = _project(name="acme")
         project_warehouse.create(project)
         network_warehouse.add(_network(project="acme", name="a"), "v1")
-        assert project_warehouse.list_networks(project) == [NetworkKey(project="acme", name="a")]
+        assert [record.key for record in project_warehouse.list_network_records(project)] == [
+            NetworkKey(project="acme", name="a")
+        ]
 
     def test_unknown_project_raises(self, project_warehouse: JsonProjectWarehouse) -> None:
         with pytest.raises(ProjectNotFoundError):
-            project_warehouse.list_networks("ghost")
+            project_warehouse.list_network_records("ghost")
 
     def test_rejects_invalid_project_type(self, project_warehouse: JsonProjectWarehouse) -> None:
         with pytest.raises(TypeError):
-            project_warehouse.list_networks(123)  # type: ignore[arg-type]
+            project_warehouse.list_network_records(123)  # type: ignore[arg-type]
 
     def test_lists_networks_under_the_unassigned_project(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         network_warehouse.add(_network(project="", name="a"), "v1")
-        assert project_warehouse.list_networks("") == [NetworkKey(project="", name="a")]
+        assert [record.key for record in project_warehouse.list_network_records("")] == [
+            NetworkKey(project="", name="a")
+        ]
 
 
 class TestUpdate:
@@ -686,7 +774,7 @@ class TestRecords:
         record = network_warehouse.get_record(_network().network_key)
         assert record.key == _network().network_key
         assert record.framework_name == "pypsa"
-        assert record.current_version.version_id == v2.version_id
+        assert record.version.version_id == v2.version_id
 
     def test_an_update_does_not_move_the_creation_time(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
@@ -698,7 +786,7 @@ class TestRecords:
         network_warehouse.update(KEY, _network(), "v2")
         record = network_warehouse.get_record(_network().network_key)
         assert record.created_at == v1.created_at
-        assert record.current_version.created_at == v1.created_at
+        assert record.version.created_at == v1.created_at
 
     def test_get_record_unknown_network_raises(
         self, network_warehouse: JsonNetworkWarehouse
@@ -888,6 +976,22 @@ class TestCorruptRecord:
         with pytest.raises(CorruptRecordError):
             network_warehouse.get_version(_network().network_key)
 
+    def test_a_null_framework_name_is_corrupt_to_every_read_of_the_record(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        stored["network"]["framework_name"] = None
+        path.write_text(json.dumps(stored), encoding="utf-8")
+
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.get_record(_network().network_key)
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.list_records("acme")
+
     def test_get_raises_a_validation_error_on_a_body_the_model_refuses(
         self,
         tmp_path: Path,
@@ -914,6 +1018,18 @@ class TestACorruptProjectRecord:
     would mean reading pydantic's error types, and the git side already chose the
     wider net for this record kind.
     """
+
+    def test_get_raises_on_a_file_it_cannot_open(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        path = build_project_record_path(tmp_path, "acme")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.mkdir()
+
+        # Act / Assert
+        with pytest.raises(CorruptRecordError):
+            project_warehouse.get("acme")
 
     def test_get_raises_on_a_file_that_is_not_utf8(
         self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
@@ -971,7 +1087,7 @@ class TestPersistsAcrossInstances:
 
         second_networks = JsonNetworkWarehouse(tmp_path)
         second_projects = JsonProjectWarehouse(tmp_path, second_networks)
-        assert second_projects.get("acme").description == "Acme's networks"
+        assert second_projects.get("acme").project.description == "Acme's networks"
         assert second_networks.get_version(network.network_key).network == network
 
 
@@ -994,7 +1110,7 @@ class TestReferentialIntegrity:
     ) -> None:
         project_warehouse.create(_project(name="empty"))
         assert network_warehouse.list("empty") == []
-        assert [p.name for p in project_warehouse.list()] == ["empty"]
+        assert [record.project.name for record in project_warehouse.list()] == ["", "empty"]
 
 
 class TestAddAuthoredVersionReplacesTheOneVersion:
@@ -1025,7 +1141,7 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
             authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
         )
 
-        current = network_warehouse.get_record(_network().network_key).current_version
+        current = network_warehouse.get_record(_network().network_key).version
         assert current.version_id == results.version_id
         assert current.authoring_run_id is None
 

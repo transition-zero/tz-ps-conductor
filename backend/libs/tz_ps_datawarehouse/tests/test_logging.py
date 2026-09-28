@@ -320,18 +320,17 @@ class TestProjectActivityLogging:
             for record in caplog.records
         )
 
-    def test_list_networks_logs_debug(
+    def test_list_network_records_logs_debug(
         self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
     ) -> None:
-        # list_networks() delegates to JsonNetworkWarehouse.list(), which does the
-        # DEBUG logging (see TestNetworkActivityLogging.test_list_logs_debug) - no
-        # separate log call in JsonProjectWarehouse itself, so this asserts on the
-        # delegated network logger rather than _PROJECT_LOGGER.
+        # JsonProjectWarehouse logs nothing itself here: JsonNetworkWarehouse.list_records
+        # does, so this asserts on the delegated network logger rather than
+        # _PROJECT_LOGGER.
         project_warehouse.create(_project())
         with caplog.at_level(logging.DEBUG, logger=_NETWORK_LOGGER):
-            project_warehouse.list_networks("acme")
+            project_warehouse.list_network_records("acme")
         assert any(
-            record.levelno == logging.DEBUG and "listed networks" in record.message
+            record.levelno == logging.DEBUG and "listed network records" in record.message
             for record in caplog.records
         )
 
@@ -413,14 +412,14 @@ class TestProjectErrorLogging:
             network_warehouse.add(_network(project="ghost"), "v1")
         _assert_warning_logged(caplog)
 
-    def test_list_networks_unknown_project_logs_warning(
+    def test_list_network_records_unknown_project_logs_warning(
         self, caplog: pytest.LogCaptureFixture, project_warehouse: JsonProjectWarehouse
     ) -> None:
         with (
             caplog.at_level(logging.WARNING, logger=_PROJECT_LOGGER),
             pytest.raises(ProjectNotFoundError),
         ):
-            project_warehouse.list_networks("ghost")
+            project_warehouse.list_network_records("ghost")
         _assert_warning_logged(caplog)
 
 

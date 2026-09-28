@@ -65,6 +65,6 @@ export interface Network {
   version_id?: string | null;
   /** What the last solve made of this version. A version a run authored carries that run's outcome; one a person saved reads `not_run`. */
   status?: NetworkStatus;
-  /** The network-level values that solve produced, such as the objective. */
+  /** The network-level values that solve produced, such as the objective. Read at the version this body reports, on every route that answers a network. */
   metadata?: NetworkMetadata;
 }

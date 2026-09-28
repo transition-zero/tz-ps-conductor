@@ -951,7 +951,7 @@ class NetworkMetadata(BaseModel):
 
 
 class NetworkRecord(BaseModel):
-    """A stored network's record-level facts, independent of its version history.
+    """A stored network's record-level facts, read at one version.
 
     ``created_at`` belongs to the record, not to a version: an adapter that keeps no
     history still has to report when the network was first written, and must not
@@ -963,17 +963,16 @@ class NetworkRecord(BaseModel):
     key: NetworkKey
     framework_name: str
     created_at: datetime
-    current_version: VersionInfo
+    """When the record was first written. Never moves."""
 
+    metadata: dict[str, MetadataValue]
+    """What the solve that produced this version left, keyed by the solver's own
+    attribute names, and empty for a version no solve produced. Read at
+    ``version_id``, like ``version`` and unlike ``created_at``: reading an older
+    version reports that version's numbers, not the current one's."""
 
-class NetworkSummary(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    key: NetworkKey
-    framework_name: str
     version: VersionInfo
-    status: NetworkStatus = NetworkStatus.NOT_RUN
-    metadata: dict[str, MetadataValue] = {}
+    """The version this record was read at. Carries the status."""
 
 
 class NetworkVersion(BaseModel):

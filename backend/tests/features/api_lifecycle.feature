@@ -169,6 +169,16 @@ Feature: Driving a solve over the HTTP API
     And the results name the run that wrote them
     And generator "gas" reports a p of 7.0
 
+  Scenario: A solved version named explicitly reports its results
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the results of the version the run authored of network "baseline" of "acme" are fetched
+    Then the API answers 200
+    And the results name the run that wrote them
+    And generator "gas" reports a p of 7.0
+
   # The change a person notices: a successful solve moves the current version, so the
   # network reads back as the solve rather than as the input that was solved.
   Scenario: A solved network reads back as the solve without naming a version
@@ -180,6 +190,19 @@ Feature: Driving a solve over the HTTP API
     When network "baseline" of "acme" is fetched
     Then the API answers 200
     And the network body is the version the run authored
+
+  Scenario: A solved network reports its solve's metadata when listed and when fetched
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the networks of "acme" are listed
+    Then the API answers 200
+    And the listing reports network "baseline" with an objective of 1500.0 in its metadata
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    And the network reports an objective of 1500.0 in its metadata
 
   Scenario: A version that does not exist is refused
     Given a running API against an empty warehouse
@@ -311,6 +334,20 @@ Feature: Driving a solve over the HTTP API
     When project "acme" is fetched
     Then the API answers 404
 
+  # Git dates a commit to the second, so the description waits for the next second or
+  # its update time could not move.
+  Scenario: Describing a project moves its update time and not its creation time
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    Then the API answers 201
+    And the project reports equal creation and update times
+    When the project's times are remembered
+    And the clock passes a whole second
+    And project "acme" is described as "2030 pathways"
+    Then the API answers 200
+    And the project reports the creation time it was created with
+    And the project reports an update time later than the one remembered
+
   Scenario: A project holding networks refuses deletion
     Given a running API against an empty warehouse
     When project "acme" is created
@@ -342,6 +379,7 @@ Feature: Driving a solve over the HTTP API
     When project "acme" is fetched
     Then the project reports description "2030 pathways"
 
+  # The unassigned project is listed too, so three created make four.
   Scenario: The project listing pages and reports a total
     Given a running API against an empty warehouse
     When project "alpha" is created
@@ -349,8 +387,9 @@ Feature: Driving a solve over the HTTP API
     And project "gamma" is created
     And the first 2 projects are listed
     Then the API answers 200
-    And the listing reports 3 projects in total
+    And the listing reports 4 projects in total
     And the listing holds 2 projects
+    And every listed project reports its creation and update times
 
   Scenario Outline: A paging query outside its bounds is refused
     Given a running API against an empty warehouse
@@ -363,3 +402,77 @@ Feature: Driving a solve over the HTTP API
       | limit=0   |
       | limit=201 |
       | offset=-1 |
+
+  Scenario: The unassigned project is addressed as _unassigned
+    Given a running API against an empty warehouse
+    When project "_unassigned" is fetched
+    Then the API answers 200
+    And the project body names "_unassigned"
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    Then the API answers 201
+    And the Location header reads "/projects/_unassigned/networks/baseline"
+    And the network body names project "_unassigned" and framework "pypsa"
+    When the dispatch components are added to "_unassigned"/"baseline"
+    Then every component was created
+    When the networks of "_unassigned" are listed
+    Then the API answers 200
+    And the listing names network "baseline"
+    And every listed network names project "_unassigned"
+    When network "baseline" of "_unassigned" is fetched
+    Then the API answers 200
+    And the network body names project "_unassigned" and framework "pypsa"
+    When a run is submitted for "_unassigned"/"baseline"
+    Then the API answers 202
+    And the run names project "_unassigned"
+    When the run is polled until it reaches a terminal state
+    Then the run succeeded
+    And the run names project "_unassigned"
+    And no response named the project by its stored empty name
+
+  Scenario: A project cannot be created under the unassigned project's name
+    Given a running API against an empty warehouse
+    When project "_unassigned" is created
+    Then the API answers 422
+    And the problem is a "validation-failed"
+
+  Scenario: The unassigned project refuses a description
+    Given a running API against an empty warehouse
+    When project "_unassigned" is described as "2030 pathways"
+    Then the API answers 409
+    And the problem is a "reserved-project"
+    And no response named the project by its stored empty name
+
+  Scenario: The unassigned project refuses deletion
+    Given a running API against an empty warehouse
+    When project "_unassigned" is deleted
+    Then the API answers 409
+    And the problem is a "reserved-project"
+    And no response named the project by its stored empty name
+
+  # The reserved-project guard comes first: emptying the project would not make the
+  # delete succeed, so it is not refused for holding networks.
+  Scenario: The unassigned project holding networks refuses deletion as reserved
+    Given a running API against an empty warehouse
+    When network "baseline" is created in "_unassigned" on the "pypsa" framework
+    Then the API answers 201
+    When project "_unassigned" is deleted
+    Then the API answers 409
+    And the problem is a "reserved-project"
+
+  Scenario: A warehouse nothing has touched lists the unassigned project
+    Given a running API against an empty warehouse
+    When the projects are listed
+    Then the API answers 200
+    And the project listing reads "_unassigned"
+    When the times of listed project "_unassigned" are remembered
+    And project "_unassigned" is fetched
+    Then the API answers 200
+    And the project reports the times remembered
+
+  Scenario: The unassigned project is listed under its HTTP name
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And project "Zeta" is created
+    And the projects are listed
+    Then the API answers 200
+    And the project listing reads "Zeta", "_unassigned", "acme"

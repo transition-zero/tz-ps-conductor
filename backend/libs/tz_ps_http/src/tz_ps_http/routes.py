@@ -7,14 +7,17 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from tz_ps_datawarehouse import Warehouse
 from tz_ps_models import (
+    UNASSIGNED_PROJECT_TOKEN,
     ComponentModel,
     ComponentType,
     Framework,
     Job,
     JobStatus,
     NetworkRecord,
+    NetworkRef,
     NetworkStatus,
     Outcome,
+    ProjectRecord,
     Run,
     VersionId,
     VersionInfo,
@@ -43,9 +46,18 @@ def parse_version_query(version: str | None = Query(default=None)) -> VersionId 
     return VersionId(version) if version else None
 
 
+def parse_project_segment(project: str) -> str:
+    return "" if project == UNASSIGNED_PROJECT_TOKEN else project
+
+
+def serialize_project_name(name: str) -> str:
+    return UNASSIGNED_PROJECT_TOKEN if name == "" else name
+
+
 RunnerDep = Annotated[Runner, Depends(get_runner_dependency)]
 WarehouseDep = Annotated[Warehouse, Depends(get_warehouse_dependency)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
+ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 
 # A header rather than a field in the request body to follow convention - other REST
 # APIs (Stripe, Square) take this approach, and there is an IETF draft for this header.
@@ -75,8 +87,8 @@ def create_project(
     body: schemas.ProjectCreate, response: Response, warehouse: WarehouseDep
 ) -> schemas.Project:
     project = Project.build_factory(warehouse).create(body.name, body.description)
-    response.headers["Location"] = _build_path("projects", body.name)
-    return _build_project_resource(project)
+    response.headers["Location"] = _build_path("projects", serialize_project_name(project.name))
+    return _build_project_resource(project.record)
 
 
 @router.get(
@@ -92,12 +104,12 @@ def list_projects(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> schemas.ProjectPage:
-    projects = Project.build_factory(warehouse).list_projects()
+    projects = sorted(
+        Project.build_factory(warehouse).list_project_records(),
+        key=lambda record: serialize_project_name(record.project.name),
+    )
     return schemas.ProjectPage(
-        items=[
-            schemas.Project(name=each.name, description=each.description)
-            for each in projects[offset : offset + limit]
-        ],
+        items=[_build_project_resource(record) for record in projects[offset : offset + limit]],
         total=len(projects),
         limit=limit,
         offset=offset,
@@ -111,24 +123,24 @@ def list_projects(
     responses=schemas.build_problem_responses(404, 503),
     tags=["projects"],
 )
-def get_project(project: str, warehouse: WarehouseDep) -> schemas.Project:
-    return _build_project_resource(Project.build_factory(warehouse).get(project))
+def get_project(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.Project:
+    return _build_project_resource(Project.build_factory(warehouse).get_project_record(project))
 
 
 @router.patch(
     "/projects/{project}",
     operation_id="update_project",
     response_model=schemas.Project,
-    responses=schemas.build_problem_responses(404, 422, 503),
+    responses=schemas.build_problem_responses(404, 409, 422, 503),
     tags=["projects"],
     description="Change a project's description. The name is its identity and cannot change.",
 )
 def update_project(
-    project: str, body: schemas.ProjectUpdate, warehouse: WarehouseDep
+    project: ProjectSegment, body: schemas.ProjectUpdate, warehouse: WarehouseDep
 ) -> schemas.Project:
     found = Project.build_factory(warehouse).get(project)
     found.update_description(body.description)
-    return _build_project_resource(found)
+    return _build_project_resource(found.record)
 
 
 @router.delete(
@@ -139,12 +151,17 @@ def update_project(
     tags=["projects"],
     description="Delete a project. Refused while it still holds networks.",
 )
-def delete_project(project: str, warehouse: WarehouseDep) -> None:
+def delete_project(project: ProjectSegment, warehouse: WarehouseDep) -> None:
     Project.build_factory(warehouse).get(project).delete()
 
 
-def _build_project_resource(project: Project) -> schemas.Project:
-    return schemas.Project(name=project.name, description=project.description)
+def _build_project_resource(record: ProjectRecord) -> schemas.Project:
+    return schemas.Project(
+        name=serialize_project_name(record.project.name),
+        description=record.project.description,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
 
 
 # -- networks ----------------------------------------------------------------
@@ -160,7 +177,7 @@ def _build_project_resource(project: Project) -> schemas.Project:
     description="Create an empty network at version 1.",
 )
 def create_network(
-    project: str,
+    project: ProjectSegment,
     body: schemas.NetworkCreate,
     request: Request,
     response: Response,
@@ -170,11 +187,11 @@ def create_network(
     Framework.validate_framework_name(body.framework)
     owner = Project.build_factory(warehouse).get(project)
     network = Network(name=body.name, framework=body.framework)
-    info = owner.save_network(
-        network, title="create network", description=_build_request_note(request)
+    owner.save_network(network, title="create network", description=_build_request_note(request))
+    response.headers["Location"] = _build_path(
+        "projects", serialize_project_name(project), "networks", body.name
     )
-    response.headers["Location"] = _build_path("projects", project, "networks", body.name)
-    return _build_network_resource(_build_created_record(network, info))
+    return _build_network_resource(owner.get_network_record(body.name))
 
 
 @router.get(
@@ -185,7 +202,7 @@ def create_network(
     tags=["networks"],
     description="List the project's networks, newest first.",
 )
-def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
+def list_networks(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.NetworkPage:
     records = Project.build_factory(warehouse).get(project).list_network_records()
     # By key first, so the newest-first sort below leaves ties in a defined order: git
     # dates a commit to the second, and two networks created together would otherwise
@@ -203,22 +220,10 @@ def list_networks(project: str, warehouse: WarehouseDep) -> schemas.NetworkPage:
     tags=["networks"],
 )
 def get_network(
-    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+    project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.Network:
     holder = Project.build_factory(warehouse).get(project)
-    # Two reads, because the body mixes the two levels: created_at belongs to the record
-    # and never moves, while the status and the metadata belong to the version asked for.
-    record = holder.get_network_record(name)
-    summary = holder.get_network_summary(name, version_id=version)
-    return schemas.Network(
-        project=record.key.project,
-        name=record.key.name,
-        framework=record.framework_name,
-        created_at=record.created_at,
-        version_id=summary.version.version_id,
-        status=summary.status,
-        metadata=dict(summary.metadata),
-    )
+    return _build_network_resource(holder.get_network_record(name, version_id=version))
 
 
 @router.get(
@@ -230,7 +235,7 @@ def get_network(
     description="The network's versions, oldest first.",
 )
 def list_network_versions(
-    project: str, name: str, warehouse: WarehouseDep
+    project: ProjectSegment, name: str, warehouse: WarehouseDep
 ) -> schemas.NetworkVersionPage:
     history = Project.build_factory(warehouse).get(project).list_versions(name)
     return schemas.NetworkVersionPage(items=[_build_version_resource(each) for each in history])
@@ -251,23 +256,13 @@ def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:
 
 def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     return schemas.Network(
-        project=record.key.project,
+        project=serialize_project_name(record.key.project),
         name=record.key.name,
         framework=record.framework_name,
         created_at=record.created_at,
-        version_id=record.current_version.version_id,
-        status=record.current_version.status,
-    )
-
-
-def _build_created_record(network: Network, info: VersionInfo) -> NetworkRecord:
-    """Only sound for a first version, where the write created the record and so the
-    version's timestamp is the record's; on any later version the two part company."""
-    return NetworkRecord(
-        key=network.model.network_key,
-        framework_name=network.model.framework_name,
-        created_at=info.created_at,
-        current_version=info,
+        version_id=record.version.version_id,
+        status=record.version.status,
+        metadata=dict(record.metadata),
     )
 
 
@@ -283,7 +278,7 @@ def _build_created_record(network: Network, info: VersionInfo) -> NetworkRecord:
     description="Append one component to the network and save a new version.",
 )
 def create_component(
-    project: str,
+    project: ProjectSegment,
     name: str,
     component_type: ComponentTypeSegment,
     body: schemas.ComponentCreate,
@@ -291,7 +286,7 @@ def create_component(
     response: Response,
     warehouse: WarehouseDep,
 ) -> schemas.ComponentBody:
-    network = _load_network(project, name, warehouse)
+    network = _get_network(project, name, warehouse)
     vocabulary = Vocabulary.build_for_framework(network.framework_name)
     declared = vocabulary.get_component_type_by_segment(component_type)
     _validate_component_type_matches(declared, body.component_type)
@@ -300,7 +295,7 @@ def create_component(
         title=f"add {component_type} {body.name}", description=_build_request_note(request)
     )
     response.headers["Location"] = _build_path(
-        "projects", project, "networks", name, "components", component_type
+        "projects", serialize_project_name(project), "networks", name, "components", component_type
     )
     return _build_component_body(component, vocabulary)
 
@@ -313,13 +308,13 @@ def create_component(
     tags=["components"],
 )
 def list_components(
-    project: str,
+    project: ProjectSegment,
     name: str,
     component_type: ComponentTypeSegment,
     warehouse: WarehouseDep,
     version: VersionQuery = None,
 ) -> schemas.ComponentPage:
-    network = _load_network(project, name, warehouse, version)
+    network = _get_network(project, name, warehouse, version)
     vocabulary = Vocabulary.build_for_framework(network.framework_name)
     components = network.list_components(
         vocabulary.get_component_type_by_segment(component_type).name
@@ -338,9 +333,9 @@ def list_components(
     description="Every component of the network, grouped by the type that addresses it.",
 )
 def list_all_components(
-    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+    project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.NetworkComponents:
-    network = _load_network(project, name, warehouse, version)
+    network = _get_network(project, name, warehouse, version)
     vocabulary = Vocabulary.build_for_framework(network.framework_name)
     grouped: schemas.ComponentsByType = {}
     for component in network.model.components:
@@ -362,7 +357,7 @@ def list_all_components(
     description="What the solve that wrote this version produced.",
 )
 def get_network_results(
-    project: str, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+    project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.NetworkResults:
     """With no ``version`` this reports the most recently solved version, which is the
     current one when nothing was saved after the solve.
@@ -370,15 +365,13 @@ def get_network_results(
     holder = Project.build_factory(warehouse).get(project)
     if version is None:
         network = holder.get_results(name)
-        info = network.version_info
-        assert info is not None  # loaded from storage, so it was read at a version
-        model = network.model
     else:
-        stored = holder.get_network_version(name, version_id=version)
-        if stored.version.status is not NetworkStatus.SUCCEEDED:
-            raise NetworkNotSolvedError(holder.name, name, stored.version.status.value)
-        info, model = stored.version, stored.network
-    result = build_run_result(model)
+        network = holder.get_network(name, version_id=version)
+    info = network.version_info
+    assert info is not None  # loaded from storage, so it was read at a version
+    if info.status is not NetworkStatus.SUCCEEDED:
+        raise NetworkNotSolvedError(holder.name, name, info.status.value)
+    result = build_run_result(network.model)
     return schemas.NetworkResults(
         version_id=info.version_id,
         authoring_run_id=info.authoring_run_id,
@@ -446,14 +439,14 @@ def _build_component_body(
     description="Submit a run for the stored network's latest version.",
 )
 def create_run(
-    project: str,
+    project: ProjectSegment,
     name: str,
     response: Response,
     runner: RunnerDep,
     warehouse: WarehouseDep,
     idempotency_key: IdempotencyKey = None,
 ) -> schemas.Run:
-    network = _load_network(project, name, warehouse)
+    network = _get_network(project, name, warehouse)
     submitted = network.solve(runner=runner, idempotency_key=idempotency_key)
     response.headers["Location"] = _build_path("runs", submitted.run_id)
     return _build_run_resource(
@@ -507,9 +500,15 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
-        network=run.network,
+        network=_build_run_network(run.network),
         output_version_id=run.output_version_id,
     )
+
+
+def _build_run_network(network: NetworkRef | None) -> NetworkRef | None:
+    if network is None:
+        return None
+    return network.model_copy(update={"project": serialize_project_name(network.project)})
 
 
 def _build_error_message(job: Job) -> str | None:
@@ -528,10 +527,10 @@ def _build_failure_reason(outcome: Outcome) -> str:
 # -- shared ------------------------------------------------------------------
 
 
-def _load_network(
+def _get_network(
     project: str, name: str, warehouse: Warehouse, version_id: VersionId | None = None
 ) -> Network:
-    return Project.build_factory(warehouse).get(project).load_network(name, version_id=version_id)
+    return Project.build_factory(warehouse).get(project).get_network(name, version_id=version_id)
 
 
 def _build_request_note(request: Request) -> str:

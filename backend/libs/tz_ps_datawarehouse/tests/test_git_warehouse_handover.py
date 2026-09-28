@@ -359,7 +359,7 @@ class TestARunVersionNobodyOvertook:
     def test_it_becomes_the_current_version(
         self, stored: GitJsonNetworkWarehouse, framework: Framework, published: VersionInfo
     ) -> None:
-        assert stored.get_record(KEY).current_version.version_id == published.version_id
+        assert stored.get_record(KEY).version.version_id == published.version_id
 
     def test_it_still_names_the_run_that_wrote_it(
         self, stored: GitJsonNetworkWarehouse, framework: Framework, published: VersionInfo

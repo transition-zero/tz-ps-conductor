@@ -9,11 +9,13 @@ name a lookup actually uses.
 
 from __future__ import annotations
 
+import errno
 import json
 import threading
 import time
 from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -113,7 +115,87 @@ def test_a_migrated_naive_timestamp_leaves_the_history_oldest_first(tmp_path: Pa
     assert [info.version_number for info in warehouse.list_versions(KEY)] == [1, 2]
 
 
+def _seed_a_stamped_project(root: Path, *, created_at: str | int, updated_at: str | int) -> None:
+    JsonProjectWarehouse(root, JsonNetworkWarehouse(root)).create(ProjectModel(name=PROJECT))
+    path = build_project_record_path(root, PROJECT)
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(
+        json.dumps({**stored, "created_at": created_at, "updated_at": updated_at}),
+        encoding="utf-8",
+    )
+
+
 class TestMigratesUnderTheOriginalNames:
+    def test_the_projects_stamps_come_from_its_envelope_not_its_mtime(self, tmp_path: Path) -> None:
+        # Arrange
+        _seed_a_stamped_project(
+            tmp_path,
+            created_at="2024-01-01T00:00:00+00:00",
+            updated_at="2024-01-02T00:00:00+00:00",
+        )
+
+        # Act
+        projects = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        found = projects.get(PROJECT)
+        assert found.created_at == datetime(2024, 1, 1, tzinfo=UTC)
+        assert found.updated_at == datetime(2024, 1, 2, tzinfo=UTC)
+
+    def test_epoch_second_stamps_are_read_as_the_json_adapter_reads_them(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _seed_a_stamped_project(tmp_path, created_at=1704067200, updated_at=1704153600)
+
+        # Act
+        projects = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        found = projects.get(PROJECT)
+        assert found.created_at == datetime(2024, 1, 1, tzinfo=UTC)
+        assert found.updated_at == datetime(2024, 1, 2, tzinfo=UTC)
+
+    def test_a_reconciled_projects_updated_at_comes_from_its_envelope(self, tmp_path: Path) -> None:
+        # Arrange
+        _seed_a_stamped_project(
+            tmp_path,
+            created_at="2024-01-01T00:00:00+00:00",
+            updated_at="2024-01-02T00:00:00+00:00",
+        )
+        GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+        JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).update(
+            ProjectModel(name=PROJECT, description="edited outside git")
+        )
+        path = build_project_record_path(tmp_path, PROJECT)
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(
+            json.dumps({**stored, "updated_at": "2024-03-01T00:00:00+00:00"}), encoding="utf-8"
+        )
+
+        # Act
+        projects = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        found = projects.get(PROJECT)
+        assert found.project.description == "edited outside git"
+        assert found.created_at == datetime(2024, 1, 1, tzinfo=UTC)
+        assert found.updated_at == datetime(2024, 3, 1, tzinfo=UTC)
+
+    def test_a_naive_updated_at_is_read_as_utc(self, tmp_path: Path, east_of_utc: None) -> None:
+        # Arrange
+        _seed_a_stamped_project(
+            tmp_path,
+            created_at="2024-01-01T00:00:00+00:00",
+            updated_at="2024-01-01T09:00:00",
+        )
+
+        # Act
+        projects = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        assert projects.get(PROJECT).updated_at == datetime(2024, 1, 1, 9, tzinfo=UTC)
+
     def test_the_network_is_found_by_its_original_key(self, tmp_path: Path) -> None:
         _seed(tmp_path)
 
@@ -135,8 +217,8 @@ class TestMigratesUnderTheOriginalNames:
         networks = GitJsonNetworkWarehouse(tmp_path)
         projects = GitJsonProjectWarehouse(tmp_path, networks)
 
-        assert projects.get(PROJECT).description == "seeded"
-        assert projects.list_networks(PROJECT) == [KEY]
+        assert projects.get(PROJECT).project.description == "seeded"
+        assert [record.key for record in projects.list_network_records(PROJECT)] == [KEY]
 
     def test_a_name_that_needs_encoding_survives(self, tmp_path: Path) -> None:
         awkward = "a name\\with:everything*"
@@ -276,7 +358,7 @@ class TestAMirrorEditedOutsideGit:
         networks = GitJsonNetworkWarehouse(tmp_path)
         projects = GitJsonProjectWarehouse(tmp_path, networks)
 
-        assert projects.get(PROJECT).description == "edited outside git"
+        assert projects.get(PROJECT).project.description == "edited outside git"
 
 
 class TestAFailedPublishMarker:
@@ -352,7 +434,7 @@ class TestAFailedPublishMarker:
         assert (
             GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
             .get(PROJECT)
-            .description
+            .project.description
             == "v2"
         )
 
@@ -493,7 +575,7 @@ class TestNothingToDo:
         warehouse = GitJsonNetworkWarehouse(tmp_path)
         projects = GitJsonProjectWarehouse(tmp_path, warehouse)
 
-        assert [project.name for project in projects.list()] == ["other"]
+        assert [record.project.name for record in projects.list()] == ["", "other"]
 
     def test_a_file_that_is_not_a_record_stops_the_import(self, tmp_path: Path) -> None:
         # Matches what the JSON adapter does with the same file: neither backend
@@ -515,6 +597,30 @@ class TestNothingToDo:
             GitJsonNetworkWarehouse(tmp_path)
 
         assert raised.value.at == broken
+
+    def test_a_project_file_that_cannot_be_opened_stops_the_import(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # The listing only offers a path that is a file, so a directory at the record
+        # path never reaches the read; the failure has to come from opening a file.
+        # Arrange
+        _seed(tmp_path, names=())
+        record = build_project_record_path(tmp_path, PROJECT)
+        read_text = Path.read_text
+
+        def fail_on_the_record(self: Path, *args: Any, **kwargs: Any) -> str:
+            if self == record:
+                raise OSError(errno.EIO, "Input/output error")
+            return read_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", fail_on_the_record)
+
+        # Act
+        with pytest.raises(CorruptRecordError) as raised:
+            GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+
+        # Assert
+        assert raised.value.at == record
 
     @pytest.mark.parametrize("held", [None, [], {}, 7, True], ids=str)
     def test_a_record_whose_name_is_not_a_string_stops_the_import(
@@ -591,7 +697,7 @@ class TestAPublishMarkerNothingHereWrote:
         marker = _git.read_published_mirror_markers(tmp_path)[
             (encode_project_segment(PROJECT), encode_segment(NETWORK))
         ]
-        assert marker.commit_sha == str(back.get_record(KEY).current_version.version_id)
+        assert marker.commit_sha == str(back.get_record(KEY).version.version_id)
         assert (
             marker.mtime_ns
             == build_network_record_path(tmp_path, PROJECT, NETWORK).stat().st_mtime_ns

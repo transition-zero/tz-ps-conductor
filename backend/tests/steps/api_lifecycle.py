@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -59,6 +61,9 @@ class LifecycleContext:
     created_at: str = ""
     version_id: str = ""
     listed_names: list[str] = field(default_factory=list)
+    project_created_at: str = ""
+    project_updated_at: str = ""
+    recorded: list[Response] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -185,7 +190,14 @@ def _refusing(reason: FailureReason) -> SolvedResult:
 
 @given("a running API against an empty warehouse")
 def _(lifecycle_context: LifecycleContext) -> None:
-    lifecycle_context.client = build_client(lifecycle_context.stack)
+    client = build_client(lifecycle_context.stack)
+    client.event_hooks = {"response": [lambda response: _record(lifecycle_context, response)]}
+    lifecycle_context.client = client
+
+
+def _record(context: LifecycleContext, response: Response) -> None:
+    response.read()
+    context.recorded.append(response)
 
 
 def _start_with_solver(
@@ -309,6 +321,114 @@ def _(lifecycle_context: LifecycleContext, query: str) -> None:
 @then(parsers.parse('the project reports description "{description}"'))
 def _(lifecycle_context: LifecycleContext, description: str) -> None:
     assert _body(lifecycle_context)["description"] == description
+
+
+@then("the project reports equal creation and update times")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert body["created_at"] == body["updated_at"], body
+
+
+@when("the project's times are remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    lifecycle_context.project_created_at = body["created_at"]
+    lifecycle_context.project_updated_at = body["updated_at"]
+
+
+@when("the clock passes a whole second")
+def _() -> None:
+    time.sleep(1.0 - time.time() % 1.0 + 0.01)
+
+
+@then("the project reports the creation time it was created with")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.project_created_at, "no creation time was remembered"
+    assert _body(lifecycle_context)["created_at"] == lifecycle_context.project_created_at
+
+
+@then("the project reports an update time later than the one remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.project_updated_at, "no update time was remembered"
+    updated_at = datetime.fromisoformat(_body(lifecycle_context)["updated_at"])
+    assert updated_at > datetime.fromisoformat(lifecycle_context.project_updated_at)
+
+
+@then("every listed project reports its creation and update times")
+def _(lifecycle_context: LifecycleContext) -> None:
+    items = _body(lifecycle_context)["items"]
+    assert items, "an empty listing would make the check below prove nothing"
+    for item in items:
+        assert datetime.fromisoformat(item["created_at"]) <= datetime.fromisoformat(
+            item["updated_at"]
+        ), item
+
+
+@when("the projects are listed")
+def _(lifecycle_context: LifecycleContext) -> None:
+    lifecycle_context.response = get(_client(lifecycle_context), "/projects")
+
+
+@then(parsers.parse("the project listing reads {names}"))
+def _(lifecycle_context: LifecycleContext, names: str) -> None:
+    expected = [name.strip().strip('"') for name in names.split(",")]
+    listed = [item["name"] for item in _body(lifecycle_context)["items"]]
+    assert listed == expected, listed
+
+
+@when(parsers.parse('the times of listed project "{name}" are remembered'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    items = _body(lifecycle_context)["items"]
+    [listed] = [item for item in items if item["name"] == name]
+    lifecycle_context.project_created_at = listed["created_at"]
+    lifecycle_context.project_updated_at = listed["updated_at"]
+
+
+@then("the project reports the times remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert lifecycle_context.project_created_at, "no times were remembered"
+    assert (body["created_at"], body["updated_at"]) == (
+        lifecycle_context.project_created_at,
+        lifecycle_context.project_updated_at,
+    ), body
+
+
+@then(parsers.parse('the project body names "{name}"'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    assert _body(lifecycle_context)["name"] == name, _body(lifecycle_context)
+
+
+@then(parsers.parse('every listed network names project "{project}"'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    items = _body(lifecycle_context)["items"]
+    assert items, "an empty listing would make the check below prove nothing"
+    assert {item["project"] for item in items} == {project}, items
+
+
+@then(parsers.parse('the run names project "{project}"'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    assert _body(lifecycle_context)["network"]["project"] == project, _body(lifecycle_context)
+
+
+def _list_empty_names(value: Any) -> list[str]:
+    if isinstance(value, dict):
+        found = [key for key in ("project", "name") if value.get(key) == ""]
+        return found + [name for each in value.values() for name in _list_empty_names(each)]
+    if isinstance(value, list):
+        return [name for each in value for name in _list_empty_names(each)]
+    return []
+
+
+@then("no response named the project by its stored empty name")
+def _(lifecycle_context: LifecycleContext) -> None:
+    recorded = lifecycle_context.recorded
+    assert recorded, "no response was recorded, so the check below proves nothing"
+    for response in recorded:
+        location = response.headers.get("Location", "")
+        assert "//" not in location and not location.endswith("/projects/"), location
+        if response.content:
+            assert not _list_empty_names(response.json()), (response.url, response.json())
 
 
 @then(parsers.parse("the listing reports {total:d} projects in total"))
@@ -461,6 +581,22 @@ def _(lifecycle_context: LifecycleContext, network: str, status: str) -> None:
     assert by_name[network] == status, by_name
 
 
+@then(
+    parsers.parse(
+        'the listing reports network "{network}" with an objective of {objective:f} in its metadata'
+    )
+)
+def _(lifecycle_context: LifecycleContext, network: str, objective: float) -> None:
+    by_name = {each["name"]: each["metadata"] for each in _body(lifecycle_context)["items"]}
+    assert by_name[network].get(RUN_OBJECTIVE) == objective, by_name
+
+
+@then(parsers.parse("the network reports an objective of {objective:f} in its metadata"))
+def _(lifecycle_context: LifecycleContext, objective: float) -> None:
+    body = _body(lifecycle_context)
+    assert body["metadata"].get(RUN_OBJECTIVE) == objective, body
+
+
 @then("the listing order is remembered")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.listed_names = [each["name"] for each in _body(lifecycle_context)["items"]]
@@ -490,6 +626,20 @@ def _(lifecycle_context: LifecycleContext, tokens: str) -> None:
 def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = get(
         _client(lifecycle_context), f"{network_url(project, network)}/results"
+    )
+
+
+@when(
+    parsers.parse(
+        'the results of the version the run authored of network "{network}" of "{project}"'
+        " are fetched"
+    )
+)
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    version = _body(lifecycle_context)["output_version_id"]
+    assert version, _body(lifecycle_context)
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}/results?version={version}"
     )
 
 

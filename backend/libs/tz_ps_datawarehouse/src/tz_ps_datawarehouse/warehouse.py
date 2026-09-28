@@ -30,9 +30,9 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRecord,
     NetworkStatus,
-    NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    ProjectRecord,
     RunAttempt,
     VersionId,
     VersionInfo,
@@ -109,24 +109,32 @@ def list_selected_versions(
 
 
 class ProjectWarehouse(Protocol):
-    def create(self, project: ProjectModel) -> None:
-        """Create a project record.
+    def create(self, project: ProjectModel) -> ProjectRecord:
+        """Create a project record, answering with the record written.
+
+        Raises ReservedProjectError for the reserved unassigned project (the empty
+        name): it exists by definition, so there is nothing to create, and a description
+        written onto it here could never be changed or removed.
 
         Raises ProjectAlreadyExistsError if ``project.name`` already exists.
         """
         ...
 
-    def update(self, project: ProjectModel) -> None:
-        """Update an existing project record's description in place.
+    def update(self, project: ProjectModel) -> ProjectRecord:
+        """Update an existing project record's description in place, answering with
+        the record written.
 
         Only ``description`` changes; ``name`` is the record's identity, so
-        renaming is out of scope (create a new project instead).
+        renaming is out of scope (create a new project instead). ``created_at``
+        does not move.
 
-        Raises ProjectNotFoundError if ``project.name`` does not exist.
+        Raises ProjectNotFoundError if ``project.name`` does not exist. Raises
+        ReservedProjectError for the reserved unassigned project (the empty name): it
+        is not a record a caller owns, so it has no description to set.
         """
         ...
 
-    def get(self, name: str) -> ProjectModel:
+    def get(self, name: str) -> ProjectRecord:
         """Load a project record by name.
 
         Raises ProjectNotFoundError if absent.
@@ -140,6 +148,9 @@ class ProjectWarehouse(Protocol):
         if any networks still exist under this project — a concrete adapter
         is responsible for making that check itself; this Protocol makes no
         assumption about how it accesses NetworkWarehouse state.
+
+        Raises ReservedProjectError for the reserved unassigned project (the empty
+        name), which ``exists`` reports as always present and so must not be removed.
         """
         ...
 
@@ -147,8 +158,9 @@ class ProjectWarehouse(Protocol):
         """Whether a project record currently exists for this name."""
         ...
 
-    def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
-        """All network keys filed under this project (by name or ProjectModel).
+    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
+        """Every network filed under this project (by name or ProjectModel), each as its
+        record at its current version.
 
         Raises ProjectNotFoundError if the project does not exist. A concrete
         adapter is responsible for accessing NetworkWarehouse state itself,
@@ -157,16 +169,12 @@ class ProjectWarehouse(Protocol):
         """
         ...
 
-    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
-        """The same networks as ``list_networks``, with each one's record-level facts.
-
-        Raises the same errors as ``list_networks``.
-        """
-        ...
-
-    def list(self) -> list[ProjectModel]:
-        """All known project records: the authoritative registry of
+    def list(self) -> list[ProjectRecord]:
+        """All known project records, sorted by name: the authoritative registry of
         projects, independent of whether each currently has any networks.
+
+        The reserved unassigned project (the empty name) is always listed, first, as
+        the same record ``get("")`` answers.
         """
         ...
 
@@ -310,20 +318,6 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def get_summary(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
-    ) -> NetworkSummary:
-        """What one version says about itself, without the values it holds.
-
-        Every fact is read off the stored document, so an implementer must not build a
-        ``NetworkModel``, extract a series, or decode a partition to answer: a caller
-        reporting a network's status and metadata must not pay for its numbers.
-
-        Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
-        version_id does not exist for a known key — the same two ``get_version`` raises.
-        """
-        ...
-
     def build_diff(
         self, network: NetworkModel, *, version_id: VersionId | None = None
     ) -> NetworkDiff:
@@ -335,13 +329,19 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def get_record(self, key: NetworkKey) -> NetworkRecord:
-        """A network's record-level facts: when it was created, and its current version.
+    def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord:
+        """A network's record, read at ``version_id``, or at the current version by
+        default.
 
-        ``created_at`` is when the record was first written and never moves, whether or
-        not the adapter keeps version history.
+        ``created_at`` is when the record was first written and never moves, whichever
+        version is read and whether or not the adapter keeps version history.
 
-        Raises NetworkNotFoundError if absent.
+        Every fact is read off the stored document, so an implementer must not build a
+        ``NetworkModel``, extract a series, or decode a partition to answer: a caller
+        reporting a network's status and metadata must not pay for its numbers.
+
+        Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
+        version_id does not exist for a known key — the same two ``get_version`` raises.
         """
         ...
 
@@ -356,7 +356,7 @@ class NetworkWarehouse(Protocol):
     ) -> list[VersionInfo]:
         """Versions of a network, oldest first, narrowed by whichever filters are given.
 
-        Metadata alone, on the same terms as ``get_summary``: an implementer must not
+        Metadata alone, on the same terms as ``get_record``: an implementer must not
         build a ``NetworkModel`` or decode a partition to answer, so a listing stays
         cheap on a network holding a year of results.
 

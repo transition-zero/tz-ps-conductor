@@ -194,7 +194,7 @@ class TestConcurrentWriters:
 
             # The ref transaction is not behind the mirror lock, so this already sees
             # the first writer's new tip even though its mirror write is still blocked.
-            tip_after_first = warehouses.networks.get_record(KEY).current_version.version_id
+            tip_after_first = warehouses.networks.get_record(KEY).version.version_id
             second = pool.submit(_add_a_bus, warehouses, tip_after_first, "zone_b")
             assert not wait([second], timeout=_BLOCKED_SECONDS).done, (
                 "the second write did not wait for the first writer to finish publishing"
@@ -743,7 +743,7 @@ def _write_a_project(warehouses: Warehouses, marker: str) -> None:
 
 
 def _read_a_project(warehouses: Warehouses) -> str:
-    return warehouses.projects.get(PROJECT).description
+    return warehouses.projects.get(PROJECT).project.description
 
 
 _THE_TWO_RECORDS = {
@@ -936,7 +936,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
             records = reading.result(timeout=_HELD_WRITE_SECONDS)
             writing.result(timeout=_HELD_WRITE_SECONDS)
 
-        assert records[0].current_version.version_id == before
+        assert records[0].version.version_id == before
 
 
 @contextmanager

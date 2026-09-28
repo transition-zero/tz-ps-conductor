@@ -1,5 +1,5 @@
 """ProjectWarehouse logic shared by both adapters: the existing-project check
-``list_networks`` and ``list_network_records`` need before delegating.
+``list_network_records`` needs before delegating.
 """
 
 from __future__ import annotations

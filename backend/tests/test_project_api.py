@@ -31,7 +31,7 @@ def test_a_loaded_network_knows_the_version_it_was_read_at() -> None:
     saved = project.save_network(Network("baseline", "acme-fw"), title="first")
 
     # Act
-    loaded = project.load_network("baseline")
+    loaded = project.get_network("baseline")
 
     # Assert
     assert loaded.version == saved.version_id

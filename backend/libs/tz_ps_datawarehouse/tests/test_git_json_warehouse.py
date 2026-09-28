@@ -7,6 +7,7 @@ from a non-tip ancestor, and history surviving that).
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    ReservedProjectError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
@@ -90,13 +92,17 @@ class TestAListingSurvivesAnUnreadableRecord:
 
     @staticmethod
     def _plant_a_legacy_record(
-        warehouse: GitJsonNetworkWarehouse, root: Path, *, drop: str | None = None
+        warehouse: GitJsonNetworkWarehouse,
+        root: Path,
+        *,
+        drop: str | None = None,
+        null: str | None = None,
     ) -> None:
         """Commit a blob the current model refuses.
 
         By default it carries a parameter field the model no longer declares, which
-        leaves the identity readable. ``drop`` removes a top-level field instead, so
-        the identity is unreadable too.
+        leaves the identity readable. ``drop`` removes a top-level field instead, and
+        ``null`` sets one to null, so the identity is unreadable too.
         """
         # Ref path segments are name-plus-hash, and the blob is named by the same
         # segment, so both come from the adapter's own encoding rather than a guess.
@@ -113,22 +119,18 @@ class TestAListingSurvivesAnUnreadableRecord:
         stored = json.loads(_git.read_blob_at_path(root, parent, entry))
         if drop is not None:
             del stored[drop]
-            tree = _git.write_tree(
-                root,
-                {entry: _git.write_object(root, (json.dumps(stored, indent=2) + "\n").encode())},
-            )
-            commit = _git.commit_tree(root, tree, parent, "legacy", "", 2)
-            _git.update_refs(root, [_git.RefUpdate(ref, commit, parent)])
-            return
-        stored["parameters"] = [
-            {
-                "component_type": "Generator",
-                "component_name": "solar",
-                "attribute": "p_max_pu",
-                "values": [0.1, 0.2],
-                "coordinates": {"region": "R1"},
-            }
-        ]
+        elif null is not None:
+            stored[null] = None
+        else:
+            stored["parameters"] = [
+                {
+                    "component_type": "Generator",
+                    "component_name": "solar",
+                    "attribute": "p_max_pu",
+                    "values": [0.1, 0.2],
+                    "coordinates": {"region": "R1"},
+                }
+            ]
         tree = _git.write_tree(
             root, {entry: _git.write_object(root, (json.dumps(stored, indent=2) + "\n").encode())}
         )
@@ -178,6 +180,20 @@ class TestAListingSurvivesAnUnreadableRecord:
 
         with pytest.raises(CorruptRecordError):
             warehouse.list_records("acme")
+
+    def test_a_null_framework_name_is_corrupt_to_every_read_of_the_record(
+        self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
+    ) -> None:
+        warehouse._create_the_first_version(_network(), title="first")
+        self._plant_a_legacy_record(warehouse, tmp_path, null="framework_name")
+        key = NetworkKey(project="acme", name="baseline")
+
+        with pytest.raises(CorruptRecordError):
+            warehouse.list("acme")
+        with pytest.raises(CorruptRecordError):
+            warehouse.list_records("acme")
+        with pytest.raises(CorruptRecordError):
+            warehouse.get_record(key)
 
     def test_loading_it_still_fails(
         self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
@@ -479,7 +495,7 @@ class TestRecords:
         record = warehouse.get_record(_network().network_key)
         assert record.key == _network().network_key
         assert record.framework_name == "pypsa"
-        assert record.current_version.version_id == v2.version_id
+        assert record.version.version_id == v2.version_id
 
     def test_get_record_reports_the_first_version_as_the_creation_time(
         self, warehouse: GitJsonNetworkWarehouse
@@ -536,13 +552,13 @@ class TestProjectConstruction:
         networks = GitJsonNetworkWarehouse(tmp_path / "elsewhere")
         project_warehouse = GitJsonProjectWarehouse(tmp_path, networks)
 
-        assert project_warehouse.get("acme").description == "Acme's networks"
+        assert project_warehouse.get("acme").project.description == "Acme's networks"
 
 
 class TestProjectCreate:
     def test_create_stores_the_project(self, project_warehouse: GitJsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Acme's networks"))
-        assert project_warehouse.get("acme").description == "Acme's networks"
+        assert project_warehouse.get("acme").project.description == "Acme's networks"
 
     def test_create_twice_raises_already_exists(
         self, project_warehouse: GitJsonProjectWarehouse
@@ -551,18 +567,19 @@ class TestProjectCreate:
         with pytest.raises(ProjectAlreadyExistsError):
             project_warehouse.create(_project())
 
-    def test_allows_creating_the_unassigned_project_explicitly(
+    def test_refuses_creating_the_unassigned_project_explicitly(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
-        project_warehouse.create(_project(name="", description="catch-all"))
-        assert project_warehouse.get("").description == "catch-all"
+        with pytest.raises(ReservedProjectError):
+            project_warehouse.create(_project(name="", description="catch-all"))
+        assert project_warehouse.get("").project.description == ""
 
 
 class TestProjectUpdate:
     def test_update_changes_description(self, project_warehouse: GitJsonProjectWarehouse) -> None:
         project_warehouse.create(_project(description="Original"))
         project_warehouse.update(_project(description="Updated"))
-        assert project_warehouse.get("acme").description == "Updated"
+        assert project_warehouse.get("acme").project.description == "Updated"
 
     def test_update_unknown_project_raises(
         self, project_warehouse: GitJsonProjectWarehouse
@@ -579,7 +596,7 @@ class TestProjectGet:
     def test_get_materializes_the_unassigned_project(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
-        assert project_warehouse.get("").name == ""
+        assert project_warehouse.get("").project.name == ""
 
 
 class TestProjectDelete:
@@ -647,19 +664,21 @@ class TestAdd:
             warehouse.add(_network(project="ghost"), "v1")
 
 
-class TestProjectListNetworks:
-    def test_list_networks_for_a_project(
+class TestProjectListNetworkRecords:
+    def test_list_network_records_for_a_project(
         self, project_warehouse: GitJsonProjectWarehouse, warehouse: GitJsonNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project())
         warehouse.add(_network(), "v1")
-        assert project_warehouse.list_networks("acme") == [_network().network_key]
+        assert [record.key for record in project_warehouse.list_network_records("acme")] == [
+            _network().network_key
+        ]
 
-    def test_list_networks_unknown_project_raises(
+    def test_list_network_records_unknown_project_raises(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
         with pytest.raises(ProjectNotFoundError):
-            project_warehouse.list_networks("ghost")
+            project_warehouse.list_network_records("ghost")
 
 
 class TestProjectListing:
@@ -668,7 +687,7 @@ class TestProjectListing:
     ) -> None:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="alpha"))
-        assert [p.name for p in project_warehouse.list()] == ["alpha", "zeta"]
+        assert [record.project.name for record in project_warehouse.list()] == ["", "alpha", "zeta"]
 
     def test_list_skips_non_current_refs_under_the_projects_prefix(
         self, tmp_path: Path, project_warehouse: GitJsonProjectWarehouse
@@ -683,7 +702,7 @@ class TestProjectListing:
         stray_ref = f"{GitJsonProjectWarehouse.build_projects_ref()}stray/not-current"
         _git.update_refs(tmp_path, [_git.RefUpdate(stray_ref, commit_sha)])
 
-        assert [p.name for p in project_warehouse.list()] == ["acme"]
+        assert [record.project.name for record in project_warehouse.list()] == ["", "acme"]
 
 
 class TestAddAuthoredVersionLeavesTheTipAlone:
@@ -720,7 +739,7 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
         edit = warehouse.update(KEY, _network(), "add wind")
         results = self._authored(warehouse, build_solved_handover, solved_input.version_id)
 
-        current = warehouse.get_record(_network().network_key).current_version
+        current = warehouse.get_record(_network().network_key).version
         assert current.version_id == edit.version_id
         assert current.version_id != results.version_id
 
@@ -851,3 +870,18 @@ class TestAVersionIsStoredDeterministically:
         )
 
         assert first == second
+
+
+def test_a_project_record_takes_both_stamps_from_its_commits(tmp_path: Path) -> None:
+    # Arrange
+    warehouse = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
+    created = warehouse.create(_project())
+    time.sleep(1.1)  # git dates a commit to the whole second
+
+    # Act
+    warehouse.update(_project(description="2035 pathways"))
+
+    # Assert
+    found = warehouse.get("acme")
+    assert found.created_at == created.created_at
+    assert found.updated_at > created.updated_at

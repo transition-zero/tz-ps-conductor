@@ -1,18 +1,20 @@
-"""``Project.create``/``get`` use the shared warehouse. A caller with its own goes
-through ``Project.build_factory(warehouse)``."""
+"""``Project.create``/``get``/``list_projects`` use the shared warehouse.
+A caller with its own goes through ``Project.build_factory(warehouse)``."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 
 from tz_ps_datawarehouse import NetworkNotFoundError, Warehouse
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
     NetworkStatus,
-    NetworkSummary,
     NetworkVersion,
     ProjectModel,
+    ProjectRecord,
     VersionId,
     VersionInfo,
 )
@@ -23,12 +25,13 @@ from tz_ps_composer.network import Network
 
 
 class Project:
-    _model: ProjectModel
+    _record: ProjectRecord
     _warehouse: Warehouse
 
-    def __init__(self, model: ProjectModel, warehouse: Warehouse) -> None:
-        """Internal - use Project.create() or Project.get()."""
-        self._model = model
+    def __init__(self, record: ProjectRecord, warehouse: Warehouse) -> None:
+        """Internal - use Project.create(), Project.get() or
+        Project.list_projects()."""
+        self._record = record
         self._warehouse = warehouse
 
     @classmethod
@@ -43,40 +46,65 @@ class Project:
     def get(cls, name: str) -> Project:
         return ProjectFactory(get_warehouse()).get(name)
 
+    @classmethod
+    def list_projects(cls) -> list[Project]:
+        return ProjectFactory(get_warehouse()).list_projects()
+
+    @property
+    def record(self) -> ProjectRecord:
+        return self._record
+
+    @property
+    def is_reserved(self) -> bool:
+        return self.name == ""
+
     @property
     def name(self) -> str:
-        return self._model.name
+        return self._record.project.name
 
     @property
     def description(self) -> str:
-        return self._model.description
+        return self._record.project.description
+
+    @property
+    def created_at(self) -> datetime:
+        return self._record.created_at
+
+    @property
+    def updated_at(self) -> datetime:
+        return self._record.updated_at
 
     def update_description(self, text: str) -> None:
-        """Raises ProjectNotFoundError if the project no longer exists."""
-        updated = ProjectModel(name=self.name, description=text)
-        self._warehouse.projects.update(updated)
-        self._model = updated
+        """Raises ProjectNotFoundError if the project no longer exists, and
+        ReservedProjectError for the reserved unassigned project."""
+        self._record = self._warehouse.projects.update(
+            ProjectModel(name=self.name, description=text)
+        )
 
     def delete(self) -> None:
-        """Raises ProjectHasNetworksError if any networks are still filed under it."""
+        """Raises ProjectHasNetworksError if any networks are still filed under it, and
+        ReservedProjectError for the reserved unassigned project."""
         self._warehouse.projects.delete(self.name)
 
-    def list_networks(self) -> list[NetworkKey]:
-        return self._warehouse.projects.list_networks(self.name)
-
-    def get_network_record(self, name: str) -> NetworkRecord:
+    def get_network_record(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> NetworkRecord:
         """One of this project's networks as stored, without loading its components."""
-        return self._warehouse.networks.get_record(NetworkKey(project=self.name, name=name))
+        return self._warehouse.networks.get_record(
+            NetworkKey(project=self.name, name=name), version_id=version_id
+        )
 
     def list_network_records(self) -> list[NetworkRecord]:
         return self._warehouse.projects.list_network_records(self.name)
 
-    def get_network_summary(
-        self, name: str, *, version_id: VersionId | None = None
-    ) -> NetworkSummary:
-        return self._warehouse.networks.get_summary(
-            NetworkKey(project=self.name, name=name), version_id=version_id
-        )
+    def list_networks(self) -> list[Network]:
+        return list(self.iterate_networks())
+
+    def iterate_networks(self) -> Iterator[Network]:
+        """Each network is loaded whole, series included, as it is yielded;
+        ``list_network_records`` is the listing that loads none."""
+        for record in self.list_network_records():
+            yield self._build_network(self._warehouse.networks.get_version(record.key))
 
     def list_versions(
         self,
@@ -97,14 +125,7 @@ class Project:
             parent_version_id=parent_version_id,
         )
 
-    def get_network_version(
-        self, name: str, *, version_id: VersionId | None = None
-    ) -> NetworkVersion:
-        return self._warehouse.networks.get_version(
-            NetworkKey(project=self.name, name=name), version_id=version_id
-        )
-
-    def load_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
+    def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
         return self._build_network(self._warehouse.networks.get_version(key, version_id=version_id))
 
@@ -136,7 +157,7 @@ class Project:
         ``run_id`` and ``parent_version_id`` narrow the search. There is no status to
         choose, because results are what a successful solve produced: a version that
         went another way is found with ``list_versions(name, status=...)``, and one
-        version in particular with ``get_network_version(name, version_id=...)``.
+        version in particular with ``get_network(name, version_id=...)``.
 
         Raises NetworkNotSolvedError when nothing answers.
         """
@@ -191,7 +212,7 @@ class Project:
         key = NetworkKey(project=self.name, name=network.name)
         if not self._warehouse.networks.exists(key):
             return None
-        return self._warehouse.networks.get_record(key).current_version.version_id
+        return self._warehouse.networks.get_record(key).version.version_id
 
     def save_network(self, network: Network, *, title: str, description: str = "") -> VersionInfo:
         return self._write_the_saved_version(
@@ -254,12 +275,17 @@ class ProjectFactory:
     warehouse: Warehouse
 
     def create(self, name: str, description: str = "") -> Project:
-        model = ProjectModel(name=name, description=description)
-        self.warehouse.projects.create(model)
-        return Project(model, self.warehouse)
+        record = self.warehouse.projects.create(ProjectModel(name=name, description=description))
+        return Project(record, self.warehouse)
 
     def get(self, name: str) -> Project:
         return Project(self.warehouse.projects.get(name), self.warehouse)
 
-    def list_projects(self) -> list[ProjectModel]:
+    def get_project_record(self, name: str) -> ProjectRecord:
+        return self.warehouse.projects.get(name)
+
+    def list_projects(self) -> list[Project]:
+        return [Project(record, self.warehouse) for record in self.warehouse.projects.list()]
+
+    def list_project_records(self) -> list[ProjectRecord]:
         return self.warehouse.projects.list()
