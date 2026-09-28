@@ -86,9 +86,6 @@ class Project:
         ReservedProjectError for the reserved unassigned project."""
         self._warehouse.projects.delete(self.name)
 
-    def list_networks(self) -> list[NetworkKey]:
-        return self._warehouse.projects.list_networks(self.name)
-
     def get_network_record(self, name: str) -> NetworkRecord:
         """One of this project's networks as stored, without loading its components."""
         return self._warehouse.networks.get_record(NetworkKey(project=self.name, name=name))

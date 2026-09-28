@@ -1,5 +1,3 @@
-"""Tests for Project: create/get/list_networks/load_network/save_network."""
-
 from __future__ import annotations
 
 import time
@@ -65,13 +63,25 @@ class TestGet:
 
 class TestListNetworks:
     def test_empty_project_has_no_networks(self) -> None:
+        # Arrange
         Project.create_project("acme")
-        assert Project.get_project("acme").list_networks() == []
+
+        # Act
+        records = Project.get_project("acme").list_network_records()
+
+        # Assert
+        assert records == []
 
     def test_lists_saved_networks(self) -> None:
+        # Arrange
         project = Project.create_project("acme")
         project.save_network(_network(name="baseline"), title="Initial version")
-        assert project.list_networks() == [NetworkKey(project="acme", name="baseline")]
+
+        # Act
+        records = project.list_network_records()
+
+        # Assert
+        assert [record.key for record in records] == [NetworkKey(project="acme", name="baseline")]
 
 
 class TestLoadNetwork:
