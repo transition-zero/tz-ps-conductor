@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -8,6 +9,8 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ProjectNotFoundError,
     ReservedProjectError,
+    StorageConfig,
+    build_warehouse,
 )
 from tz_ps_models import NetworkKey, ProjectRecord
 
@@ -131,9 +134,12 @@ class TestListNetworks:
             network.version_info for network in listed
         ]
 
-    def test_a_listed_network_saved_again_writes_a_second_version(self) -> None:
+    def test_a_listed_network_saved_again_writes_to_the_warehouse_it_was_listed_from(
+        self, tmp_path: Path
+    ) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        elsewhere = build_warehouse(StorageConfig(root_path=str(tmp_path / "elsewhere")))
+        project = Project.build_factory(elsewhere).create_project("acme")
         project.save_network(_network(name="baseline"), title="v1")
         (listed,) = project.list_networks()
 
@@ -141,7 +147,10 @@ class TestListNetworks:
         info = listed.save(title="v2")
 
         # Assert
+        key = NetworkKey(project="acme", name="baseline")
         assert info.version_number == 2
+        assert elsewhere.networks.get_version(key).version == info
+        assert not get_warehouse().networks.exists(key)
 
     def test_a_network_saved_twice_lists_at_its_second_version(self) -> None:
         # Arrange
