@@ -1114,7 +1114,7 @@ JSON key all stay until a decision moves them.
 | `set_` | Replace the value of a named slot, in memory | writes it anyway | storage |
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
-| `rename` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
+| `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |

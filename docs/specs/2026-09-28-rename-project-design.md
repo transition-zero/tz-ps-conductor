@@ -288,7 +288,7 @@ case fail.
 table requires a verb to be added in the first PR that uses it. That PR is #372,
 which adds this row:
 
-| `rename` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
+| `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 
 The methods are `ProjectWarehouse.rename(old, new_name, *, description=None)` and
 `Project.rename(new, *, description=None)`.
