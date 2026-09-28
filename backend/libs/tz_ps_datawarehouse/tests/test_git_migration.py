@@ -218,7 +218,7 @@ class TestMigratesUnderTheOriginalNames:
         projects = GitJsonProjectWarehouse(tmp_path, networks)
 
         assert projects.get(PROJECT).project.description == "seeded"
-        assert projects.list_networks(PROJECT) == [KEY]
+        assert [record.key for record in projects.list_network_records(PROJECT)] == [KEY]
 
     def test_a_name_that_needs_encoding_survives(self, tmp_path: Path) -> None:
         awkward = "a name\\with:everything*"
@@ -697,7 +697,7 @@ class TestAPublishMarkerNothingHereWrote:
         marker = _git.read_published_mirror_markers(tmp_path)[
             (encode_project_segment(PROJECT), encode_segment(NETWORK))
         ]
-        assert marker.commit_sha == str(back.get_record(KEY).current_version.version_id)
+        assert marker.commit_sha == str(back.get_record(KEY).version.version_id)
         assert (
             marker.mtime_ns
             == build_network_record_path(tmp_path, PROJECT, NETWORK).stat().st_mtime_ns

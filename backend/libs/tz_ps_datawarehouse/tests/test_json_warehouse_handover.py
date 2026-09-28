@@ -460,7 +460,7 @@ class TestAParentThatKeepsItsNumbersInParquet:
         return stored
 
     def _current(self, stored: JsonNetworkWarehouse) -> VersionId:
-        return stored.get_record(KEY).current_version.version_id
+        return stored.get_record(KEY).version.version_id
 
     def test_the_input_handover_says_the_series_is_in_parquet(
         self, parent: JsonNetworkWarehouse

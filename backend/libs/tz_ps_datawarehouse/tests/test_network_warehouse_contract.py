@@ -7,6 +7,7 @@ on, so neither drifts.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -347,14 +348,14 @@ class TestASolveAdvancingTheCurrentVersion:
     ) -> None:
         first = stored.list_versions(KEY)[-1]
         written = self._authored(stored, first.version_id, NetworkStatus.SUCCEEDED, ATTEMPT)
-        assert stored.get_record(KEY).current_version.version_id == written.version_id
+        assert stored.get_record(KEY).version.version_id == written.version_id
         if keeps_every_version:
-            assert stored.get_record(KEY).current_version.authoring_run_id == RUN
+            assert stored.get_record(KEY).version.authoring_run_id == RUN
 
     def _assert_advanced(
         self, stored: NetworkWarehouse, written: VersionInfo, status: NetworkStatus
     ) -> None:
-        current = stored.get_record(KEY).current_version
+        current = stored.get_record(KEY).version
         assert current.version_id == written.version_id
         assert current.status is status
 
@@ -388,12 +389,12 @@ class TestASolveAdvancingTheCurrentVersion:
 
         if keeps_every_version:
             # The results are still a version, they simply did not advance.
-            assert stored.get_record(KEY).current_version.version_id == theirs.version_id
+            assert stored.get_record(KEY).version.version_id == theirs.version_id
             assert stored.list_versions(KEY, run_id=RUN)[-1].version_id == written.version_id
         else:
             # One version and no authoring run: the solve replaces the edit, and the
             # run it came from cannot be found by asking.
-            assert stored.get_record(KEY).current_version.version_id == written.version_id
+            assert stored.get_record(KEY).version.version_id == written.version_id
             assert stored.get_version(KEY).network.timesteps == ()
             assert stored.list_versions(KEY, run_id=RUN) == []
 
@@ -410,12 +411,12 @@ class TestASolveAdvancingTheCurrentVersion:
 
         if keeps_every_version:
             assert replayed.version_id == written.version_id
-            assert stored.get_record(KEY).current_version.version_id == theirs.version_id
+            assert stored.get_record(KEY).version.version_id == theirs.version_id
         else:
             # Nothing records that this attempt already published, so the replay is a
             # write like any other: it replaces the one version, edit and all.
             assert len(stored.list_versions(KEY)) == 1
-            assert stored.get_record(KEY).current_version.version_id == replayed.version_id
+            assert stored.get_record(KEY).version.version_id == replayed.version_id
             assert stored.get_version(KEY).network.timesteps == ()
 
 
@@ -529,7 +530,7 @@ class TestTheVersionCarriesTheStatus:
     ) -> None:
         self._saved_with(projects, networks, NetworkStatus.SUCCEEDED)
 
-        assert networks.get_record(KEY).current_version.status is NetworkStatus.SUCCEEDED
+        assert networks.get_record(KEY).version.status is NetworkStatus.SUCCEEDED
 
     def test_the_history_reports_it_too(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
@@ -545,7 +546,7 @@ class TestTheVersionCarriesTheStatus:
         build_solved_handover: Callable[..., Any],
     ) -> None:
         self._saved_with(projects, networks, NetworkStatus.NOT_RUN)
-        parent = networks.get_record(KEY).current_version.version_id
+        parent = networks.get_record(KEY).version.version_id
 
         authored = _published(
             networks, build_solved_handover(status=NetworkStatus.SUCCEEDED).handover, parent
@@ -564,19 +565,19 @@ class TestTheVersionCarriesTheStatus:
         assert read.version.status is read.network.status
 
 
-class TestGetSummary:
+class TestGetRecord:
     """The document facts alone, for a caller reporting what a network is rather than
     what it holds. Nothing here is in a series, so no partition may be decoded."""
 
     def test_it_names_the_network(self, stored: NetworkWarehouse) -> None:
-        summary = stored.get_summary(KEY)
+        record = stored.get_record(KEY)
 
-        assert summary.key == KEY
-        assert summary.framework_name == "pypsa"
+        assert record.key == KEY
+        assert record.framework_name == "pypsa"
 
     def test_it_reports_the_version_it_read(self, stored: NetworkWarehouse) -> None:
         assert (
-            stored.get_summary(KEY).version.version_id == stored.get_version(KEY).version.version_id
+            stored.get_record(KEY).version.version_id == stored.get_version(KEY).version.version_id
         )
 
     def test_it_reports_the_status_and_the_metadata(self, stored: NetworkWarehouse) -> None:
@@ -585,10 +586,10 @@ class TestGetSummary:
         solved.metadata = {"objective": 1234.5}
         stored.update(solved.network_key, solved, "solved")
 
-        summary = stored.get_summary(KEY)
+        record = stored.get_record(KEY)
 
-        assert summary.status is NetworkStatus.SUCCEEDED
-        assert summary.metadata == {"objective": 1234.5}
+        assert record.version.status is NetworkStatus.SUCCEEDED
+        assert record.metadata == {"objective": 1234.5}
 
     def test_a_network_holding_a_long_series_still_answers(
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
@@ -597,13 +598,13 @@ class TestGetSummary:
         stored.update(KEY, _with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
 
         def _refuse(*args: object, **kwargs: object) -> None:
-            raise AssertionError("a summary must decode no partition")
+            raise AssertionError("a record read must decode no partition")
 
         monkeypatch.setattr(_series_codec, "_open_connection", _refuse)
-        summary = stored.get_summary(KEY)
+        record = stored.get_record(KEY)
 
-        assert summary.status is NetworkStatus.SUCCEEDED
-        assert summary.metadata == {"objective": 1234.5}
+        assert record.version.status is NetworkStatus.SUCCEEDED
+        assert record.metadata == {"objective": 1234.5}
 
     def test_a_named_version_is_read(
         self, stored: NetworkWarehouse, keeps_every_version: bool
@@ -616,17 +617,46 @@ class TestGetSummary:
         wanted = (
             first.version_id if keeps_every_version else stored.get_version(KEY).version.version_id
         )
-        summary = stored.get_summary(KEY, version_id=wanted)
+        record = stored.get_record(KEY, version_id=wanted)
 
-        assert summary.version.version_id == wanted
+        assert record.version.version_id == wanted
+
+    def test_metadata_is_read_at_the_version_asked_for(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        first = _network()
+        first.metadata = {"objective": 100.0}
+        first_info = stored.update(KEY, first, "first solve")
+        created_at = stored.get_record(KEY).created_at
+        time.sleep(1.1)  # git dates a commit to the whole second
+        second = _network()
+        second.metadata = {"objective": 200.0}
+        stored.update(KEY, second, "second solve")
+
+        # Act
+        current = stored.get_record(KEY)
+        earlier = (
+            stored.get_record(KEY, version_id=first_info.version_id)
+            if keeps_every_version
+            else None
+        )
+
+        # Assert
+        assert current.metadata == {"objective": 200.0}
+        assert current.created_at == created_at
+        if earlier is not None:
+            assert earlier.version.version_id == first_info.version_id
+            assert earlier.metadata == {"objective": 100.0}
+            assert earlier.created_at == created_at
 
     def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse) -> None:
         with pytest.raises(VersionNotFoundError):
-            stored.get_summary(KEY, version_id=VersionId("nope"))
+            stored.get_record(KEY, version_id=VersionId("nope"))
 
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
-            networks.get_summary(KEY)
+            networks.get_record(KEY)
 
 
 class TestAdd:

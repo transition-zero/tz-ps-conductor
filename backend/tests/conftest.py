@@ -148,7 +148,7 @@ def twice_solved_project() -> TwiceSolvedNetwork:
         authored_by=RunAttempt(run_id="run-1", attempt_id="job-1"),
     )
 
-    v3 = project.save_network(project.load_network("baseline"), title="v3")
+    v3 = project.save_network(project.get_network("baseline"), title="v3")
 
     solved_twice = NetworkModel(
         project_name="acme",

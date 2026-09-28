@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkKey, NetworkRecord, ProjectModel, ProjectRecord
+from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -174,10 +174,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
         with record_lock_if_present(self._build_record_path(name)) as found:
             logger.debug("exists check for project %r: %s", name, found)
             return found
-
-    def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
-        name = get_existing_project_name(self.exists, project, log=logger)
-        return self._networks.list(name)
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         name = get_existing_project_name(self.exists, project, log=logger)

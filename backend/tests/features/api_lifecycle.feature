@@ -169,6 +169,16 @@ Feature: Driving a solve over the HTTP API
     And the results name the run that wrote them
     And generator "gas" reports a p of 7.0
 
+  Scenario: A solved version named explicitly reports its results
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the results of the version the run authored of network "baseline" of "acme" are fetched
+    Then the API answers 200
+    And the results name the run that wrote them
+    And generator "gas" reports a p of 7.0
+
   # The change a person notices: a successful solve moves the current version, so the
   # network reads back as the solve rather than as the input that was solved.
   Scenario: A solved network reads back as the solve without naming a version
@@ -180,6 +190,19 @@ Feature: Driving a solve over the HTTP API
     When network "baseline" of "acme" is fetched
     Then the API answers 200
     And the network body is the version the run authored
+
+  Scenario: A solved network reports its solve's metadata when listed and when fetched
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the networks of "acme" are listed
+    Then the API answers 200
+    And the listing reports network "baseline" with an objective of 1500.0 in its metadata
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    And the network reports an objective of 1500.0 in its metadata
 
   Scenario: A version that does not exist is refused
     Given a running API against an empty warehouse

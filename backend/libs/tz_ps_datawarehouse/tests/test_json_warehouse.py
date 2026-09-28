@@ -511,13 +511,15 @@ class TestAdd:
         assert len(files) == 1
 
 
-class TestProjectListNetworks:
+class TestProjectListNetworkRecords:
     def test_lists_networks_by_project_name(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         project_warehouse.create(_project(name="acme"))
         network_warehouse.add(_network(project="acme", name="a"), "v1")
-        assert project_warehouse.list_networks("acme") == [NetworkKey(project="acme", name="a")]
+        assert [record.key for record in project_warehouse.list_network_records("acme")] == [
+            NetworkKey(project="acme", name="a")
+        ]
 
     def test_lists_networks_by_project_model(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
@@ -525,21 +527,25 @@ class TestProjectListNetworks:
         project = _project(name="acme")
         project_warehouse.create(project)
         network_warehouse.add(_network(project="acme", name="a"), "v1")
-        assert project_warehouse.list_networks(project) == [NetworkKey(project="acme", name="a")]
+        assert [record.key for record in project_warehouse.list_network_records(project)] == [
+            NetworkKey(project="acme", name="a")
+        ]
 
     def test_unknown_project_raises(self, project_warehouse: JsonProjectWarehouse) -> None:
         with pytest.raises(ProjectNotFoundError):
-            project_warehouse.list_networks("ghost")
+            project_warehouse.list_network_records("ghost")
 
     def test_rejects_invalid_project_type(self, project_warehouse: JsonProjectWarehouse) -> None:
         with pytest.raises(TypeError):
-            project_warehouse.list_networks(123)  # type: ignore[arg-type]
+            project_warehouse.list_network_records(123)  # type: ignore[arg-type]
 
     def test_lists_networks_under_the_unassigned_project(
         self, project_warehouse: JsonProjectWarehouse, network_warehouse: JsonNetworkWarehouse
     ) -> None:
         network_warehouse.add(_network(project="", name="a"), "v1")
-        assert project_warehouse.list_networks("") == [NetworkKey(project="", name="a")]
+        assert [record.key for record in project_warehouse.list_network_records("")] == [
+            NetworkKey(project="", name="a")
+        ]
 
 
 class TestUpdate:
@@ -768,7 +774,7 @@ class TestRecords:
         record = network_warehouse.get_record(_network().network_key)
         assert record.key == _network().network_key
         assert record.framework_name == "pypsa"
-        assert record.current_version.version_id == v2.version_id
+        assert record.version.version_id == v2.version_id
 
     def test_an_update_does_not_move_the_creation_time(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
@@ -780,7 +786,7 @@ class TestRecords:
         network_warehouse.update(KEY, _network(), "v2")
         record = network_warehouse.get_record(_network().network_key)
         assert record.created_at == v1.created_at
-        assert record.current_version.created_at == v1.created_at
+        assert record.version.created_at == v1.created_at
 
     def test_get_record_unknown_network_raises(
         self, network_warehouse: JsonNetworkWarehouse
@@ -970,6 +976,22 @@ class TestCorruptRecord:
         with pytest.raises(CorruptRecordError):
             network_warehouse.get_version(_network().network_key)
 
+    def test_a_null_framework_name_is_corrupt_to_every_read_of_the_record(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        stored["network"]["framework_name"] = None
+        path.write_text(json.dumps(stored), encoding="utf-8")
+
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.get_record(_network().network_key)
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.list_records("acme")
+
     def test_get_raises_a_validation_error_on_a_body_the_model_refuses(
         self,
         tmp_path: Path,
@@ -1119,7 +1141,7 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
             authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
         )
 
-        current = network_warehouse.get_record(_network().network_key).current_version
+        current = network_warehouse.get_record(_network().network_key).version
         assert current.version_id == results.version_id
         assert current.authoring_run_id is None
 

@@ -41,29 +41,21 @@ Caveat: because of the `paths:` filter, do not mark these jobs as *required*
 status checks as-is — a PR touching only the other subproject would leave the
 required check pending forever.
 
-The `pull_request` triggers carry no `branches:` filter, so every PR is tested
-whatever it targets. A stack of PRs merges rung by rung into the one below, and
-with a `branches: [main]` filter only the bottom rung would ever run CI — the rest
-would reach main untested. `push` stays scoped to `main`.
-
-Every job carries `if: github.event_name != 'pull_request' || !…draft || …base.ref
-== 'main'`, so a **draft onto a feature branch** runs nothing: a rung still being
-iterated on does not need a matrix per push. A draft onto `main` still runs, as it
-did before. `ready_for_review` is listed in `types:` because it is not a default
-one — without it, a PR opened as a draft would never re-evaluate the guard when it
-was marked ready.
-
-Two jobs are exempt and always run: `versions` and `pypsa-registry-drift`.
-`tests/test_generate_registry.py` pins that the drift job carries no job-level `if`,
-so it cannot be switched off while still reading as declared — and the drift job
-`needs: versions`, so guarding that would skip it just as effectively. Together they
-cost seconds; the matrix the guard exists to skip costs half an hour.
-
-`lint.yml` is the exception, and deliberately so. It runs the root `make lint`,
-which covers the whole repo — repo-wide hooks, backend ruff/mypy, and frontend
-biome — so it carries no `paths:` filter, needs both toolchains, and is the one
-job that can be marked required. Adding a filter to it would leave a subproject
-unlinted on any PR that misses it.
+- **No `branches:` filter on `pull_request`.** A stack merges rung by rung into the
+  one below; with `branches: [main]` only the bottom rung would ever run CI. `push`
+  stays scoped to `main`.
+- **A draft onto a feature branch runs only the unguarded jobs below.** Every other
+  job carries `if: github.event_name != 'pull_request' || !…draft || …base.ref == 'main'`.
+  `ready_for_review` is in `types:` because it is not a default type; without it a
+  PR opened as a draft never re-evaluates the guard.
+- **`versions` and `pypsa-registry-drift` carry no guard.**
+  `backend/tests/test_generate_registry.py` pins that the drift job has no job-level
+  `if`, and the drift job `needs: versions`, so guarding either would skip the drift
+  check.
+- **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
+  that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
+  backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would
+  leave a subproject unlinted on a PR that misses it.
 
 Every workflow action must be pinned to a full commit SHA (with a `# vX` comment)
 — never a tag or `@main`. This is enforced by `ci_scripts/check_action_pins.sh`,
@@ -75,12 +67,21 @@ bumps the SHAs and their comments.
 There is **one** pre-commit config, at the repo root (`.pre-commit-config.yaml`) —
 git allows a single pre-commit hook per repo and always runs it from the repo
 root, so the config must live there, not in a subproject. Language-specific hooks
-are scoped with `files: ^backend/…` and `cd` into their subproject so `uv run`
-resolves the right project. A hook that takes the filenames pre-commit passes gets
+are scoped per subproject (`files: ^backend/…`, `^frontend/…`) and `cd` into it, so
+`uv run` or `pnpm` resolves the right project. A hook that takes the filenames pre-commit passes gets
 them repo-relative, so it stays at the root and uses `uv run --project backend`
 instead of `cd`. `make -C backend lint` points pre-commit at this root config via
 `--config`, and skips the frontend's Biome hook so that target needs no Node
 toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
+
+**The hook runs from the main checkout's `backend/.venv`, in every worktree.** A sync
+there that leaves out the `dev` group of `backend/pyproject.toml` removes `pre-commit`,
+and every commit in every worktree then fails with "No module named pre_commit". Three
+syncs do that: `--no-dev`, `--only-group`, and `--package <member>`. `make serve` and the
+root `make dev` run the last, as `uv sync --package tz-ps-http --extra pypsa` in
+`backend/scripts/serve.sh`. Run `make -C backend install` in the
+main checkout to put it back. Do not judge a commit by filtering its output for `Failed`
+alone; check that the commit exists.
 
 ## Secrets
 
@@ -112,6 +113,22 @@ toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
   A cascading rebase up a stack rarely needs a decision: the parent gained commits and
   the child replays on top. When a hunk genuinely conflicts, take the child's version,
   because the child is the newer intent. Do not stop to ask.
+- **Cascade a stack with `git rebase --onto <new parent> <old parent tip> <child>`**,
+  lowest rung first, and push with `--force-with-lease`. Check the rebase's exit status
+  before pushing; a piped `tail` hides a stopped rebase. When a parent merges, rebase
+  its child with `git rebase --onto origin/main <old parent tip> <child>` and retarget
+  the child's PR to `main`. Always name `<old parent tip>`, whichever way the parent
+  merged: `git rebase origin/main <child>` can replay the old parent's commits after a
+  squash or rebase merge, and `git rebase --onto origin/main` with no `<old parent tip>`
+  takes the child's configured upstream as the range and can drop every commit of the
+  child's.
+- **Bring `main` into a PR under review by merging, not rebasing.** A rebase rewrites
+  the reviewed commits and detaches resolved threads. The stack-rebase rules above are
+  for rungs replaying onto a parent.
+- **A bot's commit is held to the same rules as ours.** CodeRabbit can push
+  "Generate docstrings" commits onto a PR. Its docstring check is off in
+  `.coderabbit.yaml`; if such a commit lands anyway, trim it to the Comments rules
+  below in a follow-up commit.
 - **A broken intermediate revision in a stack is the author's call, not a reviewer's.**
   A reviewer will say that a rung which cannot import or type-check is unsafe whatever a
   descendant does. Do not act on that class of comment. The slicing of a stack belongs to
@@ -129,7 +146,7 @@ toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
 passes the test below. A file with no comments is the normal case, not a gap.
 
 The test: **would a reader plausibly break this, or lose time, without the sentence?**
-That admits four kinds and no others.
+That admits four kinds, plus two markers.
 
 - A trap: the tempting change that breaks something. `RLock` not `Lock` because this
   re-enters. `model_copy` not a fresh instance because a rebuild drops fields.
@@ -137,6 +154,19 @@ That admits four kinds and no others.
 - A constraint the code cannot state. An unclaimed config key is silently ignored. This
   test redirects `HOME` so the default file cannot exist.
 - A port or Protocol contract: what an implementer must guarantee.
+
+The markers: short section markers that delimit the steps of a long method
+(`# 1. Validate input`), and the bare `# Arrange` / `# Act` / `# Assert` in tests.
+
+### Docstrings
+
+A docstring is a comment and passes the same test. **Write no more than is necessary.**
+When the name and signature already say what a function or class does, or the body is
+trivial, it gets no docstring; that is the normal case, not a gap. Where one is earned,
+it holds only what the reader cannot get from the name and the code, in the fewest
+sentences that carry it: no restating the name, no parameter or return blocks that
+repeat the types, no history. `backend/CLAUDE.md` and `frontend/CLAUDE.md` apply this
+to Python and TypeScript.
 
 Never write, and delete on sight:
 
@@ -171,6 +201,9 @@ points at a deleted file is worse than no comment.
   with their consequences; do not pick one and proceed. This applies even when one
   option looks obviously better: the point is that the choice is recorded and owned,
   not that it is optimal.
+- The same holds for a concrete technology. "A SQLAlchemy adapter" names a toolkit,
+  not an engine: ask which database, library or service is wanted rather than copying
+  the nearest existing component.
 - Once a convention is chosen, write it down here (or in the subproject's
   `CLAUDE.md` if it is stack-specific) so the next change applies it instead of
   re-deciding.
