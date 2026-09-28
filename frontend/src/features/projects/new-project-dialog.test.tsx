@@ -138,6 +138,26 @@ test("a validation refusal is shown on the field its location names", async () =
 	).toBeInTheDocument();
 });
 
+test("a validation refusal with malformed errors shows its detail", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects", () =>
+			problemResponse(422, "validation-failed", "The request is invalid.", {
+				errors: [null],
+			}),
+		),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "Long{Enter}");
+
+	// Assert
+	expect(
+		await within(dialog).findByText("The request is invalid."),
+	).toBeInTheDocument();
+});
+
 test("a refusal no field owns is shown at the top of the form", async () => {
 	// Arrange
 	server.use(

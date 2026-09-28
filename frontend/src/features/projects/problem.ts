@@ -1,5 +1,6 @@
 import { ApiError } from "#/sdk/client";
 import type { Error as Problem } from "#/sdk/generated/model/error";
+import type { ErrorErrorsItem } from "#/sdk/generated/model/errorErrorsItem";
 
 export type { Problem };
 
@@ -8,9 +9,24 @@ export function readProblem(error: unknown): Problem | undefined {
 		return undefined;
 	}
 	const body = error.body as Partial<Problem> | null;
-	return typeof body?.type === "string" && typeof body.detail === "string"
-		? (body as Problem)
-		: undefined;
+	if (typeof body?.type !== "string" || typeof body.detail !== "string") {
+		return undefined;
+	}
+	const problem = body as Problem;
+	return problem.errors === undefined || isValidationList(problem.errors)
+		? problem
+		: { ...problem, errors: undefined };
+}
+
+function isValidationList(errors: unknown): boolean {
+	return (
+		Array.isArray(errors) &&
+		errors.every(
+			(entry: Partial<ErrorErrorsItem> | null) =>
+				typeof entry?.location === "string" &&
+				typeof entry.message === "string",
+		)
+	);
 }
 
 export function problemSlug(problem: Problem): string {
