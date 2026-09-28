@@ -16,14 +16,15 @@ see ``_reconcile_a_missing_mirror`` below, which runs after that adapter's own.
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound import _git, _project_gate
+from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename, _json_rename, _project_gate
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
+from tz_ps_datawarehouse.adapters.outbound._json_rename import RenameIntent
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
     build_project_directory_from_segment,
@@ -43,7 +44,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     ReservedProjectError,
 )
-from tz_ps_datawarehouse.warehouse import ProjectWarehouse
+from tz_ps_datawarehouse.warehouse import ProjectWarehouse, find_renamed_project
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,9 @@ logger = logging.getLogger(__name__)
 class GitJsonProjectWarehouse(ProjectWarehouse):
     def __init__(self, root: Path, networks: GitJsonNetworkWarehouse) -> None:
         _git.validate_git_installed()
-        _git.create_repository_if_absent(root)
+        _git.create_repository_if_absent(
+            root, before_the_scan=_git_rename.finish_every_pending_rename
+        )
         self._root = root
         self._networks = networks
         self._mirror = ProjectMirror(root)
@@ -218,6 +221,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
     def create(self, project: ProjectModel) -> ProjectRecord:
         if project.name == "":
             raise_logged(logger, ReservedProjectError(project.name))
+        self._finish_every_pending_rename(project.name)
         ref = GitJsonProjectWarehouse.build_project_current_ref(
             encode_project_segment(project.name)
         )
@@ -244,11 +248,42 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         logger.info("updated project %r", project.name)
         return record
 
+    def _finish_every_pending_rename(self, *names: str) -> None:
+        """See ``JsonProjectWarehouse._finish_every_pending_rename``: a write naming a
+        project calls this first, since another process may have stopped mid-rename after
+        this one was built."""
+        _git_rename.finish_the_pending_renames_naming(self._root, self._mirror, *names)
+
     def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
-        raise NotImplementedError("the git warehouse does not rename a project yet")
+        self._validate_renameable(old, new_name)
+        if old == new_name:
+            if description is None:
+                return self.get(old)
+            return self.update(ProjectModel(name=old, description=description))
+        self._finish_every_pending_rename(old, new_name)
+        if not self.exists(old):
+            raise_logged(logger, ProjectNotFoundError(old))
+        moves = _git_rename.build_network_moves(self._root, old, new_name)
+        with _json_rename.hold_both_projects(self._root, old, new_name):
+            if not self.exists(old):
+                raise_logged(logger, ProjectNotFoundError(old))
+            if self.exists(new_name):
+                raise_logged(logger, ProjectAlreadyExistsError(new_name))
+            intent = RenameIntent(
+                old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
+            )
+            record = _git_rename.rename(self._root, self._mirror, intent, moves)
+        logger.info("renamed project %r to %r", old, new_name)
+        return record
+
+    def _validate_renameable(self, old: str, new_name: str) -> None:
+        for name in (old, new_name):
+            if name == "":
+                raise_logged(logger, ReservedProjectError(name))
+        ProjectModel(name=new_name)
 
     def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
-        raise NotImplementedError("the git warehouse does not rename a project yet")
+        return find_renamed_project(_git_rename.read_aliases(self._root), name, as_of=as_of)
 
     def get(self, name: str) -> ProjectRecord:
         segment = encode_project_segment(name)
@@ -273,15 +308,12 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return ProjectModel.model_validate_json(content)
 
     def _read_record_at_commit(self, segment: str, commit_sha: str) -> ProjectRecord:
-        return ProjectRecord(
-            project=self._read_project_at_commit(segment, commit_sha),
-            created_at=_git.read_root_commit_date(self._root, commit_sha),
-            updated_at=_git.read_commit_metadata(self._root, commit_sha).created_at,
-        )
+        return _git.read_project_record(self._root, segment, commit_sha)
 
     def delete(self, name: str) -> None:
         if name == "":
             raise_logged(logger, ReservedProjectError(name))
+        self._finish_every_pending_rename(name)
         # See GitJsonNetworkWarehouse.delete: held across the whole of this so a
         # concurrent create/update cannot move current in between this deciding
         # what to remove and this removing it.

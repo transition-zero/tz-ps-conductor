@@ -48,7 +48,7 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename
 from tz_ps_datawarehouse.adapters.outbound._authored_document import build_authored_document
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
@@ -218,7 +218,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         limits: DuckdbLimits | None = None,
     ) -> None:
         _git.validate_git_installed()
-        _git.create_repository_if_absent(root)
+        _git.create_repository_if_absent(
+            root, before_the_scan=_git_rename.finish_every_pending_rename
+        )
         self._root = root
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
@@ -387,16 +389,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     def _validate_what_this_builds_on(self, key: NetworkKey, save: _Save) -> None:
         """The record and the parent version this save derives from, rechecked under the
-        lock: both were resolved before it was taken, and a delete landing in between
-        would otherwise publish a version whose parent no ref names.
-
-        A record that went entirely is already answered - a run's write by
-        NetworkNotFoundError here, a person's by the tip guard, whose expected sha the
-        vanished current ref can no longer hold - so only the parent is left to settle,
-        and only while the record is still there.
+        lock: both were resolved before it was taken, and a delete or a project rename
+        landing in between would otherwise publish a version whose parent no ref names.
+        A first version is the one save whose record is absent by design.
         """
         if not self.exists(key):
-            if save.authoring_run_id is not None:
+            if save.current.expected != _git.UNBORN:
                 raise_logged(logger, NetworkNotFoundError(key))
             return
         if save.parent_sha is not None:
@@ -759,7 +757,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha = self._get_commit_sha(key, version_id)
         logger.debug("read network %r (project %r) version %s", key.name, key.project, commit_sha)
         return NetworkVersion(
-            network=self._load_network_at_commit(name, commit_sha),
+            network=build_network_as_written(
+                key, self._load_network_at_commit(name, commit_sha), None
+            ),
             version=_build_version_info_from_commit(
                 commit_sha, _git.read_commit_metadata(self._root, commit_sha)
             ),
@@ -794,7 +794,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         _, name = _build_segments(key)
         record = self._read_record_at_commit(name, self._get_commit_sha(key, version_id))
         logger.debug("read record for network %r (project %r)", key.name, key.project)
-        return record
+        return record if record.key == key else record.model_copy(update={"key": key})
 
     def _load_network_at_commit(self, name_segment: str, commit_sha: str) -> NetworkModel:
         try:

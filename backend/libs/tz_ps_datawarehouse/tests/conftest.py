@@ -83,19 +83,6 @@ def keeps_every_version(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.keeps_every_version
 
 
-@pytest.fixture()
-def git_rename_pending(request: pytest.FixtureRequest, _both_warehouses: _Warehouses) -> None:
-    # Remove once GitJsonProjectWarehouse.rename lands; strict, so its arrival fails here.
-    if isinstance(_both_warehouses.projects, GitJsonProjectWarehouse):
-        request.applymarker(
-            pytest.mark.xfail(
-                raises=NotImplementedError,
-                strict=True,
-                reason="GitJsonProjectWarehouse does not rename yet",
-            )
-        )
-
-
 @dataclass(frozen=True)
 class SolvedFixture:
     """What a solve left behind, as the warehouse is given it: one handover holding a
