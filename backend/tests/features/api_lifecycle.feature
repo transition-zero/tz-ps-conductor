@@ -191,6 +191,19 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the network body is the version the run authored
 
+  Scenario: A solved network reports its solve's metadata when listed and when fetched
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the networks of "acme" are listed
+    Then the API answers 200
+    And the listing reports network "baseline" with an objective of 1500.0 in its metadata
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    And the network reports an objective of 1500.0 in its metadata
+
   Scenario: A version that does not exist is refused
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components

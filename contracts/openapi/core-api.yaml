@@ -222,6 +222,8 @@ components:
             type: [string, number, boolean]
           description: >-
             The network-level values that solve produced, such as the objective.
+            Read at the version this body reports, on every route that answers a
+            network.
 
     NetworkVersion:
       type: object
@@ -629,7 +631,10 @@ paths:
             schema: {$ref: '#/components/schemas/NetworkCreate'}
       responses:
         '201':
-          description: Created. Location header points at the new network.
+          description: |
+            Created. Location header points at the new network. The body reports the
+            network's current version as the response is built: the version this
+            request wrote, unless another write landed first.
           headers:
             Location:
               schema: {type: string}

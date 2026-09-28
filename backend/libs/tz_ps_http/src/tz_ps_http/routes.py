@@ -187,13 +187,11 @@ def create_network(
     Framework.validate_framework_name(body.framework)
     owner = Project.build_factory(warehouse).get_project(project)
     network = Network(name=body.name, framework=body.framework)
-    info = owner.save_network(
-        network, title="create network", description=_build_request_note(request)
-    )
+    owner.save_network(network, title="create network", description=_build_request_note(request))
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
     )
-    return _build_network_resource(_build_created_record(network, info))
+    return _build_network_resource(owner.get_network_record(body.name))
 
 
 @router.get(
@@ -225,19 +223,7 @@ def get_network(
     project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.Network:
     holder = Project.build_factory(warehouse).get_project(project)
-    # Two reads, because the body mixes the two levels: created_at belongs to the record
-    # and never moves, while the status and the metadata belong to the version asked for.
-    record = holder.get_network_record(name)
-    summary = holder.get_network_summary(name, version_id=version)
-    return schemas.Network(
-        project=serialize_project_name(record.key.project),
-        name=record.key.name,
-        framework=record.framework_name,
-        created_at=record.created_at,
-        version_id=summary.version.version_id,
-        status=summary.status,
-        metadata=dict(summary.metadata),
-    )
+    return _build_network_resource(holder.get_network_record(name, version_id=version))
 
 
 @router.get(
@@ -274,19 +260,9 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         name=record.key.name,
         framework=record.framework_name,
         created_at=record.created_at,
-        version_id=record.current_version.version_id,
-        status=record.current_version.status,
-    )
-
-
-def _build_created_record(network: Network, info: VersionInfo) -> NetworkRecord:
-    """Only sound for a first version, where the write created the record and so the
-    version's timestamp is the record's; on any later version the two part company."""
-    return NetworkRecord(
-        key=network.model.network_key,
-        framework_name=network.model.framework_name,
-        created_at=info.created_at,
-        current_version=info,
+        version_id=record.version.version_id,
+        status=record.version.status,
+        metadata=dict(record.metadata),
     )
 
 

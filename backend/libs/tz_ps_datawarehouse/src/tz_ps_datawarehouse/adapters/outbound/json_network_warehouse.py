@@ -36,7 +36,6 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRecord,
     NetworkStatus,
-    NetworkSummary,
     NetworkVersion,
     ProjectModel,
     RunAttempt,
@@ -73,8 +72,8 @@ from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     SERIES_KEY,
     SplitRecord,
     StoredNetwork,
+    build_record,
     build_split_record,
-    build_summary,
     parse_created_at,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -161,15 +160,25 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return VersionId(str(path.stat().st_mtime_ns))
 
     def _read_record(self, path: Path) -> NetworkRecord:
-        # Off the summary, not the model: a listing of solved networks would otherwise
-        # decode every partition of every one of them to report four scalars.
-        summary = self._read_summary(path)
-        return NetworkRecord(
-            key=summary.key,
-            framework_name=summary.framework_name,
-            created_at=summary.version.created_at,
-            current_version=summary.version,
-        )
+        # version_id comes from the file's own mtime, so it is read under the same lock
+        # as the document - otherwise a write racing in between pairs this document
+        # with the next write's version_id.
+        with record_lock(path):
+            payload = StoredNetwork.payload_in(path)
+            try:
+                document = payload["network"]
+                created_at = parse_created_at(payload["created_at"])
+                return build_record(
+                    document,
+                    created_at=created_at,
+                    version=self._build_version_info(
+                        path,
+                        created_at,
+                        NetworkStatus(document.get("status", NetworkStatus.NOT_RUN)),
+                    ),
+                )
+            except (KeyError, TypeError, ValueError) as unreadable:
+                raise CorruptRecordError(path) from unreadable
 
     def _write(
         self,
@@ -385,34 +394,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
         return NetworkVersion(network=stored.network, version=info)
 
-    def get_summary(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
-    ) -> NetworkSummary:
-        with self._hold_existing_record(key) as path:
-            summary = self._read_summary(path)
-        if version_id is not None and version_id != summary.version.version_id:
-            raise_logged(logger, VersionNotFoundError(key, version_id))
-        return summary
-
-    def _read_summary(self, path: Path) -> NetworkSummary:
-        # version_id comes from the file's own mtime, so it is read under the same lock
-        # as the document - otherwise a write racing in between pairs this document
-        # with the next write's version_id.
-        with record_lock(path):
-            payload = StoredNetwork.payload_in(path)
-            try:
-                document = payload["network"]
-                return build_summary(
-                    document,
-                    self._build_version_info(
-                        path,
-                        parse_created_at(payload["created_at"]),
-                        NetworkStatus(document.get("status", NetworkStatus.NOT_RUN)),
-                    ),
-                )
-            except (KeyError, TypeError, ValueError) as unreadable:
-                raise CorruptRecordError(path) from unreadable
-
     def build_diff(
         self, network: NetworkModel, *, version_id: VersionId | None = None
     ) -> NetworkDiff:
@@ -440,9 +421,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             )
             return found
 
-    def get_record(self, key: NetworkKey) -> NetworkRecord:
+    def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord:
         with self._hold_existing_record(key) as path:
             record = self._read_record(path)
+        if version_id is not None and version_id != record.version.version_id:
+            raise_logged(logger, VersionNotFoundError(key, version_id))
         logger.debug("read record for network %r (project %r)", key.name, key.project)
         return record
 
@@ -455,11 +438,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         run_id: str | None = None,
         parent_version_id: VersionId | None = None,
     ) -> list[VersionInfo]:
-        # Off the summary, not the model: a version listing reports metadata, and
+        # Off the record, not the model: a version listing reports metadata, and
         # reading it must not decode the partitions of a network holding a year of
         # results.
         with self._hold_existing_record(key) as path:
-            info = self._read_summary(path).version
+            info = self._read_record(path).version
         found = list_selected_versions(
             [info],
             solved=solved,

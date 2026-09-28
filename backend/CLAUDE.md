@@ -681,30 +681,29 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the app serves and the contract omits is drift as much as the reverse, and only the
   reverse was checked until a 422 reached `list_components` and not the contract.
 - **A network's `created_at` belongs to the record, not to a version.** `NetworkRecord`
-  (tz_ps_models) carries the key, framework name, creation time and current version, and
-  is what `NetworkWarehouse.get_record` / `list_records` answer with. The JSON adapter
-  stores the creation time in the record document and carries it forward on update
-  rather than restamping it; the git adapter reads it off the first commit reachable from
-  the current one. Reading it back off version history instead would report the last save
+  (tz_ps_models) carries the key, framework name, creation time, the version it was read
+  at and that version's metadata, and is what `NetworkWarehouse.get_record` /
+  `list_records` answer with. The JSON adapter stores the creation time in the record
+  document and carries it forward on update rather than restamping it; the git adapter
+  reads it off the first commit reachable from the current one. Reading it back off version history instead would report the last save
   on a `NON_VERSIONED` backend, which keeps one version and overwrites it, and
   the network listing's documented newest-first order would follow whatever was edited
   last. `created_at` is a required field of the stored JSON document (`stored_network.py`):
   there is no version block left to fall back to for a record written before this field
   existed, so a document missing it is `CorruptRecordError`. The `NON_VERSIONED` adapter
-  has no separate "version" timestamp at all — `current_version.created_at` is the same
+  has no separate "version" timestamp at all — `version.created_at` is the same
   carried-forward record timestamp, not a per-write stamp.
 
   In `NetworkWarehouse` and every implementer, a method annotated `list[...]` must sit
   above `def list`: after it, `list` in an annotation resolves to the method.
 - **A read answers in one call what the caller needs from it, and there is one read per
-  shape.** `NetworkWarehouse` reads a network four ways and no more: `get_version` for
+  shape.** `NetworkWarehouse` reads a network three ways and no more: `get_version` for
   the model with the `VersionInfo` it was read at (`NetworkVersion` in tz_ps_models),
-  `get_summary` for what one version says about itself without the values it holds
-  (`NetworkSummary`: key, framework name, version, status and metadata, every one of them
-  off the stored document), `get_record` for the record-level facts without the model,
-  and `list_records` for those across a project. `get_summary` is what the network
-  endpoint reads to report a status without building a whole model, through
-  `Project.get_network_summary`. An implementer may not build a `NetworkModel` or touch a
+  `get_record` for everything the stored document says about one version without the
+  values it holds (`NetworkRecord`: key, framework name, creation time, metadata and the
+  version, at `version_id` or the current one), and `list_records` for those across a
+  project. `get_record` is what the network endpoint reads, through
+  `Project.get_network_record`. An implementer may not build a `NetworkModel` or touch a
   partition to answer it. There is no plain `get`: it returned a strict subset of `get_version`,
   so every implementer carried a method the port did not need. An adapter wanting the
   model alone internally — the git adapter's `diff`, which would otherwise pay a
@@ -1433,8 +1432,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   at a run, so `task.job_id` would break the rule that the id stays the same across every
   retry. The worker reads it through `JobLifecycle.run_for`, which costs one store read for
   a piece of work that takes minutes to hours.
-- **The worker picks its solver from `get_summary`, never from `get_version`.**
-  `get_summary` reads the framework name off the stored document, and its contract forbids
+- **The worker picks its solver from `get_record`, never from `get_version`.**
+  `get_record` reads the framework name off the stored document, and its contract forbids
   an implementer from building a `NetworkModel`, extracting a series or decoding a
   partition, so no input number becomes a Python object in this process. It raises the same
   two errors the old `get_version` call caught, so the "this network is gone" outcome and

@@ -30,7 +30,6 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRecord,
     NetworkStatus,
-    NetworkSummary,
     NetworkVersion,
     ProjectModel,
     ProjectRecord,
@@ -159,20 +158,14 @@ class ProjectWarehouse(Protocol):
         """Whether a project record currently exists for this name."""
         ...
 
-    def list_networks(self, project: str | ProjectModel) -> list[NetworkKey]:
-        """All network keys filed under this project (by name or ProjectModel).
+    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
+        """Every network filed under this project (by name or ProjectModel), each as its
+        record at its current version.
 
         Raises ProjectNotFoundError if the project does not exist. A concrete
         adapter is responsible for accessing NetworkWarehouse state itself,
         as with the ``delete()`` precondition check above. Raises TypeError
         if ``project`` is not a str or ProjectModel.
-        """
-        ...
-
-    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
-        """The same networks as ``list_networks``, with each one's record-level facts.
-
-        Raises the same errors as ``list_networks``.
         """
         ...
 
@@ -325,20 +318,6 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def get_summary(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
-    ) -> NetworkSummary:
-        """What one version says about itself, without the values it holds.
-
-        Every fact is read off the stored document, so an implementer must not build a
-        ``NetworkModel``, extract a series, or decode a partition to answer: a caller
-        reporting a network's status and metadata must not pay for its numbers.
-
-        Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
-        version_id does not exist for a known key — the same two ``get_version`` raises.
-        """
-        ...
-
     def build_diff(
         self, network: NetworkModel, *, version_id: VersionId | None = None
     ) -> NetworkDiff:
@@ -350,13 +329,19 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def get_record(self, key: NetworkKey) -> NetworkRecord:
-        """A network's record-level facts: when it was created, and its current version.
+    def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord:
+        """A network's record, read at ``version_id``, or at the current version by
+        default.
 
-        ``created_at`` is when the record was first written and never moves, whether or
-        not the adapter keeps version history.
+        ``created_at`` is when the record was first written and never moves, whichever
+        version is read and whether or not the adapter keeps version history.
 
-        Raises NetworkNotFoundError if absent.
+        Every fact is read off the stored document, so an implementer must not build a
+        ``NetworkModel``, extract a series, or decode a partition to answer: a caller
+        reporting a network's status and metadata must not pay for its numbers.
+
+        Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
+        version_id does not exist for a known key — the same two ``get_version`` raises.
         """
         ...
 
@@ -371,7 +356,7 @@ class NetworkWarehouse(Protocol):
     ) -> list[VersionInfo]:
         """Versions of a network, oldest first, narrowed by whichever filters are given.
 
-        Metadata alone, on the same terms as ``get_summary``: an implementer must not
+        Metadata alone, on the same terms as ``get_record``: an implementer must not
         build a ``NetworkModel`` or decode a partition to answer, so a listing stays
         cheap on a network holding a year of results.
 

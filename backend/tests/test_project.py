@@ -199,6 +199,24 @@ class TestGetNetwork:
             project.get_network("ghost")
 
 
+class TestGetNetworkRecord:
+    def test_a_named_version_is_read_with_the_record_creation_time(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+        network = _network(name="baseline")
+        first = project.save_network(network, title="v1")
+        time.sleep(1.1)  # git dates a commit to the whole second
+        project.save_network(network, title="v2")
+
+        # Act
+        earlier = project.get_network_record("baseline", version_id=first.version_id)
+
+        # Assert
+        assert earlier.version.version_id == first.version_id
+        assert earlier.version.version_number == 1
+        assert earlier.created_at == project.get_network_record("baseline").created_at
+
+
 class TestSaveNetwork:
     def test_first_save_creates_the_network(self) -> None:
         project = Project.create_project("acme")
