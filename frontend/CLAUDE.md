@@ -389,6 +389,8 @@ paraphrases its name, including one a bot generated.
   rewrites them, so a commit that trips it aborts and the fixes need re-staging. It
   needs `pnpm install` first: `pnpm exec` resolves Biome from `node_modules`.
 - `check:boundaries` is not a hook; it runs in `make lint`, as `lint.yml` does.
+  `make -C backend lint` runs every hook but those in its `SKIP`, so a second Node
+  hook would have to join that list too.
 - `frontend.yml`, filtered on `frontend/**` and `contracts/**`, runs the SDK drift
   check, `typecheck`, `test` and `build`, then fails if the build changed
   `routeTree.gen.ts`. `build` is a gate of its own: an import can resolve for `tsc`
