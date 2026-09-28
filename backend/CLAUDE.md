@@ -94,9 +94,9 @@ repeated here.
   resolves, so a reset leaves a module-level tracer bound to the old provider. A
   scenario that needs a process with no backend-owned provider, or one where another
   component set a provider first, runs in a child process through
-  `tests/support/telemetry_child.py` (manifest in, result out, as JSON — the same shape
-  as `tests/support/durable_child.py`). Every other telemetry scenario shares one set of
-  providers per test worker.
+  `tests/support/telemetry_child.py`, which takes a JSON manifest and writes a JSON result
+  for the test to read back. Every other telemetry scenario shares one set of providers
+  per test worker.
 - **BDD acceptance tests:** executable Gherkin for app-level behaviour that crosses
   components or is a user-visible workflow. Describe the behaviour before implementing
   it. `tests/features/*.feature` holds the scenarios, `tests/steps/*.py` their
@@ -139,8 +139,6 @@ repeated here.
   because nothing reaches the SQLite job store unless a deployment asks for it. The
   series codec runs on every warehouse write, so `duckdb` sits in `dependencies`; behind
   an extra it made Protocol methods raise `ModuleNotFoundError` on the bare distribution.
-- **DuckDB is imported inside the functions that open a connection, never at module
-  level.**
 - **One distribution holds one object store backend, and names it.**
   `tz_ps_local_objectstore` holds `LocalObjectStore` and re-exports it; an S3 or GCS
   adapter arrives as `tz_ps_s3_objectstore` or `tz_ps_gcs_objectstore`, not as an extra,
@@ -181,7 +179,7 @@ repeated here.
   `build_warehouse`/`build_run_store`; it exports no adapter. The `WarehouseKind` branch
   lives in `tz_ps_datawarehouse.factories`. The factories import their adapters inside
   the function bodies, because importing a contract must not pull sqlalchemy in; that is
-  the one place a deferred import is correct, and there is no lazy attribute machinery.
+  the one place an adapter is imported late, and there is no lazy attribute machinery.
   The `only the warehouse library names a storage adapter` import contract holds this. A
   test whose subject *is* a backend reaches it at its full path
   (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`); shipped code does not.
@@ -213,8 +211,8 @@ repeated here.
 - **A plain domain model lives in `tz_ps_models`, not in the consumer that first needs
   it.** A value model of identity plus metadata — `ProjectModel`, like `NetworkModel` —
   goes in the base library and is not re-exported from the consumer's `__init__`. A
-  bridging method that needs a consumer type (`ProjectWarehouse.list_networks()`) goes on
-  the consumer's Protocol, not on the model.
+  bridging method that needs a consumer type (`ProjectWarehouse.list_network_records()`)
+  goes on the consumer's Protocol, not on the model.
 
 ### Reaching a dependency
 
@@ -234,8 +232,8 @@ repeated here.
   and `stop_telemetry()` so far.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
-  lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`.
-  A caller with its own instance goes through a factory holding it —
+  lifespan, or a public entry point such as `Project.create_project`/`get_project` and
+  `Network.solve`. A caller with its own instance goes through a factory holding it —
   `Project.build_factory(warehouse)`. Everything deeper takes what it needs as
   constructor arguments, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** `Runner`'s
@@ -337,8 +335,9 @@ repeated here.
   carries the project, the network and the status that stands in place of results; its
   `remedy` is Python-only, so the problem detail reads `summary`.
 - **An unreadable warehouse record is `CorruptRecordError`**, mapped to 500
-  `stored-network-unreadable`. pydantic's `ValidationError` from a stored body is not
-  mapped and reaches the transport as an unmapped 500.
+  `stored-network-unreadable`. The git adapter turns pydantic's `ValidationError` from a
+  stored body into it; the JSON network adapter does not, so there that error reaches the
+  transport as an unmapped 500.
 
 ### HTTP resources
 
@@ -506,10 +505,11 @@ repeated here.
     `ComponentType.expanded_output_pattern`, generated from families marked
     `input: false`, is what `is_output_attribute` adds; without it the solver computes
     the flow and the API drops it.
-  - **A refused port attribute reports under its own name.** The generated `_refuse`
-    helper raises through `ValidationError.from_exception_data` with one
-    `InitErrorDetails` per attribute carrying `loc`, so `invalid-component-attributes`
-    names `body.bus02` and two strays are fixed in one round trip.
+  - **A refused port attribute reports under its own name.** The generated
+    `_raise_attribute_errors` helper raises through
+    `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute
+    carrying `loc`, so `invalid-component-attributes` names `body.bus02` and two strays
+    are fixed in one round trip.
 
 ### Storage: shape of the contracts
 
@@ -528,8 +528,9 @@ repeated here.
   its `VersionInfo`, as `NetworkVersion`), `get_record` (everything the stored document
   says about one version, at `version_id` or current, without the values it holds —
   **an implementer may not build a `NetworkModel` or touch a partition to answer it**),
-  and `list_records` for those across a project. There is no plain `get`. An adapter wanting the model alone internally uses a private
-  helper. `list` walks keys only, because a `NetworkRecord` costs more git calls.
+  and `list_records` for those across a project. There is no plain `get`. An adapter
+  wanting the model alone internally uses a private helper. `list` walks keys only,
+  because a `NetworkRecord` costs more git calls.
 - **Versions are listed through one method with filters.** `list_versions` on
   `NetworkWarehouse`, `Project` and `Network`, narrowed by `solved`, `status`, `run_id`
   and `parent_version_id`. There is no `list_solves`.
@@ -649,11 +650,11 @@ repeated here.
   **network** separates the cases: a parse failure (bad JSON, bytes, a missing key, a
   malformed timestamp or series name) is `CorruptRecordError`
   (`StoredNetwork.load`/`payload_in`), while a body the model refuses stays pydantic's
-  `ValidationError`. A **project** cannot draw the line, since
-  `ProjectModel.model_validate_json` reports both as one exception, so both are
-  `CorruptRecordError`. **Both backends of a record kind must answer alike for the same
-  file** (`_git._migrate_project_file` and `JsonProjectWarehouse._read`, and the network
-  pair).
+  `ValidationError` in the JSON adapter and is `CorruptRecordError` in the git adapter.
+  A **project** cannot draw the line, since `ProjectModel.model_validate_json` reports
+  both as one exception, so both are `CorruptRecordError`. **Both backends of a record kind must answer alike for the same
+  file** (`_git._migrate_project_file` and `JsonProjectWarehouse._read`); the network
+  pair's split on a refused body is the known gap.
 
 ### Storage: the git adapter
 
@@ -708,10 +709,9 @@ lost.
 - **The mirror follows the tip.** `NetworkMirror`/`ProjectMirror` publish on every write
   that moves current, from `_write_version` and `_commit_project`; a run-authored save
   that loses its race publishes nothing. The publish is under the same record lock as
-  the ref move. An advancing write reads the version back from git before publishing,
-  not `save.network`: a solve's series arrive through `build_split_with_handover` and
-  never touch the caller's model. A mirror write that fails raises; the next
-  construction repairs it.
+  the ref move. An advancing write publishes the save's own document, handover and
+  carried parquet (`save.document`, `save.handover`, `save.carried_from`), with no read
+  back from git. A mirror write that fails raises; the next construction repairs it.
 - **No caller builds a `NetworkModel` for the mirror, the repair path included.**
   `NetworkMirror.save_network` takes a document, and `_publish_the_current_version`
   copies the commit's own document and parquet. `test_the_backfill_decodes_no_partition`
@@ -839,11 +839,12 @@ lost.
   `Executor` behind the ports, is the only package that declares `dbos`, and owns its
   `durable` config section and `build_workflows_url`. See
   [Durable jobs](README.md#durable-jobs).
-- **A solve is three `@DBOS.step`s: `_solve_once`, `_publish_attempt`,
-  `_record_outcome`.** Once the solve is checkpointed a replay reads its result rather
-  than solving again, so a full disk at publish does not discard an hour's solve.
-  `_publish_attempt` runs before `_record_outcome`, which is what makes `finished_at`
-  mean readable.
+- **A solve that answers is three `@DBOS.step`s: `_solve_once`, `_publish_attempt`,
+  `_record_outcome`.** A fourth, `_record_retries_exhausted`, records the failure when
+  the last transient attempt fails, in place of the other two. Once the solve is
+  checkpointed a replay reads its result rather than solving again, so a full disk at
+  publish does not discard an hour's solve. `_publish_attempt` runs before
+  `_record_outcome`, which is what makes `finished_at` mean readable.
   - **The steps pass values, not exceptions.** `LocalSolveWorker.publish` reports a
     storage failure in `Published.is_storage_failure`; retrying and how the run reads are
     the workflow's decisions. `LocalSolveWorker.solve` is the exception: only
@@ -1055,11 +1056,11 @@ DuckDB binds that solver alone.
 - **A version authored from a stored document copies the parent's parquet, by name.**
   `_write_record` writes a fresh partition and then discards the parent's, so that is the
   only moment they cross. `StoredSeries.write` takes `CarriedSelection` (built by
-  `CarriedSelection.of`) as a third source, `UNION ALL BY NAME` with a `SEMI JOIN`. The
-  caller supplies the parent's `StoredSeries`; the codec never derives one. **Never take
-  the parent's directory whole:** it holds the parent's results. A name the handover
-  supplies is dropped from both the carried list and the document, or one identity is
-  held twice.
+  `CarriedSelection.build_if_any`) as a third source, `UNION ALL BY NAME` with a
+  `SEMI JOIN`. The caller supplies the parent's `StoredSeries`; the codec never derives
+  one. **Never take the parent's directory whole:** it holds the parent's results. A
+  name the handover supplies is dropped from both the carried list and the document, or
+  one identity is held twice.
 - **A handover series naming a component the network does not hold is left out** by
   `build_split_with_handover`. Kept, every later read of the network would be refused.
   Nothing above the warehouse filters a solver's series.
@@ -1181,7 +1182,8 @@ record is frozen, so it can be displayed, sorted, compared and serialised.
 The web service reads the `_record` form, and so does any caller that serves a listing. A
 route reaches for an object only to act on it (create, update, delete, save, solve) or to
 read a model, which has no record form. A route that acts builds its body from the record
-the object holds after the action, such as `Project.record`, and does not read again.
+the object holds after the action, such as `Project.record`, and does not read again. A
+`Network` holds no record, so `create_network` reads `get_network_record` after its save.
 
 The rule stops at the composer. The warehouse ports keep one set of methods under plain
 names that answer records (`ProjectWarehouse.get`, `.list`, `NetworkWarehouse.get_record`,
@@ -1246,10 +1248,11 @@ found nothing, which is every storage read: `NetworkNotFoundError`,
 `ProjectNotFoundError`, `VersionNotFoundError`, `ComponentNotFoundError`,
 `RunNotFoundError`.
 
-**The slug is the check.** An exception in `_PROBLEM_BY_ERROR` and its slug must use the
-same word. A class named `Unknown...` that publishes `...-not-found` is the drift to look
-for. Do not fix it by changing the slug, which clients match on; the class name is the
-free half.
+**The slug is the check on that pair.** A class in `_PROBLEM_BY_ERROR` named
+`Unknown...` must not publish `...-not-found`, nor a `...NotFound...` class `unknown-...`.
+Other classes and slugs may use different words (`DuplicateComponentError` publishes
+`component-exists`). Do not fix a mismatch by changing the slug, which clients match on;
+the class name is the free half.
 
 ### The series nouns
 

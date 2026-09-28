@@ -75,10 +75,12 @@ instead of `cd`. `make -C backend lint` points pre-commit at this root config vi
 toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
 
 **The hook runs from the main checkout's `backend/.venv`, in every worktree.** A sync
-there that leaves out the `dev` group (`--no-dev`, `--only-group`) removes `pre-commit`,
-and every commit in every worktree then fails with "No module named pre_commit"; run
-`make -C backend install` in the main checkout. Do not judge a commit by filtering its
-output for `Failed` alone; check that the commit exists.
+there that leaves out the `dev` group of `backend/pyproject.toml` removes `pre-commit`,
+and every commit in every worktree then fails with "No module named pre_commit". That is
+`--no-dev`, `--only-group`, and `--package <member>`, which `make serve` and the root
+`make dev` run through `backend/scripts/serve.sh`. Run `make -C backend install` in the
+main checkout to put it back. Do not judge a commit by filtering its output for `Failed`
+alone; check that the commit exists.
 
 ## Secrets
 
@@ -113,12 +115,15 @@ output for `Failed` alone; check that the commit exists.
 - **Cascade a stack with `git rebase --onto <new parent> <old parent tip> <child>`**,
   lowest rung first, and push with `--force-with-lease`. Check the rebase's exit status
   before pushing; a piped `tail` hides a stopped rebase. When a parent merges, rebase
-  its child with `git rebase --onto origin/main <old parent tip> <child>`, never the
-  two-argument form, which takes the child's own upstream as the range, and retarget
-  the child's PR to `main`.
+  its child with `git rebase --onto origin/main <old parent tip> <child>` and retarget
+  the child's PR to `main`. Always name `<old parent tip>`, whichever way the parent
+  merged: `git rebase origin/main <child>` can replay the old parent's commits after a
+  squash or rebase merge, and `git rebase --onto origin/main` with no `<old parent tip>`
+  takes the child's configured upstream as the range and can drop every commit of the
+  child's.
 - **Bring `main` into a PR under review by merging, not rebasing.** A rebase rewrites
-  the reviewed commits and detaches resolved threads; GitHub squashes on merge anyway.
-  The stack-rebase rules above are for rungs replaying onto a parent.
+  the reviewed commits and detaches resolved threads. The stack-rebase rules above are
+  for rungs replaying onto a parent.
 - **A bot's commit is held to the same rules as ours.** CodeRabbit can push
   "Generate docstrings" commits onto a PR. Its docstring check is off in
   `.coderabbit.yaml`; if such a commit lands anyway, trim it to the Comments rules
