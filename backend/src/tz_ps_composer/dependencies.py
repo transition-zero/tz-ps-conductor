@@ -1,5 +1,5 @@
 """``TZ_PS_COMPOSER_CONFIG`` holds either JSON or a path to a JSON file. Unset,
-``~/tz_ps_composer/config.json`` is read when it exists, otherwise every package falls
+``~/tz-ps-composer/config.json`` is read when it exists, otherwise every package falls
 back to its own defaults. Individual environment variables do not override it: a
 deployment ships its own config.
 """
@@ -10,13 +10,14 @@ import importlib.metadata
 import json
 import logging
 import os
+import shutil
 import threading
 from pathlib import Path
 from typing import TypeVar, cast
 
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
-from tz_ps_datawarehouse import StorageConfig, Warehouse
+from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
@@ -36,15 +37,17 @@ from tz_ps_composer.durability import (
     stop_durable_runner,
 )
 from tz_ps_composer.errors import InvalidConfigError
-from tz_ps_composer.logging_config import LoggingConfig, configure_logging
+from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
 
 logger = logging.getLogger(__name__)
 
 ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
-DEFAULT_CONFIG_DIRECTORY = "~/tz_ps_composer"
+DEFAULT_CONFIG_DIRECTORY = "~/tz-ps-composer"
 DEFAULT_CONFIG_FILENAME = "config.json"
+LOG_DIRECTORY = "logs"
+LOG_FILENAME = "tz-ps-composer.log"
 # Delete once no deployment still ships a config predating the `storage` rename.
 REPLACED_KEY = "warehouse"
 REPLACEMENT_KEY = "storage"
@@ -154,7 +157,7 @@ def get_runner() -> Runner:
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
-    configure_logging(get_config(LoggingConfig))
+    configure_logging(build_logging_config())
     discover_frameworks()
     # Sync FastAPI endpoints resolve this from a threadpool, so without the lock two
     # cold-start requests each build a Runner and one of them loses its jobs.
@@ -175,7 +178,7 @@ def get_warehouse() -> Warehouse:
     global _warehouse
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
-    configure_logging(get_config(LoggingConfig))
+    configure_logging(build_logging_config())
     discover_frameworks()
     with _lock:
         if _warehouse is None:
@@ -209,6 +212,16 @@ def clear_dependencies() -> None:
                 _sections = None
                 _warehouse = None
                 _object_store = None
+
+
+def build_logging_config() -> LoggingConfig:
+    """A document that names no ``file`` logs under the storage root; ``"file": null`` is
+    how a deployment turns file logging off, so absent and null must stay distinct."""
+    config = get_config(LoggingConfig)
+    if "file" in config.model_fields_set:
+        return config
+    path = get_config(StorageConfig).resolved_root_path / LOG_DIRECTORY / LOG_FILENAME
+    return config.model_copy(update={"file": FileLoggingConfig(path=str(path))})
 
 
 def build_runner() -> Runner:
@@ -252,8 +265,26 @@ def _build_durable_runner_dependencies(
 
 
 def build_warehouse() -> Warehouse:
-    configure_logging(get_config(LoggingConfig))
-    return datawarehouse.build_warehouse(get_config(StorageConfig))
+    configure_logging(build_logging_config())
+    storage = _build_warehouse_storage_config()
+    logger.info(
+        "opening a %s warehouse at %s", storage.warehouse_kind.value, storage.resolved_root_path
+    )
+    return datawarehouse.build_warehouse(storage)
+
+
+def _build_warehouse_storage_config() -> StorageConfig:
+    """Only a kind the document leaves unnamed falls back: one that names GIT asked for
+    it, and still gets GitNotInstalledError from the library."""
+    storage = get_config(StorageConfig)
+    if "warehouse_kind" in storage.model_fields_set or shutil.which("git") is not None:
+        return storage
+    logger.warning(
+        "git is not on the path, so the warehouse is %s and keeps one version of each "
+        "network; install git, or set storage.warehouse_kind, to choose",
+        WarehouseKind.NON_VERSIONED.value,
+    )
+    return storage.model_copy(update={"warehouse_kind": WarehouseKind.NON_VERSIONED})
 
 
 def _read_raw_sections() -> dict[str, object]:

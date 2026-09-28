@@ -23,7 +23,7 @@ BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
 def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Config defaults resolve through expanduser, so a test that builds the real
     dependencies without a `storage` section would otherwise read and write the
-    developer's real ~/tz_ps_composer.
+    developer's real ~/tz-ps-composer.
     """
     home = tmp_path / "home"
     home.mkdir()

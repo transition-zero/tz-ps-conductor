@@ -12,9 +12,9 @@ def test_the_object_store_sits_beside_the_state_under_the_root(tmp_path: Path) -
 
 
 def test_the_object_store_root_expands_a_home_relative_root() -> None:
-    storage = StorageConfig(root_path="~/tz_ps_composer")
+    storage = StorageConfig(root_path="~/tz-ps-composer")
 
-    assert storage.object_store_path == Path.home() / "tz_ps_composer" / "objects"
+    assert storage.object_store_path == Path.home() / "tz-ps-composer" / "objects"
 
 
 def test_the_object_store_root_is_not_the_state_root(tmp_path: Path) -> None:
