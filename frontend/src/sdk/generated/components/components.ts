@@ -51,7 +51,8 @@
  */
 import {
   useMutation,
-  useQuery
+  useQuery,
+  useSuspenseQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
@@ -65,7 +66,9 @@ import type {
   UseMutationOptions,
   UseMutationResult,
   UseQueryOptions,
-  UseQueryResult
+  UseQueryResult,
+  UseSuspenseQueryOptions,
+  UseSuspenseQueryResult
 } from '@tanstack/react-query';
 
 import type {
@@ -224,6 +227,71 @@ export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllCo
 
 
 
+export const getListAllComponentsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params?: ListAllComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAllComponentsQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAllComponents>>> = ({ signal }) => listAllComponents(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAllComponentsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listAllComponents>>>
+export type ListAllComponentsSuspenseQueryError = ErrorType<Error>
+
+
+export function useListAllComponentsSuspense<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: undefined |  ListAllComponentsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAllComponentsSuspense<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: ListAllComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAllComponentsSuspense<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: ListAllComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Every component of the network, grouped by type.
+ */
+
+export function useListAllComponentsSuspense<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: ListAllComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAllComponentsSuspenseQueryOptions(project,name,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getListComponentsUrl = (project: string,
     name: string,
     type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
@@ -346,6 +414,76 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
   const queryOptions = getListComponentsQueryOptions(project,name,type,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListComponentsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListComponentsQueryKey(project,name,type,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listComponents>>> = ({ signal }) => listComponents(project,name,type,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListComponentsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listComponents>>>
+export type ListComponentsSuspenseQueryError = ErrorType<Error>
+
+
+export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    params: undefined |  ListComponentsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List components of one type.
+ */
+
+export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListComponentsSuspenseQueryOptions(project,name,type,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

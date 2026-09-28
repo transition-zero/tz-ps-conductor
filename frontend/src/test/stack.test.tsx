@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { listNetworks } from "#/sdk/generated/networks/networks";
 import { useListComponentTypes } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
-import { renderWithQuery, screen } from "./render";
+import { renderWithQuery, renderWithRouter, screen } from "./render";
 import { server } from "./server";
 
 test("renders a shadcn component", async () => {
@@ -49,5 +49,19 @@ test("a failed request rejects with the problem document the hooks declare", asy
 		name: "ApiError",
 		status: 404,
 		body: { type: "/problems/project-not-found", detail: "no project 'acme'" },
+	});
+});
+
+test("renderWithRouter runs the app's router, not one with the library's defaults", async () => {
+	// Act
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(router.options).toMatchObject({
+		defaultPendingMs: 0,
+		defaultPendingMinMs: 0,
+		defaultPreload: "intent",
+		defaultPreloadStaleTime: 0,
+		scrollRestoration: true,
 	});
 });
