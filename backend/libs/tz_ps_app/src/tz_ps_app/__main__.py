@@ -23,8 +23,7 @@ from tz_ps_composer.dependencies import (
 )
 
 _STARTUP_POLL_SECONDS = 0.1
-_WILDCARD_HOSTS = frozenset({"0.0.0.0", "::"})
-_LOOPBACK_HOST = "127.0.0.1"
+_LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -105,8 +104,11 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
 
 
 def build_url(host: str, port: int) -> str:
-    """A wildcard is where the server listens, not an address a browser can reach."""
-    reachable = _LOOPBACK_HOST if host in _WILDCARD_HOSTS else host
+    """A wildcard is where the server listens, not an address a browser can reach. `::`
+    maps to `::1`, not 127.0.0.1: an IPv6 wildcard socket is IPV6_V6ONLY here."""
+    reachable = _LOOPBACK_HOSTS.get(host, host)
+    if ":" in reachable:
+        reachable = f"[{reachable}]"
     return f"http://{reachable}:{port}/"
 
 

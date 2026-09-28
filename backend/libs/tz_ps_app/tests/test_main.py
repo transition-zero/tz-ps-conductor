@@ -141,7 +141,8 @@ def test_root_expands_a_tilde(isolated_home: Path) -> None:
     ("host", "url"),
     [
         ("0.0.0.0", "http://127.0.0.1:8080/"),
-        ("::", "http://127.0.0.1:8080/"),
+        ("::", "http://[::1]:8080/"),
+        ("::1", "http://[::1]:8080/"),
         ("127.0.0.1", "http://127.0.0.1:8080/"),
         ("composer.local", "http://composer.local:8080/"),
     ],
