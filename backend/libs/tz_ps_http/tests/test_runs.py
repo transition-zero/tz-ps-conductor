@@ -85,6 +85,7 @@ def noop_runner(run_store: DurableRunStore, warehouse: Warehouse, tmp_path: Path
     return Runner(
         run_store=run_store,
         networks=warehouse.networks,
+        projects=warehouse.projects,
         executor=_NoopExecutor(),
         handover=HandoverSpace(InMemoryObjectStore()),
     )

@@ -225,6 +225,7 @@ def run_against_an_unwritable_warehouse(
     runner = Runner(
         run_store=run_store,
         networks=_UnwritableWarehouse(tmp_path),
+        projects=projects,
         executor=runner_executor,
         handover=HandoverSpace(handover_store),
     )
@@ -247,6 +248,7 @@ def test_a_handover_the_warehouse_refused_is_deleted_with_the_rest(
 
 def test_a_store_that_cannot_record_does_not_kill_the_caller(
     networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
     unreachable_run_store: RunStore,
     runner_executor: Executor,
     stored_network: NetworkRef,
@@ -255,6 +257,7 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
     runner = Runner(
         run_store=unreachable_run_store,
         networks=networks,
+        projects=projects,
         executor=runner_executor,
         handover=HandoverSpace(handover_store),
     )
@@ -340,7 +343,10 @@ class _EmptySolver:
 
 
 def _solving_runner(
-    run_store: DurableRunStore, networks: NetworkWarehouse, handover_store: ObjectStore
+    run_store: DurableRunStore,
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    handover_store: ObjectStore,
 ) -> Runner:
     solvers = SolverRegistry(SolverDependencies(object_store=handover_store))
     solvers.add_solver(_EmptySolver())
@@ -348,6 +354,7 @@ def _solving_runner(
     runner = Runner(
         run_store=run_store,
         networks=networks,
+        projects=projects,
         solvers=solvers,
         executor=executor,
         handover=HandoverSpace(handover_store),
@@ -388,7 +395,7 @@ class TestTheRunAuthorsAVersion:
         handover_store: ObjectStore,
     ) -> None:
         first = self._stored_network(networks, projects)
-        runner = _solving_runner(run_store, networks, handover_store)
+        runner = _solving_runner(run_store, networks, projects, handover_store)
         reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
 
         run_id = runner.solve(reference, {})
@@ -405,7 +412,7 @@ class TestTheRunAuthorsAVersion:
         handover_store: ObjectStore,
     ) -> None:
         first = self._stored_network(networks, projects)
-        runner = _solving_runner(run_store, networks, handover_store)
+        runner = _solving_runner(run_store, networks, projects, handover_store)
         reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
 
         run_id = runner.solve(reference, {})
@@ -419,9 +426,10 @@ class TestTheRunAuthorsAVersion:
         self,
         run_store: DurableRunStore,
         networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
         handover_store: ObjectStore,
     ) -> None:
-        runner = _solving_runner(run_store, networks, handover_store)
+        runner = _solving_runner(run_store, networks, projects, handover_store)
         reference = NetworkRef(project="acme", name="ghost", version_id=VersionId("v1"))
 
         run_id = runner.solve(reference, {})

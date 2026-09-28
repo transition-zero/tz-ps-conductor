@@ -238,9 +238,9 @@ repeated here.
   keeps. Everything deeper takes what it needs as
   constructor arguments, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** `Runner`'s
-  `run_store`, `networks`, `executor` and `handover` are required because the root
-  derives each from config (`HandoverSpace` needs the storage root, which nothing below
-  the root knows). Only `solvers` defaults, because an empty registry is a working one:
+  `run_store`, `networks`, `projects`, `executor` and `handover` are required because the
+  root derives each from config (`HandoverSpace` needs the storage root, which nothing
+  below the root knows). Only `solvers` defaults, because an empty registry is a working one:
   `Runner` then builds its `SolverRegistry` from the store its `HandoverSpace` holds, with
   `SolverDependencies.limits` left `None`.
 
@@ -976,6 +976,11 @@ lost.
   `results-expired`). The write never makes a Python float per number; the read does,
   by design, because `get_version` materialises the model — a year of hourly results is
   about 3.5 GB of floats.
+- **A run keeps the project name it was solved under.** `get_result` and the worker's
+  publish find its network through `find_renamed_project(name, as_of=run.created_at)`
+  (`worker.read_current_key`). A publish that meets `NetworkNotFoundError` reads the run
+  again and retries once when the name now resolves differently: a rename committing
+  between the lookup and the save would otherwise drop a succeeded solve's version.
 - **The objective and the solve time are network metadata, not an outcome.** A solver
   writes them into the output document's `metadata` as `OBJECTIVE` and `SOLVE_TIME`;
   `build_solved_document` copies them, and `build_run_result` reads them back as

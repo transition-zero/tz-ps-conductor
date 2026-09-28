@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from tz_ps_datawarehouse import (
     DurableRunStore,
     NetworkWarehouse,
+    ProjectWarehouse,
     StorageConfig,
 )
 from tz_ps_durable_runner import (
@@ -31,6 +32,7 @@ class DurableRunnerDependencies:
     object_store: ObjectStore
     runs: DurableRunStore
     networks: NetworkWarehouse
+    projects: ProjectWarehouse
     solvers: SolverRegistry
     config: DurableConfig
 
@@ -42,6 +44,7 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
     runner = Runner(
         run_store=dependencies.runs,
         networks=dependencies.networks,
+        projects=dependencies.projects,
         solvers=dependencies.solvers,
         executor=DbosExecutor(
             dependencies.runs,

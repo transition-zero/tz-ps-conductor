@@ -162,6 +162,7 @@ def runner(tmp_path: Path, object_store: ObjectStore) -> Runner:
     built = Runner(
         run_store=SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url),
         networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
         handover=HandoverSpace(object_store),

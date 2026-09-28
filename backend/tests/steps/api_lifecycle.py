@@ -130,6 +130,7 @@ def _stub_runner(run_store: DurableRunStore, solved: SolvedResult) -> Runner:
         # The same warehouse the app reads, so the version the solve authors is one a
         # scenario can then fetch back over HTTP.
         networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
         handover=HandoverSpace(store),

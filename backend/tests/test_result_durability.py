@@ -140,6 +140,7 @@ def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
     runner = Runner(
         run_store=run_store,
         networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
         handover=HandoverSpace(store),
