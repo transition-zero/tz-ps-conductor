@@ -253,6 +253,9 @@ under jsdom, which fails every `renderWithRouter` test.
   retries off, so a test fails on an error response instead of stalling behind
   retries. `renderWithRouter({ initialLocation })` renders the app's own route tree,
   loaders and layout included; use it for anything a route renders.
+- A test router comes from the app's `getRouter` with a memory history, never from
+  its own `createRouter` call, so the router options tests run under cannot drift
+  from the app's.
 - `src/test/setup.ts` shims what jsdom lacks (`matchMedia`, `ResizeObserver`,
   `scrollIntoView`, `getAnimations`, `scrollTo`) and clears `localStorage` and the
   root's classes after each test.
