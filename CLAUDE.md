@@ -33,7 +33,9 @@ therefore scoped per subproject with:
 
 - a `paths:` filter (e.g. `backend/**`) so a change to one side does not run the
   other's pipeline, with that side's Markdown negated (`!backend/**/*.md`) so a
-  docs-only change runs neither; `lint.yml` and the secret scan still cover it.
+  docs-only change runs neither. `lint.yml` and the secret scan, which have no path
+  filter, still run on it, except on a draft onto a feature branch, which their draft
+  guard skips as it skips every guarded job.
   GitHub refuses `paths` beside `paths-ignore`, and a later entry wins, so keep the
   negation after the pattern it narrows, and
 - `defaults.run.working-directory` set to the subproject, so `run` steps execute
