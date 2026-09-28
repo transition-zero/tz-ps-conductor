@@ -256,7 +256,10 @@ repeated here.
   and is read once per process. Individual environment variables never override it; a
   deployment ships its own file. `scripts/serve.sh` sets the variable to a
   workspace-local `root_path` when it is unset, so parallel checkouts do not share a
-  warehouse; setting it yourself turns that off, and only that script does it.
+  warehouse; setting it yourself turns that off. `tz-ps-composer serve` sets it for
+  one run when given `--root` or `--port`, laying the flags over
+  `~/tz-ps-composer/config.json` when that file exists and using them alone when it
+  does not, and refuses the flags when the variable is already set.
 - **`telemetry`:** `enabled` defaults to `false`, and `enabled` with no `endpoint` is
   refused, so an endpoint alone sends nothing. An endpoint carrying a user name or
   password is refused; collector credentials go in `OTEL_EXPORTER_OTLP_HEADERS`. The
@@ -264,6 +267,8 @@ repeated here.
   variables stay live (`OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_HEADERS`,
   `OTEL_SDK_DISABLED`, batch sizes, the metric export interval), so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
+- **`logging`:** with no `file`, the log goes to `<root>/logs/tz-ps-composer.log` at
+  INFO, resolved in the composition root, and `"file": null` turns it off.
 - **Nothing below the composition root reads config.** The root reads it and hands
   values down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
   `SolverDependencies`.
@@ -656,8 +661,9 @@ repeated here.
   solve needs a version that is not the latest. The library never infers it from the
   machine: without git, construction fails with `GitNotInstalledError`, which names both
   ways out. The composition root alone falls back, passing `NON_VERSIONED` with a
-  warning when the document names no kind and git is not on the path. It sits beside `kind` rather than extending it: a git warehouse is still a local
-  root, and the `jobs_url` property still puts the runs and jobs database under it.
+  warning when the document names no kind and git is not on the path. It sits beside
+  `kind` rather than extending it: a git warehouse is still a local root, and the
+  `jobs_url` property still puts the runs and jobs database under it.
 
 ### Storage: the JSON adapters
 

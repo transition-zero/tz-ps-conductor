@@ -15,7 +15,7 @@ from tz_ps_http.config import HttpServerConfig
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
-from tz_ps_composer import get_config
+from tz_ps_composer import InvalidConfigError, get_config
 from tz_ps_composer.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     DEFAULT_CONFIG_FILENAME,
@@ -29,7 +29,10 @@ _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
 def main(argv: Sequence[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
-    args.run(parser, args)
+    try:
+        args.run(parser, args)
+    except InvalidConfigError as exc:
+        parser.exit(2, f"{parser.prog}: error: {exc}\n")
 
 
 def build_parser() -> argparse.ArgumentParser:

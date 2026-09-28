@@ -94,7 +94,7 @@ _DEFAULT_DOCUMENT: dict[str, dict[str, object]] = {
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
-def test_root_overlays_the_default_config_file(tmp_path: Path) -> None:
+def test_root_overlays_the_default_config_file(isolated_home: Path, tmp_path: Path) -> None:
     _write_default_config(json.dumps(_DEFAULT_DOCUMENT))
 
     configure_run(build_parser(), root=tmp_path)
@@ -105,7 +105,7 @@ def test_root_overlays_the_default_config_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
-def test_port_overlays_the_default_config_file() -> None:
+def test_port_overlays_the_default_config_file(isolated_home: Path) -> None:
     _write_default_config(json.dumps(_DEFAULT_DOCUMENT))
 
     configure_run(build_parser(), root=None, port=9123)
@@ -117,7 +117,7 @@ def test_port_overlays_the_default_config_file() -> None:
 
 @pytest.mark.usefixtures("_unset_config_variable")
 def test_a_default_config_file_that_is_not_json_is_refused(
-    capsys: pytest.CaptureFixture[str],
+    isolated_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = _write_default_config("{not json")
 
@@ -127,6 +127,20 @@ def test_a_default_config_file_that_is_not_json_is_refused(
     assert exit_info.value.code == 2
     assert str(path) in capsys.readouterr().err
     assert ENV_VAR not in os.environ
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_a_default_config_file_that_is_not_json_is_refused_without_a_flag(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _write_default_config("{not json")
+    monkeypatch.setattr(uvicorn.Server, "run", _refuse_to_serve)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["serve", "--no-open"])
+
+    assert exit_info.value.code == 2
+    assert repr(str(path)) in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
