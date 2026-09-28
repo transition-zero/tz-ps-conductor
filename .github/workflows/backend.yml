@@ -94,10 +94,10 @@ jobs:
         # in a run with it enabled.
         run: uv run pytest --cov
 
-  # No job-level `if`, including the draft guard the other jobs carry:
-  # tests/test_generate_registry.py pins its absence so this check cannot be
-  # switched off while still reading as declared. `versions` is unguarded for the
-  # same reason — a job whose `needs` is skipped is skipped with it.
+  # No `if` on this job, on `versions`, or on the registry-check step, including
+  # the draft guard the other jobs carry: tests/test_generate_registry.py pins all
+  # three, so this check cannot be switched off while still reading as declared.
+  # `versions` counts because a job whose `needs` is skipped is skipped with it.
   pypsa-registry-drift:
     needs: versions
     runs-on: ubuntu-latest
