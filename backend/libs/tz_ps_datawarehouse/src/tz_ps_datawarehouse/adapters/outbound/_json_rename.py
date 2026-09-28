@@ -143,7 +143,16 @@ def add_alias(root: Path, intent: RenameIntent) -> None:
     aliases = read_aliases(root)
     if alias in aliases:
         return
+    _write_aliases(root, [*aliases, alias])
+
+
+def replace_alias(root: Path, written: ProjectAlias, replacement: ProjectAlias) -> None:
+    """Call holding the alias lock."""
+    _write_aliases(root, [replacement if each == written else each for each in read_aliases(root)])
+
+
+def _write_aliases(root: Path, aliases: list[ProjectAlias]) -> None:
     write_atomically(
         build_project_aliases_path(root),
-        _ALIASES.dump_json([*aliases, alias], indent=2).decode("utf-8") + "\n",
+        _ALIASES.dump_json(aliases, indent=2).decode("utf-8") + "\n",
     )

@@ -182,7 +182,10 @@ class ProjectWarehouse(Protocol):
 
         Holds both project locks, ordered by record path, then every network lock of
         ``old``, sorted, then the alias lock, to the end; a save to one of the networks
-        meanwhile waits, then finds it absent.
+        meanwhile waits, then finds it absent. The alias's
+        ``renamed_at`` must fall after the last moment a read could reach ``old`` and
+        before those locks are released, or a run that read ``old`` during the rename
+        resolves to nothing.
 
         Raises ProjectNotFoundError for an absent ``old`` before checking ``new_name``;
         ReservedProjectError when either is the empty name; ValueError for a ``new_name``

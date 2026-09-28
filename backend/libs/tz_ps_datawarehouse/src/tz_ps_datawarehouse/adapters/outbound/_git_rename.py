@@ -9,6 +9,7 @@ import json
 import logging
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -230,7 +231,28 @@ def rename(
                 _build_intent_deletion(intent, written),
             ],
         )
+        _restamp_the_alias(root, intent)
     return project.record
+
+
+def _restamp_the_alias(root: Path, intent: RenameIntent) -> None:
+    """A read takes no lock on git, so a run can read the old name until the ref
+    transaction commits. Restamped after it, and before the locks that keep a new project
+    off the old name are released, the alias puts every run that read the old name
+    before its ``renamed_at``. The mirror's copy goes first: a stop between the two
+    leaves it for the next construction to import beside the transaction's."""
+    written = _build_alias(intent)
+    restamped = written.model_copy(update={"renamed_at": datetime.now(UTC)})
+    _json_rename.replace_alias(root, written, restamped)
+    held = read_aliases(root)
+    _update_every_ref(
+        root,
+        [_build_aliases_update(root, [restamped if each == written else each for each in held])],
+    )
+
+
+def _build_alias(intent: RenameIntent) -> ProjectAlias:
+    return ProjectAlias(old_name=intent.old, new_name=intent.new, renamed_at=intent.renamed_at)
 
 
 def _build_intent_deletion(intent: RenameIntent, intent_sha: str) -> _git.RefUpdate:
@@ -292,9 +314,8 @@ def _write_the_intent_ref(root: Path, intent: RenameIntent) -> str:
 def _has_the_mirror_moved(root: Path, intent: RenameIntent) -> bool:
     """The alias present and the JSON intent gone mean the JSON steps finished. Rerunning
     them could sweep in a project NON_VERSIONED made under the old name since."""
-    alias = ProjectAlias(old_name=intent.old, new_name=intent.new, renamed_at=intent.renamed_at)
     return (
-        alias in _json_rename.read_aliases(root)
+        _build_alias(intent) in _json_rename.read_aliases(root)
         and _json_rename.find_intent(root, intent.old) is None
     )
 
@@ -390,7 +411,7 @@ def _build_project_ref_updates(
 
 
 def _build_alias_ref_update(root: Path, intent: RenameIntent) -> _git.RefUpdate:
-    alias = ProjectAlias(old_name=intent.old, new_name=intent.new, renamed_at=intent.renamed_at)
+    alias = _build_alias(intent)
     held = read_aliases(root)
     return _build_aliases_update(root, held if alias in held else [*held, alias])
 

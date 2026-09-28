@@ -80,7 +80,11 @@ RunStore never sees the warehouse.
 **The shape.** One list per warehouse. Each entry is
 `ProjectAlias(old_name, new_name, renamed_at)`, where `renamed_at` is a full-precision UTC
 timestamp written by the rename. It is not the commit date, which git holds only to the
-whole second.
+whole second. It is taken once no read can reach the old name, and before the rename's
+locks let a new project take it, so every run that read the old name was created before
+it and every run of a later project under that name after it. JSON takes it once every
+network lock is held, since a JSON read takes its network's lock. A git read takes no
+lock, so git restamps the alias right after its ref transaction, still under the locks.
 
 - Git: the ref `refs/tz-ps-warehouse/project-aliases` points at a JSON blob holding the
   list. The rename rewrites it in its ref transaction, guarded on the old sha.

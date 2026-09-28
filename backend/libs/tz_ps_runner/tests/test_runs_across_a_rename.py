@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import threading
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -13,6 +17,8 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound import _json_rename
+from tz_ps_datawarehouse.adapters.outbound._paths import list_network_record_paths
 from tz_ps_models import OBJECTIVE, NetworkKey, NetworkModel, NetworkRef, ProjectModel
 from tz_ps_ports import (
     Executor,
@@ -252,3 +258,53 @@ class TestAPublishAfterARename:
         assert authored is not None
         read = networks.get_version(RENAMED, version_id=authored)
         assert read.network.metadata[OBJECTIVE] == 1
+
+
+_HELD_SECONDS = 10.0
+
+
+@contextmanager
+def _the_rename_paused_before_it_locks_the_networks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[threading.Event]:
+    """Both adapters list the old project's networks through the JSON rename's steps
+    before they lock them: the JSON rename first thing, the git one in its mirror step,
+    before the ref transaction. Released on the way out, so a failed assertion leaves
+    nothing waiting."""
+    paused, release = threading.Event(), threading.Event()
+
+    def pausing_listing(root: Path, project: str | None = None) -> list[Path]:
+        if not paused.is_set():
+            paused.set()
+            release.wait(timeout=_HELD_SECONDS)
+        return list_network_record_paths(root, project)
+
+    monkeypatch.setattr(_json_rename, "list_network_record_paths", pausing_listing)
+    try:
+        yield paused
+    finally:
+        release.set()
+
+
+class TestARunSubmittedWhileARenameIsUnderWay:
+    def test_a_run_solved_under_the_old_name_before_the_rename_moved_it_still_publishes(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        network = _store_the_baseline(backend.warehouse)
+        with (
+            ThreadPoolExecutor(max_workers=1) as pool,
+            _the_rename_paused_before_it_locks_the_networks(monkeypatch) as paused,
+        ):
+            renaming = pool.submit(backend.warehouse.projects.rename, "acme", "zenith")
+            assert paused.wait(timeout=_HELD_SECONDS), "the rename never reached the pause"
+            solved = _solve(runner, network)
+
+        renaming.result(timeout=_HELD_SECONDS)
+
+        # Act
+        _publish(runner, solved)
+
+        # Assert
+        assert runner.get_run(solved.run_id).output_version_id is not None
+        assert _read_objective(runner, solved.run_id) == 1
