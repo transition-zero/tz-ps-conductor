@@ -209,7 +209,7 @@ def list_networks(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.N
     # come back in whichever order the refs happened to be read.
     by_key = sorted(records, key=lambda record: record.key)
     newest_first = sorted(by_key, key=lambda record: record.created_at, reverse=True)
-    return schemas.NetworkPage(items=[_build_network_resource(each) for each in newest_first])
+    return schemas.NetworkPage(items=[_build_network_resource(record) for record in newest_first])
 
 
 @router.get(
@@ -238,7 +238,9 @@ def list_network_versions(
     project: ProjectSegment, name: str, warehouse: WarehouseDep
 ) -> schemas.NetworkVersionPage:
     history = Project.build_factory(warehouse).get_project(project).list_versions(name)
-    return schemas.NetworkVersionPage(items=[_build_version_resource(each) for each in history])
+    return schemas.NetworkVersionPage(
+        items=[_build_version_resource(version) for version in history]
+    )
 
 
 def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:
@@ -320,7 +322,7 @@ def list_components(
         vocabulary.get_component_type_by_segment(component_type).name
     )
     return schemas.ComponentPage(
-        items=[_build_component_body(each, vocabulary) for each in components]
+        items=[_build_component_body(component, vocabulary) for component in components]
     )
 
 

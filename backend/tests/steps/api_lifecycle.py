@@ -589,7 +589,9 @@ def _(lifecycle_context: LifecycleContext, network: str, status: str) -> None:
     )
 )
 def _(lifecycle_context: LifecycleContext, network: str, objective: float) -> None:
-    by_name = {each["name"]: each["metadata"] for each in _body(lifecycle_context)["items"]}
+    by_name = {
+        resource["name"]: resource["metadata"] for resource in _body(lifecycle_context)["items"]
+    }
     assert by_name[network].get(RUN_OBJECTIVE) == objective, by_name
 
 
