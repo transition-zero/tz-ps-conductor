@@ -2,21 +2,21 @@
 
 Date: 2026-09-28
 
-Part of #280, which makes `tz_ps_composer` straightforward to use from a notebook. This is issue #308, delivered by PR #343.
+Part of #280, which makes `tz_ps_composer` straightforward to use from a notebook. Issue #308.
 
 ## Summary
 
-Naming an installed framework is now enough to use it. In a process that never imports `tz_ps_pypsa`, these all find PyPSA and build typed, validated components:
+This change makes naming an installed framework enough to use it. In a process that never imports `tz_ps_pypsa`, these all find PyPSA and build typed, validated components:
 
 - `Network(name="n", framework="pypsa")`;
 - `Framework.get("pypsa")`, and every other read of the framework registry;
 - `Network.import_network("pypsa", ...)` and `Network.load_network_file("pypsa", ...)`.
 
-The framework registry in `tz_ps_models` calls a discovery function before every read. `tz_ps_composer` sets that function when it is imported. Loading entry points stays in the composer, so no import-linter contract changes and `tz-ps-pypsa` stays an optional dependency.
+The framework registry in `tz_ps_models` calls a discovery function before every read, and `tz_ps_composer` sets that function when it is imported. Loading entry points stays in the composer, so no import-linter contract changes and `tz-ps-pypsa` stays an optional dependency.
 
 ## Why
 
-Before this change, a framework registered only when its package was imported:
+A framework registers only when its package is imported:
 
 ```python
 from tz_ps_composer import Network
@@ -26,7 +26,7 @@ net.add_component_by_name("Generator", "wind", bus="b0", p_nom=100.0)
 # a generic ComponentModel, with no validation and no series capability
 ```
 
-`tz_ps_pypsa/__init__.py` calls `Framework.register(PyPSAFramework())`, so the framework registers as a side effect of `import tz_ps_pypsa`. `discover_frameworks()` in `tz_ps_composer/dependencies.py` already loads every framework from the `tz_ps_composer.frameworks` entry point group, but it ran only inside `get_runner` and `get_warehouse`. A notebook that never called either got generic components and no error.
+`tz_ps_pypsa/__init__.py` calls `Framework.register(PyPSAFramework())`, so the framework registers as a side effect of `import tz_ps_pypsa`. `discover_frameworks()` in `tz_ps_composer/dependencies.py` loads every framework from the `tz_ps_composer.frameworks` entry point group, but only `get_runner` and `get_warehouse` call it. A notebook that calls neither gets generic components and no error.
 
 Without discovery, `validate_values` also stops checking value kinds, because no component type declares one. The #280 design therefore recommends landing discovery before `Network.validate()`.
 
@@ -36,13 +36,13 @@ In:
 
 - discovery before every registry read, with or without a `Network`;
 - `Network.import_network` and `Network.load_network_file` given a framework name;
-- keeping a bad config from failing a registry read;
-- keeping in-process tests as they were.
+- a registry read that does not fail on a bad config;
+- in-process tests that behave as they do without discovery.
 
 Out:
 
-- **What happens to a network whose framework is not installed.** #280 defers this decision, and today's behaviour stays: the network builds generic components, and `network.framework` raises `UnknownFrameworkError`.
-- **A process that uses `tz_ps_models` without importing `tz_ps_composer`.** It gets no discovery, because nothing sets the discovery function. This is by design: `tz_ps_models` sits below every framework in the import-linter layers.
+- **A network whose framework is not installed.** #280 defers this decision. Such a network builds generic components, and `network.framework` raises `UnknownFrameworkError`. This change keeps that behaviour.
+- **A process that uses `tz_ps_models` without importing `tz_ps_composer`.** It gets no discovery, because nothing sets the discovery function. `tz_ps_models` sits below every framework in the import-linter layers, so it must not load frameworks itself.
 
 ## The design
 
@@ -55,11 +55,14 @@ Out:
 - `Framework.list_framework_names` and `Framework.list_frameworks`;
 - the module function `get_framework_or_fallback`.
 
-The reads cover every path. `Network.has_registered_framework` goes through `is_registered`, which reads the registry dict directly, so a trigger inside `Framework.get` alone would not reach it. `NetworkModel` also reads the registry itself, with no `Network` involved.
+The reads cover every path to the registry. `Network.has_registered_framework` goes through `is_registered`, which reads the registry dict directly, so a trigger inside `Framework.get` alone does not reach it. `NetworkModel` also reads the registry itself, with no `Network` involved.
 
 `Framework.register` does not call `_discover`, because discovery registers. A plugin that registers itself during its own import, as `tz_ps_pypsa` does, would otherwise start discovery again.
 
-The contract for a discovery function: every read calls it, so after its first run it must return at once. It must also allow a read made while it runs, from a framework it is loading, and return from that read without starting again.
+A discovery function must meet this contract:
+
+- Every read calls it, so after its first run it must return at once.
+- It must allow a read made while it runs, from a framework it is loading, and return from that read without starting again.
 
 ### The composer sets the function
 
@@ -67,11 +70,11 @@ The contract for a discovery function: every read calls it, so after its first r
 
 `_discover_on_first_lookup`:
 
-1. returns at once when `_frameworks_discovered` is set, so reads after the first cost one flag check;
+1. returns at once when `_frameworks_discovered` is set, so each read after the first costs one flag check;
 2. configures logging from the config, as `get_runner` and `get_warehouse` do, so a framework that fails to load is reported to the configured log sink;
 3. runs `discover_frameworks()`.
 
-If reading the config or opening the log file fails, step 2 catches `InvalidConfigError` or `OSError`, logs a warning, and step 3 runs anyway. A registry read therefore never fails on config, and `get_runner` and `get_warehouse` still raise the error. `_read_json_file` also reports a config file that is not valid UTF-8 as `InvalidConfigError`, which it previously let escape as `UnicodeDecodeError`.
+If reading the config or opening the log file fails, step 2 catches `InvalidConfigError` or `OSError` and logs a warning, and step 3 runs anyway. A registry read therefore never fails on config, and `get_runner` and `get_warehouse` still raise the error. `_read_json_file` reports a config file that is not valid UTF-8 as `InvalidConfigError`, not as `UnicodeDecodeError`, so step 2 catches that case too.
 
 ```mermaid
 sequenceDiagram
@@ -95,60 +98,68 @@ sequenceDiagram
 
 ### Once per process, and safe to re-enter
 
-`discover_frameworks` holds `_lock` while it runs. `_lock` is re-entrant, because `get_warehouse` holds it and `build_warehouse` takes it again through `get_config`. That means a registry read made on the discovering thread, by a plugin while it loads, reaches `discover_frameworks` again before `_frameworks_discovered` is set.
+`discover_frameworks` holds `_lock` while it runs. `_lock` is re-entrant, because `get_warehouse` holds it and `build_warehouse` takes it again through `get_config`. So a registry read made on the discovering thread, by a plugin while it loads, reaches `discover_frameworks` again before `_frameworks_discovered` is set.
 
-An in-progress flag, `_frameworks_discovering`, stops that. It is set under the lock before the loop and cleared in `finally`. A call on the discovering thread returns at once and sees only the frameworks registered so far. A call on another thread waits on the lock, then finds discovery finished.
+An in-progress flag, `_frameworks_discovering`, handles that case:
 
-`_frameworks_discovered` is set only after every plugin has loaded. If `entry_points()` itself raises, the error propagates, the flag stays unset, and the next read tries again. A plugin that fails to load is logged and skipped, as before.
+- It is set under the lock before the loop and cleared in `finally`.
+- A call on the discovering thread returns at once and sees only the frameworks registered so far.
+- A call on another thread waits on the lock, then finds discovery finished.
+
+`_frameworks_discovered` is set only after every plugin has loaded. If `entry_points()` itself raises, the error propagates, the flag stays unset, and the next read tries again. A plugin that fails to load is logged and skipped.
 
 `clear_dependencies` resets `_frameworks_discovered` and leaves the discovery function set.
 
 ## What changes for callers
 
-- **Log propagation.** The first registry read in a process configures logging. `configure_logging` stops the `tz_ps_*` loggers propagating, so a notebook's own handlers no longer receive their records. The server is unchanged, because `get_runner` and `get_warehouse` already configured logging first.
-- **The config is read on the first registry read.** It is read once for the process.
-- **A new public name.** `Framework.set_discovery` is on the `Framework` protocol, so every framework class has it, as every framework class already has `register`.
+- **Log propagation.** The first registry read in a process configures logging. `configure_logging` stops the `tz_ps_*` loggers propagating, so a notebook's own handlers do not receive their records. The server is not affected, because `get_runner` and `get_warehouse` configure logging first.
+- **Config read.** The first registry read reads the config, once for the process.
+- **A new public name.** `Framework.set_discovery` is on the `Framework` protocol, so every framework class has it, as every framework class has `register`.
 
 ## Tests
 
-Every behaviour is checked in a fresh child process, in `backend/tests/test_framework_discovery.py`. The pytest process has `tz_ps_pypsa` imported and registered already, so a check about a process that never imported it cannot run in the pytest process.
+Every behaviour is checked in a fresh child process, in `backend/tests/test_framework_discovery.py`. The pytest process has `tz_ps_pypsa` imported and registered, so a check about a process that never imported it cannot run there.
 
-Each child runs a shared prelude, which lets it replace the `tz_ps_composer.frameworks` entry point group before its first lookup. It leaves every other group real, because logging and `get_file_loader` read their own groups. Every child runs with a 60 second timeout, so a discovery that deadlocks fails the test and does not hang the suite. Where it matters, a child checks that `tz_ps_pypsa` is not in `sys.modules` immediately before its first lookup.
+Each child runs a shared prelude:
+
+- It can replace the `tz_ps_composer.frameworks` entry point group before its first lookup. It leaves every other group real, because logging and `get_file_loader` read their own groups.
+- It runs with a 60 second timeout, so a discovery that deadlocks fails the test and does not hang the suite.
+- Where it matters, it checks that `tz_ps_pypsa` is not in `sys.modules` immediately before its first lookup.
 
 The tests cover:
 
 - typed components and validation for a named framework, with no import;
 - `has_registered_framework`, `Framework.get`, `is_registered`, `list_framework_names` and `NetworkModel.framework`, each as the first read in its process;
-- `import_network` and `load_network_file` by name. The load case uses a stub file loader that reads with `pypsa` alone, because the real loader imports `tz_ps_pypsa`, which would register the framework without discovery;
+- `import_network` and `load_network_file` by name. The load case uses a stub file loader that reads with `pypsa` alone, because the real loader imports `tz_ps_pypsa`, which registers the framework without discovery;
 - discovery once per process, including after lookups of unknown names;
 - a lookup on a second thread that waits for discovery running on the first;
 - a plugin that reads the registry while it loads, which must not start discovery again;
 - a plugin that fails to load, which is logged to the configured log file and skipped;
-- no framework installed: empty entry points and a finder that refuses the three PyPSA packages;
+- no framework installed, simulated by empty entry points and a finder that refuses the three PyPSA packages;
 - frameworks registered by hand, beside discovered ones and under the same name;
 - four bad configs, each of which must still find PyPSA, log exactly one warning, and leave `get_warehouse` raising;
-- today's behaviour for an unknown framework name, `get_warehouse`, `clear_dependencies`, and a search showing that `tz_ps_models` loads no entry points.
+- the unchanged behaviour for an unknown framework name, `get_warehouse` and `clear_dependencies`, and a search showing that `tz_ps_models` loads no entry points.
 
 ### In-process tests
 
 `tz_ps_testing` registers an autouse fixture, `registry_without_discovery`, that unsets the discovery function for every in-process test. Without it:
 
-- tests that patch `tz_ps_models.framework._frameworks` to control which frameworks exist would have the patched dict filled by the first read;
-- the first read would configure logging, so `caplog` would stop receiving records.
+- a test that patches `tz_ps_models.framework._frameworks`, to control which frameworks exist, has the patched dict filled by the first read;
+- the first read configures logging, so `caplog` stops receiving records.
 
-The fixture uses its own `pytest.MonkeyPatch.context()`, not the test's `monkeypatch`. A test that calls `monkeypatch.undo()` part-way through would otherwise put discovery back for the rest of that test. That happened in `test_git_migration.py`, and it failed two `test_logging` tests, but only when the suite ran in one process, as CI runs it.
+The fixture must use its own `pytest.MonkeyPatch.context()`, not the test's `monkeypatch`. A test that calls `monkeypatch.undo()` part-way through, as `test_git_migration.py` does, would otherwise put discovery back for the rest of that test. When the suite runs in one process, as CI runs it, that test then configures logging for every test after it.
 
 ## Rejected alternatives
 
-- **Move discovery into `tz_ps_models`.** It would cover every read without a separate function, but it needs a new lock in the lowest layer, moves the entry point group name, and needs a new import-linter contract to stop `tz_ps_models` naming a framework.
-- **Trigger discovery only where a `Network` resolves its framework.** It is the smallest change, but it cannot reach the registry reads inside `tz_ps_models` without an upward import, which the layers contract forbids.
-- **Discover without configuring logging.** A broken plugin's error would go to stderr in a notebook. Configuring logging first sends it to the configured sink, at the cost of the log propagation change.
-- **Let a bad config fail the registry read.** As first built, any invalid config section, or a log file that could not be opened, made every registry read raise, and nothing was discovered, so every later read raised too.
-- **Set `_frameworks_discovered` before the loop.** It also stops re-entrance, but a failed `entry_points()` call would never be retried.
-- **Use a non-re-entrant lock.** `_lock` is shared with `get_warehouse`, which relies on re-entrance.
-- **Unset discovery in each test fixture that patches the registry.** About 21 sites do, and it would not fix the tests that fail through logging.
+- **Move discovery into `tz_ps_models`.** It covers every read without a separate function. It needs a new lock in the lowest layer, moves the entry point group name, and needs a new import-linter contract to stop `tz_ps_models` naming a framework.
+- **Trigger discovery only where a `Network` resolves its framework.** It is the smallest change. It cannot reach the registry reads inside `tz_ps_models` without an upward import, which the layers contract forbids.
+- **Discover without configuring logging.** A broken plugin's error goes to stderr in a notebook. Configuring logging first sends it to the configured sink, at the cost of the log propagation change.
+- **Let a bad config fail the registry read.** Any invalid config section, or a log file that cannot be opened, makes the read raise. Nothing is discovered, so every later read raises too.
+- **Set `_frameworks_discovered` before the loop.** It stops re-entrance, but a failed `entry_points()` call is never retried.
+- **Use a non-re-entrant lock.** `_lock` is shared with `get_warehouse`, which needs re-entrance.
+- **Unset discovery in each test fixture that patches the registry.** About 21 sites patch it, and the change does not help the tests that fail through logging.
 
 ## Deferred work
 
-- **Networks whose framework is not installed.** #280 still has to decide when such a network raises `UnknownFrameworkError`: always, except when loading a saved version, or only when the caller asks.
-- **Exotic config failures.** A log path naming an unknown user raises `RuntimeError`, and deeply nested JSON raises `RecursionError`. Both escape a registry read. They fail loudly, and widening the catch to `Exception` would also hide programming errors.
+- **Networks whose framework is not installed.** #280 must decide when such a network raises `UnknownFrameworkError`: always, except when loading a saved version, or only when the caller asks.
+- **Uncommon config failures.** A log path naming an unknown user raises `RuntimeError`, and deeply nested JSON raises `RecursionError`. Both escape a registry read. They fail loudly, and widening the catch to `Exception` would also hide programming errors.
