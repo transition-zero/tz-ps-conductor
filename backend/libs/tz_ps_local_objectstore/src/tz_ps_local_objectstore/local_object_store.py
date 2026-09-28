@@ -90,9 +90,9 @@ class LocalObjectStore:
             if self._is_listable(path):
                 yield self._build_key(path)
             return
-        for each in path.rglob("*"):
-            if each.is_file() and self._is_listable(each):
-                yield self._build_key(each)
+        for entry in path.rglob("*"):
+            if entry.is_file() and self._is_listable(entry):
+                yield self._build_key(entry)
 
     def _is_listable(self, path: Path) -> bool:
         """A part file is a write in flight. A link out of the root names a key a read

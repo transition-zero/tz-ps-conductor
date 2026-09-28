@@ -219,7 +219,7 @@ def _(multi_port_context: MultiPortContext) -> None:
     refusal = multi_port_context.refusal
     assert isinstance(refusal, InvalidComponentAttributesError), refusal
     assert refusal.failures
-    assert all("Extra inputs are not permitted" in each.message for each in refusal.failures)
+    assert all("Extra inputs are not permitted" in failure.message for failure in refusal.failures)
 
 
 @then(parsers.parse('the refusal names "{attribute}"'))

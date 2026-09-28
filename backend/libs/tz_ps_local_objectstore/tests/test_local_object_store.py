@@ -87,7 +87,7 @@ def test_an_overwrite_leaves_no_part_file(store: LocalObjectStore, root: Path) -
 
     write_object(store, DOCUMENT, b"shorter")
 
-    assert [each.name for each in (root / "handover/job-7/1").iterdir()] == ["topology.json"]
+    assert [path.name for path in (root / "handover/job-7/1").iterdir()] == ["topology.json"]
 
 
 def test_a_failed_write_leaves_no_part_file(store: LocalObjectStore, root: Path) -> None:

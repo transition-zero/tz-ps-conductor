@@ -22,7 +22,7 @@ def test_list_versions_narrows_to_what_a_solve_wrote(solved_project: Project) ->
 
     # Assert
     assert len(every) > len(authored)
-    assert all(each.authoring_run_id is not None for each in authored)
+    assert all(version.authoring_run_id is not None for version in authored)
 
 
 def test_a_loaded_network_knows_the_version_it_was_read_at() -> None:

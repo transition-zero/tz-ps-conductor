@@ -341,7 +341,7 @@ class Network:
             )
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {component_type} {name!r}: "
-                + ", ".join(f"{each.attribute} - {each.message}" for each in failures),
+                + ", ".join(f"{failure.attribute} - {failure.message}" for failure in failures),
                 failures,
             ) from exc
 

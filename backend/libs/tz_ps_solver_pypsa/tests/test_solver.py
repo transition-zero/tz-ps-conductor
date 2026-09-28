@@ -231,7 +231,7 @@ def test_a_time_resolved_solve_reports_one_value_per_snapshot() -> None:
 def test_a_solved_series_is_not_a_result_parameter() -> None:
     parameters = _solved_generator(_single_bus_network(generator_capacity=2000))
 
-    assert "p" not in {each["attribute"] for each in parameters}
+    assert "p" not in {parameter["attribute"] for parameter in parameters}
 
 
 @requires_pypsa
@@ -241,7 +241,7 @@ def test_a_solved_network_carries_the_1_3_0_outputs() -> None:
     the handover's parquet instead of becoming one."""
     parameters = _solved_generator(_expandable_network())
 
-    by_attribute = {each["attribute"]: each for each in parameters}
+    by_attribute = {parameter["attribute"]: parameter for parameter in parameters}
     capital_cost = by_attribute["capital_cost_piecewise_opt"]
     assert capital_cost["value_kind"] == ValueKind.CONSTANT
     # Zero, not a solved cost: this network sets no capital-cost curve. Asserting
@@ -257,7 +257,7 @@ def test_extract_results_reports_a_whole_horizon_output() -> None:
     constant rather than a series."""
     parameters = _solved_generator(_expandable_network())
 
-    capacity = next(each for each in parameters if each["attribute"] == "p_nom_opt")
+    capacity = next(parameter for parameter in parameters if parameter["attribute"] == "p_nom_opt")
     assert capacity["value_kind"] == ValueKind.CONSTANT
     assert [float(value) for value in capacity["values"]] == pytest.approx([500.0])
 
@@ -268,7 +268,7 @@ def test_extract_results_copies_no_input_field() -> None:
     the component's own metadata would end. pypsa's static frame carries both."""
     parameters = _solved_generator(_expandable_network())
 
-    reported = {each["attribute"] for each in parameters}
+    reported = {parameter["attribute"] for parameter in parameters}
     assert reported.isdisjoint({"bus", "p_nom", "marginal_cost", "capital_cost"})
 
 
@@ -278,9 +278,11 @@ def test_extract_results_reports_only_fields_the_framework_calls_outputs() -> No
 
     framework = Framework.get(FRAMEWORK_NAME)
     outputs = {
-        each.name for each in framework.list_parameter_types("Generator") if each.is_output_field
+        parameter_type.name
+        for parameter_type in framework.list_parameter_types("Generator")
+        if parameter_type.is_output_field
     }
-    assert {each["attribute"] for each in parameters} <= outputs
+    assert {parameter["attribute"] for parameter in parameters} <= outputs
 
 
 @requires_pypsa

@@ -870,7 +870,8 @@ class ComponentType(NamedModel):
 
     def is_output_attribute(self, attribute: str) -> bool:
         declared = any(
-            each.name == attribute and each.is_output_field for each in self.parameter_types
+            parameter_type.name == attribute and parameter_type.is_output_field
+            for parameter_type in self.parameter_types
         )
         return declared or self._is_expanded_output_attribute(attribute)
 

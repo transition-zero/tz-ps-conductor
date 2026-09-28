@@ -138,7 +138,7 @@ class ObjectStoreContract:
 
         found = object_store.iterate_keys_under(ObjectKey("handover"))
 
-        assert all(isinstance(each, ObjectKey) for each in found)
+        assert all(isinstance(key, ObjectKey) for key in found)
 
     def test_iterate_keys_under_an_empty_prefix_returns_nothing(
         self, object_store: ObjectStore

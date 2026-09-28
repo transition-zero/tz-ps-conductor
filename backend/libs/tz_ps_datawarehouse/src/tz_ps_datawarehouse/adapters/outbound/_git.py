@@ -194,8 +194,9 @@ def update_refs(root: Path, updates: list[RefUpdate]) -> None:
     _run_ref_transaction(
         root,
         [
-            f"update {each.ref} {each.sha}{'' if not each.expected else f' {each.expected}'}"
-            for each in updates
+            f"update {update.ref} {update.sha}"
+            f"{'' if not update.expected else f' {update.expected}'}"
+            for update in updates
         ],
     )
 
@@ -542,7 +543,7 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
     found: dict[str, str] = {}
     body = list(lines)
     while body:
-        matched = next((each for each in known if body[-1].startswith(f"{each}: ")), None)
+        matched = next((trailer for trailer in known if body[-1].startswith(f"{trailer}: ")), None)
         if matched is None:
             break
         found[matched] = body[-1][len(matched) + 2 :]

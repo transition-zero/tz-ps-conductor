@@ -469,7 +469,7 @@ def _(problem_context: ProblemContext, location: str) -> None:
 
 @then(parsers.parse("the failure lists {locations} as the fields that failed"))
 def _(problem_context: ProblemContext, locations: str) -> None:
-    expected = [each.strip().strip('"') for each in locations.split(",")]
+    expected = [location.strip().strip('"') for location in locations.split(",")]
     errors = _body(problem_context)["errors"]
     assert sorted(error["location"] for error in errors) == sorted(expected)
     assert all(error["message"] for error in errors)

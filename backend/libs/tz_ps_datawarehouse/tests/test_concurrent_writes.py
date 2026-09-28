@@ -147,7 +147,7 @@ class TestConcurrentWriters:
 
         with ThreadPoolExecutor(max_workers=len(names)) as pool:
             outcomes = {name: pool.submit(_add_a_bus, warehouses, held, name) for name in names}
-        written = {name for name, each in outcomes.items() if each.exception() is None}
+        written = {name for name, outcome in outcomes.items() if outcome.exception() is None}
 
         stored = warehouses.networks.get_version(KEY).network
         assert written <= {component.name for component in stored.components}
@@ -158,7 +158,7 @@ class TestConcurrentWriters:
 
         with ThreadPoolExecutor(max_workers=len(names)) as pool:
             outcomes = [pool.submit(_add_a_bus, warehouses, held, name) for name in names]
-        failures = [each.exception() for each in outcomes if each.exception() is not None]
+        failures = [outcome.exception() for outcome in outcomes if outcome.exception() is not None]
 
         # Not "at least one was refused": how many race is up to the scheduler. The
         # deterministic tests below are what prove a refusal happens at all.

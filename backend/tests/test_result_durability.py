@@ -274,5 +274,5 @@ def test_one_entry_per_solve_however_many_attempts_it_took(solved: _Solved) -> N
     run_id = restarted.list_runs()[0].run.run_id
     restarted.runs.create_job(run_id)
 
-    assert [each.run.run_id for each in restarted.list_runs(solved.network)] == [run_id]
+    assert [entry.run.run_id for entry in restarted.list_runs(solved.network)] == [run_id]
     assert len(restarted.runs.list_jobs(run_id)) == 2

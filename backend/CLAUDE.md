@@ -1314,6 +1314,15 @@ is for a small loop and for nothing else.
 A name that mirrors an external vocabulary is not ours to rename. PyPSA declares the
 attribute `idx`, so the generated model carries `idx`.
 
+### A loop variable names what it holds
+
+`each` is not a name. It says only that something is being iterated, which the `for`
+already says, so a reader has to find the iterable to learn what the variable is. Name
+the element for what it holds — `record`, `project`, `component`, `path` — in a `for`,
+a comprehension, a `lambda` and a parameter alike. Where that noun is already bound in
+the scope, take the next most specific one (`entry`, `resource`), never `item`. A
+single letter stays allowed only in the small loop the abbreviation rule above admits.
+
 ### A name must not say the wrong thing
 
 - **A factory must say that it builds.** A classmethod called `at(root)` or

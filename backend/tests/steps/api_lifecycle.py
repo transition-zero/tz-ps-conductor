@@ -414,9 +414,9 @@ def _(lifecycle_context: LifecycleContext, project: str) -> None:
 def _list_empty_names(value: Any) -> list[str]:
     if isinstance(value, dict):
         found = [key for key in ("project", "name") if value.get(key) == ""]
-        return found + [name for each in value.values() for name in _list_empty_names(each)]
+        return found + [name for child in value.values() for name in _list_empty_names(child)]
     if isinstance(value, list):
-        return [name for each in value for name in _list_empty_names(each)]
+        return [name for child in value for name in _list_empty_names(child)]
     return []
 
 
@@ -561,7 +561,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then("no version names a run that authored it")
 def _(lifecycle_context: LifecycleContext) -> None:
     """Every version here was saved by a request, not written by a solve."""
-    authors = [each["authoring_run_id"] for each in _body(lifecycle_context)["items"]]
+    authors = [version["authoring_run_id"] for version in _body(lifecycle_context)["items"]]
     assert authors == [None] * len(authors), authors
 
 
@@ -577,7 +577,9 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, network: str, status: str) -> None:
     """A listing loads no model, so this only works because the status is on the
     version the record already carries."""
-    by_name = {each["name"]: each["status"] for each in _body(lifecycle_context)["items"]}
+    by_name = {
+        resource["name"]: resource["status"] for resource in _body(lifecycle_context)["items"]
+    }
     assert by_name[network] == status, by_name
 
 
@@ -587,7 +589,9 @@ def _(lifecycle_context: LifecycleContext, network: str, status: str) -> None:
     )
 )
 def _(lifecycle_context: LifecycleContext, network: str, objective: float) -> None:
-    by_name = {each["name"]: each["metadata"] for each in _body(lifecycle_context)["items"]}
+    by_name = {
+        resource["name"]: resource["metadata"] for resource in _body(lifecycle_context)["items"]
+    }
     assert by_name[network].get(RUN_OBJECTIVE) == objective, by_name
 
 
@@ -599,12 +603,14 @@ def _(lifecycle_context: LifecycleContext, objective: float) -> None:
 
 @then("the listing order is remembered")
 def _(lifecycle_context: LifecycleContext) -> None:
-    lifecycle_context.listed_names = [each["name"] for each in _body(lifecycle_context)["items"]]
+    lifecycle_context.listed_names = [
+        network["name"] for network in _body(lifecycle_context)["items"]
+    ]
 
 
 @then("the listing is in the order it was remembered in")
 def _(lifecycle_context: LifecycleContext) -> None:
-    listed = [each["name"] for each in _body(lifecycle_context)["items"]]
+    listed = [network["name"] for network in _body(lifecycle_context)["items"]]
     assert listed == lifecycle_context.listed_names, listed
 
 
@@ -617,7 +623,7 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
 
 @then(parsers.cfparse("the components are grouped under {tokens}"))
 def _(lifecycle_context: LifecycleContext, tokens: str) -> None:
-    expected = {each.strip().strip('"') for each in tokens.split(" and ")}
+    expected = {token.strip().strip('"') for token in tokens.split(" and ")}
     grouped = _body(lifecycle_context)["components"]
     assert expected <= set(grouped), grouped
 
@@ -777,12 +783,12 @@ def _(lifecycle_context: LifecycleContext) -> None:
         for values in by_component.values()
     ]
     assert series, "nothing was reported, so an alignment check proves nothing"
-    assert {len(each) for each in series} == {len(body["snapshots"])}
+    assert {len(values) for values in series} == {len(body["snapshots"])}
 
 
 @then('the vocabulary holds "buses", "generators" and "loads"')
 def _(lifecycle_context: LifecycleContext) -> None:
-    vocabulary = {each["url_token"] for each in _body(lifecycle_context)["component_types"]}
+    vocabulary = {entry["url_token"] for entry in _body(lifecycle_context)["component_types"]}
     assert {"buses", "generators", "loads"} <= vocabulary
 
 
@@ -804,7 +810,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
     catalogue = get(_client(lifecycle_context), "/component-types").json()["component_types"]
     # outputs are keyed by the plural, the spelling that addresses the collection.
     assert outputs, "nothing was reported, so naming only declared types proves nothing"
-    assert set(outputs) <= {each["url_token"] for each in catalogue}
+    assert set(outputs) <= {entry["url_token"] for entry in catalogue}
 
 
 @given(parsers.parse('project "{project}" holds network "{network}"'))
@@ -818,13 +824,13 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     entries = _body(lifecycle_context)["component_types"]
     assert entries, "an empty catalogue would make the check below prove nothing"
-    assert all(set(each) == {"url_token", "component_type"} for each in entries), entries
+    assert all(set(entry) == {"url_token", "component_type"} for entry in entries), entries
 
 
 @then(parsers.parse('the entry for "{token}" names its component type "{name}"'))
 def _(lifecycle_context: LifecycleContext, token: str, name: str) -> None:
     entries = _body(lifecycle_context)["component_types"]
-    matching = [each for each in entries if each["url_token"] == token]
+    matching = [entry for entry in entries if entry["url_token"] == token]
     assert matching == [{"url_token": token, "component_type": name}], entries
 
 

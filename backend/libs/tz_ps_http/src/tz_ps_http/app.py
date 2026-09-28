@@ -153,12 +153,12 @@ def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
     failures = cast(InvalidComponentAttributesError, exc).failures
     errors = [
         FieldError(
-            location=_build_location(("body", *_build_attribute_location(each.attribute))),
-            message=each.message,
+            location=_build_location(("body", *_build_attribute_location(failure.attribute))),
+            message=failure.message,
         )
-        for each in failures
+        for failure in failures
     ]
-    return {"errors": [each.model_dump() for each in errors]} if errors else {}
+    return {"errors": [error.model_dump() for error in errors]} if errors else {}
 
 
 @dataclass(frozen=True)
@@ -283,7 +283,7 @@ async def _handle_invalid_request(request: Request, exc: Exception) -> JSONRespo
         for error in cast(RequestValidationError, exc).errors()
     ]
     return VALIDATION_FAILED.respond(
-        request, "the request is not valid", errors=[each.model_dump() for each in errors]
+        request, "the request is not valid", errors=[error.model_dump() for error in errors]
     )
 
 

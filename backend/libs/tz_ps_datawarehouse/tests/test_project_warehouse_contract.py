@@ -60,8 +60,8 @@ def test_list_answers_records_sorted_by_name(projects: ProjectWarehouse) -> None
     found = [record for record in projects.list() if record.project.name]
 
     # Assert
-    assert [each.project.name for each in found] == ["alpha", "zeta"]
-    assert [each.created_at for each in found] == [alpha.created_at, zeta.created_at]
+    assert [record.project.name for record in found] == ["alpha", "zeta"]
+    assert [record.created_at for record in found] == [alpha.created_at, zeta.created_at]
 
 
 def test_an_untouched_warehouse_lists_the_reserved_project(projects: ProjectWarehouse) -> None:
