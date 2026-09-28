@@ -18,7 +18,7 @@ def test_results_are_the_solve_of_the_version_held(
     """Two solves, so answering for the network rather than for the version held is a
     different version: the held one was solved first, and a later solve came after."""
     # Arrange
-    held = twice_solved_project.project.load_network(
+    held = twice_solved_project.project.get_network(
         "baseline", version_id=twice_solved_project.v1.version_id
     )
 
@@ -34,7 +34,7 @@ def test_a_loaded_network_is_its_own_results_once_the_solve_advanced_current(
     solved_project: Project,
 ) -> None:
     # Arrange
-    loaded = solved_project.load_network("baseline")
+    loaded = solved_project.get_network("baseline")
 
     # Act / Assert
     assert loaded.version_info is not None
@@ -44,7 +44,7 @@ def test_a_loaded_network_is_its_own_results_once_the_solve_advanced_current(
 
 def test_results_are_refused_once_the_input_has_moved(solved_project: Project) -> None:
     # Arrange
-    edited = solved_project.load_network("baseline")
+    edited = solved_project.get_network("baseline")
     edited.timesteps = ("a", "b")
     edited.save(title="an edit after the solve")
 
@@ -71,7 +71,7 @@ def test_an_unsaved_network_has_no_results() -> None:
 def test_get_latest_follows_the_solve_forward(solved_project: Project) -> None:
     # Arrange
     saved = solved_project.list_versions("baseline", solved=False)[-1]
-    held = solved_project.load_network("baseline", version_id=saved.version_id)
+    held = solved_project.get_network("baseline", version_id=saved.version_id)
 
     # Act
     latest = held.get_current_network()
@@ -97,7 +97,7 @@ def test_a_saved_network_renamed_to_an_unknown_project_refuses_both_ways(
     solved_project: Project,
 ) -> None:
     # Arrange
-    loaded = solved_project.load_network("baseline")
+    loaded = solved_project.get_network("baseline")
     loaded.project_name = "never-created"
 
     # Act / Assert

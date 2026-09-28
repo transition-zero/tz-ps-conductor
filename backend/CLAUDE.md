@@ -1224,7 +1224,7 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
   the only arguments are the ones that narrow the search — `run_id` and
   `parent_version_id` on `Project`, nothing at all on `Network`. A version that went
   another way is found with `list_versions(name, status=...)` and one version in
-  particular is read with `get_network_version(name, version_id=...)`; those are what they are
+  particular is read with `get_network(name, version_id=...)`; those are what they are
   for, and having a second spelling on `get_results` put an output version and an input
   version on one signature, where nothing tells a reader which is which.
 - **`Project` owns the by-name method; `Network` offers the self-named call over it.**

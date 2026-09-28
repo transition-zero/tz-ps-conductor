@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
+    NetworkNotFoundError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
     ReservedProjectError,
@@ -166,12 +167,12 @@ class TestListNetworks:
         assert listed.version_info == second
 
 
-class TestLoadNetwork:
+class TestGetNetwork:
     def test_loads_the_latest_version_and_stamps_the_version_id(self) -> None:
         project = Project.create_project("acme")
         network = _network(name="baseline")
         info = project.save_network(network, title="v1")
-        loaded = project.load_network("baseline")
+        loaded = project.get_network("baseline")
         assert loaded == network
         assert loaded.version == info.version_id
         assert loaded.project_name == "acme"
@@ -179,15 +180,23 @@ class TestLoadNetwork:
     def test_loads_a_specific_version(self) -> None:
         project = Project.create_project("acme")
         info = project.save_network(_network(name="baseline"), title="v1")
-        loaded = project.load_network("baseline", version_id=info.version_id)
+        loaded = project.get_network("baseline", version_id=info.version_id)
         assert loaded.version == info.version_id
 
     def test_a_loaded_network_can_be_saved_again_as_an_update(self) -> None:
         project = Project.create_project("acme")
         project.save_network(_network(name="baseline"), title="v1")
-        loaded = project.load_network("baseline")
+        loaded = project.get_network("baseline")
         second_info = project.save_network(loaded, title="v2")
         assert second_info.version_number == 2
+
+    def test_a_name_nothing_is_filed_under_raises(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+
+        # Act / Assert
+        with pytest.raises(NetworkNotFoundError):
+            project.get_network("ghost")
 
 
 class TestSaveNetwork:

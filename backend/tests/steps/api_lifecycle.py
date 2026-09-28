@@ -613,6 +613,20 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     )
 
 
+@when(
+    parsers.parse(
+        'the results of the version the run authored of network "{network}" of "{project}"'
+        " are fetched"
+    )
+)
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    version = _body(lifecycle_context)["output_version_id"]
+    assert version, _body(lifecycle_context)
+    lifecycle_context.response = get(
+        _client(lifecycle_context), f"{network_url(project, network)}/results?version={version}"
+    )
+
+
 @then(parsers.parse('the problem is a "{slug}"'))
 def _(lifecycle_context: LifecycleContext, slug: str) -> None:
     assert _body(lifecycle_context)["type"] == f"/problems/{slug}", _body(lifecycle_context)
