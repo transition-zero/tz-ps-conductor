@@ -12,7 +12,13 @@ import {
 } from "#/sdk/generated/projects/projects.msw";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 // The name field opens holding a suggested name; a test types over it.
@@ -125,6 +131,63 @@ test("a created network is announced and opened, framework PyPSA by default", as
 			{ name: "scratch" },
 		),
 	).toBeInTheDocument();
+});
+
+test("the dialog stays open until a create in flight settles", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getCreateNetworkMockHandler(async () => {
+			await held;
+			return network("Sandbox", "scratch");
+		}),
+		getGetNetworkMockHandler(network("Sandbox", "scratch")),
+	);
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch{Enter}");
+	await within(dialog).findByRole("button", { name: "Creating…" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
+	expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+	release();
+	expect(
+		await screen.findByRole("heading", { name: "scratch" }),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("after a refusal the dialog closes on Escape", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		http.post("*/projects/:project/networks", () =>
+			problemResponse(
+				503,
+				"storage-unavailable",
+				"The warehouse is unreachable.",
+			),
+		),
+	);
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch{Enter}");
+	await within(dialog).findByText("The warehouse is unreachable.");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
 });
 
 test("the name field suggests the next New network number in the project, whatever the case", async () => {

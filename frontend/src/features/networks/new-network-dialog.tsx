@@ -53,12 +53,22 @@ export function NewNetworkDialog({
 	open,
 	onOpenChange,
 }: NewNetworkDialogProps) {
+	const [submitting, setSubmitting] = useState(false);
+
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next || !submitting) {
+					onOpenChange(next);
+				}
+			}}
+		>
 			<DialogContent className="sm:max-w-md">
 				{open && (
 					<NewNetworkForm
 						project={project}
+						onSubmittingChange={setSubmitting}
 						onDone={() => onOpenChange(false)}
 					/>
 				)}
@@ -83,9 +93,11 @@ export function NewNetworkButton({ project }: { project: string }) {
 
 function NewNetworkForm({
 	project,
+	onSubmittingChange,
 	onDone,
 }: {
 	project: string;
+	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
 	const queryClient = useQueryClient();
@@ -108,25 +120,33 @@ function NewNetworkForm({
 		defaultValues: { name: defaultName, framework: DEFAULT_FRAMEWORK },
 		onSubmit: async ({ value }) => {
 			setRefusal({ fields: {} });
-			let created: Network;
+			onSubmittingChange(true);
 			try {
-				created = await createNetwork.mutateAsync({
-					project,
-					data: { name: value.name.trim(), framework: value.framework.trim() },
+				let created: Network;
+				try {
+					created = await createNetwork.mutateAsync({
+						project,
+						data: {
+							name: value.name.trim(),
+							framework: value.framework.trim(),
+						},
+					});
+				} catch (error) {
+					setRefusal(mapProblem(error, FIELDS));
+					return;
+				}
+				await queryClient.invalidateQueries({
+					queryKey: getListNetworksQueryKey(project),
 				});
-			} catch (error) {
-				setRefusal(mapProblem(error, FIELDS));
-				return;
+				toast.success(`Created ${created.name}.`);
+				onDone();
+				await navigate({
+					to: "/projects/$project/networks/$name",
+					params: { project, name: created.name },
+				});
+			} finally {
+				onSubmittingChange(false);
 			}
-			await queryClient.invalidateQueries({
-				queryKey: getListNetworksQueryKey(project),
-			});
-			toast.success(`Created ${created.name}.`);
-			onDone();
-			await navigate({
-				to: "/projects/$project/networks/$name",
-				params: { project, name: created.name },
-			});
 		},
 	});
 
@@ -227,18 +247,23 @@ function NewNetworkForm({
 					}}
 				</form.Field>
 			</FieldGroup>
-			<DialogFooter>
-				<Button type="button" variant="outline" onClick={onDone}>
-					Cancel
-				</Button>
-				<form.Subscribe selector={(state) => state.isSubmitting}>
-					{(submitting) => (
+			<form.Subscribe selector={(state) => state.isSubmitting}>
+				{(submitting) => (
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={submitting}
+							onClick={onDone}
+						>
+							Cancel
+						</Button>
 						<Button type="submit" disabled={submitting}>
 							{submitting ? "Creating…" : "Create network"}
 						</Button>
-					)}
-				</form.Subscribe>
-			</DialogFooter>
+					</DialogFooter>
+				)}
+			</form.Subscribe>
 		</form>
 	);
 }
