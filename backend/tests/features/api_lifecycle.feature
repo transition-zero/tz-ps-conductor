@@ -362,8 +362,7 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 404
     And the problem is a "project-not-found"
 
-  # Git dates a commit to the second, so the rename waits for the next second or its
-  # update time could not move. The old name is gone rather than redirected.
+  # Git dates a commit to the second, so the clock passes one before the rename.
   Scenario Outline: A renamed project is read under its new name on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     When project "acme" is created
@@ -472,8 +471,6 @@ Feature: Driving a solve over the HTTP API
       | git-backed  |
       | file-backed |
 
-  # A run keeps the project name it was solved under, and its results are found through
-  # the rename.
   Scenario Outline: A run solved before a rename still reports its results on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components

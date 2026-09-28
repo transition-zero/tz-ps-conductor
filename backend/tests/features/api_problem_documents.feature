@@ -71,8 +71,7 @@ Feature: Every API error is an RFC 9457 problem document
       | a network name already in the project   | 409    | network-exists  |
       | a project name already in the warehouse | 409    | project-exists  |
 
-  # A rename moves every record under the project, differently on each backend, so each
-  # refusal is checked on both.
+  # Each backend moves a project's records differently, so each refusal runs on both.
   Scenario Outline: A rename refused for <case> is <status> <slug> on a <backend> warehouse
     Given an API whose warehouse is <backend>
     When the request that provokes <case> is sent

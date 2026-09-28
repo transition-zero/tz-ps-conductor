@@ -207,8 +207,8 @@ _WAREHOUSE_KIND_BY_BACKEND = {
 }
 
 
-# Through the config rather than a dependency override, so the runner the app builds
-# reads and writes the same backend as the routes.
+# Through the config, not a dependency override, so the app's runner shares the routes'
+# backend.
 @given(parsers.parse("a running API against an empty {backend} warehouse"))
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
     kind = _WAREHOUSE_KIND_BY_BACKEND[backend]
