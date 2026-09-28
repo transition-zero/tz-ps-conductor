@@ -120,7 +120,11 @@ later ones need no redesign.
 **`tz-ps-composer serve [--root PATH] [--port N] [--no-open]`** starts one uvicorn
 process serving the API and the frontend, prints the URL, and opens the browser unless
 `--no-open` is given. `--root` sets the storage root for that run without writing a
-config file, so two datasets can run side by side. Everything else is a default:
+config file, so two datasets can run side by side. `--root` and `--port` are applied
+for the run through `TZ_PS_COMPOSER_CONFIG`: laid over `~/tz-ps-composer/config.json`
+when that file exists, used alone when it does not, and refused (exit 2) when the
+variable is already set, because an explicit deployment document wins over a flag.
+Everything else is a default:
 
 | Setting | Default | Today |
 | --- | --- | --- |
@@ -145,10 +149,12 @@ the reason. The storage library's rule that construction never guesses is untouc
 still raises `GitNotInstalledError` when asked for git without git. A document that
 names `git` explicitly still gets the error, because the person asked for it.
 
-The file log is a default of `LoggingConfig`, not a new mechanism: `file` defaults to
-a `FileLoggingConfig` at `<root>/logs/tz-ps-composer.log` rather than `None`, and a
-document that sets `"file": null` turns it off. The lifespan already configures
-logging before anything else runs, so the file catches startup.
+The file log default is resolved in the composition root, not in `LoggingConfig`:
+`tz_ps_composer.dependencies.build_logging_config` fills a `FileLoggingConfig` at
+`<root>/logs/tz-ps-composer.log`, at INFO, when the document does not name `file`, and a
+document that sets `"file": null` turns it off. `LoggingConfig` itself stays free of
+storage knowledge, and its `file` field still defaults to `None`. The lifespan already
+configures logging before anything else runs, so the file catches startup.
 
 `HttpServerConfig.host` defaults to `127.0.0.1`. The container config file sets
 `0.0.0.0` explicitly, as it does now.
@@ -181,8 +187,10 @@ matches first and none of them enters the OpenAPI document:
 - `static/assets/` is mounted at `/assets` and served at the hashed paths with
   `Cache-Control: public, max-age=31536000, immutable`;
 - a catch-all `GET /{path:path}` answers `static/index.html` with
-  `Cache-Control: no-cache`, so a reload on `/projects/acme` lands in the router, and
-  answers 404 for anything under `/api/` so an unknown API path is not an HTML page;
+  `Cache-Control: no-cache`, so a reload on `/projects/acme` lands in the router. It
+  never matches a path under `/api`, so an unknown API path is the API's own 404
+  problem document, a method mismatch stays 405, and a trailing slash still redirects,
+  exactly as on the bare API;
 - a missing `static/` directory answers the build hint at `/` and a 404 elsewhere.
 
 Those routes live in `tz_ps_app`, so `tz_ps_http` keeps no knowledge of the frontend,
@@ -298,7 +306,8 @@ Those three land in this epic; the hosting does not.
 - **The outer app**, in `backend/libs/tz_ps_app/tests`: `/` serves the index; an
   unknown path serves the index; an asset path serves the asset with the immutable
   cache header; `/api/projects` reaches the API; a missing `static/` serves the build
-  hint at `/`.
+  hint at `/`; a POST-only API route answers 405 to GET and a trailing-slash API path
+  redirects, under the outer app.
 - **Defaults**, in `backend/tests/test_dependencies.py`: the root path and config path
   constants; the log file location; the warehouse kind chosen with and without `git`,
   by monkeypatching `shutil.which`; an explicit `git` in the document still raises
@@ -341,3 +350,12 @@ can follow any of them.
 - Windows: the install works, and `git` detection uses the same `shutil.which`; a
   Windows leg for the smoke test is worth adding once the workflow is stable.
 - Removing `tz-ps-http` as a second script, once nothing scripts the API alone.
+- Windows: two processes logging to one root fight over the midnight rollover. Each
+  holds the file open, the rename fails, and every later record prints a logging
+  error, so a person running `serve` and a notebook on the same root will see it.
+  Retention of rotated files (`backupCount`) is also unset.
+- The release manifest (#351) must carry `tz_ps_app`'s hatch `artifacts` entry for
+  `static/`, or the wheel ships without a frontend and shows the `make bundle` hint to
+  someone who installed from PyPI.
+- The container (#353) must decide whether it logs to a file at all, since file
+  logging is now on by default and `deploy/config.json` has no `logging` section.
