@@ -50,8 +50,16 @@ class JsonProjectWarehouse(ProjectWarehouse):
         self._networks = networks
         self._finish_every_pending_rename()
 
-    def _finish_every_pending_rename(self) -> None:
+    def _finish_every_pending_rename(self, *names: str) -> None:
+        """Every pending rename, or only those naming one of ``names`` on either side.
+
+        A write naming a project calls this first: another process may have stopped
+        mid-rename after this one was built, and a later roll-forward would then move
+        records over what the write left.
+        """
         for listed in _json_rename.list_intents(self._root):
+            if names and listed.old not in names and listed.new not in names:
+                continue
             with _json_rename.hold_both_projects(self._root, listed.old, listed.new):
                 intent = _json_rename.find_intent(self._root, listed.old)
                 if intent is None:
@@ -65,6 +73,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
             if description is None:
                 return self.get(old)
             return self.update(ProjectModel(name=old, description=description))
+        self._finish_every_pending_rename(old, new_name)
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
         with _json_rename.hold_both_projects(self._root, old, new_name):
@@ -127,6 +136,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def create(self, project: ProjectModel) -> ProjectRecord:
         if project.name == "":
             raise_logged(logger, ReservedProjectError(project.name))
+        self._finish_every_pending_rename(project.name)
         path = self._build_record_path(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.
         with record_lock(path):
@@ -230,6 +240,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def delete(self, name: str) -> None:
         if name == "":
             raise_logged(logger, ReservedProjectError(name))
+        self._finish_every_pending_rename(name)
         # JsonNetworkWarehouse.add, GitJsonNetworkWarehouse.add and rename also nest
         # network record locks inside a project's. Anything that nests the two must take
         # the project lock first; that ordering is what stops them deadlocking.

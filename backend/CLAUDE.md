@@ -661,7 +661,9 @@ repeated here.
   directory with a handle open inside it. The rename writes an intent to
   `projects/_renames/<old segment>.json` first and clears it last, and appends a
   `ProjectAlias` to `projects/_aliases.json`; construction finishes any intent left
-  behind, and every step is safe to repeat. See
+  behind, and every step is safe to repeat. **A `create`, `rename` or `delete` naming
+  either side of a pending intent finishes it first**, because another process may have
+  stopped mid-rename after this one was built. See
   `docs/specs/2026-09-28-rename-project-design.md`.
 - **One unreadable warehouse record fails the whole read,** unlike a job row. A
   **network** separates the cases: a parse failure (bad JSON, bytes, a missing key, a

@@ -320,11 +320,16 @@ one.
   `ProjectAlias` in `tz_ps_models` beside `ProjectRecord`.
 - **A rename intent, written first and cleared last.** Neither backend can move several
   records in one step: the JSON records are separate files, and git's mirror sits
-  outside its transaction. So the rename first writes an intent (`{old, new, renamed_at}`).
+  outside its transaction. So the rename first writes an intent
+  (`{old, new, description, renamed_at}`, where a null `description` keeps the current one,
+  so a rename finished on construction still writes the description its caller asked for).
   Git keeps it at `refs/tz-ps-warehouse/renames/<old segment>`, JSON at
   `<root>/projects/_renames/<old segment>.json`. Construction finishes a pending intent
   before any mirror scan, rolling forward. Without that, the git forward scan imports the
-  half-moved mirror files as new records.
+  half-moved mirror files as new records. A `create`, `rename` or `delete` that names a
+  pending intent's old or new project first finishes that intent under the same locks, so
+  a process that never constructed after the crash cannot put a record where the
+  roll-forward will later move one.
 - **JSON (`JsonProjectWarehouse.rename`).** Under the Decision 6 locks:
   1. write the intent;
   2. for each network, `os.replace` its partition directory into the new network
