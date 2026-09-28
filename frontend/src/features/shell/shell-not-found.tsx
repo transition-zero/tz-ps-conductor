@@ -1,4 +1,5 @@
 import { Link, type NotFoundRouteProps } from "@tanstack/react-router";
+import { NewProjectButton } from "#/features/projects/new-project-dialog";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { buttonVariants } from "#/ui/components/button";
 import {
@@ -51,6 +52,7 @@ export function ShellNotFound({ data }: NotFoundRouteProps) {
 				<Link to="/projects" className={buttonVariants({ variant: "outline" })}>
 					Go to Projects
 				</Link>
+				<NewProjectButton size="default" />
 			</EmptyContent>
 		</Empty>
 	);

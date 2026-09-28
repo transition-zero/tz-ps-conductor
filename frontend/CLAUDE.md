@@ -189,6 +189,15 @@ don't wrap queries in helper hooks.
 - `_shell` itself sets no `pendingComponent`. Measured on a first load, the router
   showed the layout route's pending component until the page's loader had settled as
   well, so on `_shell` it hid the rail and header for the whole load.
+- Every mutation refusal goes through `mapProblem` in
+  `src/features/projects/problem.ts`: to the field its `location` names, else to the
+  field its slug from `type` concerns, else to the top of the form.
+- Server refusals live in component state beside the TanStack Form, not in its error
+  map, and a field's refusal clears when that field is edited.
+- A form dialog stays open while it submits: Cancel is disabled and the dialog ignores
+  Escape, outside clicks and its close button until the submission settles, including
+  the invalidation after it. Otherwise a request finishing after a cancel closes a
+  reopened dialog and navigates anyway.
 
 ## UI
 
@@ -220,7 +229,8 @@ don't wrap queries in helper hooks.
 - Sentence case for buttons, headings, menu items and dialog titles: "New project",
   "Delete project", "Go to Projects" (Projects is the page's name).
 - British spelling.
-- Dates as `d MMM yyyy`: "26 Sep 2026".
+- Dates as `d MMM yyyy` ("26 Sep 2026"), through `formatDate` in
+  `src/lib/format-date.ts`. `Intl`'s `en-GB` short month is "Sept", so do not swap it in.
 - Toasts are one short sentence with a full stop: "Created Iberia 2035.",
   "Deleted Sandbox.".
 - The reserved project is `_unassigned` on the wire and `<No Project>` on screen.
@@ -263,8 +273,8 @@ under jsdom, which fails every `renderWithRouter` test.
   its own `createRouter` call, so the router options tests run under cannot drift
   from the app's.
 - `src/test/setup.ts` shims what jsdom lacks (`matchMedia`, `ResizeObserver`,
-  `scrollIntoView`, `getAnimations`, `scrollTo`) and clears `localStorage` and the
-  root's classes after each test.
+  `scrollIntoView`, `getAnimations`, `scrollTo`) and clears `localStorage`, the
+  root's classes and Sonner's toasts after each test.
 - `src/test/server.ts` composes the generated per-tag handlers; override one endpoint
   for a single test with `server.use(...)`.
 - Build bodies with `src/test/fixtures.ts` (`project`, `projectPage`, `network`,
@@ -272,6 +282,9 @@ under jsdom, which fails every `renderWithRouter` test.
   `server.use(getListProjectsMockHandler(projectPage([...])))`. Never assert on names
   or `total` from a faker body: they are random, so `_unassigned` never appears in
   them and a listing's `total` is unrelated to its items.
+- Answer a refusal with `problemResponse(status, slug, detail)` from
+  `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
+  handlers only answer success.
 - Keep the reserved-project default listing in `src/test/server.ts` ahead of the
   generated handlers: the explorer reads pages until `total`, and the generated
   `total` is a random integer, so without it every test that renders the shell hangs.

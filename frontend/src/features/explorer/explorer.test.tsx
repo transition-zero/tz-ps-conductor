@@ -125,6 +125,10 @@ test("a warehouse with no projects shows <No Project> and says so", async () => 
 		(await tree().findAllByRole("link")).map((link) => link.textContent),
 	).toEqual(["<No Project>"]);
 	expect(tree().getByText("No projects yet.")).toBeInTheDocument();
+	await userEvent.click(tree().getByRole("button", { name: "New project" }));
+	expect(
+		await screen.findByRole("dialog", { name: "New project" }),
+	).toBeInTheDocument();
 });
 
 test("the current project is selected and expanded to its networks", async () => {
@@ -224,13 +228,15 @@ test("while the first page loads the rail shows skeleton rows", async () => {
 	);
 
 	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
+	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
 
 	// Assert
 	expect(
 		tree().getByRole("status", { name: "Loading projects" }),
 	).toBeInTheDocument();
-	expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+	expect(
+		screen.getByRole("heading", { name: "<No Project>" }),
+	).toBeInTheDocument();
 	release();
 	expect(
 		await tree().findByRole("link", { name: "<No Project>" }),
@@ -261,7 +267,7 @@ test("a failed listing shows an error in the rail and leaves the shell standing"
 	failTheListing();
 
 	// Act
-	await renderWithRouter({ initialLocation: "/projects" });
+	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
 
 	// Assert
 	expect(
@@ -271,13 +277,15 @@ test("a failed listing shows an error in the rail and leaves the shell standing"
 	expect(
 		screen.getByRole("navigation", { name: "breadcrumb" }),
 	).toBeInTheDocument();
-	expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
+	expect(
+		screen.getByRole("heading", { name: "<No Project>" }),
+	).toBeInTheDocument();
 });
 
 test("Try again reloads a listing that failed", async () => {
 	// Arrange
 	failTheListing();
-	await renderWithRouter({ initialLocation: "/projects" });
+	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
 	const retry = await tree().findByRole("button", { name: "Try again" });
 	server.use(
 		getListProjectsMockHandler(
