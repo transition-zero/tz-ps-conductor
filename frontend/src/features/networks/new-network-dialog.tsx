@@ -1,17 +1,17 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useForm } from "@tanstack/react-form";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FieldMessage } from "#/features/projects/field-message";
 import { nameInUse, nameProblem, nextNewName } from "#/features/projects/names";
 import { mapProblem, type ProblemMapping } from "#/features/projects/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkPage } from "#/sdk/generated/model/networkPage";
 import {
 	getListNetworksQueryKey,
+	getListNetworksQueryOptions,
 	useCreateNetwork,
 } from "#/sdk/generated/networks/networks";
 import { Button } from "#/ui/components/button";
@@ -107,14 +107,10 @@ function NewNetworkForm({
 		fields: {},
 	});
 
-	const [names] = useState(() =>
-		queryClient
-			.getQueriesData<NetworkPage>({
-				queryKey: getListNetworksQueryKey(project),
-			})
-			.flatMap(([, page]) => page?.items.map((network) => network.name) ?? []),
-	);
-	const [defaultName] = useState(() => nextNewName("New network", names));
+	const listed = useQuery(getListNetworksQueryOptions(project));
+	const names = listed.data?.items.map((network) => network.name) ?? [];
+	const suggestion = nextNewName("New network", names);
+	const [defaultName] = useState(suggestion);
 
 	const form = useForm({
 		defaultValues: { name: defaultName, framework: DEFAULT_FRAMEWORK },
@@ -149,6 +145,12 @@ function NewNetworkForm({
 			}
 		},
 	});
+
+	useEffect(() => {
+		if (!form.getFieldMeta("name")?.isDirty) {
+			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
+		}
+	}, [form, suggestion]);
 
 	const clearRefusal = (field: NetworkField) =>
 		setRefusal((current) => ({

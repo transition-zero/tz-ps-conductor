@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
@@ -11,6 +12,7 @@ import {
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
@@ -249,6 +251,91 @@ test("spaces around the name are warned about and trimmed before it is sent", as
 	// Assert
 	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
 	expect(sent).toEqual({ name: "scratch", framework: "PyPSA" });
+});
+
+test("a dialog opened before the listing loads follows it once it arrives", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		getListNetworksMockHandler(async () => {
+			await held;
+			return networkPage([network("Sandbox", "New network 1")]);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	await openMenu(
+		await within(
+			screen.getByRole("navigation", { name: "Projects" }),
+		).findByRole("button", { name: "Sandbox actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "New network" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 2"),
+	);
+
+	// Act
+	await typeName(dialog, "New network 1");
+	await userEvent.tab();
+
+	// Assert
+	expect(
+		within(dialog).getByText("A network named New network 1 already exists."),
+	).toBeInTheDocument();
+});
+
+test("the suggested name stays as typed when the listing arrives later", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		getListNetworksMockHandler(async () => {
+			await held;
+			return networkPage([network("Sandbox", "New network 1")]);
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects",
+	});
+	await openMenu(
+		await within(
+			screen.getByRole("navigation", { name: "Projects" }),
+		).findByRole("button", { name: "Sandbox actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "New network" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	await typeName(dialog, "scratch");
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(getListNetworksQueryKey("Sandbox")),
+		).toBeDefined(),
+	);
+	expect(within(dialog).getByLabelText("Name")).toHaveValue("scratch");
 });
 
 test("spaces around the framework are explained without calling it a name", async () => {
