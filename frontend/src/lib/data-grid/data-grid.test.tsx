@@ -150,6 +150,33 @@ test("the quick filter hides the rows that do not match", async () => {
 	expect(screen.getByTestId(gridTestId.cell("p2", "name"))).toBeInTheDocument();
 });
 
+test("a column refuses ag-grid's enterprise-only options at compile time", () => {
+	// Act
+	const columns: DataGridColumn<Plant>[] = [
+		// @ts-expect-error
+		{ field: "capacity", initialAggFunc: "sum" },
+		// @ts-expect-error
+		{ field: "capacity", defaultAggFunc: "sum" },
+		// @ts-expect-error
+		{ field: "technology", initialRowGroupIndex: 0 },
+		// @ts-expect-error
+		{ field: "technology", initialPivotIndex: 0 },
+		// @ts-expect-error
+		{ field: "technology", showRowGroup: true },
+		// @ts-expect-error
+		{ field: "technology", pivotSort: "asc" },
+		// @ts-expect-error
+		{ field: "name", mainMenuItems: [] },
+		// @ts-expect-error
+		{ field: "name", contextMenuItems: [] },
+		// @ts-expect-error
+		{ field: "name", chartDataType: "category" },
+	];
+
+	// Assert
+	expect(columns).toHaveLength(9);
+});
+
 test("no rows shows the empty slot instead of the grid", () => {
 	// Arrange
 	const rows: Plant[] = [];

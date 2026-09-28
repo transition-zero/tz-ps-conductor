@@ -3,22 +3,20 @@ import type { CustomCellRendererProps } from "ag-grid-react";
 import { cn } from "cn";
 import type { GridEditionName } from "./edition";
 
-type EditionSpecificKeys =
-	| "rowGroup"
-	| "rowGroupIndex"
-	| "initialRowGroup"
-	| "initialPivot"
-	| "enableRowGroup"
-	| "pivot"
-	| "pivotIndex"
-	| "enablePivot"
-	| "aggFunc"
-	| "enableValue"
-	| "allowedAggFuncs"
-	| "filter"
-	| "filterParams"
-	| "type"
-	| "cellClass";
+// An allow-list, not an Omit: most ColDef keys need an enterprise module, and a new
+// ag-grid release adds more. Add a key here only if a community module serves it.
+type EditionNeutralKeys =
+	| "colId"
+	| "field"
+	| "headerName"
+	| "cellRenderer"
+	| "valueGetter"
+	| "valueFormatter"
+	| "getQuickFilterText"
+	| "sort"
+	| "sortable"
+	| "flex"
+	| "width";
 
 export type DataGridCellProps<TRow, TValue = unknown> = CustomCellRendererProps<
 	TRow,
@@ -27,7 +25,7 @@ export type DataGridCellProps<TRow, TValue = unknown> = CustomCellRendererProps<
 
 export type DataGridFilter = "text" | "number" | "date" | "set";
 
-export type DataGridColumn<TRow> = Omit<ColDef<TRow>, EditionSpecificKeys> & {
+export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	filter?: DataGridFilter | false;
 	groupBy?: boolean;
 	numeric?: boolean;
