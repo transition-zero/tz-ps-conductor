@@ -76,9 +76,10 @@ toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
 
 **The hook runs from the main checkout's `backend/.venv`, in every worktree.** A sync
 there that leaves out the `dev` group of `backend/pyproject.toml` removes `pre-commit`,
-and every commit in every worktree then fails with "No module named pre_commit". That is
-`--no-dev`, `--only-group`, and `--package <member>`, which `make serve` and the root
-`make dev` run through `backend/scripts/serve.sh`. Run `make -C backend install` in the
+and every commit in every worktree then fails with "No module named pre_commit". Three
+syncs do that: `--no-dev`, `--only-group`, and `--package <member>`. `make serve` and the
+root `make dev` run the last, as `uv sync --package tz-ps-http --extra pypsa` in
+`backend/scripts/serve.sh`. Run `make -C backend install` in the
 main checkout to put it back. Do not judge a commit by filtering its output for `Failed`
 alone; check that the commit exists.
 

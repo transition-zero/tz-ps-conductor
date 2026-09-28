@@ -1363,7 +1363,8 @@ above and stand as they are.
   `list_...` route answering a page envelope rather than a `list` is correct.
 - **The composition root keeps `build_x()` and `get_x()`.** `build_x` reads the config and
   `get_x` memoises: it builds the dependency on first call rather than raising, and only
-  a bad config or an unopenable storage root makes it fail.
+  a bad config, an unopenable storage root or, for the default `GIT` backend, a
+  missing git binary (`GitNotInstalledError`) makes it fail.
 - **`get_framework_or_fallback` keeps `get_`.** It answers a generic framework rather than
   raising. The name says the fallback, so no caller is surprised. Do not read it as
   licence for a second `get_` that answers `None`.
