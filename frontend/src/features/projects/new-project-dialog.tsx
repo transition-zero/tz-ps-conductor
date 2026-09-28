@@ -1,13 +1,13 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useForm } from "@tanstack/react-form";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { Project } from "#/sdk/generated/model/project";
-import type { ProjectPage } from "#/sdk/generated/model/projectPage";
 import {
 	getListProjectsQueryKey,
+	getListProjectsQueryOptions,
 	useCreateProject,
 } from "#/sdk/generated/projects/projects";
 import { Button } from "#/ui/components/button";
@@ -30,6 +30,7 @@ import { Textarea } from "#/ui/components/textarea";
 import { FieldMessage } from "./field-message";
 import { nameInUse, nextNewName, projectNameProblem } from "./names";
 import { mapProblem, type ProblemMapping } from "./problem";
+import { FIRST_PROJECTS_PAGE, laterProjectPageParams } from "./project-pages";
 
 type ProjectField = "name" | "description";
 
@@ -101,12 +102,17 @@ function NewProjectForm({
 		fields: {},
 	});
 
-	const [names] = useState(() =>
-		queryClient
-			.getQueriesData<ProjectPage>({ queryKey: getListProjectsQueryKey() })
-			.flatMap(([, page]) => page?.items.map((project) => project.name) ?? []),
+	const first = useQuery(getListProjectsQueryOptions(FIRST_PROJECTS_PAGE));
+	const later = useQueries({
+		queries: laterProjectPageParams(first.data?.total ?? 0).map((params) =>
+			getListProjectsQueryOptions(params),
+		),
+	});
+	const names = [first, ...later].flatMap(
+		({ data }) => data?.items.map((project) => project.name) ?? [],
 	);
-	const [defaultName] = useState(() => nextNewName("New project", names));
+	const suggestion = nextNewName("New project", names);
+	const [defaultName] = useState(suggestion);
 
 	const form = useForm({
 		defaultValues: { name: defaultName, description: "" },
@@ -137,6 +143,12 @@ function NewProjectForm({
 			}
 		},
 	});
+
+	useEffect(() => {
+		if (!form.getFieldMeta("name")?.isDirty) {
+			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
+		}
+	}, [form, suggestion]);
 
 	const clearRefusal = (field: ProjectField) =>
 		setRefusal((current) => ({

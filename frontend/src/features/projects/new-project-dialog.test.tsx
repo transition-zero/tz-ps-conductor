@@ -309,6 +309,47 @@ test("the name field suggests the next New project number", async () => {
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 8");
 });
 
+test("a dialog opened before the listing loads follows it once it arrives", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListProjectsMockHandler(async () => {
+			await held;
+			return projectPage([project("_unassigned"), project("New project 1")]);
+		}),
+		http.get("*/projects/:project", () =>
+			problemResponse(404, "project-not-found", "No project 'Missing'."),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Missing" });
+	await userEvent.click(
+		await within(screen.getByRole("main")).findByRole("button", {
+			name: "New project",
+		}),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "New project" });
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 2"),
+	);
+
+	// Act
+	await typeName(dialog, "new project 1");
+	await userEvent.tab();
+
+	// Assert
+	expect(
+		within(dialog).getByText("A project named New project 1 already exists."),
+	).toBeInTheDocument();
+});
+
 test("with no New project yet the suggestion is New project 1", async () => {
 	// Arrange
 	server.use(
