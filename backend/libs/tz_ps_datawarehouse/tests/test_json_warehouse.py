@@ -976,6 +976,22 @@ class TestCorruptRecord:
         with pytest.raises(CorruptRecordError):
             network_warehouse.get_version(_network().network_key)
 
+    def test_a_null_framework_name_is_corrupt_to_every_read_of_the_record(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        stored["network"]["framework_name"] = None
+        path.write_text(json.dumps(stored), encoding="utf-8")
+
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.get_record(_network().network_key)
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.list_records("acme")
+
     def test_get_raises_a_validation_error_on_a_body_the_model_refuses(
         self,
         tmp_path: Path,

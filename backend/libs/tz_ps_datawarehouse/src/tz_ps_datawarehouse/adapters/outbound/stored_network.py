@@ -177,7 +177,7 @@ def build_record(
     """
     return NetworkRecord(
         key=NetworkKey(project=document["project_name"], name=document["name"]),
-        framework_name=str(document["framework_name"]),
+        framework_name=document["framework_name"],
         created_at=created_at,
         metadata=dict(document.get("metadata") or {}),
         version=version,
