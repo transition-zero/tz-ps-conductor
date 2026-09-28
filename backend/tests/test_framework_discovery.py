@@ -433,7 +433,7 @@ def test_discovery_does_not_replace_a_framework_registered_by_hand(tmp_path: Pat
     [
         {"warehouse": {}},
         {"logging": {"console_level": "LOUD"}},
-        {"logging": {"file": {"path": "/dev/null/composer.log"}}},
+        "a log file whose directory is a file",
         "a config file that is not UTF-8",
     ],
     ids=[
@@ -447,7 +447,12 @@ def test_a_registry_read_with_a_bad_config_still_finds_an_installed_framework(
     config: dict[str, object] | str, tmp_path: Path
 ) -> None:
     settings: dict[str, object] | Path
-    if isinstance(config, str):
+    if config == "a log file whose directory is a file":
+        # Portable, unlike a path under /dev/null, which Windows treats as a folder.
+        not_a_directory = tmp_path / "not-a-directory"
+        not_a_directory.write_text("")
+        settings = {"logging": {"file": {"path": str(not_a_directory / "composer.log")}}}
+    elif isinstance(config, str):
         settings = tmp_path / "config.json"
         settings.write_bytes(b"\xff\xfe{}")
     else:
