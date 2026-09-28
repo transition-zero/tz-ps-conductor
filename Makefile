@@ -27,9 +27,9 @@ test:
 	$(MAKE) -C frontend test
 
 # Neither of these has a backend counterpart: mypy runs as a pre-commit hook, so
-# `lint` covers it, and the backend has nothing to bundle. The build is a gate
-# rather than a by-product - an import can resolve for tsc and vitest and still
-# fail the bundler.
+# `lint` covers it, and `bundle` below only copies this build into the backend
+# package, which `check` does not need. The build is a gate rather than a
+# by-product - an import can resolve for tsc and vitest and still fail the bundler.
 check: lint test
 	$(MAKE) -C frontend typecheck
 	$(MAKE) -C frontend build
