@@ -604,13 +604,13 @@ def _(lifecycle_context: LifecycleContext, objective: float) -> None:
 @then("the listing order is remembered")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.listed_names = [
-        resource["name"] for resource in _body(lifecycle_context)["items"]
+        network["name"] for network in _body(lifecycle_context)["items"]
     ]
 
 
 @then("the listing is in the order it was remembered in")
 def _(lifecycle_context: LifecycleContext) -> None:
-    listed = [resource["name"] for resource in _body(lifecycle_context)["items"]]
+    listed = [network["name"] for network in _body(lifecycle_context)["items"]]
     assert listed == lifecycle_context.listed_names, listed
 
 
