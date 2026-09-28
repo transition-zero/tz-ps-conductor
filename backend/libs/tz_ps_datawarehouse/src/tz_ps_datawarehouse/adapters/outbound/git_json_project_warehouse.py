@@ -249,9 +249,8 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return record
 
     def _finish_every_pending_rename(self, *names: str) -> None:
-        """See ``JsonProjectWarehouse._finish_every_pending_rename``: a write naming a
-        project calls this first, since another process may have stopped mid-rename after
-        this one was built."""
+        """A write naming a project calls this first: another process may have stopped
+        mid-rename."""
         _git_rename.finish_the_pending_renames_naming(self._root, self._mirror, *names)
 
     def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:

@@ -712,23 +712,16 @@ commit graph.
   project a concurrent delete removed. `delete()` holds it across its existence check,
   ref deletion and mirror removal.
 - **A project rename is one ref transaction** (`_git_rename`). Each network gains a
-  `Rename project` commit whose document names the new project and whose other tree
-  entries are the parent's own, by sha, so no parquet is extracted. Under the JSON
-  rename's lock order it writes an intent ref (`refs/tz-ps-warehouse/renames/<old
-  segment>`), moves the mirror records with `_json_rename`'s steps, then runs one
-  `update-ref --stdin` that moves every `current`, `versions/*` and `mirror` ref,
-  rewrites `refs/tz-ps-warehouse/project-aliases` and deletes the intent. Each network's
-  mirror marker keeps its mtime through the move, because `move_network` puts the
-  file's mtime back. **Construction finishes a pending intent before the forward scan**,
-  through `create_repository_if_absent(before_the_scan=...)` on both adapters, or the
-  scan imports the half-moved mirror as new records. The JSON steps are rerun only while
-  their own alias or intent says they did not finish, so a project NON_VERSIONED made
-  under the old name since is not swept in. A `create`, `rename` or `delete` naming
-  either side of a pending intent finishes it first, as on JSON. Aliases found only in
-  `projects/_aliases.json`, from a rename under NON_VERSIONED, are imported into the
-  alias ref on construction.
-- **A save whose network went while it waited is `NetworkNotFoundError`**, a person's as
-  well as a run's, as on JSON; a create is the one save whose record is absent by design.
+  `Rename project` commit that rewrites only the document and reuses the parent's other
+  tree entries by sha, so no parquet is extracted. Under the JSON lock order it writes an
+  intent ref, moves the mirror with `_json_rename`'s steps, then one `update-ref --stdin`
+  moves every ref, rewrites the alias ref and deletes the intent. **Construction finishes
+  a pending intent before the forward scan** (`before_the_scan`), or the scan imports the
+  half-moved mirror as new records. The JSON steps rerun only while their own alias or
+  intent says they did not finish, so a project NON_VERSIONED made under the old name
+  since is not swept in. Writes finish a pending intent as on JSON, and construction
+  imports aliases found only in `projects/_aliases.json`.
+- **A save whose network went while it waited is `NetworkNotFoundError`**, as on JSON.
 
 #### The JSON mirror
 

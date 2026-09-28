@@ -388,10 +388,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _validate_what_this_builds_on(self, key: NetworkKey, save: _Save) -> None:
-        """The record and the parent version this save derives from, rechecked under the
-        lock: both were resolved before it was taken, and a delete or a project rename
-        landing in between would otherwise publish a version whose parent no ref names.
-        A first version is the one save whose record is absent by design.
+        """The record and parent this save derives from, rechecked under the lock: a delete
+        or rename landing after they were resolved would publish a version whose parent no
+        ref names. A first version is the one save whose record is absent by design.
         """
         if not self.exists(key):
             if save.current.expected != _git.UNBORN:

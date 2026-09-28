@@ -1,11 +1,6 @@
-"""A git project rename, in a module that imports neither git adapter, because the
-network adapter's construction has to finish a pending one before its mirror scan.
-
-The rename writes an intent ref first, moves the mirror records with the JSON rename's
-own steps, and then moves every ref in one ``update-ref --stdin`` transaction that also
-rewrites the alias ref and deletes the intent. Every step before that transaction is
-safe to repeat, so the next construction, or the next write naming either project,
-finishes whatever a stopped process left.
+"""Imports neither git adapter: the network adapter's construction finishes a pending
+rename before its mirror scan. Every step before the one ``update-ref --stdin``
+transaction is safe to repeat.
 """
 
 from __future__ import annotations
@@ -43,8 +38,8 @@ _TITLE = "Rename project"
 _ALIASES = TypeAdapter(list[ProjectAlias])
 
 _UNCHECKED_MTIME_NS = 0
-"""A marker mtime no mirror file holds, so the forward scan compares the file with the
-tip instead of trusting it. Used when this rename did not write the file itself."""
+"""No mirror file holds this mtime, so the forward scan compares the file with the tip
+instead of trusting it. For a mirror this rename did not write."""
 
 
 class _NetworkMove(NamedTuple):
@@ -54,8 +49,8 @@ class _NetworkMove(NamedTuple):
 
 
 class NetworkMoves(NamedTuple):
-    """The rename commits for every network of the old project, and the refs they were
-    built from, so a caller holding the locks can tell whether they still apply."""
+    """``refs`` are what the commits were built from, so a caller holding the locks can
+    tell whether they still apply."""
 
     refs: dict[tuple[str, str], _git.RecordRefs]
     networks: list[_NetworkMove]
@@ -96,20 +91,16 @@ def _find_intent(root: Path, old: str) -> tuple[RenameIntent, str] | None:
 
 
 def finish_every_pending_rename(root: Path) -> None:
-    """Run before any mirror scan. Building the mirror finishes every JSON intent first,
-    whether a NON_VERSIONED rename or the mirror step of a git one left it; the git
-    intents follow, and then any alias only the JSON side holds is imported."""
+    """Run before any mirror scan. Building the mirror finishes every JSON intent first;
+    the git intents follow."""
     mirror = ProjectMirror(root)
     finish_the_pending_renames_naming(root, mirror)
     _import_the_json_aliases(root)
 
 
 def finish_the_pending_renames_naming(root: Path, mirror: ProjectMirror, *names: str) -> None:
-    """Every pending git rename, or only those naming one of ``names`` on either side.
-
-    Listed with no lock held, so each is looked up again under its project locks:
-    another process may have finished it in between.
-    """
+    """Only those naming one of ``names`` on either side, when given. Each is looked up
+    again under its project locks, since another process may have finished it."""
     for _, sha in _git.list_refs(root, _RENAMES_REF):
         listed = _read_intent(root, sha)
         if names and listed.old not in names and listed.new not in names:
@@ -187,9 +178,8 @@ def rename(
     *,
     intent_sha: str | None = None,
 ) -> ProjectRecord:
-    """Call under ``hold_both_projects``, with git holding ``intent.old``.
-    ``intent_sha`` names an intent ref already written, which is a rename being
-    finished; None writes it, which is a rename starting."""
+    """Call under ``hold_both_projects``, with git holding ``intent.old``. ``intent_sha``
+    is an intent ref already written, for a rename being finished; None starts one."""
     with _hold_every_network_and_the_aliases(root, intent.old):
         held = _read_the_network_refs(root, intent.old)
         if moves is None or moves.refs != held:
@@ -218,9 +208,8 @@ def _build_intent_deletion(intent: RenameIntent, intent_sha: str) -> _git.RefUpd
 
 @contextmanager
 def _hold_every_network_and_the_aliases(root: Path, old: str) -> Iterator[None]:
-    """Every network lock of ``old`` git or the mirror holds, sorted by path, then the
-    alias lock. Call under ``hold_both_projects``, so no network can be added to ``old``
-    once it is listed here."""
+    """Every network of ``old`` that git or the mirror holds. Call under
+    ``hold_both_projects``, so no network of ``old`` arrives after the listing."""
     segment = encode_project_segment(old)
     paths = {
         build_network_record_path_from_segments(root, segment, name)
@@ -270,9 +259,8 @@ def _write_the_intent_ref(root: Path, intent: RenameIntent) -> str:
 
 
 def _has_the_mirror_moved(root: Path, intent: RenameIntent) -> bool:
-    """The JSON steps add the alias and then clear their intent, so both mean they ran to
-    the end. Rerunning them after that could move a project made under the old name
-    since, by NON_VERSIONED, into this one."""
+    """The alias present and the JSON intent gone mean the JSON steps finished. Rerunning
+    them could sweep in a project NON_VERSIONED made under the old name since."""
     alias = ProjectAlias(old_name=intent.old, new_name=intent.new, renamed_at=intent.renamed_at)
     return (
         alias in _json_rename.read_aliases(root)
@@ -283,12 +271,9 @@ def _has_the_mirror_moved(root: Path, intent: RenameIntent) -> bool:
 def _move_the_mirror(
     root: Path, mirror: ProjectMirror, intent: RenameIntent, project: _ProjectMove
 ) -> int:
-    """The JSON rename's steps, writing git's own project record so both backends read
-    the same stamps. Answers that record's mtime, for its publish marker.
-
-    The old record is published first when the mirror lacks both, so the JSON intent
-    written here can always be finished by the JSON adapter alone.
-    """
+    """Writes git's own project record, so both backends read the same stamps, and
+    answers its mtime for the publish marker. Publishes the old record first when the
+    mirror lacks both, so the JSON adapter alone can finish the JSON intent."""
     old_path = build_project_record_path(root, intent.old)
     if not old_path.exists() and not build_project_record_path(root, intent.new).exists():
         mirror.save_project(project.old_record)
@@ -343,9 +328,9 @@ def _build_network_ref_updates(
 
 
 def _carry_the_marker(root: Path, marker: _git.MirrorPublish, move: _NetworkMove) -> str:
-    """The mirror file keeps its mtime through the move, so the marker keeps its mtime
-    too: a record in step with its tip stays in step with the rename commit, and a stale
-    or edited one stays stale or edited for the construction scans to settle."""
+    """The mirror file keeps its mtime through the move, so the marker does too: a record
+    in step with its tip stays in step with the rename commit, and a stale one stays
+    stale for the scans to settle."""
     in_step = marker.commit_sha == move.refs.current
     return _git.write_mirror_publish(
         root, marker.mtime_ns, move.commit_sha if in_step else marker.commit_sha

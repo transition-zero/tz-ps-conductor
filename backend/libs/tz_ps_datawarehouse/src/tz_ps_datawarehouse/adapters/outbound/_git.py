@@ -109,8 +109,8 @@ def create_repository_if_absent(
     full document load a genuine import needs, so this warehouse's own mirror files
     add no real cost to a later construction.
 
-    ``before_the_scan`` runs once the repository exists and before that import, which
-    would otherwise read a rename's half-moved mirror records as new ones.
+    ``before_the_scan`` runs before that import, which would read a rename's half-moved
+    mirror as new records.
     """
     root.mkdir(parents=True, exist_ok=True)
 
@@ -712,8 +712,6 @@ def record_mirror_publish(root: Path, ref: str, mtime_ns: int, commit_sha: str) 
 
 
 def write_mirror_publish(root: Path, mtime_ns: int, commit_sha: str) -> str:
-    """The marker blob ``record_mirror_publish`` points a ref at, for a caller moving the
-    ref inside a transaction of its own."""
     return write_object(root, f"{commit_sha} {mtime_ns}".encode())
 
 

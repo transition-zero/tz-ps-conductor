@@ -52,7 +52,7 @@ def _long_values() -> tuple[float, ...]:
 
 
 def _network(project: str = "acme", name: str = "baseline") -> NetworkModel:
-    """A network whose series is long enough to leave the document for a partition."""
+    """Its series is long enough to go to a partition."""
     values = _long_values()
     network = NetworkModel(project_name=project, name=name, framework_name="pypsa")
     network.timesteps = tuple(f"t{index}" for index in range(len(values)))
@@ -196,13 +196,9 @@ _IMPORT_TITLES = {"", "Imported from existing warehouse", "Imported an update ma
 
 
 class TestAnInterruptedRename:
-    """The rename writes its intent ref first and deletes it in the ref transaction, so
-    the next construction finishes whatever part of it the process did not reach, before
-    the mirror scan could read the half-moved mirror as new records."""
-
     @pytest.fixture(params=list(_WHERE_A_RENAME_CAN_STOP))
     def earlier(self, request: pytest.FixtureRequest, tmp_path: Path) -> list[VersionId]:
-        """The network's version ids from before the rename that stopped."""
+        """The network's version ids before the rename."""
         git, versions = _seed(tmp_path)
         _interrupt_a_rename(git, str(request.param))
         return versions
@@ -266,8 +262,8 @@ class TestAnInterruptedRename:
 
 
 class TestAWriteMeetingAPendingRename:
-    """A process built before the rename stopped writes through the same pair, so it has
-    not rolled the rename forward on construction."""
+    """The pair was built before the rename stopped, so it plays a process that never
+    rolled it forward."""
 
     @pytest.fixture(params=list(_WHERE_A_RENAME_CAN_STOP))
     def interrupted(self, request: pytest.FixtureRequest, tmp_path: Path) -> Pair:
