@@ -68,14 +68,17 @@ class JsonProjectWarehouse(ProjectWarehouse):
             logger.warning("finished the rename of project %r to %r", intent.old, intent.new)
 
     def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
-        self._validate_renameable(old, new_name)
-        if old == new_name:
-            if description is None:
-                return self.get(old)
-            return self.update(ProjectModel(name=old, description=description))
+        # After the pending renames, which can move or create `old`; before any lock,
+        # which would create the lock file and its directory for an absent project.
         self._finish_every_pending_rename(old, new_name)
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
+        self._validate_renameable(old, new_name)
+        if old == new_name:
+            current = self.get(old)
+            if description is None or description == current.project.description:
+                return current
+            return self.update(ProjectModel(name=old, description=description))
         with _json_rename.hold_both_projects(self._root, old, new_name):
             if not self._build_record_path(old).exists():
                 raise_logged(logger, ProjectNotFoundError(old))

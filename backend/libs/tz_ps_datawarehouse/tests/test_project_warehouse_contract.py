@@ -316,6 +316,16 @@ class TestRename:
         assert renamed.project == ProjectModel(name="acme", description="2035 pathways")
         assert renamed.created_at == acme.created_at
 
+    def test_the_current_name_and_description_write_nothing(
+        self, projects: ProjectWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Act
+        renamed = projects.rename("acme", "acme", description="2030 pathways")
+
+        # Assert
+        assert renamed == acme
+        assert projects.get("acme") == acme
+
     def test_the_current_name_alone_writes_nothing(
         self, projects: ProjectWarehouse, acme: ProjectRecord
     ) -> None:
@@ -363,6 +373,20 @@ class TestARefusedRenameMovesNothing:
         # Act
         with pytest.raises(ProjectNotFoundError):
             projects.rename("ghost", "zenith")
+
+        # Assert
+        assert _read_everything(projects, networks) == before
+
+    @pytest.mark.parametrize("new", ["_unassigned", "a/b", "ghost"])
+    def test_an_absent_project_is_named_before_the_new_name_is_checked(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord, new: str
+    ) -> None:
+        # Arrange
+        before = _read_everything(projects, networks)
+
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            projects.rename("ghost", new)
 
         # Assert
         assert _read_everything(projects, networks) == before
