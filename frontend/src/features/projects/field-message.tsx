@@ -48,7 +48,7 @@ function TrimWarning({ value }: { value: string }) {
 					<InfoIcon className="size-4" />
 				</TooltipTrigger>
 				<TooltipContent className="max-w-64">
-					A name cannot start or end with a space, so this is saved as “
+					This cannot start or end with a space, so it is saved as “
 					{value.trim()}”.
 				</TooltipContent>
 			</Tooltip>

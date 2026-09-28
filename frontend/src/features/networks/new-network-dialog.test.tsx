@@ -251,6 +251,27 @@ test("spaces around the name are warned about and trimmed before it is sent", as
 	expect(sent).toEqual({ name: "scratch", framework: "PyPSA" });
 });
 
+test("spaces around the framework are explained without calling it a name", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler(networkPage([])));
+	const dialog = await openDialog();
+	const framework = within(dialog).getByLabelText("Framework");
+	await userEvent.clear(framework);
+	await userEvent.type(framework, " PyPSA ");
+
+	// Act
+	await userEvent.hover(
+		within(dialog).getByRole("button", { name: "What is saved" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"This cannot start or end with a space, so it is saved as “PyPSA”.",
+		),
+	).toBeInTheDocument();
+});
+
 test("a network name already in the project in any case is refused before it is sent", async () => {
 	// Arrange
 	let posted = false;
