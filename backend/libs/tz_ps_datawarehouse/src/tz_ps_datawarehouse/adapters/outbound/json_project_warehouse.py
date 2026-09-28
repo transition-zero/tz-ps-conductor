@@ -230,10 +230,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def delete(self, name: str) -> None:
         if name == "":
             raise_logged(logger, ReservedProjectError(name))
-        # JsonNetworkWarehouse.add and GitJsonNetworkWarehouse.add also nest a network
-        # record lock inside a project's, reached through _create_the_first_version.
-        # Anything that nests the two must take the project lock first — with two sites
-        # taking the same pair, that ordering is what stops them deadlocking.
+        # JsonNetworkWarehouse.add, GitJsonNetworkWarehouse.add and rename also nest
+        # network record locks inside a project's. Anything that nests the two must take
+        # the project lock first; that ordering is what stops them deadlocking.
         with self._hold_existing_record(name) as path:
             remaining = self._networks.list(name)
             if remaining:

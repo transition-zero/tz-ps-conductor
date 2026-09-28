@@ -646,6 +646,23 @@ repeated here.
   - **`write_atomically` waits out a rename Windows refuses** (a virus scanner holding
     the file): `_replace_with_retries` retries for five seconds, only when
     `_paths._IS_WINDOWS`, so a real permission problem elsewhere raises at once.
+  - **The lock order: a project before its networks.** `add` and project `delete` nest
+    one network lock inside the project lock. A project rename (`_json_rename`) takes
+    both project locks, old and new, sorted by record path so a rename each way cannot
+    deadlock; then every network lock of the old project, sorted by path and listed only
+    once the old project lock is held; then the alias record's lock. It holds them all
+    for the whole rename, so a save to one of those networks waits and then finds it
+    absent. Anything that nests locks takes them in this order.
+- **A project rename moves records, never a directory.** Each network's partition
+  directory goes to the new network directory with `os.replace`, and its document is
+  rewritten with the new `project_name` and its mtime put back with `os.utime`: **the
+  mtime is the version id**, and every run's `output_version_id` holds it. The old
+  directories stay, holding their lock files, because Windows refuses to rename a
+  directory with a handle open inside it. The rename writes an intent to
+  `projects/_renames/<old segment>.json` first and clears it last, and appends a
+  `ProjectAlias` to `projects/_aliases.json`; construction finishes any intent left
+  behind, and every step is safe to repeat. See
+  `docs/specs/2026-09-28-rename-project-design.md`.
 - **One unreadable warehouse record fails the whole read,** unlike a job row. A
   **network** separates the cases: a parse failure (bad JSON, bytes, a missing key, a
   malformed timestamp or series name) is `CorruptRecordError`
@@ -1095,6 +1112,7 @@ JSON key all stay until a decision moves them.
 | `set_` | Replace the value of a named slot, in memory | writes it anyway | storage |
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
+| `rename` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |
