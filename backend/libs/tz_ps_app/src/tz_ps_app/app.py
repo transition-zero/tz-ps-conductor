@@ -5,9 +5,9 @@ from importlib.resources import files
 from pathlib import Path
 
 from fastapi import FastAPI
-from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import FileResponse, PlainTextResponse, Response
+from starlette.routing import Match, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 from tz_ps_http import build_app as build_api_app
@@ -26,12 +26,25 @@ class _ImmutableStaticFiles(StaticFiles):
         return response
 
 
+class _FrontendRoute(Route):
+    """Matches nothing under the API prefix, not even partially: a match here, whatever
+    the method, would beat the API's own 405 and trailing-slash redirect."""
+
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        match, child_scope = super().matches(scope)
+        if match is not Match.NONE and _is_api_path(f"/{child_scope['path_params']['path']}"):
+            return Match.NONE, {}
+        return match, child_scope
+
+
 def build_app(*, static_dir: Path | None = None) -> FastAPI:
     app = build_api_app()
     static = static_dir or _build_packaged_static_dir()
     if (static / "index.html").is_file():
         app.mount("/assets", _ImmutableStaticFiles(directory=static / "assets", check_dir=False))
-        app.add_route("/{path:path}", _build_frontend_endpoint(static), methods=["GET"])
+        app.router.routes.append(
+            _FrontendRoute("/{path:path}", _build_frontend_endpoint(static), methods=["GET"])
+        )
     else:
         app.add_route("/", _build_hint_response, methods=["GET"])
     return app
@@ -49,8 +62,6 @@ async def _build_hint_response(request: Request) -> Response:
 def _build_frontend_endpoint(static: Path) -> _Endpoint:
     async def build_frontend_response(request: Request) -> Response:
         path = f"/{request.path_params['path']}"
-        if path == API_PREFIX or path.startswith(f"{API_PREFIX}/"):
-            raise HTTPException(status_code=404)
         return FileResponse(_build_frontend_file_path(static, path), headers=_NO_CACHE)
 
     return build_frontend_response
@@ -63,3 +74,7 @@ def _build_frontend_file_path(static: Path, path: str) -> Path:
     if candidate.parent == static and candidate.is_file():
         return candidate
     return static / "index.html"
+
+
+def _is_api_path(path: str) -> bool:
+    return path == API_PREFIX or path.startswith(f"{API_PREFIX}/")
