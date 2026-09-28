@@ -87,7 +87,6 @@ export function EditableText({
 	return (
 		<button
 			type="button"
-			aria-label={`Edit ${label.toLowerCase()}`}
 			disabled={saving !== undefined}
 			onClick={start}
 			className={cn(
@@ -95,6 +94,7 @@ export function EditableText({
 				className,
 			)}
 		>
+			<span className="sr-only">Edit {label.toLowerCase()}:</span>{" "}
 			<span className="truncate">{shown || placeholder}</span>
 			<PencilSimpleIcon className="size-3.5 shrink-0 opacity-60 group-hover/editable:opacity-100" />
 		</button>

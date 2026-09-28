@@ -11,7 +11,7 @@ test("Enter commits the edited text", async () => {
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "Edit description" }),
+		screen.getByRole("button", { name: "Edit description: Old" }),
 	);
 	await userEvent.clear(screen.getByRole("textbox", { name: "Description" }));
 	await userEvent.keyboard("New{Enter}");
@@ -29,7 +29,7 @@ test("blur commits the edited text", async () => {
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "Edit description" }),
+		screen.getByRole("button", { name: "Edit description: Old" }),
 	);
 	await userEvent.type(
 		screen.getByRole("textbox", { name: "Description" }),
@@ -50,15 +50,15 @@ test("Escape cancels without committing", async () => {
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "Edit description" }),
+		screen.getByRole("button", { name: "Edit description: Old" }),
 	);
 	await userEvent.keyboard("er{Escape}");
 
 	// Assert
 	expect(commit).not.toHaveBeenCalled();
 	expect(
-		screen.getByRole("button", { name: "Edit description" }),
-	).toHaveTextContent(/^Old$/);
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	).toBeInTheDocument();
 });
 
 test("a rejected commit shows the old text again", async () => {
@@ -70,14 +70,14 @@ test("a rejected commit shows the old text again", async () => {
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "Edit description" }),
+		screen.getByRole("button", { name: "Edit description: Old" }),
 	);
 	await userEvent.keyboard("er{Enter}");
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Edit description" }),
-	).toHaveTextContent(/^Old$/);
+		await screen.findByRole("button", { name: "Edit description: Old" }),
+	).toBeInTheDocument();
 	expect(screen.queryByText("Older")).not.toBeInTheDocument();
 });
 
@@ -97,7 +97,7 @@ test("an empty value shows the placeholder", () => {
 
 	// Assert
 	expect(
-		screen.getByRole("button", { name: "Edit description" }),
+		screen.getByRole("button", { name: "Edit description: No description" }),
 	).toHaveTextContent("No description");
 });
 
@@ -114,12 +114,14 @@ test("a second edit waits for the pending save", async () => {
 		<EditableText value="Old" label="Description" commit={commit} />,
 	);
 	await userEvent.click(
-		screen.getByRole("button", { name: "Edit description" }),
+		screen.getByRole("button", { name: "Edit description: Old" }),
 	);
 	await userEvent.keyboard("er{Enter}");
 
 	// Act
-	const trigger = screen.getByRole("button", { name: "Edit description" });
+	const trigger = screen.getByRole("button", {
+		name: "Edit description: Older",
+	});
 	await userEvent.click(trigger);
 
 	// Assert
