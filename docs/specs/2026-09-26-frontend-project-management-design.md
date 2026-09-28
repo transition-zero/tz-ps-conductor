@@ -211,9 +211,9 @@ in a feature.
 
 | Path | Holds | May import |
 | --- | --- | --- |
-| `src/features/explorer` | the tree, its paging, its node menu | ui, sdk, lib |
-| `src/features/projects` | the home grid, the page header, the two project dialogs, the edit-in-place binding, the problem-document mapping | ui, sdk, lib |
-| `src/features/networks` | the networks grid, the New network dialog, the placeholder page | ui, sdk, lib |
+| `src/features/explorer` | the tree, the project picker, the tree's node menu | `features/projects` (paging, dialogs, the reserved project), `features/networks` (the New network dialog), ui, sdk, lib |
+| `src/features/projects` | the home grid, the page header, the two project dialogs, the edit-in-place binding, the problem-document mapping, the projects paging, the reserved project | `features/networks` (the grid and New network dialog on the project page), `features/shell` (not found), ui, sdk, lib |
+| `src/features/networks` | the networks grid, the New network dialog, the placeholder page | `features/projects` (names, the problem-document mapping, the reserved project), `features/shell` (not found), ui, sdk, lib |
 | `src/ui` | shadcn output, plus five domain-free pieces: `app-shell`, `app-mark`, `page-header`, `editable-text`, `theme-toggle` | itself |
 | `src/lib/data-grid` | the grid wrapper | ui |
 
