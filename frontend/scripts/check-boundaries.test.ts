@@ -130,6 +130,20 @@ test("a tree with no features or lib layer yet passes", () => {
 	expect(violations).toEqual([]);
 });
 
+test("a stylesheet in the wrapper importing ag-grid passes, and one naming it in a comment", () => {
+	// Arrange
+	const tree: Tree = {
+		"src/lib/data-grid/grid.css": `@import "ag-grid-community/styles/ag-grid.css";`,
+		"src/features/shared/row.css": `/* @import "ag-grid-community/styles/ag-grid.css"; */`,
+	};
+
+	// Act
+	const violations = check(tree);
+
+	// Assert
+	expect(violations).toEqual([]);
+});
+
 test("ui naming XMLHttpRequest only as a type passes", () => {
 	// Arrange
 	const tree: Tree = {
@@ -532,6 +546,22 @@ describe.each<[string, Rule, string, Tree]>([
 		"grid-import",
 		"src/lib/format.ts",
 		{ "src/lib/format.ts": `import { themeQuartz } from "ag-grid-community";` },
+	],
+	[
+		"a stylesheet outside the wrapper importing an ag-grid stylesheet",
+		"grid-import",
+		"src/ui/styles.css",
+		{
+			"src/ui/styles.css": `@import "tailwindcss";\n@import "shadcn/tailwind.css";\n@import "ag-grid-community/styles/ag-grid.css";`,
+		},
+	],
+	[
+		"a stylesheet outside the wrapper importing ag-grid through url()",
+		"grid-import",
+		"src/features/shared/row.css",
+		{
+			"src/features/shared/row.css": `@import url("ag-grid-community/styles/ag-theme-quartz.css");`,
+		},
 	],
 	[
 		"styles.css losing the shadcn import",

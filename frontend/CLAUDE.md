@@ -112,13 +112,14 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
 - Generated files are members of their layer: `src/sdk/generated/**` is `src/sdk`,
   `routeTree.gen.ts` is app wiring.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`, tests
-  included. Everything else imports `DataGrid` and its types from there, and tests
+  and stylesheets included. Everything else imports `DataGrid` and its types from there, and tests
   import `gridTestId` from `#/lib/data-grid/testing`.
 
 **`pnpm check:boundaries` enforces these**, as part of `make lint` — so of the root
 `make lint` and `make check`, and of the required `lint.yml` job. It reads `import`, `import type`, `export … from`, `import()` (value
 and type), `require()`, `import.meta.glob` and `vi.mock`-family paths, resolving relative paths and the
-`#/` and `@/` aliases from `tsconfig.json`. Its own tests, in
+`#/` and `@/` aliases from `tsconfig.json`, and a stylesheet's `@import`s for the grid
+rule. Its own tests, in
 `scripts/check-boundaries.test.ts`, build a tree per rule and show it failing. Change a
 rule there and in this table together.
 
