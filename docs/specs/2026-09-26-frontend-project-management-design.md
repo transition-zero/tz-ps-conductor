@@ -280,7 +280,9 @@ member. The generated `Error` type shadows the global and is imported under an a
 imported; a `check:boundaries` rule holds that. It exports:
 
 - `registerGridModules()`, called once from `main.tsx` before the first render. Here it
-  registers `AllCommunityModule` and nothing else.
+  registers the selective set of community modules that `edition.ts` lists: the
+  client-side row model, the quick, text, number and date filters, and cell and row
+  styles. A wrapper option that needs another module adds it there.
 - `DataGrid<TRow>`: typed column definitions, `rows` straight from a query result, a
   required `rowId`, an empty-state slot, and a theme built once from the shadcn tokens
   through `var()` (`--background`, `--foreground`, `--border`, `--primary`,
@@ -290,11 +292,11 @@ imported; a `check:boundaries` rule holds that. It exports:
   wrapper translates for the edition it has. Community maps a set filter to a text filter
   and drops grouping.
 
-**The fork seam** is one file, `edition.ts`. Here it answers `"community"` and registers
-nothing more. The fork replaces it with one that reads a licence key, imports the
-enterprise package lazily as its own chunk, and answers `"enterprise"`. Call sites, the
-theme and the tests do not change, and the edition is settled before the first grid
-mounts, because a grid reads its modules once at creation.
+**The fork seam** is one file, `edition.ts`. Here it answers `"community"` with that
+module set. The fork replaces it with one that reads a licence key, imports the enterprise
+package lazily as its own chunk, and answers `"enterprise"`. Call sites and the theme do not
+change; the tests are edition-aware, asserting per `gridEdition()`, and the edition is settled before the first grid mounts, because a
+grid reads its modules once at creation.
 
 **Tests.** The wrapper's tests render it under jsdom with row virtualisation suppressed
 and fixtures of ten rows or fewer, and the test setup turns on the grid's dev validations

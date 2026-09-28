@@ -16,6 +16,7 @@ export type Rule =
 	| "sdk-hand-written"
 	| "ui-layout"
 	| "ui-data-fetching"
+	| "grid-import"
 	| "styles-import"
 	| "msw-unhandled"
 	| "react-is";
@@ -44,6 +45,9 @@ const UI_CLI_DIRECTORIES = ["components", "hooks", "lib"];
 
 const UI_DATA_FETCHING_PACKAGES = ["@tanstack/react-query"];
 
+const GRID_PACKAGE = /^ag-(grid|charts)-/;
+const GRID_WRAPPER = "lib/data-grid";
+
 const UI_REQUEST_GLOBALS = ["fetch", "XMLHttpRequest"];
 const GLOBAL_OBJECTS = ["window", "globalThis", "self"];
 
@@ -57,6 +61,8 @@ const VITEST_PATH_METHODS = new Set([
 ]);
 
 const SOURCE = /\.[cm]?[jt]sx?$/;
+const STYLESHEET = /\.css$/;
+const CSS_IMPORT = /@import\s+(?:url\(\s*)?["']([^"']+)["']/g;
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 
 interface Reference {
@@ -109,6 +115,23 @@ export function checkBoundaries(root: string): Violation[] {
 			);
 		}
 
+		const inGridWrapper = toPosix(relative(src, file)).startsWith(
+			`${GRID_WRAPPER}/`,
+		);
+
+		if (STYLESHEET.test(file)) {
+			for (const { specifier, line } of cssImports(file)) {
+				if (GRID_PACKAGE.test(specifier) && !inGridWrapper) {
+					report(
+						"grid-import",
+						file,
+						`ag-grid-* and ag-charts-* are imported only in src/${GRID_WRAPPER}: ${specifier} (line ${line})`,
+					);
+				}
+			}
+			continue;
+		}
+
 		if (!SOURCE.test(file) || layer === "outside") {
 			continue;
 		}
@@ -123,6 +146,13 @@ export function checkBoundaries(root: string): Violation[] {
 			if (resolved === undefined) {
 				if (layer === "ui" && isPackage(specifier, UI_DATA_FETCHING_PACKAGES)) {
 					report("ui-data-fetching", file, `ui fetches no data: ${where}`);
+				}
+				if (GRID_PACKAGE.test(specifier) && !inGridWrapper) {
+					report(
+						"grid-import",
+						file,
+						`ag-grid-* and ag-charts-* are imported only in src/${GRID_WRAPPER}: ${where}`,
+					);
 				}
 				continue;
 			}
@@ -476,6 +506,17 @@ function walk(dir: string): string[] {
 		.filter((entry) => entry.isFile())
 		.map((entry) => join(entry.parentPath, entry.name))
 		.sort();
+}
+
+function cssImports(file: string): Reference[] {
+	const css = readFileSync(file, "utf8").replace(
+		/\/\*[\s\S]*?\*\//g,
+		(comment) => comment.replace(/[^\n]/g, " "),
+	);
+	return [...css.matchAll(CSS_IMPORT)].map((match) => ({
+		specifier: match[1] ?? "",
+		line: css.slice(0, match.index).split("\n").length,
+	}));
 }
 
 function readIfExists(file: string) {

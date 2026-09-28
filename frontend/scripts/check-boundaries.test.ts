@@ -49,6 +49,7 @@ const CLEAN: Tree = {
 		`vi.mock("#/sdk/generated/projects/projects");`,
 	].join("\n"),
 	"src/lib/format.ts": `import { cn } from "#/ui/lib/utils";\nimport { customFetch } from "../sdk/client";`,
+	"src/lib/data-grid/data-grid.tsx": `import { AgGridReact } from "ag-grid-react";\nimport type { ColDef } from "ag-grid-community";`,
 	"src/ui/styles.css": `@import "tailwindcss";\n@import "shadcn/tailwind.css";`,
 	"src/ui/lib/utils.ts": `export { cn } from "cn";`,
 	"src/ui/components/button.tsx": `import { Button as B } from "@base-ui/react/button";\nimport { cn } from "../lib/utils";`,
@@ -120,6 +121,20 @@ test("a tree with no features or lib layer yet passes", () => {
 		"src/main.tsx": `import { getRouter } from "./router";`,
 		"src/routes/index.tsx": `import "../ui/styles.css";`,
 		"src/test/render.tsx": `import { router } from "#/router";`,
+	};
+
+	// Act
+	const violations = check(tree);
+
+	// Assert
+	expect(violations).toEqual([]);
+});
+
+test("a stylesheet in the wrapper importing ag-grid passes, and one naming it in a comment", () => {
+	// Arrange
+	const tree: Tree = {
+		"src/lib/data-grid/grid.css": `@import "ag-grid-community/styles/ag-grid.css";`,
+		"src/features/shared/row.css": `/* @import "ag-grid-community/styles/ag-grid.css"; */`,
 	};
 
 	// Act
@@ -476,6 +491,76 @@ describe.each<[string, Rule, string, Tree]>([
 		"src/ui/hooks/use-mobile.ts",
 		{
 			"src/ui/hooks/use-mobile.ts": `const { "XMLHttpRequest": Request } = globalThis;\nexport const xhr = new Request();`,
+		},
+	],
+	[
+		"a feature importing ag-grid",
+		"grid-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import { AgGridReact } from "ag-grid-react";`,
+		},
+	],
+	[
+		"a feature naming an ag-grid type",
+		"grid-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import type { ColDef } from "ag-grid-community";`,
+		},
+	],
+	[
+		"a test importing ag-grid outside the wrapper",
+		"grid-import",
+		"src/features/projects/screen.test.tsx",
+		{
+			"src/features/projects/screen.test.tsx": `import { agTestIdFor } from "ag-grid-community";`,
+		},
+	],
+	[
+		"a feature deep-importing an ag-grid file",
+		"grid-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import "ag-grid-community/styles/ag-grid.css";`,
+		},
+	],
+	[
+		"a feature importing ag-grid dynamically",
+		"grid-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `const grid = () => import("ag-grid-react");`,
+		},
+	],
+	[
+		"a feature importing ag-charts",
+		"grid-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import { AgCharts } from "ag-charts-react";`,
+		},
+	],
+	[
+		"a lib module beside the wrapper importing ag-grid",
+		"grid-import",
+		"src/lib/format.ts",
+		{ "src/lib/format.ts": `import { themeQuartz } from "ag-grid-community";` },
+	],
+	[
+		"a stylesheet outside the wrapper importing an ag-grid stylesheet",
+		"grid-import",
+		"src/ui/styles.css",
+		{
+			"src/ui/styles.css": `@import "tailwindcss";\n@import "shadcn/tailwind.css";\n@import "ag-grid-community/styles/ag-grid.css";`,
+		},
+	],
+	[
+		"a stylesheet outside the wrapper importing ag-grid through url()",
+		"grid-import",
+		"src/features/shared/row.css",
+		{
+			"src/features/shared/row.css": `@import url("ag-grid-community/styles/ag-theme-quartz.css");`,
 		},
 	],
 	[

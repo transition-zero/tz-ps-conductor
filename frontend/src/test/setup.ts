@@ -1,6 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
+import { registerGridModules } from "#/lib/data-grid";
+import { configureGridForTests } from "#/lib/data-grid/testing";
 import { server } from "./server";
 
 // jsdom lacks these. The sidebar and next-themes read matchMedia, the resizable
@@ -28,7 +30,10 @@ Element.prototype.getAnimations ??= () => [];
 // calls it on every navigation.
 window.scrollTo = () => {};
 
-beforeAll(() => {
+configureGridForTests();
+
+beforeAll(async () => {
+	await registerGridModules();
 	server.listen({ onUnhandledRequest: "error" });
 });
 
