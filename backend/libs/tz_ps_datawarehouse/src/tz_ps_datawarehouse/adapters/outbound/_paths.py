@@ -78,9 +78,8 @@ NETWORK_FILE = "network.json"
 
 PROJECT_ALIASES_FILE = "_aliases.json"
 RENAMES_DIRECTORY = "_renames"
-"""Both beside the project directories and out of the encoder's range, as
-``_UNASSIGNED_PROJECT_SEGMENT`` is. Neither holds a ``project.json``, so no listing of
-projects or networks reads them."""
+"""Both sit among the project directories but outside the encoder's range, and hold no
+``project.json``, so no project collides with them and no listing reads them."""
 
 
 def build_project_aliases_path(root: Path) -> Path:

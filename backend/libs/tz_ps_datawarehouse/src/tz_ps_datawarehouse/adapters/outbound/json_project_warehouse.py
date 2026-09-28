@@ -1,9 +1,5 @@
-"""JSON-file ProjectWarehouse adapter: one directory per project, at
-``<root>/projects/<project-segment>/``, holding ``project.json``.
-
-Shares its ``root`` with a JsonNetworkWarehouse passed in at construction, whose
-networks sit inside the project's directory (``<project-segment>/networks/...`` - see
-that module).
+"""One ``<root>/projects/<project-segment>/project.json`` per project. Shares ``root``
+with the JsonNetworkWarehouse passed in, whose networks sit under the project's directory.
 """
 
 from __future__ import annotations
@@ -51,12 +47,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
         self._finish_every_pending_rename()
 
     def _finish_every_pending_rename(self, *names: str) -> None:
-        """Every pending rename, or only those naming one of ``names`` on either side.
-
-        A write naming a project calls this first: another process may have stopped
-        mid-rename after this one was built, and a later roll-forward would then move
-        records over what the write left.
-        """
+        """Only those naming one of ``names`` on either side, when given. A write naming a
+        project calls this first: another process may have stopped mid-rename, and a later
+        roll-forward would move records over what the write left."""
         for listed in _json_rename.list_intents(self._root):
             if names and listed.old not in names and listed.new not in names:
                 continue
@@ -68,8 +61,8 @@ class JsonProjectWarehouse(ProjectWarehouse):
             logger.warning("finished the rename of project %r to %r", intent.old, intent.new)
 
     def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
-        # After the pending renames, which can move or create `old`; before any lock,
-        # which would create the lock file and its directory for an absent project.
+        # After the pending renames, which can create `old`; before any lock, whose file
+        # would create an absent project's directory.
         self._finish_every_pending_rename(old, new_name)
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
@@ -100,9 +93,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def _finish_rename(
         self, intent: RenameIntent, *, write_the_intent: bool = False
     ) -> ProjectRecord:
-        """Call under ``hold_both_projects``. The intent is written first and cleared
-        last, so a process stopping anywhere in between leaves the next construction
-        enough to finish."""
+        """Call under ``hold_both_projects``."""
         with _json_rename.hold_every_network_and_the_aliases(self._root, intent.old) as paths:
             payloads = _json_rename.read_network_payloads(paths)
             if write_the_intent:
@@ -244,9 +235,8 @@ class JsonProjectWarehouse(ProjectWarehouse):
         if name == "":
             raise_logged(logger, ReservedProjectError(name))
         self._finish_every_pending_rename(name)
-        # JsonNetworkWarehouse.add, GitJsonNetworkWarehouse.add and rename also nest
-        # network record locks inside a project's. Anything that nests the two must take
-        # the project lock first; that ordering is what stops them deadlocking.
+        # The project lock before any network lock, as both adapters' add and rename take
+        # them, or they deadlock.
         with self._hold_existing_record(name) as path:
             remaining = self._networks.list(name)
             if remaining:

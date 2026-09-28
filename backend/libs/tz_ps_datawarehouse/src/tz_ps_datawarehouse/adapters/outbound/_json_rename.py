@@ -1,8 +1,4 @@
-"""The file moves a JSON project rename makes, in a module that imports neither adapter.
-
-Every step is safe to repeat from wherever an earlier attempt stopped, because the
-intent written first is rolled forward by the next construction.
-"""
+"""Every step here is safe to repeat: the next construction rolls a pending intent forward."""
 
 from __future__ import annotations
 
@@ -37,8 +33,8 @@ _ALIASES = TypeAdapter(list[ProjectAlias])
 
 
 class RenameIntent(BaseModel):
-    """``description`` is None to keep the project's own, so a rename rolled forward
-    writes the description its caller asked for."""
+    """Carries the caller's ``description`` so a rolled-forward rename writes it; None
+    keeps the project's own."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -60,11 +56,7 @@ def hold_both_projects(root: Path, old: str, new: str) -> Iterator[None]:
 
 @contextmanager
 def hold_every_network_and_the_aliases(root: Path, old: str) -> Iterator[list[Path]]:
-    """Every network record of ``old`` still to move, with its lock held, sorted by path.
-
-    Call under ``hold_both_projects``: a network is added under its project's lock, so
-    none can arrive once the listing below is taken.
-    """
+    """Call under ``hold_both_projects``, so no network of ``old`` arrives after the listing."""
     listed = list_network_record_paths(root, old)
     with ExitStack() as held:
         for path in listed:
@@ -86,8 +78,8 @@ def find_intent(root: Path, old: str) -> RenameIntent | None:
 
 
 def list_intents(root: Path) -> list[RenameIntent]:
-    """Read with no project lock held, so a caller finishing one takes the locks and then
-    asks ``find_intent`` again: another process may have finished it in between."""
+    """Read with no project lock held: re-read one with ``find_intent`` under the locks,
+    since another process may have finished it."""
     return [_read_intent(path) for path in list_rename_intent_paths(root)]
 
 
@@ -106,8 +98,8 @@ def clear_intent(root: Path, intent: RenameIntent) -> None:
 
 
 def read_network_payloads(paths: list[Path]) -> list[dict[str, Any]]:
-    """Every document the rename will rewrite, read before its intent is written, so a
-    record it cannot read refuses the rename rather than stopping it halfway."""
+    """Read before the intent is written, so an unreadable record refuses the rename
+    rather than stopping it halfway."""
     payloads = [StoredNetwork.payload_in(path) for path in paths]
     for path, payload in zip(paths, payloads, strict=True):
         network = payload.get("network")
@@ -117,12 +109,8 @@ def read_network_payloads(paths: list[Path]) -> list[dict[str, Any]]:
 
 
 def move_network(root: Path, old_path: Path, payload: dict[str, Any], new_project: str) -> None:
-    """The partition directory is moved, never copied, and the document rewritten with
-    its mtime put back: that mtime is the version id every run's results are read by.
-
-    The old record's directory stays, holding its lock file, because a directory with a
-    handle open inside it cannot be renamed on Windows.
-    """
+    """Puts the document's mtime back, since it is the version id. Leaves the old
+    directory, which holds its lock file, because Windows cannot rename it."""
     document = payload["network"]
     new_path = build_network_record_path(root, new_project, document["name"])
     series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
@@ -150,7 +138,7 @@ def read_aliases(root: Path) -> list[ProjectAlias]:
 
 
 def add_alias(root: Path, intent: RenameIntent) -> None:
-    """Call under ``hold_every_network_and_the_aliases``. A repeat adds nothing."""
+    """Call under ``hold_every_network_and_the_aliases``."""
     alias = ProjectAlias(old_name=intent.old, new_name=intent.new, renamed_at=intent.renamed_at)
     aliases = read_aliases(root)
     if alias in aliases:

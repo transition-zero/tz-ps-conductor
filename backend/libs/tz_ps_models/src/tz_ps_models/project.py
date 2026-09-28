@@ -49,8 +49,8 @@ class ProjectRecord(BaseModel):
 
 
 class ProjectAlias(BaseModel):
-    """One rename. ``renamed_at`` is what tells a run solved under ``old_name`` before
-    the rename from one solved under a later project that took the name again."""
+    """``renamed_at`` tells a run solved under ``old_name`` before the rename from one
+    under a later project that reused the name."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

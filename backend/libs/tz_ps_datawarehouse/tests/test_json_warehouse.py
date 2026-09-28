@@ -1312,9 +1312,6 @@ _WHERE_A_RENAME_CAN_STOP = {
 
 
 class TestAnInterruptedRename:
-    """A rename writes its intent first and clears it last, so the next construction
-    finishes whatever part of it the process did not reach."""
-
     @pytest.fixture(params=list(_WHERE_A_RENAME_CAN_STOP))
     def interrupted(
         self,
@@ -1323,7 +1320,7 @@ class TestAnInterruptedRename:
         project_warehouse: JsonProjectWarehouse,
         network_warehouse: JsonNetworkWarehouse,
     ) -> VersionId:
-        """The network's version id from before the rename that stopped."""
+        """The network's version id before the rename."""
         project_warehouse.create(_project(description="2030 pathways"))
         version_id = network_warehouse.add(_network_with_a_long_series(), "v1").version_id
         owner, name = _WHERE_A_RENAME_CAN_STOP[str(request.param)]
@@ -1382,8 +1379,8 @@ class TestAnInterruptedRename:
 
 
 class TestAWriteMeetingAPendingRename:
-    """A second process that never saw the rename stop writes through ``project_warehouse``,
-    built before the intent was written, so it has not rolled the rename forward."""
+    """``project_warehouse`` was built before the intent, so it plays a second process that
+    never rolled the rename forward."""
 
     @pytest.fixture(params=list(_WHERE_A_RENAME_CAN_STOP))
     def interrupted(

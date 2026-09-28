@@ -37,14 +37,11 @@ _HELD_SECONDS = 30.0
 """Upper bound on how long a deliberately paused writer stays paused."""
 
 _BLOCKED_SECONDS = 0.5
-"""How long something blocked is given to prove it is blocked. It expires on every run,
-so a generous value only slows the suite."""
+"""How long a blocked call is watched to prove it blocked. Every run waits it out."""
 
 
 @pytest.fixture(autouse=True)
 def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A stored component is rebuilt through whichever framework is registered for
-    its name, so no test here may depend on what another module's import left behind."""
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
 
 
@@ -168,7 +165,7 @@ def _long_values(offset: float = 0.0) -> tuple[float, ...]:
 
 
 def _network(project: str, name: str, values: tuple[float, ...] | None = None) -> NetworkModel:
-    """A network whose series is long enough to leave the document for a partition."""
+    """Its series is long enough to go to a partition."""
     held = values if values is not None else _long_values()
     network = NetworkModel(project_name=project, name=name, framework_name="pypsa")
     network.timesteps = tuple(f"t{index}" for index in range(len(held)))
@@ -197,7 +194,6 @@ def _read_everything(projects: ProjectWarehouse, networks: NetworkWarehouse) -> 
 
 @pytest.fixture()
 def acme(projects: ProjectWarehouse, networks: NetworkWarehouse) -> ProjectRecord:
-    """A described project holding two networks."""
     record = projects.create(ProjectModel(name="acme", description="2030 pathways"))
     networks.add(_network("acme", "baseline"), "create network")
     networks.add(_network("acme", "peak", _long_values(100.0)), "create network")
@@ -562,9 +558,9 @@ class _APausedWrite(NamedTuple):
 
 @contextmanager
 def _the_first_write_paused(monkeypatch: pytest.MonkeyPatch) -> Iterator[_APausedWrite]:
-    """Pause the first ``Path.write_text``, which every record write reaches while it
-    holds its record lock. Only the first, so the other thread's writes are not paused
-    with it; released on the way out, so a failed assertion leaves nothing waiting."""
+    """Pause the first ``Path.write_text``, which every record write reaches under its
+    lock. Only the first, so the other thread is not paused; released on exit, so a failed
+    assertion leaves nothing waiting."""
     paused = _APausedWrite(threading.Event(), threading.Event())
     real_write_text = Path.write_text
 
@@ -582,8 +578,7 @@ def _the_first_write_paused(monkeypatch: pytest.MonkeyPatch) -> Iterator[_APause
 
 
 def _wait_for_the_pause(paused: _APausedWrite, pausing: Future[Any]) -> None:
-    """A call that failed before it reached the pause raises its own error here, so an
-    adapter that refuses outright reports that rather than a timeout."""
+    """A call that fails before the pause raises its own error here, not a timeout."""
     while not paused.entered.wait(timeout=0.05):
         if pausing.done():
             pausing.result()
