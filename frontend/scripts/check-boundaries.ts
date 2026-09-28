@@ -333,34 +333,48 @@ function takesModulePath(call: ts.CallExpression) {
 	);
 }
 
-function requestName(callee: ts.Expression): string | undefined {
-	if (ts.isIdentifier(callee)) {
-		return callee.text;
+function requestName(node: ts.Node): string | undefined {
+	if (ts.isIdentifier(node)) {
+		return namesValue(node) ? node.text : undefined;
 	}
 	if (
-		(ts.isPropertyAccessExpression(callee) ||
-			ts.isElementAccessExpression(callee)) &&
-		ts.isIdentifier(callee.expression) &&
-		GLOBAL_OBJECTS.includes(callee.expression.text)
+		(ts.isPropertyAccessExpression(node) ||
+			ts.isElementAccessExpression(node)) &&
+		ts.isIdentifier(node.expression) &&
+		GLOBAL_OBJECTS.includes(node.expression.text)
 	) {
-		if (ts.isPropertyAccessExpression(callee)) {
-			return callee.name.text;
+		if (ts.isPropertyAccessExpression(node)) {
+			return node.name.text;
 		}
-		if (ts.isStringLiteralLike(callee.argumentExpression)) {
-			return callee.argumentExpression.text;
+		if (ts.isStringLiteralLike(node.argumentExpression)) {
+			return node.argumentExpression.text;
 		}
 	}
 	return undefined;
 }
 
+// `{ fetch }` names a declared property and reads the variable, so it is a value.
+function namesValue(identifier: ts.Identifier) {
+	const parent = identifier.parent as ts.Node & {
+		name?: ts.Node;
+		propertyName?: ts.Node;
+	};
+	return (
+		ts.isShorthandPropertyAssignment(parent) ||
+		(parent.name !== identifier && parent.propertyName !== identifier)
+	);
+}
+
 function requestGlobals(source: ts.SourceFile): Reference[] {
 	const found: Reference[] = [];
 	const visit = (node: ts.Node) => {
-		if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
-			const name = requestName(node.expression);
-			if (name !== undefined && UI_REQUEST_GLOBALS.includes(name)) {
-				found.push({ specifier: name, line: lineOf(source, node) });
-			}
+		if (ts.isTypeNode(node)) {
+			return;
+		}
+		const name = requestName(node);
+		if (name !== undefined && UI_REQUEST_GLOBALS.includes(name)) {
+			found.push({ specifier: name, line: lineOf(source, node) });
+			return;
 		}
 		ts.forEachChild(node, visit);
 	};

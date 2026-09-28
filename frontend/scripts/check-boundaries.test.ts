@@ -122,6 +122,19 @@ test("a tree with no features or lib layer yet passes", () => {
 	expect(violations).toEqual([]);
 });
 
+test("ui naming XMLHttpRequest only as a type passes", () => {
+	// Arrange
+	const tree: Tree = {
+		"src/ui/hooks/use-mobile.ts": `export type Load = (xhr: XMLHttpRequest) => typeof fetch;`,
+	};
+
+	// Act
+	const violations = check(tree);
+
+	// Assert
+	expect(violations).toEqual([]);
+});
+
 describe.each<[string, Rule, string, Tree]>([
 	[
 		"ui importing sdk by a relative path",
@@ -341,6 +354,38 @@ describe.each<[string, Rule, string, Tree]>([
 		"src/ui/hooks/use-mobile.ts",
 		{
 			"src/ui/hooks/use-mobile.ts": `export const xhr = new XMLHttpRequest();`,
+		},
+	],
+	[
+		"ui assigning fetch to a variable",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `const request = fetch;\nexport const load = () => request("/networks");`,
+		},
+	],
+	[
+		"ui passing fetch as an argument",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const load = (use: (f: unknown) => void) => use(fetch);`,
+		},
+	],
+	[
+		"ui passing fetch in a shorthand property",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const options = { fetch };`,
+		},
+	],
+	[
+		"ui assigning fetch through window to a variable",
+		"ui-data-fetching",
+		"src/ui/hooks/use-mobile.ts",
+		{
+			"src/ui/hooks/use-mobile.ts": `export const request = window.fetch;`,
 		},
 	],
 	[
