@@ -207,6 +207,26 @@ class TestAPublishAfterARename:
         assert authored is not None
         assert (current == authored) is not backend.keeps_every_version
 
+    def test_a_reused_name_leaves_the_new_project_untouched(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        solved = _solve(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.projects.rename("acme", "zenith")
+        fresh = _store_the_baseline(backend.warehouse)
+
+        # Act
+        _publish(runner, solved)
+
+        # Assert
+        authored = runner.get_run(solved.run_id).output_version_id
+        assert authored is not None
+        read = backend.warehouse.networks.get_version(RENAMED, version_id=authored)
+        assert read.network.metadata[OBJECTIVE] == 1
+        reused = backend.warehouse.networks.get_version(NetworkKey(project="acme", name="baseline"))
+        assert reused.version.version_id == fresh.version_id
+        assert OBJECTIVE not in reused.network.metadata
+
     def test_a_publish_that_resolved_the_old_name_before_the_rename_retries_under_the_new(
         self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
     ) -> None:
