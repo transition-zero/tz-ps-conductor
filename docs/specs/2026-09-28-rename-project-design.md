@@ -433,6 +433,11 @@ one.
 ## What this leaves to a later part
 
 - A Playwright rename journey, under #335.
+- A run that reads the old name after `renamed_at` is taken has a later `created_at`, so
+  the walk skips the rename and its publish writes no version. The part that stamps a
+  rename once the old name can no longer be read closes this.
+- A run queued before a rename and executed after it fails with "no longer stored": the
+  worker's solve reads the network under the recorded name, with no alias lookup.
 - A tombstone alias when a renamed project is deleted, if a reused name ever needs a
   better answer than `results-expired`.
 - The recorded and current project both on the `Run` body, if a client needs to link a

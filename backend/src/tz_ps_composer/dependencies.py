@@ -246,6 +246,7 @@ def _build_durable_runner_dependencies(
         object_store=object_store,
         runs=datawarehouse.build_run_store(storage),
         networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
         solvers=build_solvers(storage, object_store),
         config=get_config(DurableConfig),
     )
