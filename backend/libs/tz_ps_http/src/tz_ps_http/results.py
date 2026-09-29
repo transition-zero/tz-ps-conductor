@@ -63,12 +63,16 @@ def _build_output_series(result: RunResult) -> list[OutputSeries]:
         return []
     url_tokens = _build_url_tokens_by_type(vocabulary, result)
     snapshot_count = len(result.timesteps)
-    return [
+    dropped: list[Parameter] = []
+    series = [
         series
         for key, parameters in result.result_parameters.items()
         if (url_token := url_tokens.get(key.component_type)) is not None
-        for series in _build_series(url_token, snapshot_count, key, parameters)
+        for series in _build_series(url_token, snapshot_count, key, parameters, dropped)
     ]
+    if dropped:
+        logger.info("dropped %d non-finite outputs", len(dropped))
+    return series
 
 
 def _build_url_tokens_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, str]:
@@ -82,26 +86,25 @@ def _build_url_tokens_by_type(vocabulary: Vocabulary, result: RunResult) -> dict
 
 
 def _build_series(
-    url_token: str, snapshot_count: int, key: ComponentKey, parameters: Sequence[Parameter]
+    url_token: str,
+    snapshot_count: int,
+    key: ComponentKey,
+    parameters: Sequence[Parameter],
+    dropped: list[Parameter],
 ) -> Iterator[OutputSeries]:
     for parameter in parameters:
         values = _build_aligned_values(parameter, snapshot_count)
         if not values:
-            _log_non_finite(parameter, url_token, key.name)
+            if _holds_non_finite(parameter):
+                dropped.append(parameter)
             continue
         yield OutputSeries(url_token, parameter.attribute, key.name, values)
 
 
-def _log_non_finite(parameter: Parameter, url_token: str, component_name: str) -> None:
+def _holds_non_finite(parameter: Parameter) -> bool:
     """A string-valued output is absent by design; only a number that is not finite is a
     solved result the body cannot carry."""
-    if any(_is_non_finite(value) for value in parameter.values):
-        logger.info(
-            "dropped non-finite output %s.%s of component %r",
-            url_token,
-            parameter.attribute,
-            component_name,
-        )
+    return any(_is_non_finite(value) for value in parameter.values)
 
 
 def _is_non_finite(value: object) -> bool:

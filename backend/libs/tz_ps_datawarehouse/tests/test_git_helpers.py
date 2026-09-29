@@ -94,6 +94,15 @@ class TestNoRaiseHelpersLogAtDebug:
             for record in caplog.records
         )
 
+    def test_the_command_line_is_not_joined_until_a_handler_formats_it(
+        self, repo: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger=_git.__name__):
+            _git.find_ref_sha(repo, "refs/tz-ps-warehouse/networks/acme/baseline/current")
+        running = next(r for r in caplog.records if "running git rev-parse" in r.message)
+        assert isinstance(running.args, tuple)
+        assert not isinstance(running.args[0], str)
+
 
 class TestResolveCommitIdentity:
     def test_uses_configured_name_and_email_when_both_set(self, repo: Path) -> None:

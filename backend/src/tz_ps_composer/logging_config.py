@@ -111,19 +111,20 @@ def configure_logging(config: LoggingConfig) -> None:
             # One handler shared by every logger: one per logger would open and
             # rotate the same file once per logger, every night.
             file_handler = logging.handlers.TimedRotatingFileHandler(
-                file_path, when="midnight", encoding="utf-8"
+                file_path, when="midnight", backupCount=14, encoding="utf-8"
             )
             file_handler.setLevel(effective.file.level)
             file_handler.setFormatter(formatter)
             handlers.append(file_handler)
 
+        lowest_level = min(handler.level for handler in handlers)
         for name in _list_logger_names():
             logger = logging.getLogger(name)
             for handler in list(logger.handlers):
                 logger.removeHandler(handler)
                 handler.close()
             logger.propagate = False
-            logger.setLevel(logging.DEBUG)
+            logger.setLevel(lowest_level)
             for handler in handlers:
                 logger.addHandler(handler)
 

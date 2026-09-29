@@ -63,6 +63,17 @@ logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
 
+
+class _CommandLine:
+    """Joins only when a handler formats the record, so a disabled DEBUG call costs nothing."""
+
+    def __init__(self, args: list[str]) -> None:
+        self._args = args
+
+    def __str__(self) -> str:
+        return " ".join(self._args)
+
+
 _VERSION_NUMBER_TRAILER = "Version-Number"
 _AUTHORING_RUN_TRAILER = "Authoring-Run"
 """Absent on a version a person saved, which is what None means."""
@@ -166,7 +177,7 @@ def find_ref_sha(root: Path, ref: str) -> str | None:
     DEBUG around the subprocess call like every other git invocation in
     this module."""
     args = ["rev-parse", "--verify", "--quiet", ref]
-    logger.debug("running git %s (cwd=%s)", " ".join(args), root)
+    logger.debug("running git %s (cwd=%s)", _CommandLine(args), root)
     result = subprocess.run(["git", *args], cwd=root, capture_output=True)
     logger.debug("git %s exited %d", args[0], result.returncode)
     if result.returncode != 0:
@@ -223,7 +234,7 @@ def _run_git(
     """
     full_environment = {**os.environ, **environment} if environment is not None else None
 
-    logger.debug("running git %s (cwd=%s)", " ".join(args), cwd)
+    logger.debug("running git %s (cwd=%s)", _CommandLine(args), cwd)
     result = subprocess.run(
         ["git", *args], cwd=cwd, input=input_bytes, capture_output=True, env=full_environment
     )
@@ -238,7 +249,7 @@ def write_git_output(args: list[str], *, cwd: Path, destination: Path) -> None:
     """Nothing git writes becomes a Python object, which is what a partition holding a
     year of hourly values needs.
     """
-    logger.debug("running git %s into %s (cwd=%s)", " ".join(args), destination, cwd)
+    logger.debug("running git %s into %s (cwd=%s)", _CommandLine(args), destination, cwd)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("wb") as sink:
         result = subprocess.run(["git", *args], cwd=cwd, stdout=sink, stderr=subprocess.PIPE)
