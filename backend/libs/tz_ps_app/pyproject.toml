@@ -15,11 +15,13 @@ dev = ["tz-ps-testing"]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+# static/ is gitignored, and hatchling leaves out a file an ignore rule matches unless it
+# is an artifact. Declared for every target: `uv build` makes the wheel from the sdist.
+[tool.hatch.build]
+artifacts = ["src/tz_ps_app/static"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/tz_ps_app"]
-# static/ is gitignored, and hatchling leaves out a file an ignore rule matches unless it
-# is an artifact.
-artifacts = ["src/tz_ps_app/static"]
 
 [tool.uv.sources]
 tz-ps-composer-backend = { workspace = true }
