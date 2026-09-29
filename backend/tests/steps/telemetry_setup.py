@@ -196,9 +196,14 @@ def _(telemetry_context: TelemetryContext) -> None:
     telemetry_context.run_in_child_process = True
 
 
-@given("an OTLP receiver listening on the OTLP/HTTP port 4318 on localhost")
+@given("an OTLP receiver that the OpenTelemetry endpoint variable points at")
 def _(telemetry_context: TelemetryContext) -> None:
-    telemetry_context.receiver = OtlpReceiver(port=4318)
+    # Stands in for the SDK's default of localhost:4318, which a fixed port would share
+    # with every other test worker.
+    telemetry_context.receiver = OtlpReceiver()
+    telemetry_context.env_overrides["OTEL_EXPORTER_OTLP_ENDPOINT"] = (
+        telemetry_context.receiver.endpoint
+    )
 
 
 @given(
