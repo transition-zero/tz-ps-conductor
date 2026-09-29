@@ -174,7 +174,7 @@ A shared fixture in `backend/tests/conftest.py` writes a project "acme" with a n
 
 No solver runs in the fixture. Given the framework "acme-fw", which nothing registers, the same fixture writes one generic generator instead.
 
-The scenarios, NRF-1 to NRF-17 and NRF-19 to NRF-25, check that:
+The tests check that:
 
 - a frame has one row per component, indexed by name, with `p_nom_opt` read from the parameters;
 - inputs and outputs sit side by side, and a value nobody set reads as missing;
