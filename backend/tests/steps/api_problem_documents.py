@@ -223,7 +223,7 @@ def _duplicate_project(client: TestClient) -> Response:
 
 
 def _patch_project(client: TestClient, project: str, body: dict[str, Any]) -> Response:
-    response: Response = client.patch(f"/projects/{project}", json=body)
+    response: Response = client.patch(f"/api/projects/{project}", json=body)
     return response
 
 

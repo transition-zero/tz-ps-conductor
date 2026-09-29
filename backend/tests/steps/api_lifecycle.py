@@ -328,14 +328,14 @@ def _(lifecycle_context: LifecycleContext, name: str, description: str, other: s
 @when(parsers.parse('project "{name}" is described as "{description}" with a null name'))
 def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
     lifecycle_context.response = _client(lifecycle_context).patch(
-        f"/projects/{name}", json={"name": None, "description": description}
+        f"/api/projects/{name}", json={"name": None, "description": description}
     )
 
 
 @when(parsers.parse('project "{name}" is renamed to "{new}"'))
 def _(lifecycle_context: LifecycleContext, name: str, new: str) -> None:
     lifecycle_context.response = _client(lifecycle_context).patch(
-        f"/projects/{name}", json={"name": new}
+        f"/api/projects/{name}", json={"name": new}
     )
 
 

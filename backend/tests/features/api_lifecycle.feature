@@ -373,7 +373,7 @@ Feature: Driving a solve over the HTTP API
     And project "acme" is renamed to "zenith"
     Then the API answers 200
     And the project body names "zenith"
-    And the Content-Location header reads "/projects/zenith"
+    And the Content-Location header reads "/api/projects/zenith"
     And the response carries no ETag
     And the project reports description "2030 pathways"
     And the project reports the creation time it was created with
@@ -403,7 +403,7 @@ Feature: Driving a solve over the HTTP API
     And project "acme" is described as "2030 pathways" under the name "zenith"
     Then the API answers 200
     And the project body names "zenith"
-    And the Content-Location header reads "/projects/zenith"
+    And the Content-Location header reads "/api/projects/zenith"
     And the project reports description "2030 pathways"
     When project "zenith" is fetched
     Then the project reports description "2030 pathways"
