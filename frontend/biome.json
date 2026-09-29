@@ -1,5 +1,5 @@
 {
-	"$schema": "https://biomejs.dev/schemas/2.4.5/schema.json",
+	"$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
 	"vcs": {
 		"enabled": false,
 		"clientKind": "git",
@@ -13,6 +13,7 @@
 			"**/index.html",
 			"**/vite.config.ts",
 			"**/orval.config.ts",
+			"**/scripts/**/*",
 			"!**/src/routeTree.gen.ts",
 			"!**/src/sdk/generated",
 			"!**/src/ui/styles.css"
@@ -26,12 +27,71 @@
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"recommended": true
+			"preset": "recommended",
+			"style": {
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"patterns": [
+							{
+								"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+								"message": "Components come from the shadcn CLI on Base UI, never Radix."
+							},
+							{
+								"group": [
+									"lucide-react",
+									"lucide-react/**",
+									"lucide",
+									"lucide/**"
+								],
+								"message": "Icons are Phosphor, never Lucide."
+							},
+							{
+								"group": ["axios", "axios/**", "ky", "ky/**"],
+								"message": "Plain fetch; the SDK's customFetch is the one request path."
+							},
+							{
+								"group": ["@tanstack/react-start", "@tanstack/react-start/**"],
+								"message": "Router-only, not TanStack Start."
+							}
+						]
+					}
+				}
+			}
 		}
 	},
 	"javascript": {
 		"formatter": {
 			"quoteStyle": "double"
 		}
-	}
+	},
+	"overrides": [
+		{
+			"includes": [
+				"**/src/ui/components/breadcrumb.tsx",
+				"**/src/ui/components/field.tsx",
+				"**/src/ui/components/input-group.tsx",
+				"**/src/ui/components/label.tsx",
+				"**/src/ui/components/sidebar.tsx"
+			],
+			"linter": {
+				"rules": {
+					"a11y": {
+						"noLabelWithoutControl": "off",
+						"useFocusableInteractive": "off",
+						"useKeyWithClickEvents": "off",
+						"useSemanticElements": "off"
+					},
+					"correctness": {
+						"useExhaustiveDependencies": "off"
+					},
+					"suspicious": {
+						"noArrayIndexKey": "off",
+						"noDocumentCookie": "off",
+						"noDoubleEquals": "off"
+					}
+				}
+			}
+		}
+	]
 }

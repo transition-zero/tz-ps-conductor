@@ -75,7 +75,7 @@ import type {
 } from '../model';
 
 
-export const getListAllComponentsResponseMock = (overrideResponse: Partial<Extract<NetworkComponents, object>> = {}): NetworkComponents => ({version_id: faker.helpers.arrayElement([faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), undefined]), components: {
+export const getListAllComponentsResponseMock = (overrideResponse: Partial<Extract<NetworkComponents, object>> = {}): NetworkComponents => ({version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), components: {
         [faker.string.alphanumeric(5)]: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({}))
       }, ...overrideResponse})
 

@@ -171,7 +171,9 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert netcdf_import_context.path is not None
     assert netcdf_import_context.network is not None
-    expected = tuple(str(each) for each in pypsa.Network(str(netcdf_import_context.path)).snapshots)
+    expected = tuple(
+        str(snapshot) for snapshot in pypsa.Network(str(netcdf_import_context.path)).snapshots
+    )
     assert netcdf_import_context.network.model.timesteps == expected
 
 

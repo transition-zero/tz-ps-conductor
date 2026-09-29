@@ -25,9 +25,24 @@ updates:
         dependency-type: "production"
         update-types: ["minor", "patch"]
 
-  # Frontend npm dependencies — enable once frontend/package.json exists.
-  # - package-ecosystem: "npm"
-  #   directory: "/frontend"
-  #   schedule:
-  #     interval: "weekly"
-  #   open-pull-requests-limit: 5
+  # Frontend npm dependencies (pnpm reads package.json + pnpm-lock.yaml).
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      # Held at the major of the Node floor in package.json's engines, so the
+      # types offer no API that the oldest supported runtime lacks.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # TypeScript 7 exports no compiler API, which scripts/check-boundaries.ts
+      # parses with.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+    groups:
+      dev-dependencies:
+        dependency-type: "development"
+      production-minor-patch:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]

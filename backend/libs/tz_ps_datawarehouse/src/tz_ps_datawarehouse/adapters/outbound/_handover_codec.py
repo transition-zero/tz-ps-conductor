@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES
+from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import SERIES_COLUMNS
 from tz_ps_ports import NetworkHandover
 
@@ -21,7 +21,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _build_column_declarations,
     _encode_sql_literal,
     _open_connection,
-    build_split_document,
+    build_version_to_write,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
@@ -45,9 +45,9 @@ def write_both_objects(
     A write through the handover filesystem commits when the stream closes, so a caller
     whose own work then raises must discard both objects itself.
     """
-    split = build_split_document(document, HANDOVER_INLINE_LIMIT)
-    _write_topology(handover, split.document)
-    _write_series(handover, split.rows, stored, limits)
+    version_to_write = build_version_to_write(document, HANDOVER_INLINE_LIMIT)
+    _write_topology(handover, version_to_write.document)
+    _write_series(handover, version_to_write.rows, stored, limits)
 
 
 def read_topology(handover: NetworkHandover) -> dict[str, Any]:
@@ -64,7 +64,7 @@ def _write_topology(handover: NetworkHandover, document: dict[str, Any]) -> None
 def _write_series(
     handover: NetworkHandover, rows: list[Row], stored: StoredSeries, limits: DuckdbLimits
 ) -> None:
-    with _open_connection(limits, handover) as connection:
+    with _open_connection(limits, handover.series) as connection:
         connection.execute(f"CREATE TABLE series ({_build_column_declarations()})")
         if rows:
             connection.executemany(
@@ -72,7 +72,7 @@ def _write_series(
             )
         connection.execute(
             f"COPY ({_build_series_query(stored)}) "
-            f"TO {_encode_sql_literal(SERIES)} ({PARQUET_COPY_OPTIONS})"
+            f"TO {_encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
         )
 
 

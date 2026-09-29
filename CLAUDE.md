@@ -32,7 +32,12 @@ root — a `.github/` inside `backend/` or `frontend/` is ignored. Workflows are
 therefore scoped per subproject with:
 
 - a `paths:` filter (e.g. `backend/**`) so a change to one side does not run the
-  other's pipeline, and
+  other's pipeline, with that side's Markdown negated (`!backend/**/*.md`) so a
+  docs-only change runs neither. `lint.yml` and the secret scan, which have no path
+  filter, still run on it, except on a draft onto a feature branch, which their draft
+  guard skips as it skips every guarded job.
+  GitHub refuses `paths` beside `paths-ignore`, and a later entry wins, so keep the
+  negation after the pattern it narrows, and
 - `defaults.run.working-directory` set to the subproject, so `run` steps execute
   in the right directory. This does **not** apply to `uses:` actions, whose paths
   stay repo-relative.
@@ -49,9 +54,10 @@ required check pending forever.
   `ready_for_review` is in `types:` because it is not a default type; without it a
   PR opened as a draft never re-evaluates the guard.
 - **`versions` and `pypsa-registry-drift` carry no guard.**
-  `backend/tests/test_generate_registry.py` pins that the drift job has no job-level
-  `if`, and the drift job `needs: versions`, so guarding either would skip the drift
-  check.
+  `backend/tests/test_generate_registry.py` pins that neither job, nor the drift job's
+  `registry-check` step, carries an `if`, so the check cannot be switched off while
+  still reading as declared. `versions` is in it because the drift job `needs` it, and
+  a job whose `needs` is skipped is skipped with it.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
   backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would
@@ -192,6 +198,20 @@ points at a deleted file is worse than no comment.
 - Every other superpowers artifact stays out of git. This includes the
   implementation plans that `superpowers:writing-plans` writes to
   `docs/superpowers/plans/`.
+
+### A feature larger than one PR is an epic
+
+- Its issue carries `epic` and `type:design`, and its body holds the design: each
+  decision marked **Decided** or **Open** until the owner settles it.
+- The body ends with `## Sub-issues (draft)`: one `###` per sub-issue, in build order,
+  each with its title and the full description it will be created with.
+- The design stays in the epic's body until the first sub-issue's PR commits it verbatim
+  to `docs/specs/YYYY-MM-DD-<topic>-design.md`, beside that sub-issue's own work. There
+  is no sub-issue for the spec alone. Once it is on `main` the spec is the source, and
+  the epic's body links to it in place of the design.
+- **Create no sub-issues until the owner approves the epic.** A draft is revised in the
+  epic's body, not as issues. On approval, create each as a GitHub sub-issue of the
+  epic, in order, and replace the draft section with the list of them.
 
 ## Decisions
 

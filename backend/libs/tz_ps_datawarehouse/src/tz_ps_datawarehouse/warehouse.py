@@ -1,7 +1,7 @@
 """The NetworkWarehouse and ProjectWarehouse contracts: persistence for
 NetworkModels, keyed by (project, name), where ``add`` creates the first version and
 ``update`` appends the rest, each recorded as a title + description; ``update`` also
-carries a run's version when given ``authored_by``. ``NetworkWarehouse`` raises
+carries a run's version when given a ``SolveResult``. ``NetworkWarehouse`` raises
 ProjectNotFoundError because ``add`` checks the project exists before writing the
 network; it takes the project-record lock so that check and the write stay atomic
 against a concurrent project delete, even though a project is not otherwise its
@@ -21,7 +21,9 @@ stored body, which is where listing reads it from.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 from tz_ps_models import (
@@ -31,13 +33,15 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkStatus,
     NetworkVersion,
+    ProjectAlias,
     ProjectModel,
     ProjectRecord,
     RunAttempt,
+    SeriesIdentity,
     VersionId,
     VersionInfo,
 )
-from tz_ps_ports import NetworkHandover
+from tz_ps_ports import NetworkHandover, StoredObject
 
 
 @dataclass(frozen=True)
@@ -46,22 +50,41 @@ class Warehouse:
     projects: ProjectWarehouse
 
 
-def validate_run_facts(
-    content: NetworkModel | NetworkHandover | None,
+@dataclass(frozen=True)
+class SolveResult:
+    """The content of a version a run authored."""
+
+    authored_by: RunAttempt
+    handover: NetworkHandover | None = None
+    """The solve's output, or None for a solve that produced no results."""
+
+
+@dataclass(frozen=True)
+class SeriesChange:
+    """The content of a version a person authored by writing series: one parquet object
+    of series to write, and the series to remove."""
+
+    series_to_write: StoredObject
+    removed_series: frozenset[SeriesIdentity] = frozenset()
+    """A removal carries no numbers, so it cannot travel in the parquet."""
+
+
+def validate_update_arguments(
+    content: NetworkModel | SolveResult | SeriesChange | None,
     status: NetworkStatus | None,
     parent_version_id: VersionId,
-    authored_by: RunAttempt | None,
 ) -> None:
     """The contract's own preconditions, so both adapters refuse the same calls.
 
     A ValueError, not a domain error: no HTTP request can provoke it, so it needs no
     Problem mapping.
     """
-    if content is None and status is None:
+    carries_numbers = content is not None and not (
+        isinstance(content, SolveResult) and content.handover is None
+    )
+    if not carries_numbers and status is None:
         raise ValueError("an update must carry content, a status, or both")
-    if isinstance(content, NetworkHandover) and authored_by is None:
-        raise ValueError("a handover may only be given alongside authored_by")
-    if authored_by is not None and parent_version_id == VersionId.LATEST:
+    if isinstance(content, SolveResult) and parent_version_id == VersionId.LATEST:
         raise ValueError("an authored version must name the parent_version_id its run read")
 
 
@@ -98,14 +121,30 @@ def list_selected_versions(
     """
     chosen = versions
     if solved is not None:
-        chosen = [each for each in chosen if (each.authoring_run_id is not None) is solved]
+        chosen = [version for version in chosen if (version.authoring_run_id is not None) is solved]
     if status is not None:
-        chosen = [each for each in chosen if each.status is status]
+        chosen = [version for version in chosen if version.status is status]
     if run_id is not None:
-        chosen = [each for each in chosen if each.authoring_run_id == run_id]
+        chosen = [version for version in chosen if version.authoring_run_id == run_id]
     if parent_version_id is not None:
-        chosen = [each for each in chosen if each.parent_version_id == parent_version_id]
+        chosen = [version for version in chosen if version.parent_version_id == parent_version_id]
     return chosen
+
+
+def find_renamed_project(
+    aliases: Sequence[ProjectAlias], name: str, *, as_of: datetime
+) -> str | None:
+    """Each step continues from its rename's time, so a rename and its reverse cannot loop."""
+    current, since, renamed = name, as_of, False
+    while True:
+        step = min(
+            (each for each in aliases if each.old_name == current and each.renamed_at > since),
+            key=lambda each: each.renamed_at,
+            default=None,
+        )
+        if step is None:
+            return current if renamed else None
+        current, since, renamed = step.new_name, step.renamed_at, True
 
 
 class ProjectWarehouse(Protocol):
@@ -124,14 +163,38 @@ class ProjectWarehouse(Protocol):
         """Update an existing project record's description in place, answering with
         the record written.
 
-        Only ``description`` changes; ``name`` is the record's identity, so
-        renaming is out of scope (create a new project instead). ``created_at``
-        does not move.
+        Only ``description`` changes; ``name`` is the record's identity, which only
+        ``rename`` moves. ``created_at`` does not move.
 
         Raises ProjectNotFoundError if ``project.name`` does not exist. Raises
         ReservedProjectError for the reserved unassigned project (the empty name): it
         is not a record a caller owns, so it has no description to set.
         """
+        ...
+
+    def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
+        """Move the project, its networks and all their versions to ``new_name``.
+
+        Keeps ``created_at`` and every version id, so a run's ``output_version_id`` still
+        names its results; moves ``updated_at``. Records a ``ProjectAlias``.
+        ``description=None`` keeps the description. ``old == new_name`` is ``update``, or
+        writes nothing when the description is None or unchanged.
+
+        Holds both project locks, ordered by record path, then every network lock of
+        ``old``, sorted, then the alias lock, to the end; a save to one of the networks
+        meanwhile waits, then finds it absent.
+
+        Raises ProjectNotFoundError for an absent ``old`` before checking ``new_name``;
+        ReservedProjectError when either is the empty name; ValueError for a ``new_name``
+        ``ProjectModel`` refuses; ProjectAlreadyExistsError when it is taken. A refused
+        rename moves nothing.
+        """
+        ...
+
+    def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
+        """The current name of the project called ``name`` at ``as_of``, or None if it has
+        not been renamed since. Follows chained renames. A rename before ``as_of`` does
+        not apply, so a run of a project that later took a freed name stays on it."""
         ...
 
     def get(self, name: str) -> ProjectRecord:
@@ -201,26 +264,38 @@ class NetworkWarehouse(Protocol):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | NetworkHandover | None,
+        content: NetworkModel | SolveResult | SeriesChange | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
-        authored_by: RunAttempt | None = None,
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of three
+        ``content`` says where the new version's content comes from, in one of four
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
-        document. A ``NetworkHandover`` names two objects in an object store, and the
-        version is the parent carrying that handover's outputs with the parent's own
-        outputs dropped, so a version can never report the previous solve's numbers as
-        this one's; none of those numbers becomes a Python object, because an implementer
-        copies parquet to parquet. None is the parent with its outputs dropped and
-        nothing added, which is how a solve that produced no results reaches the network.
-        A handover may only be given alongside ``authored_by``, and a call giving neither
-        content nor ``status`` asks for nothing and raises ValueError.
+        document. A ``SolveResult`` is a run's version: its handover names two objects in
+        an object store, and the version is the parent carrying that handover's outputs
+        with the parent's own outputs dropped, so a version can never report the previous
+        solve's numbers as this one's; none of those numbers becomes a Python object,
+        because an implementer copies parquet to parquet. A ``SolveResult`` with no
+        handover is the parent with its outputs dropped and nothing added, which is how a
+        solve that produced no results reaches the network. A ``SeriesChange`` names one
+        parquet object holding input series and the series to remove, and the version is
+        the parent carrying that change, again with the parent's outputs dropped: a change
+        is an edit, so it clears the last solve the way every other edit does. A series
+        the change does not name is carried forward unchanged. None is the parent with
+        its outputs dropped. A call giving neither numbers nor ``status`` asks for nothing
+        and raises ValueError.
+
+        A series change is checked against the parent document and refused as a whole
+        when any of its series names a component the network has not got, names an
+        attribute the framework does not let carry a series, is not as long as the
+        network's timesteps, or does not index those timesteps 0 to n-1. The refusal is
+        ``SeriesChangeRefusedError``, which names every refused series. A solve's
+        handover is filtered instead of refused, because a solve that reported one bad
+        series still produced results.
 
         ``key`` is the caller's and never the content's. A model handed to a solve carries
         whatever names its caller held it under, so an implementer stamps ``key`` into the
@@ -246,7 +321,7 @@ class NetworkWarehouse(Protocol):
         there is nothing stored to compare it against, so the write proceeds regardless
         and is last-write-wins for that backend.
 
-        ``authored_by`` marks a version a run produced. It is written off
+        A ``SolveResult`` marks a version a run produced. It is written off
         ``parent_version_id``, which must name a real version rather than being left at
         ``VersionId.LATEST``.
 
@@ -264,14 +339,14 @@ class NetworkWarehouse(Protocol):
         Earlier results stay reachable, because a results read searches for the most
         recent version holding a successful solve rather than reading the current one.
 
-        One version is written per ``authored_by.attempt_id``: a replayed publish
+        One version is written per ``SolveResult.authored_by.attempt_id``: a replayed publish
         answers with the version the first call wrote rather than appending a second,
         while a retry of the same run authors its own. Keyed on the attempt, not the
         run — a failed attempt authors a version too, carrying its status and no
         outputs, so a guard keyed on the run would answer a retry with that empty
         version and the run would name results it does not hold.
 
-        An adapter with no version genealogy (``NON_VERSIONED``) accepts ``authored_by``
+        An adapter with no version genealogy (``NON_VERSIONED``) accepts a ``SolveResult``
         and stores neither id — the same rule it follows for ``title``, ``description``
         and ``parent_version_id``. Its answer names no run and no parent, and a replayed
         publish rewrites its one version rather than answering with an earlier one. Only
@@ -279,7 +354,7 @@ class NetworkWarehouse(Protocol):
 
         Raises NetworkNotFoundError if the network key does not exist, on every adapter.
         A versioned adapter also raises VersionNotFoundError when ``parent_version_id``
-        names no version of this network. A write with no ``authored_by`` raises
+        names no version of this network. A write that is not a ``SolveResult`` raises
         VersionConflictError when the record moved on while it was being prepared; an
         authored write does not, for the reason above — it keeps its version and leaves
         the current one where the other writer put it.

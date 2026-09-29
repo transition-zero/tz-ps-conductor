@@ -17,7 +17,7 @@ class LineType(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "line_types"
+    url_token: ClassVar[str] = "line_types"
 
     name: str = Field(
         description="Unique name",

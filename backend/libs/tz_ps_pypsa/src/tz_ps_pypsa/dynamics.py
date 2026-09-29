@@ -62,7 +62,9 @@ def _build_declared_by_type(framework_name: str) -> dict[str, _Declaration]:
     framework = get_framework_or_fallback(framework_name)
     return {
         NamedModel.normalise_name(component_type.name, "component type"): _Declaration(
-            names=frozenset(each.name for each in component_type.parameter_types),
+            names=frozenset(
+                parameter_type.name for parameter_type in component_type.parameter_types
+            ),
             expanded_output=(
                 re.compile(component_type.expanded_output_pattern)
                 if component_type.expanded_output_pattern

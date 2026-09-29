@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectNotFoundError,
     ProjectWarehouse,
+    SolveResult,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
@@ -71,10 +72,9 @@ def _published(
 ) -> VersionInfo:
     return stored.update(
         KEY,
-        handover,
+        SolveResult(RunAttempt(run_id=run, attempt_id=attempt), handover),
         "results",
         parent_version_id=parent,
-        authored_by=RunAttempt(run_id=run, attempt_id=attempt),
     )
 
 
@@ -99,7 +99,7 @@ def _with_a_long_series(length: int) -> NetworkModel:
     generator = ComponentModel(name="gas", component_type="Generator")
     network.add_or_replace(generator)
     generator.set_parameter(
-        Parameter(attribute="p", values=tuple(float(each) for each in range(length))),
+        Parameter(attribute="p", values=tuple(float(index) for index in range(length))),
         check_capability=False,
     )
     network.status = NetworkStatus.SUCCEEDED
@@ -138,14 +138,14 @@ class TestASolveHandsItsSeriesOverAsAFile:
     def _series_of(self, network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...]:
         held = network.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        return {each.attribute: each.values for each in held.parameters}[attribute]
+        return {parameter.attribute: parameter.values for parameter in held.parameters}[attribute]
 
     # The short case is short enough to stay in the document, so it is read back out
     # of the handover rather than left in parquet.
     @pytest.mark.parametrize(
         "values",
         [
-            tuple(float(each) for each in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)),
+            tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)),
             (1.5, 2.5, 3.5),
         ],
         ids=["long", "short"],
@@ -260,11 +260,10 @@ class TestAddAuthoredVersion:
         solved = build_solved_handover()
         info = stored.update(
             KEY,
-            solved.handover,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT), solved.handover),
             "results",
             description="why it ran",
             parent_version_id=stored.get_version(KEY).version.version_id,
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
         )
 
         written = ("results", "why it ran") if keeps_every_version else ("", "")
@@ -337,10 +336,10 @@ class TestASolveAdvancingTheCurrentVersion:
         network.status = status
         return stored.update(
             network.network_key,
-            network,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=attempt)),
             f"results of {RUN}",
+            status=network.status,
             parent_version_id=parent,
-            authored_by=RunAttempt(run_id=RUN, attempt_id=attempt),
         )
 
     def test_a_successful_solve_becomes_the_current_version(
@@ -392,10 +391,10 @@ class TestASolveAdvancingTheCurrentVersion:
             assert stored.get_record(KEY).version.version_id == theirs.version_id
             assert stored.list_versions(KEY, run_id=RUN)[-1].version_id == written.version_id
         else:
-            # One version and no authoring run: the solve replaces the edit, and the
-            # run it came from cannot be found by asking.
+            # One version and no authoring run: the solve's version is built on the edit,
+            # and the run it came from cannot be found by asking.
             assert stored.get_record(KEY).version.version_id == written.version_id
-            assert stored.get_version(KEY).network.timesteps == ()
+            assert stored.get_version(KEY).network.timesteps == ("a", "b")
             assert stored.list_versions(KEY, run_id=RUN) == []
 
     def test_a_replayed_publish_advances_nothing(
@@ -414,13 +413,13 @@ class TestASolveAdvancingTheCurrentVersion:
             assert stored.get_record(KEY).version.version_id == theirs.version_id
         else:
             # Nothing records that this attempt already published, so the replay is a
-            # write like any other: it replaces the one version, edit and all.
+            # write like any other: it replaces the one version, built on the edit.
             assert len(stored.list_versions(KEY)) == 1
             assert stored.get_record(KEY).version.version_id == replayed.version_id
-            assert stored.get_version(KEY).network.timesteps == ()
+            assert stored.get_version(KEY).network.timesteps == ("a", "b")
 
 
-class TestRunFactsMisuse:
+class TestUpdateArgumentsMisuse:
     """Every combination of arguments that asks for something impossible, refused by the
     one validator both adapters call."""
 
@@ -430,15 +429,6 @@ class TestRunFactsMisuse:
         with pytest.raises(ValueError, match="parent_version_id"):
             _published(stored, build_solved_handover().handover, VersionId.LATEST)
 
-    def test_a_handover_without_an_author_is_refused(
-        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
-    ) -> None:
-        parent = stored.get_version(KEY).version.version_id
-        with pytest.raises(ValueError, match="authored_by"):
-            stored.update(
-                KEY, build_solved_handover().handover, "results", parent_version_id=parent
-            )
-
     def test_a_call_carrying_neither_content_nor_status_is_refused(
         self, stored: NetworkWarehouse
     ) -> None:
@@ -446,10 +436,9 @@ class TestRunFactsMisuse:
         with pytest.raises(ValueError, match="content"):
             stored.update(
                 KEY,
-                None,
+                SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT)),
                 "nothing at all",
                 parent_version_id=parent,
-                authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
             )
 
 
@@ -693,10 +682,10 @@ class TestListVersionsFilters:
         solved.status = NetworkStatus.SUCCEEDED
         stored.update(
             solved.network_key,
-            solved,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT)),
             "results of run-1",
+            status=solved.status,
             parent_version_id=first.version_id,
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
         )
         return stored
 
@@ -710,10 +699,10 @@ class TestListVersionsFilters:
         failed_by_a_run.status = NetworkStatus.FAILED
         stored.update(
             failed_by_a_run.network_key,
-            failed_by_a_run,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT)),
             "a failed attempt",
+            status=failed_by_a_run.status,
             parent_version_id=first.version_id,
-            authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
         )
         saved_copy_of_a_solve = _network()
         saved_copy_of_a_solve.status = NetworkStatus.SUCCEEDED
@@ -738,14 +727,14 @@ class TestListVersionsFilters:
         if keeps_every_version:
             # solved=True answers on authorship alone: it keeps the FAILED version a
             # run wrote and excludes the SUCCEEDED version a person saved by hand.
-            assert [(each.status, each.authoring_run_id) for each in authored] == [
+            assert [(version.status, version.authoring_run_id) for version in authored] == [
                 (NetworkStatus.FAILED, RUN)
             ]
-            assert {each.status for each in by_hand} == {
+            assert {version.status for version in by_hand} == {
                 NetworkStatus.NOT_RUN,
                 NetworkStatus.SUCCEEDED,
             }
-            assert all(each.authoring_run_id is None for each in by_hand)
+            assert all(version.authoring_run_id is None for version in by_hand)
         else:
             # NON_VERSIONED stores no authoring run, so authorship narrows to nothing
             # and the one stored version - the last written, holding the hand-saved
@@ -756,7 +745,7 @@ class TestListVersionsFilters:
 
     def test_status_narrows_on_both_backends(self, solved_once: NetworkWarehouse) -> None:
         found = solved_once.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
-        assert [each.status for each in found] == [NetworkStatus.SUCCEEDED]
+        assert [version.status for version in found] == [NetworkStatus.SUCCEEDED]
 
     def test_run_id_selects_the_version_that_run_wrote(
         self, solved_once: NetworkWarehouse, keeps_every_version: bool
@@ -804,7 +793,7 @@ class TestListVersionsDecodesNoPartition:
         monkeypatch.setattr(_series_codec, "_open_connection", _refuse)
         found = stored.list_versions(KEY, status=NetworkStatus.SUCCEEDED)
 
-        assert [each.status for each in found] == [NetworkStatus.SUCCEEDED]
+        assert [version.status for version in found] == [NetworkStatus.SUCCEEDED]
 
 
 class TestAVersionThatReportsAStatusAndHoldsNoResults:
@@ -821,11 +810,10 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
     ) -> VersionInfo:
         return stored.update(
             KEY,
-            None,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=attempt)),
             "results",
             status=status,
             parent_version_id=parent,
-            authored_by=RunAttempt(run_id=RUN, attempt_id=attempt),
         )
 
     def test_the_version_reports_the_status_it_was_written_with(

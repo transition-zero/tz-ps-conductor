@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
 
 from pydantic import (
@@ -82,21 +81,6 @@ def _as_extended_float(value: object) -> ExtendedFloat | None:
     if isinstance(value, str) and value in _EXTENDED_FLOAT_SENTINELS:
         return cast(ExtendedFloat, value)
     return None
-
-
-class SeriesRemovalMode(StrEnum):
-    """What happens to a field when its series is removed.
-
-    A series and a static scalar share one field slot, so attaching a series
-    overwrites any scalar the field held. On removal the caller chooses whether
-    to bring that scalar back.
-    """
-
-    REVERT_TO_STATIC = "revert_to_static"
-    """Restore the scalar the field held before the series (``None`` if none)."""
-
-    CLEAR = "clear"
-    """Leave the field unset (``None``), discarding any remembered scalar."""
 
 
 class ComponentKey(NamedTuple):
@@ -186,18 +170,6 @@ class ComponentModel(NamedModel):
         """
         return name in cls.series_fields
 
-    _static_behind_series: dict[str, MetadataValue] = PrivateAttr(default_factory=dict)
-    """The scalar a field held before a parameter overwrote it, keyed by attribute.
-
-    A memory of this session only: it is not on the wire, because a field the
-    series overwrote has nowhere to be written down. A reloaded network reverts
-    to nothing rather than to the scalar the original started with.
-
-    A series and a static scalar share one field slot, so attaching one displaces
-    any scalar there. Remembering it lets ``remove_series`` revert the field to
-    that scalar (its default behaviour) instead of leaving it unset. Recorded
-    once, when the first series overwrites a scalar."""
-
     _explicit_parameters: dict[str, Parameter] = PrivateAttr(default_factory=dict)
     """Parameters kept as explicit ``Parameter`` objects, keyed by attribute.
 
@@ -214,7 +186,6 @@ class ComponentModel(NamedModel):
         """
         copied = super().model_copy(deep=deep)
         copied._explicit_parameters = dict(self._explicit_parameters)
-        copied._static_behind_series = dict(self._static_behind_series)
         # The update is applied by assignment rather than handed to pydantic:
         # __setattr__ is where an attribute's guards and its slot bookkeeping
         # live, and an update that skipped them could leave the copy holding two
@@ -226,12 +197,8 @@ class ComponentModel(NamedModel):
     def __eq__(self, other: object) -> bool:
         """Two components are equal when they hold the same data.
 
-        Pydantic's own equality compares every private attribute, which would
-        include ``_static_behind_series``. That is an undo buffer for
-        ``remove_series``, kept for this session only and never serialized, so a
-        component that displaced a scalar would compare unequal to its own
-        reloaded copy - and ``NetworkWarehouse.diff`` would report a change
-        against the version just saved.
+        Pydantic's own equality compares every private attribute, and
+        ``_explicit_parameters`` is the only one that carries data.
         """
         if not isinstance(other, ComponentModel):
             return NotImplemented
@@ -285,9 +252,7 @@ class ComponentModel(NamedModel):
             if len(value) == 0:
                 self._clear_field(name)
             else:
-                displaced = getattr(self, name, None)
                 super().__setattr__(name, value)
-                self._remember_displaced_static(name, displaced)
             self._release_explicit_slot(name)
             return
 
@@ -295,14 +260,8 @@ class ComponentModel(NamedModel):
         # a second spelling is accepted here, saved, and refused only on reload.
         if name not in ("name", "component_type"):
             self._validate_attribute_spelling(name)
-        replaced_a_series = is_series_value(getattr(self, name, None))
         super().__setattr__(name, value)
-        displaced_a_constant = self._release_explicit_slot(name)
-        if replaced_a_series or displaced_a_constant:
-            # The scalar remembered behind whatever was there is now obsolete:
-            # this value is the field's static one, so a later remove_series must
-            # revert to it rather than to something written before it.
-            self._static_behind_series.pop(name, None)
+        self._release_explicit_slot(name)
 
     def _validate_no_displaced_curve(self, name: str, value: Any) -> None:
         """Every write below the curve branch releases the explicit slot, which
@@ -569,11 +528,7 @@ class ComponentModel(NamedModel):
             # The field carries values alone, with nowhere to say they are not a
             # series and no second array for a curve's x coordinates.
             self._explicit_parameters[parameter.attribute] = parameter
-            # The component field is the other half of this slot: empty it,
-            # remembering the scalar it held so removal can revert to it.
-            self._remember_displaced_static(
-                parameter.attribute, getattr(self, parameter.attribute, None)
-            )
+            # The component field is the other half of this slot: empty it.
             self._write_field(parameter.attribute, None)
         else:
             # Tested on the kind rather than on "not a series" so that a kind added
@@ -659,29 +614,19 @@ class ComponentModel(NamedModel):
         )
         return [name for name in dict.fromkeys(held) if name not in _NOT_ATTRIBUTES]
 
-    def remove_series(
-        self,
-        attribute: str,
-        *,
-        mode: SeriesRemovalMode = SeriesRemovalMode.REVERT_TO_STATIC,
-    ) -> Parameter | None:
+    def remove_parameter(self, attribute: str) -> Parameter | None:
         """Remove and return a parameter, or None if there is none.
 
-        Also removes a constant. ``mode`` decides what the field becomes:
-        ``REVERT_TO_STATIC`` (the default) restores the scalar the field held
-        beforehand, ``CLEAR`` leaves it unset.
+        Also removes a constant, and leaves the attribute unset whichever kind it
+        held: one attribute holds one value, so there is nothing behind the removed
+        one to fall back to.
         """
         removed = self._explicit_parameters.pop(attribute, None)
         if removed is None:
             removed = self.find_parameter(attribute)
         if removed is None:
             return None
-        # The removed parameter shared the field's slot, so it may have displaced
-        # a scalar - revert to it unless asked to clear.
-        remembered = self._static_behind_series.pop(attribute, None)
-        self._write_field(
-            attribute, remembered if mode is SeriesRemovalMode.REVERT_TO_STATIC else None
-        )
+        self._write_field(attribute, None)
         return removed
 
     def drop_outputs(self, component_type: ComponentType) -> None:
@@ -691,11 +636,11 @@ class ComponentModel(NamedModel):
     def _drop_output_parameters(self, component_type: ComponentType) -> None:
         for parameter in self.parameters:
             if component_type.is_output_attribute(parameter.attribute):
-                self.remove_series(parameter.attribute)
+                self.remove_parameter(parameter.attribute)
 
     def _drop_output_extras(self, component_type: ComponentType) -> None:
         """A generated class forbids an extra, so only a generic component holds an
-        output here that ``remove_series`` cannot see."""
+        output here that ``remove_parameter`` cannot see."""
         named = [
             attribute
             for attribute in self.model_extra or {}
@@ -775,30 +720,13 @@ class ComponentModel(NamedModel):
         return names
 
     def _store_series(self, attribute: str, values: tuple[ExtendedFloat, ...]) -> None:
-        # An empty series means "no series": clear the field. Otherwise remember
-        # the displaced scalar (so remove_series can revert) and store the tuple.
+        # An empty series means "no series": clear the field.
         if len(values) == 0:
             self._clear_field(attribute)
             return
-        self._remember_displaced_static(attribute, getattr(self, attribute, None))
         self._write_field(attribute, tuple(values))
 
-    def _remember_displaced_static(self, attribute: str, displaced: Any) -> None:
-        # Record the scalar a field held the first time a series overwrites it, so
-        # remove_series can revert to it. A series replacing a series (or a
-        # second overwrite) must not disturb the remembered scalar. The caller
-        # passes what the field held, read before the write, so an assignment
-        # pydantic rejects records nothing.
-        if (
-            displaced is not None
-            and not is_series_value(displaced)
-            and attribute not in self._static_behind_series
-        ):
-            self._static_behind_series[attribute] = displaced
-
     def _clear_field(self, attribute: str) -> None:
-        """Unset the field and discard any scalar remembered behind its series."""
-        self._static_behind_series.pop(attribute, None)
         self._write_field(attribute, None)
 
     @staticmethod
@@ -844,7 +772,7 @@ class ComponentType(NamedModel):
 
         return Framework.get(self.framework_name)
 
-    list_name: str = Field(description="Plural name of the component type, used for list names")
+    url_token: str = Field(description="The plural token a URL addresses the component type by")
 
     description: str = Field(default_factory=str, description="Description of the component type")
 
@@ -870,7 +798,8 @@ class ComponentType(NamedModel):
 
     def is_output_attribute(self, attribute: str) -> bool:
         declared = any(
-            each.name == attribute and each.is_output_field for each in self.parameter_types
+            parameter_type.name == attribute and parameter_type.is_output_field
+            for parameter_type in self.parameter_types
         )
         return declared or self._is_expanded_output_attribute(attribute)
 

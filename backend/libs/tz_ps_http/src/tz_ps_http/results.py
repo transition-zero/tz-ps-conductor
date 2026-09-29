@@ -19,9 +19,9 @@ from tz_ps_models import (
 )
 from tz_ps_models.parameter import ValueKind
 
+from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.errors import UnreportableObjectiveError
 from tz_ps_http.schemas import OutputsByType
-from tz_ps_http.vocabulary import Vocabulary
 
 logger = logging.getLogger(__name__)
 
@@ -55,13 +55,13 @@ def build_outputs(result: RunResult) -> OutputsByType:
 
 
 def _build_output_series(result: RunResult) -> list[OutputSeries]:
-    vocabulary = Vocabulary.find_for_framework(result.framework_name)
-    if vocabulary is None:
+    spellings = ComponentTypeSpellings.find_for_framework(result.framework_name)
+    if spellings is None:
         # Do not raise here instead: results are read back long after the solve, and a
         # deployment that no longer registers the framework can still report the run's
         # objective and snapshots.
         return []
-    url_tokens = _build_url_tokens_by_type(vocabulary, result)
+    url_tokens = _build_url_tokens_by_type(spellings, result)
     snapshot_count = len(result.timesteps)
     return [
         series
@@ -71,13 +71,15 @@ def _build_output_series(result: RunResult) -> list[OutputSeries]:
     ]
 
 
-def _build_url_tokens_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, str]:
+def _build_url_tokens_by_type(
+    spellings: ComponentTypeSpellings, result: RunResult
+) -> dict[str, str]:
     """Resolved per component type, not per component: what a Generator reports is what
     every other generator reports."""
     return {
-        type_name: declared.list_name
+        type_name: declared.url_token
         for type_name in {key.component_type for key in result.result_parameters}
-        if (declared := vocabulary.find_declared_type(type_name)) is not None
+        if (declared := spellings.find_declared_type(type_name)) is not None
     }
 
 
@@ -95,7 +97,7 @@ def _build_series(
 def _log_non_finite(parameter: Parameter, url_token: str, component_name: str) -> None:
     """A string-valued output is absent by design; only a number that is not finite is a
     solved result the body cannot carry."""
-    if any(_is_non_finite(each) for each in parameter.values):
+    if any(_is_non_finite(value) for value in parameter.values):
         logger.info(
             "dropped non-finite output %s.%s of component %r",
             url_token,
@@ -118,8 +120,8 @@ def _build_aligned_values(parameter: Parameter, snapshot_count: int) -> list[flo
         else parameter.values
     )
     numbers = []
-    for each in values:
-        number = _as_number(each)
+    for value in values:
+        number = _as_number(value)
         if number is None:
             return []
         numbers.append(number)
@@ -137,7 +139,7 @@ def _as_number(value: object) -> float | None:
 
 def _build_nested_outputs(series: Sequence[OutputSeries]) -> OutputsByType:
     outputs: OutputsByType = {}
-    for each in series:
-        by_field = outputs.setdefault(each.url_token, {})
-        by_field.setdefault(each.field_name, {})[each.component_name] = each.values
+    for output in series:
+        by_field = outputs.setdefault(output.url_token, {})
+        by_field.setdefault(output.field_name, {})[output.component_name] = output.values
     return outputs

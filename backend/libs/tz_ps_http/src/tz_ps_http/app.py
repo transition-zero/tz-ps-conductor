@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ReservedProjectError,
     RunNotFoundError,
+    SeriesChangeRefusedError,
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
@@ -38,6 +39,7 @@ from tz_ps_composer import (
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
+    MalformedSeriesChangeError,
     NetworkNotFoundError,
     ProjectMismatchError,
     ProjectNotFoundError,
@@ -47,7 +49,7 @@ from tz_ps_composer import (
     get_runner,
     get_warehouse,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.errors import AmbiguousComponentTypeError, NetworkNotSolvedError
 from tz_ps_composer.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
@@ -56,12 +58,12 @@ from tz_ps_composer.telemetry import (
 )
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
-    AmbiguousComponentTypeError,
     ComponentTypeMismatchError,
     UnreportableObjectiveError,
+    UnsupportedMediaTypeError,
 )
 from tz_ps_http.routes import router
-from tz_ps_http.schemas import PROBLEM_JSON, FieldError, build_problem_schemas
+from tz_ps_http.schemas import PROBLEM_JSON, LocatedError, build_problem_schemas
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
 # exception message on the wire.
@@ -152,13 +154,23 @@ def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
     """The same `errors` member FastAPI's own validation handler writes."""
     failures = cast(InvalidComponentAttributesError, exc).failures
     errors = [
-        FieldError(
-            location=_build_location(("body", *_build_attribute_location(each.attribute))),
-            message=each.message,
+        LocatedError(
+            location=_build_location(("body", *_build_attribute_location(failure.attribute))),
+            message=failure.message,
         )
-        for each in failures
+        for failure in failures
     ]
-    return {"errors": [each.model_dump() for each in errors]} if errors else {}
+    return {"errors": [error.model_dump() for error in errors]} if errors else {}
+
+
+def _build_refused_series(exc: Exception) -> dict[str, Any]:
+    """The location is the series' own identifier, because a series is not a body field
+    with a path to name."""
+    errors = [
+        LocatedError(location=refused.identifier, message=refused.reason)
+        for refused in cast(SeriesChangeRefusedError, exc).refused
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
 
 
 @dataclass(frozen=True)
@@ -237,6 +249,13 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "Invalid component attributes",
         members=_build_failing_attributes,
     ),
+    SeriesChangeRefusedError: Problem(
+        422,
+        "invalid-uploaded-series",
+        "Invalid uploaded series",
+        members=_build_refused_series,
+    ),
+    MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, or a curve it cannot build a model from.
@@ -260,6 +279,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ComponentTypeMismatchError: Problem(
         422, "component-type-mismatch", "Component type does not match the path"
     ),
+    UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
     ),
@@ -279,11 +299,11 @@ _PROBLEM_BY_STATUS = {
 async def _handle_invalid_request(request: Request, exc: Exception) -> JSONResponse:
     """Per-field failures go in an extension member rather than flattened into detail."""
     errors = [
-        FieldError(location=_build_location(error["loc"]), message=error["msg"])
+        LocatedError(location=_build_location(error["loc"]), message=error["msg"])
         for error in cast(RequestValidationError, exc).errors()
     ]
     return VALIDATION_FAILED.respond(
-        request, "the request is not valid", errors=[each.model_dump() for each in errors]
+        request, "the request is not valid", errors=[error.model_dump() for error in errors]
     )
 
 

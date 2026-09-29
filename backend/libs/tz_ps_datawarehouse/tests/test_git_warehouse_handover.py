@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tz_ps_datawarehouse import SolveResult
 from tz_ps_datawarehouse.adapters.outbound import _git, git_json_network_warehouse
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
 from tz_ps_datawarehouse.adapters.outbound._paths import build_network_record_path
@@ -27,7 +28,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import GitCommandError, NetworkNotFoundError, VersionNotFoundError
-from tz_ps_duckdb_filesystem import SERIES, HandoverFileSystem
+from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -84,7 +85,7 @@ class _SolvingFramework(Framework):
             ComponentType(
                 name="generator",
                 framework_name=FRAMEWORK,
-                list_name="generators",
+                url_token="generators",
                 parameter_types=(
                     _parameter_type("p", is_output=True),
                     _parameter_type("p_max_pu", is_output=False),
@@ -143,9 +144,9 @@ def _handover_values(handover: NetworkHandover) -> list[float]:
     import duckdb
 
     with duckdb.connect() as connection:
-        connection.register_filesystem(HandoverFileSystem(handover))
+        connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
         found = connection.execute(
-            f"SELECT value FROM read_parquet('{SERIES}') ORDER BY timestep_index"
+            f"SELECT value FROM read_parquet('{SERIES_URL}') ORDER BY timestep_index"
         ).fetchall()
     return [float(row[0]) for row in found]
 
@@ -155,7 +156,7 @@ def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ..
         ComponentModel(name="gas", component_type="generator").component_key
     )
     assert held is not None
-    return {each.attribute: each.values for each in held.parameters}.get(attribute)
+    return {parameter.attribute: parameter.values for parameter in held.parameters}.get(attribute)
 
 
 def _from_a_handover(
@@ -166,10 +167,9 @@ def _from_a_handover(
 ) -> VersionInfo:
     return stored.update(
         KEY,
-        handover,
+        SolveResult(RunAttempt(run_id=RUN, attempt_id=attempt), handover),
         "results",
         parent_version_id=parent,
-        authored_by=RunAttempt(run_id=RUN, attempt_id=attempt),
     )
 
 
@@ -379,22 +379,6 @@ class TestARunVersionNobodyOvertook:
 
         assert build_network_record_path(tmp_path, KEY.project, KEY.name).exists()
         assert _series_of(mirrored, "p") == (1.0, 2.0)
-
-
-class TestAHandoverThatNoRunAuthored:
-    def test_it_is_refused(
-        self, stored: GitJsonNetworkWarehouse, build_solved_handover: Callable[..., Any]
-    ) -> None:
-        """Numbers arriving through the store with no solve behind them is a bulk upload
-        of input series, which has no caller yet. The rule stays until one arrives."""
-        parent = stored.get_version(KEY).version.version_id
-        with pytest.raises(ValueError, match="authored_by"):
-            stored.update(
-                KEY,
-                build_solved_handover().handover,
-                "uploaded series",
-                parent_version_id=parent,
-            )
 
 
 def test_a_replay_that_read_no_version_before_the_lock_returns_the_one_it_finds(

@@ -109,7 +109,7 @@ def _(vocabulary_context: VocabularyContext) -> None:
 def _(vocabulary_context: VocabularyContext, type_name: str, list_name: str) -> None:
     framework = vocabulary_context.framework
     assert framework is not None
-    assert framework.get_component_type(type_name).list_name == list_name
+    assert framework.get_component_type(type_name).url_token == list_name
 
 
 @then(parsers.parse('the solved network is indexed by the snapshot "{snapshot}"'))

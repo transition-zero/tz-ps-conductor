@@ -71,7 +71,7 @@ def _is_one_of_ours(annotation: Any) -> bool:
     return annotation.__module__.startswith(("tz_ps_ports", "tz_ps_models"))
 
 
-@pytest.mark.parametrize("subject", BOUNDARY, ids=lambda each: each.__name__)
+@pytest.mark.parametrize("subject", BOUNDARY, ids=lambda subject: subject.__name__)
 def test_no_bulk_type_crosses_the_boundary(subject: Any) -> None:
     assert _bulk_types_in(subject) == set()
 

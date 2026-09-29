@@ -362,7 +362,7 @@ class TestLookup:
     def test_list_components_accepts_component_type(self, framework: Framework) -> None:
         network = _network()
         network.add_or_replace(_component("bus_1", "bus"))
-        component_type = ComponentType(name="bus", framework_name="test_fw", list_name="buses")
+        component_type = ComponentType(name="bus", framework_name="test_fw", url_token="buses")
         assert [c.name for c in network.list_components(component_type)] == ["bus_1"]
 
     def test_list_components_component_type_wrong_framework_returns_empty(
@@ -370,7 +370,7 @@ class TestLookup:
     ) -> None:
         network = _network()
         network.add_or_replace(_component("bus_1", "bus"))
-        component_type = ComponentType(name="bus", framework_name="other_fw", list_name="buses")
+        component_type = ComponentType(name="bus", framework_name="other_fw", url_token="buses")
         assert network.list_components(component_type) == []
 
     def test_list_components_component_type_framework_name_is_normalised(
@@ -378,7 +378,7 @@ class TestLookup:
     ) -> None:
         network = _network()
         network.add_or_replace(_component("bus_1", "bus"))
-        component_type = ComponentType(name="bus", framework_name="  Test_FW  ", list_name="buses")
+        component_type = ComponentType(name="bus", framework_name="  Test_FW  ", url_token="buses")
         assert [c.name for c in network.list_components(component_type)] == ["bus_1"]
 
     def test_list_components_rejects_invalid_type(self, framework: Framework) -> None:
@@ -711,7 +711,7 @@ class SolvingFramework(MockFramework):
             ComponentType(
                 name="generator",
                 framework_name=self._name,
-                list_name="generators",
+                url_token="generators",
                 parameter_types=(
                     _parameter_type("p", is_output=True),
                     _parameter_type("p_max_pu", is_output=False),
@@ -913,7 +913,7 @@ class TestClearResults:
         self, solving_framework: Framework
     ) -> None:
         # A generic ComponentModel allows an extra, and an extra is not a parameter,
-        # so remove_series never reaches it.
+        # so remove_parameter never reaches it.
         network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
         network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
         held = network.find_component(_key("gas", "generator"))
@@ -1210,7 +1210,7 @@ class TestLookupByClass:
 class _BusOnlyFramework(MockFramework):
     @property
     def component_types(self) -> tuple[ComponentType, ...]:
-        return (ComponentType(name="Bus", framework_name=self.name, list_name="buses"),)
+        return (ComponentType(name="Bus", framework_name=self.name, url_token="buses"),)
 
 
 class TestClassLookupVerifiesTheComponentType:
@@ -1340,7 +1340,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
                 ComponentType(
                     name="bus",
                     framework_name="kind_fw",
-                    list_name="buses",
+                    url_token="buses",
                     parameter_types=(
                         ParameterType(
                             name="varies",
@@ -1416,7 +1416,7 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
                 ComponentType(
                     name="bus",
                     framework_name="case_fw",
-                    list_name="buses",
+                    url_token="buses",
                     parameter_types=(
                         ParameterType(
                             name="AvailabilityFactor",

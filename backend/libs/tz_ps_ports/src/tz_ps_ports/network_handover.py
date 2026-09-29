@@ -11,6 +11,7 @@ from tz_ps_models import ObjectKey
 
 from tz_ps_ports.errors import DuplicateHandoverKeyError
 from tz_ps_ports.object_store import ObjectStore
+from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
 
 
@@ -36,9 +37,9 @@ class NetworkHandover:
     ) -> None:
         if topology == series:
             raise DuplicateHandoverKeyError(topology)
-        self._object_store = object_store
-        self._topology = topology
-        self._series = series
+        self._record = NetworkHandoverRecord(topology=topology, series=series)
+        self._topology = StoredObject(object_store, topology)
+        self._series = StoredObject(object_store, series)
 
     @classmethod
     def build_from_record(
@@ -47,19 +48,27 @@ class NetworkHandover:
         return cls(object_store, topology=record.topology, series=record.series)
 
     def as_record(self) -> NetworkHandoverRecord:
-        return NetworkHandoverRecord(topology=self._topology, series=self._series)
+        return self._record
+
+    @property
+    def topology(self) -> StoredObject:
+        return self._topology
+
+    @property
+    def series(self) -> StoredObject:
+        return self._series
 
     def open_topology_for_read(self) -> SeekableBinaryStream:
-        return self._object_store.open_for_read_seekable(self._topology)
+        return self._topology.open_for_read()
 
     def open_series_for_read(self) -> SeekableBinaryStream:
-        return self._object_store.open_for_read_seekable(self._series)
+        return self._series.open_for_read()
 
     def open_topology_for_write(self) -> AbstractContextManager[WritableBinaryStream]:
-        return self._object_store.open_for_write(self._topology)
+        return self._topology.open_for_write()
 
     def open_series_for_write(self) -> AbstractContextManager[WritableBinaryStream]:
-        return self._object_store.open_for_write(self._series)
+        return self._series.open_for_write()
 
     def discard(self) -> None:
         """Remove both objects, and raise nothing when either is already absent.
@@ -69,5 +78,5 @@ class NetworkHandover:
         half-written objects back out. It cannot name a key to do it, which is why this
         sits here.
         """
-        self._object_store.discard(self._topology)
-        self._object_store.discard(self._series)
+        self._topology.discard()
+        self._series.discard()

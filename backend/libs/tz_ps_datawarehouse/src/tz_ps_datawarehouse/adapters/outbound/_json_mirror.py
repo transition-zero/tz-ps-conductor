@@ -27,14 +27,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import NetworkKey, ProjectRecord
+from tz_ps_models import NetworkKey, ProjectRecord, SeriesIdentity
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     build_network_record_path,
     build_project_record_path,
     record_lock,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_codec import HandoverReader, StoredSeries
+from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
@@ -72,17 +72,19 @@ class NetworkMirror:
         document: dict[str, Any],
         *,
         created_at: datetime,
-        handover: HandoverReader | None = None,
+        reader: SeriesReader | None = None,
         carried_from: StoredSeries | None = None,
+        removed_series: frozenset[SeriesIdentity] = frozenset(),
     ) -> int:
         """Call under ``hold(key)``. ``created_at`` is the record's own creation time (its
         root commit's date on the git side), used only if this write turns out to be a
         fresh insert - an update carries the mirror's already-stored value forward instead,
         the same rule JsonNetworkWarehouse applies to every other caller.
 
-        A document and not a `NetworkModel`, because a version authored from a handover
-        never builds one. ``handover`` and ``carried_from`` are where that version's
-        numbers are, and `build_split_record` says what each holds.
+        A document and not a `NetworkModel`, because a version built from a solve or from
+        a series change never builds one. ``reader``, ``carried_from`` and
+        ``removed_series`` say where that version's numbers are, as `build_split_record`
+        reads them.
 
         Returns the mirror's resulting mtime (as `JsonNetworkWarehouse` derives its
         own `version_id`), for the caller to record as this write's publish marker.
@@ -90,7 +92,9 @@ class NetworkMirror:
         path = build_network_record_path(self._root, key.project, key.name)
         with record_lock(path):
             held = StoredNetwork.created_at_in(path) if path.exists() else created_at
-            self._warehouse._write_document(path, document, held, handover, carried_from)
+            self._warehouse._write_document(
+                path, document, held, reader, carried_from, removed_series
+            )
             return int(path.stat().st_mtime_ns)
 
     def discard_network(self, key: NetworkKey) -> None:

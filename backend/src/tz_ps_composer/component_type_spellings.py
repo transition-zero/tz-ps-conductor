@@ -12,32 +12,39 @@ from dataclasses import dataclass
 
 from tz_ps_models import ComponentType, Framework, NamedModel, UnknownComponentTypeError
 
-from tz_ps_http.errors import AmbiguousComponentTypeError
+from tz_ps_composer.errors import AmbiguousComponentTypeError
 
 
 @dataclass(frozen=True)
-class Vocabulary:
+class ComponentTypeSpellings:
     """The component types one framework declares, reachable from either spelling."""
 
     declared_types: tuple[ComponentType, ...]
 
     @classmethod
-    def build_for_framework(cls, framework_name: str) -> Vocabulary:
+    def build_for_framework(cls, framework_name: str) -> ComponentTypeSpellings:
         """Raises UnknownFrameworkError when this deployment does not register the
         framework, so a missing framework is not reported as a missing component type."""
         return cls(Framework.get(framework_name).component_types)
 
     @classmethod
-    def find_for_framework(cls, framework_name: str) -> Vocabulary | None:
-        """None where ``of`` would raise."""
+    def find_for_framework(cls, framework_name: str) -> ComponentTypeSpellings | None:
+        """None where ``build_for_framework`` would raise."""
         if not Framework.is_registered(framework_name):
             return None
         return cls.build_for_framework(framework_name)
 
-    def get_component_type_by_segment(self, segment: str) -> ComponentType:
-        matching = next((each for each in self.declared_types if each.list_name == segment), None)
+    def get_component_type_by_url_token(self, url_token: str) -> ComponentType:
+        matching = next(
+            (
+                component_type
+                for component_type in self.declared_types
+                if component_type.url_token == url_token
+            ),
+            None,
+        )
         if matching is None:
-            raise UnknownComponentTypeError(f"no component type {segment!r}")
+            raise UnknownComponentTypeError(f"no component type {url_token!r}")
         return matching
 
     def find_declared_type(self, type_name: str) -> ComponentType | None:
@@ -52,7 +59,11 @@ class Vocabulary:
         """
         wanted = _normalise_type_name(type_name)
         return next(
-            (each for each in self.declared_types if _normalise_type_name(each.name) == wanted),
+            (
+                component_type
+                for component_type in self.declared_types
+                if _normalise_type_name(component_type.name) == wanted
+            ),
             None,
         )
 
@@ -74,7 +85,7 @@ def _normalise_type_name(name: str) -> str:
         raise UnknownComponentTypeError(f"no component type named {name!r}") from blank
 
 
-def list_spellings() -> list[tuple[str, str]]:
+def list_component_type_spellings() -> list[tuple[str, str]]:
     """Both spellings of every registered component type, as (url token, type name).
 
     Each entry carries both spellings of a component type. PyPSA's own pairs happen to
@@ -90,22 +101,26 @@ def list_spellings() -> list[tuple[str, str]]:
     by_token: dict[str, str] = {}
     by_name: dict[str, str] = {}
     for framework in Framework.list_frameworks():
-        for each in framework.component_types:
+        for component_type in framework.component_types:
             # Keyed lowercased so spellings that differ only by case land in the same
             # bucket, but compared exactly: a client writes the published spelling back
             # and the write path compares it with ==, so `Bus` and `bus` are a clash,
             # not a match.
-            held_name = by_token.setdefault(_normalise_type_name(each.list_name), each.name)
-            if held_name != each.name:
+            held_name = by_token.setdefault(
+                _normalise_type_name(component_type.url_token), component_type.name
+            )
+            if held_name != component_type.name:
                 raise AmbiguousComponentTypeError(
-                    f"url token {each.list_name!r} names both {held_name!r} and "
-                    f"{each.name!r}; the catalogue cannot answer for both"
+                    f"url token {component_type.url_token!r} names both {held_name!r} and "
+                    f"{component_type.name!r}; the catalogue cannot answer for both"
                 )
-            held_token = by_name.setdefault(_normalise_type_name(each.name), each.list_name)
-            if held_token != each.list_name:
+            held_token = by_name.setdefault(
+                _normalise_type_name(component_type.name), component_type.url_token
+            )
+            if held_token != component_type.url_token:
                 raise AmbiguousComponentTypeError(
-                    f"component type {each.name!r} is addressed by both {held_token!r} "
-                    f"and {each.list_name!r}; the catalogue cannot answer for both"
+                    f"component type {component_type.name!r} is addressed by both {held_token!r} "
+                    f"and {component_type.url_token!r}; the catalogue cannot answer for both"
                 )
-            spellings[each.list_name] = each.name
+            spellings[component_type.url_token] = component_type.name
     return sorted(spellings.items())

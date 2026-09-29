@@ -15,6 +15,7 @@ from typing import Protocol
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
+    SolveResult,
     VersionNotFoundError,
 )
 from tz_ps_models import (
@@ -243,21 +244,19 @@ class LocalSolveWorker:
             # outputs dropped, reporting the outcome.
             return self._networks.update(
                 asked.key,
-                None,
+                SolveResult(asked.author),
                 asked.title,
                 status=as_network_status(attempt.outcome),
                 parent_version_id=asked.parent_version_id,
-                authored_by=asked.author,
             )
         # No status: the solver wrote one into the handover's topology document, and the
         # warehouse copies it. The runner names a status only where there is no handover
         # to read one from.
         return self._networks.update(
             asked.key,
-            self._handover.build_handover_from_record(attempt.handover),
+            SolveResult(asked.author, self._handover.build_handover_from_record(attempt.handover)),
             asked.title,
             parent_version_id=asked.parent_version_id,
-            authored_by=asked.author,
         )
 
     def record_outcome(self, job_id: str, published: Published) -> None:

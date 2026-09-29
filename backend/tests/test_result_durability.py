@@ -26,6 +26,7 @@ from tz_ps_models import (
     Outcome,
     ParameterType,
     RecordResult,
+    SeriesIdentity,
     VersionId,
 )
 from tz_ps_models.parameter import SeriesSupport, ValueType
@@ -39,7 +40,11 @@ from tz_ps_ports import (
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import build_object_store, get_warehouse
+from tz_ps_composer.dependencies import (
+    build_object_store,
+    get_series_staging_space,
+    get_warehouse,
+)
 from tz_ps_composer.project import Project
 
 _FRAMEWORK = "faux"
@@ -65,7 +70,7 @@ class _FauxFramework(Framework):
             ComponentType(
                 name=_GAS.component_type,
                 framework_name=_FRAMEWORK,
-                list_name="generators",
+                url_token="generators",
                 parameter_types=(
                     ParameterType(
                         name="p",
@@ -102,7 +107,7 @@ class _Solver:
             request.output_handover,
             metadata={OBJECTIVE: 1500.0},
             timesteps=("now", "later"),
-            series={(_GAS.component_type, _GAS.name, "p"): (30.0, 20.0)},
+            series={SeriesIdentity(_GAS.component_type, _GAS.name, "p"): (30.0, 20.0)},
         )
 
 
@@ -180,7 +185,7 @@ def _baseline_model() -> NetworkModel:
 
 def _store_the_baseline() -> NetworkRef:
     warehouse = get_warehouse()
-    Project.build_factory(warehouse).create("acme")
+    Project.build_factory(warehouse, get_series_staging_space()).create("acme")
     version = warehouse.networks.add(_baseline_model(), "create network")
     return NetworkRef(project="acme", name="baseline", version_id=version.version_id)
 
@@ -274,5 +279,5 @@ def test_one_entry_per_solve_however_many_attempts_it_took(solved: _Solved) -> N
     run_id = restarted.list_runs()[0].run.run_id
     restarted.runs.create_job(run_id)
 
-    assert [each.run.run_id for each in restarted.list_runs(solved.network)] == [run_id]
+    assert [entry.run.run_id for entry in restarted.list_runs(solved.network)] == [run_id]
     assert len(restarted.runs.list_jobs(run_id)) == 2

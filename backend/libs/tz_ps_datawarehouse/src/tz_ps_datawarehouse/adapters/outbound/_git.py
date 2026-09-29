@@ -28,7 +28,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -48,11 +48,11 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    CarriedSelection,
-    SplitDocument,
+    SeriesToCopy,
     StoredSeries,
+    VersionToWrite,
     build_restored_document,
-    build_split_document,
+    build_version_to_write,
     holds_a_partition,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
@@ -92,7 +92,9 @@ def validate_git_installed() -> None:
     logger.debug("git binary found")
 
 
-def create_repository_if_absent(root: Path) -> bool:
+def create_repository_if_absent(
+    root: Path, *, before_the_scan: Callable[[Path], None] | None = None
+) -> bool:
     """Make `root` a git repository when it is not one already.
 
     Returns True if `root` was newly initialized (no prior `.git`), False
@@ -106,6 +108,9 @@ def create_repository_if_absent(root: Path) -> bool:
     next. Cheap to repeat: a record git already holds costs one ref read, not the
     full document load a genuine import needs, so this warehouse's own mirror files
     add no real cost to a later construction.
+
+    ``before_the_scan`` runs before that import, which would read a rename's half-moved
+    mirror as new records.
     """
     root.mkdir(parents=True, exist_ok=True)
 
@@ -121,6 +126,8 @@ def create_repository_if_absent(root: Path) -> bool:
     the models allow; git enforces that limit itself unless told not to."""
     _run_git(["config", "core.longpaths", "true"], cwd=root)
 
+    if before_the_scan is not None:
+        before_the_scan(root)
     _migrate_if_needed(root)
 
     return not git_existed
@@ -194,8 +201,9 @@ def update_refs(root: Path, updates: list[RefUpdate]) -> None:
     _run_ref_transaction(
         root,
         [
-            f"update {each.ref} {each.sha}{'' if not each.expected else f' {each.expected}'}"
-            for each in updates
+            f"update {update.ref} {update.sha}"
+            f"{'' if not update.expected else f' {update.expected}'}"
+            for update in updates
         ],
     )
 
@@ -303,7 +311,7 @@ SERIES_DIRECTORY = "series"
 def write_network_tree(
     root: Path,
     name_segment: str,
-    split: SplitDocument,
+    version_to_write: VersionToWrite,
     limits: DuckdbLimits,
     carried_from: StoredSeries | None = None,
 ) -> str:
@@ -317,12 +325,16 @@ def write_network_tree(
     change as a small diff when the text moves as little as the content did. That is
     why `NetworkModel` orders its components and `indent=2` stays.
     """
-    content = json.dumps(split.document, indent=2) + "\n"
+    content = json.dumps(version_to_write.document, indent=2) + "\n"
     entries = {f"{name_segment}.json": write_object(root, content.encode("utf-8"))}
     with tempfile.TemporaryDirectory() as scratch:
         dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
         dataset.write(
-            split.rows, split.handover, CarriedSelection.build_if_any(carried_from, split.carried)
+            version_to_write.rows,
+            version_to_write.series_to_copy_from_update,
+            SeriesToCopy.build_if_any(
+                carried_from, version_to_write.series_to_copy_from_previous_version
+            ),
         )
         entries.update(
             {
@@ -350,6 +362,29 @@ def write_tree(root: Path, entries: Mapping[str, str]) -> str:
                 environment=environment,
             )
         return _run_git(["write-tree"], cwd=root, environment=environment).decode().strip()
+
+
+class TreeEntry(NamedTuple):
+    mode: str
+    kind: str
+    sha: str
+    name: str
+
+
+def list_tree_entries(root: Path, commit_sha: str) -> list[TreeEntry]:
+    """The top level of the commit's tree, so a subtree is carried by its own sha."""
+    output = _run_git(["ls-tree", commit_sha], cwd=root).decode("utf-8")
+    entries = []
+    for line in output.splitlines():
+        header, name = line.split("\t", 1)
+        mode, kind, sha = header.split(" ")
+        entries.append(TreeEntry(mode, kind, sha, name))
+    return entries
+
+
+def write_tree_from_entries(root: Path, entries: list[TreeEntry]) -> str:
+    listing = "".join(f"{each.mode} {each.kind} {each.sha}\t{each.name}\n" for each in entries)
+    return _run_git(["mktree"], cwd=root, input_bytes=listing.encode("utf-8")).decode().strip()
 
 
 def _build_message(
@@ -542,7 +577,7 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
     found: dict[str, str] = {}
     body = list(lines)
     while body:
-        matched = next((each for each in known if body[-1].startswith(f"{each}: ")), None)
+        matched = next((trailer for trailer in known if body[-1].startswith(f"{trailer}: ")), None)
         if matched is None:
             break
         found[matched] = body[-1][len(matched) + 2 :]
@@ -617,6 +652,20 @@ def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
     return _run_git(["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root)
 
 
+def read_blob(root: Path, sha: str) -> bytes:
+    return _run_git(["cat-file", "-p", sha], cwd=root)
+
+
+def read_project_record(root: Path, segment: str, commit_sha: str) -> ProjectRecord:
+    return ProjectRecord(
+        project=ProjectModel.model_validate_json(
+            read_blob_at_path(root, commit_sha, f"{segment}.json")
+        ),
+        created_at=read_root_commit_date(root, commit_sha),
+        updated_at=read_commit_metadata(root, commit_sha).created_at,
+    )
+
+
 def extract_blob(root: Path, commit_sha: str, entry_name: str, destination: Path) -> None:
     write_git_output(
         ["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root, destination=destination
@@ -663,8 +712,11 @@ def record_mirror_publish(root: Path, ref: str, mtime_ns: int, commit_sha: str) 
     A plain blob a ref points straight at, the same shape the removed completed-once
     marker used, not a commit.
     """
-    payload = f"{commit_sha} {mtime_ns}"
-    update_refs(root, [RefUpdate(ref, write_object(root, payload.encode("utf-8")))])
+    update_refs(root, [RefUpdate(ref, write_mirror_publish(root, mtime_ns, commit_sha))])
+
+
+def write_mirror_publish(root: Path, mtime_ns: int, commit_sha: str) -> str:
+    return write_object(root, f"{commit_sha} {mtime_ns}".encode())
 
 
 def _parse_mirror_publish(recorded: str) -> MirrorPublish | None:
@@ -710,11 +762,14 @@ class RecordRefs(NamedTuple):
     versions: tuple[tuple[str, str], ...] = ()
 
 
-def read_network_refs(root: Path) -> dict[tuple[str, str], RecordRefs]:
-    """Every network git holds, keyed by its (project, name) path segments, in one
-    ``for-each-ref`` rather than a call per record."""
+def read_network_refs(
+    root: Path, project_segment: str | None = None
+) -> dict[tuple[str, str], RecordRefs]:
+    """Every network git holds, or those of one project, keyed by its (project, name)
+    path segments, in one ``for-each-ref`` rather than a call per record."""
     grouped: dict[tuple[str, str], RecordRefs] = {}
-    for ref, sha in list_refs(root, f"{REF_ROOT}/networks/"):
+    prefix = f"{REF_ROOT}/networks/" + ("" if project_segment is None else f"{project_segment}/")
+    for ref, sha in list_refs(root, prefix):
         parts = ref.removeprefix(f"{REF_ROOT}/networks/").split("/")
         if len(parts) < 3:
             continue
@@ -1025,8 +1080,10 @@ def _commit_network(
     no pinned `author_date` - it is dated now, when the reconciliation happened, not
     whenever the file on disk was last touched.
     """
-    split = build_split_document(network.model_dump(mode="json"))
-    tree_sha = write_network_tree(root, name_segment, split, DuckdbLimits.build_default(root))
+    version_to_write = build_version_to_write(network.model_dump(mode="json"))
+    tree_sha = write_network_tree(
+        root, name_segment, version_to_write, DuckdbLimits.build_default(root)
+    )
     return _commit_tree(
         root,
         tree_sha,

@@ -8,8 +8,7 @@ from __future__ import annotations
 
 import duckdb
 import pytest
-from tz_ps_duckdb_filesystem import SERIES as SERIES_URL
-from tz_ps_duckdb_filesystem import HandoverFileSystem
+from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import ObjectKey
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError, ObjectStore
 
@@ -138,7 +137,7 @@ class ObjectStoreContract:
 
         found = object_store.iterate_keys_under(ObjectKey("handover"))
 
-        assert all(isinstance(each, ObjectKey) for each in found)
+        assert all(isinstance(key, ObjectKey) for key in found)
 
     def test_iterate_keys_under_an_empty_prefix_returns_nothing(
         self, object_store: ObjectStore
@@ -155,13 +154,13 @@ class ObjectStoreContract:
         """DuckDB reads through the stream and never through a path, so an adapter
         whose stream does not seek fails here rather than inside a solve.
 
-        Driven through ``HandoverFileSystem``, which is the only bridge a shipped caller
+        Driven through ``StoredObjectFileSystem``, which is the only bridge a shipped caller
         registers. A glob is not covered, because a filesystem bound to two objects
         cannot express one, so ``iterate_keys_under`` has no DuckDB case.
         """
         handover = NetworkHandover(object_store, topology=DOCUMENT, series=SERIES)
         connection = duckdb.connect()
-        connection.register_filesystem(HandoverFileSystem(handover))
+        connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
         connection.execute("CREATE TABLE t AS SELECT i AS timestep_index FROM range(200000) tbl(i)")
 
         connection.execute(f"COPY t TO {SERIES_URL!r} (FORMAT parquet)")

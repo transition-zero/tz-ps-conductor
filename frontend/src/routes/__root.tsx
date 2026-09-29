@@ -1,8 +1,8 @@
-import { TanStackDevtools } from "@tanstack/react-devtools";
 import type { QueryClient } from "@tanstack/react-query";
-import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
-import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
+import { ThemeProvider } from "next-themes";
+import { Toaster } from "#/ui/components/sonner";
+import { TooltipProvider } from "#/ui/components/tooltip";
 
 import "../ui/styles.css";
 
@@ -16,23 +16,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 function RootComponent() {
 	return (
-		<>
-			<Outlet />
-			<TanStackDevtools
-				config={{
-					position: "bottom-right",
-				}}
-				plugins={[
-					{
-						name: "TanStack Router",
-						render: <TanStackRouterDevtoolsPanel />,
-					},
-					{
-						name: "TanStack Query",
-						render: <ReactQueryDevtoolsPanel />,
-					},
-				]}
-			/>
-		</>
+		<ThemeProvider attribute="class" disableTransitionOnChange>
+			<TooltipProvider>
+				<Outlet />
+				<Toaster position="bottom-center" />
+			</TooltipProvider>
+		</ThemeProvider>
 	);
 }

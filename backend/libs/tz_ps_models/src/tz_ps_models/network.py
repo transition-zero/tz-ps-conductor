@@ -974,6 +974,10 @@ class NetworkRecord(BaseModel):
     version: VersionInfo
     """The version this record was read at. Carries the status."""
 
+    timesteps: tuple[str, ...] = ()
+    """The axis a per-timestep series is written against, so a caller sees how long one
+    has to be without reading the network's values."""
+
 
 class NetworkVersion(BaseModel):
     """One stored version of a network, with the version it was read at, so a caller

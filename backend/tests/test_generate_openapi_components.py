@@ -204,7 +204,7 @@ class TestDiscriminatorAgreesWithTheModels:
         from tz_ps_pypsa import models as generated
 
         assert spec["ComponentTypeUrlSegment"]["enum"] == [
-            c.list_name for c in generated.component_types
+            c.url_token for c in generated.component_types
         ]
         assert spec["ComponentTypeDiscriminator"]["enum"] == [
             c.name for c in generated.component_types
@@ -237,7 +237,7 @@ class TestTheHandWrittenContract:
         # and in the docstring of the function that answers the endpoint. `make
         # openapi-check` validates only the generated half of the contract, so one
         # copy can be corrected and the other left asserting the opposite.
-        from tz_ps_http.vocabulary import list_spellings
+        from tz_ps_composer.component_type_spellings import list_component_type_spellings
 
         core = yaml.safe_load(
             (gen.OUTPUT_DEFAULT.parent / "core-api.yaml").read_text(encoding="utf-8")
@@ -250,7 +250,7 @@ class TestTheHandWrittenContract:
         # published half is trimmed to any prefix of the docstring, and the
         # published half is the copy a client actually reads.
         published = _explanation(described, ends_before="`url_token` is the plural")
-        documented = _explanation(str(list_spellings.__doc__), ends_before="Raises")
+        documented = _explanation(str(list_component_type_spellings.__doc__), ends_before="Raises")
 
         assert "a framework may pair them any way it likes" in published
         assert published == documented

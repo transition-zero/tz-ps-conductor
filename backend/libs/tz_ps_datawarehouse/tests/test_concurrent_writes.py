@@ -27,6 +27,7 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectWarehouse,
+    SolveResult,
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -147,7 +148,7 @@ class TestConcurrentWriters:
 
         with ThreadPoolExecutor(max_workers=len(names)) as pool:
             outcomes = {name: pool.submit(_add_a_bus, warehouses, held, name) for name in names}
-        written = {name for name, each in outcomes.items() if each.exception() is None}
+        written = {name for name, outcome in outcomes.items() if outcome.exception() is None}
 
         stored = warehouses.networks.get_version(KEY).network
         assert written <= {component.name for component in stored.components}
@@ -158,7 +159,7 @@ class TestConcurrentWriters:
 
         with ThreadPoolExecutor(max_workers=len(names)) as pool:
             outcomes = [pool.submit(_add_a_bus, warehouses, held, name) for name in names]
-        failures = [each.exception() for each in outcomes if each.exception() is not None]
+        failures = [outcome.exception() for outcome in outcomes if outcome.exception() is not None]
 
         # Not "at least one was refused": how many race is up to the scheduler. The
         # deterministic tests below are what prove a refusal happens at all.
@@ -264,9 +265,7 @@ class TestDeleteRacesAConcurrentWrite:
 
             release.set()
             deleting.result(timeout=_HELD_WRITE_SECONDS)
-            # The write read the network before delete removed it, so this is the
-            # network having moved from under it, not the write's own absence.
-            with pytest.raises(VersionConflictError):
+            with pytest.raises(NetworkNotFoundError):
                 writing.result(timeout=_HELD_WRITE_SECONDS)
 
 
@@ -316,10 +315,12 @@ class TestARunVersionRacesADelete:
             publishing = pool.submit(
                 warehouses.networks.update,
                 KEY,
-                build_solved_handover().handover,
+                SolveResult(
+                    RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                    build_solved_handover().handover,
+                ),
                 "run output",
                 parent_version_id=held,
-                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
             )
             assert at_the_lock.wait(timeout=_HELD_WRITE_SECONDS), (
                 "the run version did not reach the record lock"
@@ -387,9 +388,9 @@ class TestARunVersionRacesAParentDelete:
         with pytest.raises(VersionNotFoundError):
             networks.update(
                 solved.network_key,
-                solved,
+                SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1")),
                 "run output",
-                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                status=solved.status,
                 parent_version_id=parent,
             )
 
@@ -413,9 +414,9 @@ class TestARunVersionRacesAParentDelete:
             publishing = pool.submit(
                 warehouses.networks.update,
                 KEY,
-                solved,
+                SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1")),
                 "run output",
-                authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                status=solved.status,
                 parent_version_id=parent,
             )
             assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(publishing)

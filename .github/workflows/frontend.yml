@@ -2,19 +2,21 @@ name: Frontend
 
 # `contracts/**` is in the filter because the SDK is generated from it: a contract
 # change with no frontend change still has to prove the committed client still
-# matches. Biome is not here — lint.yml runs the repo-wide pre-commit config,
-# which covers this side already.
+# matches. Biome and the boundary check are not here — lint.yml runs the root
+# `make lint`, which covers both for this side already.
 on:
   push:
     branches: [main]
     paths:
       - "frontend/**"
+      - "!frontend/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "frontend/**"
+      - "!frontend/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend.yml"
 
@@ -80,3 +82,8 @@ jobs:
       # build is its own gate rather than something the tests imply.
       - name: Build
         run: make build
+
+      # The build regenerates the route tree, so a hand edit to it, or a new route
+      # whose regenerated tree was not committed, shows up here as a diff.
+      - name: Check the committed route tree matches the routes
+        run: git diff --exit-code -- src/routeTree.gen.ts

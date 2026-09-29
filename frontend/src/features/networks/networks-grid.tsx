@@ -1,0 +1,108 @@
+import { Link } from "@tanstack/react-router";
+import {
+	DataGrid,
+	type DataGridCellProps,
+	type DataGridColumn,
+} from "#/lib/data-grid";
+import { formatDate } from "#/lib/format-date";
+import type { Network } from "#/sdk/generated/model/network";
+import { Badge } from "#/ui/components/badge";
+import {
+	Empty,
+	EmptyContent,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyTitle,
+} from "#/ui/components/empty";
+import { NetworkStatus, statusLabel } from "./network-status";
+import { NetworkVersion } from "./network-version";
+import { NewNetworkButton } from "./new-network-dialog";
+
+function NameCell({ data }: DataGridCellProps<Network>) {
+	return data ? (
+		<Link
+			to="/projects/$project/networks/$name"
+			params={{ project: data.project, name: data.name }}
+			className="font-medium hover:underline"
+		>
+			{data.name}
+		</Link>
+	) : null;
+}
+
+const COLUMNS: DataGridColumn<Network>[] = [
+	{
+		colId: "name",
+		headerName: "Name",
+		field: "name",
+		cellRenderer: NameCell,
+		filter: "text",
+		flex: 1,
+	},
+	{
+		colId: "framework",
+		headerName: "Framework",
+		field: "framework",
+		cellRenderer: ({ data }: DataGridCellProps<Network>) =>
+			data ? <Badge variant="outline">{data.framework}</Badge> : null,
+		filter: "set",
+		width: 130,
+	},
+	{
+		colId: "version",
+		headerName: "Version",
+		cellRenderer: ({ data }: DataGridCellProps<Network>) =>
+			data ? <NetworkVersion network={data} /> : null,
+		sortable: false,
+		flex: 1,
+	},
+	{
+		colId: "status",
+		headerName: "Status",
+		valueGetter: ({ data }) => statusLabel(data?.status),
+		cellRenderer: ({ data }: DataGridCellProps<Network>) =>
+			data ? <NetworkStatus status={data.status} /> : null,
+		filter: "set",
+		width: 150,
+	},
+	{
+		colId: "created",
+		headerName: "Created",
+		field: "created_at",
+		valueFormatter: ({ value }) => formatDate(value),
+		cellClass: "text-muted-foreground",
+		numeric: true,
+		width: 140,
+	},
+];
+
+const networkId = (network: Network) => network.name;
+
+export function NetworksGrid({
+	project,
+	networks,
+}: {
+	project: string;
+	networks: Network[];
+}) {
+	return (
+		<DataGrid
+			columns={COLUMNS}
+			rows={networks}
+			rowId={networkId}
+			empty={
+				<Empty>
+					<EmptyHeader>
+						<EmptyTitle className="text-2xl">No networks yet</EmptyTitle>
+						<EmptyDescription>
+							A network is the power system you build, run and compare.
+						</EmptyDescription>
+					</EmptyHeader>
+					<EmptyContent>
+						<NewNetworkButton project={project} />
+					</EmptyContent>
+				</Empty>
+			}
+		/>
+	);
+}

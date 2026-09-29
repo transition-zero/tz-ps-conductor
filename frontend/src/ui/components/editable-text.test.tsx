@@ -1,0 +1,133 @@
+import { expect, test, vi } from "vitest";
+import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
+import { EditableText } from "./editable-text";
+
+test("Enter commits the edited text", async () => {
+	// Arrange
+	const commit = vi.fn().mockResolvedValue(undefined);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.clear(screen.getByRole("textbox", { name: "Description" }));
+	await userEvent.keyboard("New{Enter}");
+
+	// Assert
+	expect(commit).toHaveBeenCalledExactlyOnceWith("New");
+});
+
+test("blur commits the edited text", async () => {
+	// Arrange
+	const commit = vi.fn().mockResolvedValue(undefined);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Description" }),
+		"er",
+	);
+	await userEvent.tab();
+
+	// Assert
+	expect(commit).toHaveBeenCalledExactlyOnceWith("Older");
+});
+
+test("Escape cancels without committing", async () => {
+	// Arrange
+	const commit = vi.fn().mockResolvedValue(undefined);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er{Escape}");
+
+	// Assert
+	expect(commit).not.toHaveBeenCalled();
+	expect(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	).toBeInTheDocument();
+});
+
+test("a rejected commit shows the old text again", async () => {
+	// Arrange
+	const commit = vi.fn().mockRejectedValue(new Error("refused"));
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Edit description: Old" }),
+	).toBeInTheDocument();
+	expect(screen.queryByText("Older")).not.toBeInTheDocument();
+});
+
+test("an empty value shows the placeholder", () => {
+	// Arrange
+	const commit = vi.fn();
+
+	// Act
+	renderWithQuery(
+		<EditableText
+			value=""
+			label="Description"
+			placeholder="No description"
+			commit={commit}
+		/>,
+	);
+
+	// Assert
+	expect(
+		screen.getByRole("button", { name: "Edit description: No description" }),
+	).toHaveTextContent("No description");
+});
+
+test("a second edit waits for the pending save", async () => {
+	// Arrange
+	let settle: () => void = () => {};
+	const commit = vi.fn(
+		() =>
+			new Promise<void>((resolve) => {
+				settle = resolve;
+			}),
+	);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er{Enter}");
+
+	// Act
+	const trigger = screen.getByRole("button", {
+		name: "Edit description: Older",
+	});
+	await userEvent.click(trigger);
+
+	// Assert
+	expect(trigger).toBeDisabled();
+	expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+	settle();
+	await waitFor(() => expect(trigger).toBeEnabled());
+	expect(commit).toHaveBeenCalledTimes(1);
+});

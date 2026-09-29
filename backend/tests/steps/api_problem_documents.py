@@ -15,6 +15,8 @@ from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
     NetworkWarehouse,
+    SeriesChange,
+    SolveResult,
     VersionConflictError,
     Warehouse,
 )
@@ -33,11 +35,9 @@ from tz_ps_models import (
     NetworkModel,
     NetworkStatus,
     NetworkVersion,
-    RunAttempt,
     VersionId,
     VersionInfo,
 )
-from tz_ps_ports import NetworkHandover
 
 from tests.steps.api_client import (
     NETWORK,
@@ -107,13 +107,12 @@ class _SupersededNetworks:
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | NetworkHandover | None,
+        content: NetworkModel | SolveResult | SeriesChange | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
-        authored_by: RunAttempt | None = None,
     ) -> VersionInfo:
         raise VersionConflictError(key, VersionId("the-version-read"), VersionId("the-version-now"))
 
@@ -469,7 +468,7 @@ def _(problem_context: ProblemContext, location: str) -> None:
 
 @then(parsers.parse("the failure lists {locations} as the fields that failed"))
 def _(problem_context: ProblemContext, locations: str) -> None:
-    expected = [each.strip().strip('"') for each in locations.split(",")]
+    expected = [location.strip().strip('"') for location in locations.split(",")]
     errors = _body(problem_context)["errors"]
     assert sorted(error["location"] for error in errors) == sorted(expected)
     assert all(error["message"] for error in errors)

@@ -234,7 +234,8 @@ repeated here.
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and
   `Network.solve`. A caller with its own instance goes through a factory holding it —
-  `Project.build_factory(warehouse)`. Everything deeper takes what it needs as
+  `Project.build_factory(warehouse, staging_space)`, which a `Network` read through it
+  keeps. Everything deeper takes what it needs as
   constructor arguments, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** `Runner`'s
   `run_store`, `networks`, `executor` and `handover` are required because the root
@@ -356,19 +357,43 @@ repeated here.
   field entry, and `routes._build_path` percent-encodes every `Location` header, because
   the rule still admits a space.
 - **A URL addresses the collection in the plural, a body names the type in the
-  singular.** The `{type}` segment is the registry's `list_name` (`buses`); a body's
+  singular.** The `{type}` segment is the component type's `url_token` (`buses`, the
+  registry's `list_name`); a body's
   `component_type` is the class name (`Bus`). `/component-types` publishes both
   (`url_token`, `component_type`) because no one rule turns either into the other. Type
   names match lowercased, so a read resolves its stored spelling case-insensitively and
-  puts the declared spelling on the wire. `tz_ps_http` owns the translation in
-  `vocabulary.py`. A `Vocabulary` is built at call time from one framework's
+  puts the declared spelling on the wire. `tz_ps_composer` owns the translation in
+  `component_type_spellings.py`. It sits below `tz_ps_http` because the series route needs it too and
+  stages below the transport, and it may sit there because it names no framework
+  package, only `Framework` in `tz_ps_models`. A `ComponentTypeSpellings` is built at call
+  time from one framework's
   `component_types`; **a route holding a network uses that network's framework, never a
   dictionary flattened across all of them** — flattened, a second framework declaring
-  the same `list_name` would silently win. `/component-types` reports the union and
+  the same `url_token` would silently win. `/component-types` reports the union and
   digests exactly what it reports for `registry_revision`; across that union the two
   spellings must pair one to one (lowercased), or `AmbiguousComponentTypeError` is
-  raised. **Do not memoise a `Vocabulary` on a framework name:** tests register stub
+  raised. **Do not memoise a `ComponentTypeSpellings` on a framework name:** tests register stub
   frameworks against the same registry.
+- **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
+  A series the body does not name is carried forward; `PUT` on a network is a replace, so
+  a merge under that verb would give one word two meanings. An empty array or `null`
+  removes that series, and nothing else does, so an omitted key never deletes. The body is
+  keyed as a run's `outputs` are — url token, then attribute, then component name, then
+  the series — so a client round-trips results into inputs with one data structure.
+- **`update_network_series` reads its body as bytes and never parses it.** FastAPI would
+  make a Python float for each number, which is the cost this route exists to avoid, so
+  the route hands the bytes to `Project.write_series` and DuckDB reads them. It is
+  `async def` to await the body; the warehouse write blocks, so it goes through
+  `asyncio.to_thread`.
+- **A network takes `timesteps` when a client creates it**, and `NetworkRecord` reports
+  them back. Without them no network created over HTTP has a time axis, every written
+  series fails the length check, and the route cannot be used. The labels are checked for
+  uniqueness in `schemas.NetworkCreate`, counted in one pass, so a repeat arrives as a 422
+  with a field entry rather than a bare `ValueError` from inside a model the route has
+  already called.
+- **A series is read back only through a solve.** No component body carries one, and no
+  route reports the network-level parameters list. A read for a network's input series is
+  its own piece of work.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
   `RunResult`'s result parameters into `OutputSeries` values and nests them into the
   wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
@@ -413,10 +438,26 @@ repeated here.
   go through the same door, and both refuse a series in metadata.
 - **A parameter is identified by its attribute alone.** Two spellings differing only by
   case are refused rather than one silently winning.
-- **A series is encoded in its component field; a constant is kept as an explicit
-  `Parameter`.** For any attribute the two are one logical slot: writing either empties
-  the other, and a series holding no values clears the slot. Occupy both and the
-  attribute holds two parameters with one identity, which saves and then fails to load.
+- **An attribute holds one value, of one kind, and a removal leaves it unset.** A series
+  is encoded in the component field and a constant or a curve is an explicit `Parameter`,
+  but the two are one logical slot: writing either empties the other, and a series holding
+  no values clears the slot. A write therefore *replaces* what was there rather than
+  covering it, so `remove_parameter` has one answer whatever kind it removed, and a caller
+  who wants an earlier value back sets it again or reads an earlier version. Occupy both
+  and the attribute holds two parameters with one identity, which saves and then fails to
+  load.
+
+  A curve is the exception on the model. `ComponentModel.set_parameter` and assignment
+  refuse a series or a constant while the attribute holds a curve, so a caller must
+  `remove_parameter` the curve first. A series change through the warehouse needs no such
+  step: it replaces whatever the stored document held under that identity.
+
+  There was a second rule here, and it is gone: a series used to remember the scalar it
+  displaced and restore it on removal. That made a removal answer two ways, made a held
+  model disagree with a reloaded one (the memory was never on the wire), and gave a client
+  no way to unset an attribute at all. `_build_document_without_dropped` drops the
+  component's own field as well as the parameter, so the stored document cannot carry both
+  either.
 - **A series holds one value per timestep, a constant exactly one, and a parameter's
   kind must match what its framework declares.** `NetworkModel.validate_values()` checks
   all three, called explicitly and by save and solve — not when a parameter is attached,
@@ -427,6 +468,15 @@ repeated here.
 - **A framework declares series capability with one three-valued `SeriesSupport`.**
   `NONE` refuses a series, `REQUIRED` accepts nothing else, `OPTIONAL` permits either —
   no opinion for `validate_values` to contradict, so `find_declared_kind` answers `None`.
+- **Whether an attribute may carry a series a caller writes is
+  `is_writable_outside_a_solve`.**
+  False for one the framework declares `SeriesSupport.NONE` and for one it declares
+  `is_output_field`, since only a solve writes an output. True where the framework
+  declares nothing at all: a multi-port component grows an attribute per network
+  instance, so `efficiency2` is capable exactly when `efficiency` is and no
+  `ParameterType` reaches it. The cost is that a misspelt attribute is stored rather than
+  refused; refusing one needs the registry to carry the port-expansion rule for inputs,
+  as `expanded_output_pattern` carries it for outputs.
 - **A component cannot reach its framework.** `get_series_fields` and
   `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional `capable` set so a caller that already resolved
@@ -453,7 +503,7 @@ repeated here.
   the model validator, and `clear_results_including` for a caller editing a held
   component in place. Never add a route without the same drop. A constant on an output
   is not refused by shape, so a shape check is not enough. `ComponentModel.drop_outputs`
-  covers both places a component keeps a value: a parameter (`remove_series`) and a
+  covers both places a component keeps a value: a parameter (`remove_parameter`) and a
   pydantic extra (`delattr`). `document_without_results` sits beside `clear_results` in
   `network.py` and applies the same rule to a JSON document; keep them in one file.
 - **A network carries the status of the solve that made it.** `NetworkStatus` —
@@ -545,14 +595,20 @@ repeated here.
   reachable from current. It is a required field of the stored document
   (`stored_network.py`); a document missing it is `CorruptRecordError`.
 - **`update` takes the new version's content in whichever form the caller has it** —
-  `NetworkModel | NetworkHandover | None` — and the `NetworkWarehouse.update` docstring
-  is the contract. The traps:
+  `NetworkModel | SolveResult | SeriesChange | None` — and the
+  `NetworkWarehouse.update` docstring is the contract. Each form carries its own facts,
+  so the signature cannot express a wrong combination: a `SolveResult` holds the run's
+  `RunAttempt` and its handover, or no handover for a solve that produced no results, and
+  a `SeriesChange` holds one parquet object of input series and the series to remove. A
+  `SeriesChange` version is the parent carrying the change with the parent's outputs
+  dropped, so a change is an edit and the status reads `not_run` again. A series the
+  change does not name is carried from the parent's own parquet. The traps:
   - `status` wins over the content's own status; left None it comes from the content. A
-    call carrying neither content nor status raises `ValueError` in
-    `validate_run_facts`, which keeps the return `VersionInfo` rather than `| None`.
+    call carrying neither numbers nor status raises `ValueError` in
+    `validate_update_arguments`, which keeps the return `VersionInfo` rather than
+    `| None`.
   - `key` is the caller's, never the content's: `build_network_as_written` stamps it into
     the stored document.
-  - A handover may only arrive with `authored_by` (also `validate_run_facts`).
   - One method and not three, so the current-version rule, the per-attempt guard and the
     parent lookup exist once. See `docs/specs/2026-09-10-warehouse-write-api-design.md`.
 - **`ProjectWarehouse.update` is deliberately unguarded on both adapters:** it writes in
@@ -564,13 +620,13 @@ repeated here.
 - **A version becomes the current version when the current version is still the one
   its writer built on.** That is the whole rule; the outcome of the solve does not enter
   into it. A person's save raises `VersionConflictError` (409 `version-conflict`) when
-  current moved first. A run's save (`authored_by: RunAttempt`) does not raise: its
+  current moved first. A run's save (a `SolveResult`) does not raise: its
   version stays in history and current stays where the other writer put it. So a run
   nobody overtook takes current whether it succeeded or not, and a failed run leaves a
   current version with status `FAILED` and no results. Earlier results stay reachable
   because `Project.get_results` searches for the most recent version holding a
   successful solve.
-- **`authored_by` is a value object, not a `becomes_current` flag,** and its
+- **`SolveResult.authored_by` is a value object, not a `becomes_current` flag,** and its
   `parent_version_id` is required: defaulting to the tip would attach the results to
   whatever a person saved.
 - **One version per attempt, not per run.** A versioned adapter writes one version per
@@ -584,7 +640,7 @@ repeated here.
   `Run.output_version_id`, written in the same statement as `finished_at` and recorded
   for a failed run too. Without the second, naming a run's results is a history scan.
 - **A `NON_VERSIONED` backend keeps one version and no genealogy.** It accepts
-  `authored_by`, `parent_version_id`, `title` and `description` because the Protocol
+  a `SolveResult`, `parent_version_id`, `title` and `description` because the Protocol
   requires them, and stores none; its answer names no run and no parent, a replay
   rewrites the one version, and `update()` is last-write-wins — a solve that raced an
   edit overwrites it. A run version is authored onto whatever is stored when the publish
@@ -646,6 +702,19 @@ repeated here.
   - **`write_atomically` waits out a rename Windows refuses** (a virus scanner holding
     the file): `_replace_with_retries` retries for five seconds, only when
     `_paths._IS_WINDOWS`, so a real permission problem elsewhere raises at once.
+  - **The lock order: a project before its networks.** `add` and project `delete` nest
+    one network lock inside the project lock. A rename takes both project locks sorted
+    by path, then the old project's network locks sorted by path and listed under those
+    locks, then the alias lock, and holds them all to the end. Anything that nests locks
+    takes them in this order.
+- **A project rename moves records, never a directory.** Each partition directory moves
+  with `os.replace`, and each document is rewritten with its mtime put back: **the mtime
+  is the version id** that every run's `output_version_id` holds. The old directories
+  stay, holding their lock files, because Windows cannot rename a directory with a
+  handle open inside it. An intent in `projects/_renames/` is written first and cleared
+  last, and every step is safe to repeat. Construction finishes a pending intent, and so
+  does **a `create`, `update`, `rename` or `delete` naming either side of it, and a network
+  `add` into either side**, since another process may have stopped mid-rename. See `docs/specs/2026-09-28-rename-project-design.md`.
 - **One unreadable warehouse record fails the whole read,** unlike a job row. A
   **network** separates the cases: a parse failure (bad JSON, bytes, a missing key, a
   malformed timestamp or series name) is `CorruptRecordError`
@@ -698,6 +767,25 @@ commit graph.
   check and `_commit_project`, since that unguarded write would otherwise resurrect a
   project a concurrent delete removed. `delete()` holds it across its existence check,
   ref deletion and mirror removal.
+- **A project rename is one ref transaction** (`_git_rename`). Each network gains a
+  `Rename project` commit that rewrites only the document and reuses the parent's other
+  tree entries by sha, so no parquet is extracted. Under the JSON lock order it writes an
+  intent ref, moves the mirror with `_json_rename`'s steps, then one `update-ref --stdin`
+  moves every ref, rewrites the alias ref and deletes the intent. **Construction finishes
+  a pending intent before the forward scan** (`before_the_scan`), or the scan imports the
+  half-moved mirror as new records. The JSON steps rerun only while their own alias or
+  intent says they did not finish, so a project NON_VERSIONED made under the old name
+  since is not swept in. Writes finish a pending intent as on JSON, and construction
+  imports aliases found only in `projects/_aliases.json`. **A network save checks for the
+  intent again under its network lock**, since a rename stopped before its ref transaction
+  leaves the old refs beside a moved mirror: `_write_version` raises
+  `_PendingRenameError`, and `_write_after_any_pending_rename` finishes the rename above
+  every lock and starts the write again; `add` checks under its project lock the same way.
+  Never finish one under a network lock. **A roll-forward discards an intent whose old
+  project NON_VERSIONED changed since:** neither side's mirror record is there, but the
+  old one has a publish marker, so the scans carry that newer edit into git. The mirror
+  root's presence is read before `hold_both_projects`, whose locks create it.
+- **A save whose network went while it waited is `NetworkNotFoundError`**, as on JSON.
 
 #### The JSON mirror
 
@@ -890,7 +978,7 @@ lost.
   about 3.5 GB of floats.
 - **The objective and the solve time are network metadata, not an outcome.** A solver
   writes them into the output document's `metadata` as `OBJECTIVE` and `SOLVE_TIME`;
-  `build_authored_document` copies them, and `build_run_result` reads them back as
+  `build_solved_document` copies them, and `build_run_result` reads them back as
   `RunAttribute` values. The runner never reads either off the solve.
 - **`Project` owns the by-name method; `Network` offers the self-named call over it.**
   `Network.save` delegates to `Project.save_network`, `_save_before_solving` to
@@ -950,10 +1038,11 @@ DuckDB binds that solver alone.
 
 #### The DuckDB bridge
 
-- **DuckDB reaches a handover by two fixed names, so no key leaves it.**
-  `HandoverFileSystem` is bound to one `NetworkHandover` and serves
-  `handover://topology` and `handover://series` only, in modes `rb` and `wb` only
-  (`ab` would truncate and `xb` would replace).
+- **DuckDB reaches a stored object by two fixed names, so no key leaves it.**
+  `StoredObjectFileSystem` is bound to a series `StoredObject` and an optional topology
+  one, and serves `SERIES_URL` (`handover://series`), plus `TOPOLOGY_URL` when it holds a
+  topology, in modes `rb` and `wb` only (`ab` would truncate and `xb` would replace).
+  `build_for_handover` binds both objects of a `NetworkHandover`.
 - **A write through the bridge commits on close, and does not carry the atomic-write
   rule:** fsspec gives `close` no exception state, and DuckDB closes the handle itself.
   **A caller whose DuckDB write raises must `discard`** — `NetworkHandover.discard`
@@ -1035,12 +1124,72 @@ DuckDB binds that solver alone.
   bound is a fixed number with its measurement beside it. **Add no memory bound for the
   read path:** a read makes a Python object per number by design.
 
+#### Changing a network's series
+
+- **`Project.write_series` stages the body to parquet, and the transport never sees
+  parquet.** The body keys components by the plural url token and storage keys them by
+  the singular component type, so `tz_ps_composer` is where the two meet: above the
+  warehouse, which must never see a url token, and below `tz_ps_http`, which would need
+  DuckDB in its wheel. One DuckDB statement reads the staged JSON, maps the token through
+  the framework's `ComponentTypeSpellings`, and writes the parquet the warehouse already
+  takes.
+- **Do not carry the raw JSON value through the levels of that statement.** It is one blob
+  per row, so the cost grows with the series count times the document size, and a year of
+  hourly values for forty generators exhausted the DuckDB memory limit that way. Cast the
+  document to a nested `MAP` once, then unnest it. `tests/test_series_patch_memory.py` fails if
+  that goes, because it asserts the peak does not grow with the count of numbers rather
+  than asserting an absolute bound — DuckDB's JSON reader takes a fixed read buffer of
+  about 33 MB through the fsspec bridge, so a small bound would fail on the buffer alone.
+- **`write_series` takes a stream of bytes or a `SeriesPatch` mapping.** A stream keeps
+  every number out of Python, because DuckDB reads it; a mapping cannot, because its
+  numbers are Python floats before the call. A union rather than two methods, for the
+  reason `update`'s content is a union.
+- **The route streams the body to staging.** `update_network_series` hands
+  `write_series` an iterator that awaits each chunk of `request.stream()` on the event
+  loop from the worker thread, so Python never holds the body whole. DuckDB does: it
+  parses the one JSON object within its memory limit, and the staging sets
+  `maximum_object_size` to the bytes written, because the 16 MiB default refuses a larger
+  body.
+- **A staged object never outlives the call that made it.** One change stages
+  `upload/<staging_id>/series.json` and `upload/<staging_id>/series.parquet`, never
+  anything under `handover/<job_id>`, which `discard_orphan_handovers` sweeps by job — a
+  change names no job. `write_series` discards both in a `finally`. There is no sweep,
+  because only a process killed mid-call leaves an object behind, and the route passes the
+  correlation id as the `staging_id` so the key names that request's log line.
+  `tz_ps_composer` owns `STAGING_KEY_PREFIX` as `tz_ps_runner` owns `handover`, and nobody
+  configures either.
+- **A written series is refused as a whole where a solve's is filtered.**
+  `build_version_with_incoming_series` drops a solved series naming a component the network no
+  longer holds, because the solve still produced results. A person's is refused by
+  `_series_change_validation.ValidatedSeriesReader` when any series names an absent
+  component, names an attribute that cannot carry one, holds a count that is not the
+  network's timestep count, or indexes those timesteps as anything but 0 to n-1, with
+  `SeriesChangeRefusedError`.
+  A removal naming an absent component is refused the same way, and so is a change that
+  writes and removes one series. The staging refuses, before the warehouse, a url token the
+  framework does not declare (located in the caller's own spelling, because no component
+  type answers it), a series the body names twice, and a series holding `null`. DuckDB
+  keeps both entries of a repeated JSON key, which is why the repeat needs its own check. A
+  body that is not the series shape, or that names no series, is
+  `MalformedSeriesChangeError`, 422 `malformed-series-change`.
+  Every series refused by one of the first three is reported together, so a client fixes a
+  body in one round trip. Misindexed series are reported together too, but before the other
+  checks run, because `read_lengths` raises before it answers any length. No client can
+  cause that, since the route generates `timestep_index` with `generate_subscripts`.
+- **`ValidatedSeriesReader` reads the lengths once and holds them**, because
+  `build_version_with_incoming_series` tags the document from that answer and the merge
+  has to see exactly what was validated.
+- **Removed series reach the warehouse as a Python value**, because a removal carries no
+  numbers. `build_version_without_removed_series` drops each from the document, the
+  rows and the series kept from the previous version alike, writing nothing in its place.
+  Both warehouse adapters and the git adapter's JSON mirror apply it.
+
 #### The warehouse side of a handover
 
 - **The warehouse names no solve and builds no key.** It writes an input handover with
-  `write_handover(key, handover, version_id)` and reads a handover's parquet with
-  `HandoverReader`; who produced the numbers is a `RunAttempt`.
-- **A run's version is authored by `_authored_document.build_authored_document`:** the
+  `write_handover(key, handover, version_id)` and reads incoming parquet with
+  `ParquetSeriesReader`; who produced the numbers is a `RunAttempt`.
+- **A run's version is built by `_solved_document.build_solved_document`:** the
   parent's parameters with its outputs dropped, plus the solved output parameters,
   metadata and status, and the parent's timesteps or the solved ones when the parent
   declares none. The status comes from the handover, never from an `Outcome`.
@@ -1048,21 +1197,21 @@ DuckDB binds that solver alone.
   `_handover_codec.HANDOVER_INLINE_LIMIT` is 0, so every series leaves the handover's
   document; `DEFAULT_MAX_INLINE_SERIES_LENGTH` governs a stored version. A constant and a
   curve stay in the document (`_is_a_series`). **Write no new code that splits a series:**
-  `build_split_document` does it.
+  `build_version_to_write` does it.
 - **The split reads the `form` tag before it counts anything.** A stored document holds
   `"form": "parquet"` and a `length` for a series it sent to parquet; a split that
   counted first would retag it `inline` with no numbers. Such a parameter keeps its tag
-  and length and is named in `SplitDocument.carried`.
+  and length and is named in `VersionToWrite.series_to_copy_from_previous_version`.
 - **A version authored from a stored document copies the parent's parquet, by name.**
   `_write_record` writes a fresh partition and then discards the parent's, so that is the
-  only moment they cross. `StoredSeries.write` takes `CarriedSelection` (built by
-  `CarriedSelection.build_if_any`) as a third source, `UNION ALL BY NAME` with a
-  `SEMI JOIN`. The caller supplies the parent's `StoredSeries`; the codec never derives
+  only moment they cross. `StoredSeries.write` takes `SeriesToCopy[StoredSeries]`
+  (built by `SeriesToCopy.build_if_any`) as a third source,
+  `UNION ALL BY NAME` with a `SEMI JOIN`. The caller supplies the parent's `StoredSeries`; the codec never derives
   one. **Never take the parent's directory whole:** it holds the parent's results. A
-  name the handover supplies is dropped from both the carried list and the document, or
-  one identity is held twice.
+  name the update supplies is dropped from both the kept list and the document, or one
+  identity is held twice.
 - **A handover series naming a component the network does not hold is left out** by
-  `build_split_with_handover`. Kept, every later read of the network would be refused.
+  `build_version_with_incoming_series`. Kept, every later read of the network would be refused.
   Nothing above the warehouse filters a solver's series.
 
 ## Naming
@@ -1095,6 +1244,7 @@ JSON key all stay until a decision moves them.
 | `set_` | Replace the value of a named slot, in memory | writes it anyway | storage |
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
+| `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |
@@ -1256,25 +1406,26 @@ the class name is the free half.
 
 ### The series nouns
 
-Four types carry a set of numbers from the solver to the client, and each one belongs to a
-different step of that path. The qualifier says which step.
+These types carry a set of numbers between a client, a solver and storage, and each one
+belongs to a different step of that path. The qualifier says which step.
 
 | Step | Noun | Package |
 | --- | --- | --- |
 | What a solve reads its input from and writes its output to | `NetworkHandover` | `tz_ps_ports` |
-| The directory a solve wrote and hands over | `SeriesHandover` | `tz_ps_models` |
+| One object in the object store, reached without its key | `StoredObject` | `tz_ps_ports` |
+| What a person's change to series is, as the warehouse takes it | `SeriesChange` | `tz_ps_datawarehouse` |
+| The directory a solve wrote | `SolvedSeriesFile` | `tz_ps_models` |
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
-| A handover's parquet, as the warehouse reads it | `HandoverReader` | `tz_ps_datawarehouse` |
+| Incoming parquet, from a solve or a change, as the warehouse reads it | `ParquetSeriesReader` | `tz_ps_datawarehouse` |
+| A change's parquet, validated against the document it is written onto | `ValidatedSeriesReader` | `tz_ps_datawarehouse` |
 | One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
 
-Each noun reuses a word this backend already uses. `SeriesHandover` is the handover that
-`HandoverSpace` and `HandoverSelection` name. `StoredSeries` matches `StoredNetwork`.
-`OutputSeries` matches the wire alias `OutputsByType`. `HandoverReader` reads the parquet
-that a `NetworkHandover` holds.
-
-`SeriesRemovalMode` (tz_ps_models) is not one of them. It carries no numbers and it sits at
-no step. It is the policy a caller picks when a field loses its series, so its name ends in
-the choice it offers and not in a stage. Any later policy enum takes that same shape.
+Each noun reuses a word this backend already uses. `StoredSeries` matches
+`StoredNetwork`. `OutputSeries` matches the wire alias `OutputsByType`.
+`ParquetSeriesReader` reads the parquet that a `StoredObject` holds, whichever of a solve
+or a change supplied it. `ValidatedSeriesReader` takes "validated" from the guard verb
+`validate_`. `SeriesIdentity` in `tz_ps_models` names one series everywhere;
+do not define a second tuple for it.
 
 Do not name a type `...Set` unless it holds a set.
 
@@ -1293,7 +1444,7 @@ Do not name a type `...Set` unless it holds a set.
     two paths, so it is a property.
   - **Give it a verb.** Take this way when the call does more than a property may promise,
     which is a cheap read of what the object already holds. `SolveRun.get_status()`
-    reaches the run store and `HandoverReader.read_lengths()` runs a DuckDB query, so both
+    reaches the run store and `ParquetSeriesReader.read_lengths()` runs a DuckDB query, so both
     keep their brackets behind a verb.
 
   On a pydantic model use a plain `@property`, never `@computed_field`, unless the value
@@ -1313,6 +1464,15 @@ is for a small loop and for nothing else.
 
 A name that mirrors an external vocabulary is not ours to rename. PyPSA declares the
 attribute `idx`, so the generated model carries `idx`.
+
+### A loop variable names what it holds
+
+`each` is not a name. It says only that something is being iterated, which the `for`
+already says, so a reader has to find the iterable to learn what the variable is. Name
+the element for what it holds — `record`, `project`, `component`, `path` — in a `for`,
+a comprehension, a `lambda` and a parameter alike. Where that noun is already bound in
+the scope, take the next most specific one (`entry`, `resource`), never `item`. A
+single letter stays allowed only in the small loop the abbreviation rule above admits.
 
 ### A name must not say the wrong thing
 

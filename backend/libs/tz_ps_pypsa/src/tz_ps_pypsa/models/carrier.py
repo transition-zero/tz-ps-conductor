@@ -17,7 +17,7 @@ class Carrier(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "carriers"
+    url_token: ClassVar[str] = "carriers"
 
     name: str = Field(
         description="Unique name",

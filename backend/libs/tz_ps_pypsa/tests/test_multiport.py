@@ -245,10 +245,16 @@ class TestTheExpandedOutputPattern:
     families, and this names the outputs a solve reports per instance."""
 
     def _link_type(self) -> ComponentType:
-        return next(each for each in component_types if each.name == "Link")
+        return next(
+            component_type for component_type in component_types if component_type.name == "Link"
+        )
 
     def test_a_single_port_type_declares_none(self) -> None:
-        generator = next(each for each in component_types if each.name == "Generator")
+        generator = next(
+            component_type
+            for component_type in component_types
+            if component_type.name == "Generator"
+        )
         assert generator.expanded_output_pattern is None
 
     def test_a_solved_port_flow_is_an_output_of_the_type(self) -> None:

@@ -185,6 +185,7 @@ export * from './runNetwork.ts';
 export * from './runResults.ts';
 export * from './runResultsOutputs.ts';
 export * from './runStatus.ts';
+export * from './seriesPatch.ts';
 export * from './shape.ts';
 export * from './shapeComponentType.ts';
 export * from './shapeInput.ts';

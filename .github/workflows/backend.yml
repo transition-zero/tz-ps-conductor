@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "backend/**"
+      - "!backend/**/*.md"
       - ".github/workflows/backend.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "backend/**"
+      - "!backend/**/*.md"
       - ".github/workflows/backend.yml"
 
 # Every `run` step executes inside backend/. Note this does NOT affect `uses:`
@@ -37,7 +39,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
 
       - name: Resolve supported Python versions
         id: resolve
@@ -51,9 +53,9 @@ jobs:
     needs: versions
     runs-on: ${{ matrix.os }}
     # timeout-minutes is job-level, so a per-leg limit needs an expression:
-    # `A && B || C` is the Actions ternary. The Windows runner is slow enough
-    # that 30 is not always sufficient.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 45 || 30 }}
+    # `A && B || C` is the Actions ternary.
+    # The Windows suite runs past 60 minutes; #399 splits and speeds it up.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 30 }}
     permissions:
       contents: read
     strategy:
@@ -75,7 +77,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -94,10 +96,10 @@ jobs:
         # in a run with it enabled.
         run: uv run pytest --cov
 
-  # No job-level `if`, including the draft guard the other jobs carry:
-  # tests/test_generate_registry.py pins its absence so this check cannot be
-  # switched off while still reading as declared. `versions` is unguarded for the
-  # same reason — a job whose `needs` is skipped is skipped with it.
+  # No `if` on this job, on `versions`, or on the registry-check step, including
+  # the draft guard the other jobs carry: tests/test_generate_registry.py pins all
+  # three, so this check cannot be switched off while still reading as declared.
+  # `versions` counts because a job whose `needs` is skipped is skipped with it.
   pypsa-registry-drift:
     needs: versions
     runs-on: ubuntu-latest
@@ -115,7 +117,7 @@ jobs:
         run: git fetch --depth=1 origin main:refs/remotes/origin/main
 
       - name: Install uv
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -159,7 +161,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock

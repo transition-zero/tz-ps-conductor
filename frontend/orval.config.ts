@@ -16,7 +16,6 @@ export default defineConfig({
 			client: "react-query",
 			httpClient: "fetch",
 			mock: true,
-			formatter: "biome",
 			// A name may contain `%` — the backend only refuses `/`, `?` and `#` — so
 			// interpolating one raw makes it decode server-side as a different name.
 			urlEncodeParameters: true,
@@ -27,6 +26,9 @@ export default defineConfig({
 				},
 				fetch: {
 					includeHttpResponseReturnType: false,
+				},
+				query: {
+					useSuspenseQuery: true,
 				},
 			},
 		},

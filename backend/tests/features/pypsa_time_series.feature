@@ -97,12 +97,12 @@ Feature: Per-timestep time series in the framework models
 
   # The series wins, and the static value it displaced is remembered rather than
   # discarded: take the series away and the scalar is there again.
-  Scenario: A series overrides the static value of the same attribute
+  Scenario: A series replaces the static value of the same attribute
     Given a pypsa.Network with 3 hourly timesteps
     And generator "solar" has a populated p_max_pu series over a static p_max_pu of 0.5
     When the network is imported
     Then "solar" carries the p_max_pu series
-    And removing that series reveals the static p_max_pu of 0.5
+    And removing that series leaves p_max_pu unset
 
   Scenario Outline: A series indexed by <index> fails the import
     Given a pypsa.Network with 3 hourly timesteps

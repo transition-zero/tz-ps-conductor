@@ -1,5 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
-import { createRouter as createTanStackRouter } from "@tanstack/react-router";
+import {
+	createRouter as createTanStackRouter,
+	type RouterHistory,
+} from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
 
 export function createQueryClient() {
@@ -19,13 +22,21 @@ export function createQueryClient() {
 	});
 }
 
-export function getRouter(queryClient: QueryClient = createQueryClient()) {
+export function getRouter(
+	queryClient: QueryClient = createQueryClient(),
+	history?: RouterHistory,
+) {
 	const router = createTanStackRouter({
 		routeTree,
 		context: { queryClient },
+		history,
 		scrollRestoration: true,
 		defaultPreload: "intent",
 		defaultPreloadStaleTime: 0,
+		// At the defaults (1000 and 500) a first load is a blank page until every
+		// matched loader settles or a second passes.
+		defaultPendingMs: 0,
+		defaultPendingMinMs: 0,
 	});
 
 	return router;

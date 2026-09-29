@@ -85,7 +85,7 @@ class SqliteRunStore(DurableRunStore):
                 return None
             if _build_run_request(row) != request:
                 raise_logged(logger, IdempotencyConflictError(idempotency_key))
-            job_id = connection.execute(
+            job_id: str = connection.execute(
                 select(JOBS.c.job_id)
                 .where(JOBS.c.run_id == row.run_id)
                 .order_by(JOBS.c.sequence)

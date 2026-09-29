@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel, SeriesRemovalMode
+from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel
 from tz_ps_models.component import ComponentType
 from tz_ps_models.errors import ValueKindError
 from tz_ps_models.parameter import (
@@ -44,7 +44,7 @@ class _RegisteredFramework(Framework):
             ComponentType(
                 name="Generator",
                 framework_name="regfw",
-                list_name="generators",
+                url_token="generators",
                 parameter_types=(
                     ParameterType(
                         name="p_max_pu",
@@ -219,47 +219,41 @@ class TestComponentParameters:
         gen = _Gen(name="solar", component_type="Generator")
         parameter = _param(values=(0.1, 0.2))
         gen.set_parameter(parameter)
-        assert gen.remove_series("p_max_pu") == parameter
+        assert gen.remove_parameter("p_max_pu") == parameter
         assert gen.find_parameter("p_max_pu") is None
 
-    def test_remove_reverts_to_the_static_scalar_by_default(self) -> None:
-        # A series overwrites the field's scalar; removing it reverts to that
-        # scalar rather than leaving the field unset.
+    def test_removing_a_series_leaves_the_attribute_unset(self) -> None:
+        # A series replaces the field's scalar rather than shadowing it, so there
+        # is nothing behind it for a removal to uncover.
         gen = _Gen(name="solar", component_type="Generator", p_max_pu=0.9)  # type: ignore[call-arg]
         gen.set_parameter(_param(values=(0.1, 0.2)))
-        gen.remove_series("p_max_pu")
-        assert gen.p_max_pu == 0.9  # type: ignore[attr-defined]
-
-    def test_remove_with_clear_drops_the_static_too(self) -> None:
-        gen = _Gen(name="solar", component_type="Generator", p_max_pu=0.9)  # type: ignore[call-arg]
-        gen.set_parameter(_param(values=(0.1, 0.2)))
-        gen.remove_series("p_max_pu", mode=SeriesRemovalMode.CLEAR)
+        gen.remove_parameter("p_max_pu")
         assert gen.find_parameter("p_max_pu") is None
         assert getattr(gen, "p_max_pu", None) is None
 
     def test_remove_reverts_to_none_when_no_static_was_set(self) -> None:
         gen = _Gen(name="solar", component_type="Generator")
         gen.set_parameter(_param(values=(0.1, 0.2)))
-        gen.remove_series("p_max_pu")
+        gen.remove_parameter("p_max_pu")
         assert getattr(gen, "p_max_pu", None) is None
 
-    def test_direct_assignment_remembers_the_static_for_revert(self) -> None:
-        # Revert-to-static works for direct assignment, not only set_parameter.
+    def test_assignment_replaces_the_scalar_too(self) -> None:
+        # The rule holds for direct assignment, not only for set_parameter.
         gen = _Gen(name="solar", component_type="Generator", p_max_pu=0.9)  # type: ignore[call-arg]
         gen.p_max_pu = [0.1, 0.2]
-        gen.remove_series("p_max_pu")
-        assert gen.p_max_pu == 0.9  # type: ignore[attr-defined]
+        gen.remove_parameter("p_max_pu")
+        assert getattr(gen, "p_max_pu", None) is None
 
-    def test_scalar_assigned_over_a_series_updates_the_remembered_static(self) -> None:
-        # A scalar written directly over a live series is the field's new static
-        # value, so if the series is later removed, we revert to the new value,
-        # not the scalar the first series displaced.
+    def test_a_scalar_written_over_a_series_is_the_only_value_left(self) -> None:
+        # Writing a scalar over a live series leaves that scalar, and removing a
+        # later series leaves nothing: no earlier value is kept behind either.
         gen = _Gen(name="solar", component_type="Generator", p_max_pu=5.0)  # type: ignore[call-arg]
-        gen.p_max_pu = [1.0, 2.0]  # series displaces the 5.0
-        gen.p_max_pu = 10.0  # scalar over the series: 10.0 is the new static
-        gen.set_parameter(_param(values=(4.0, 5.0)))
-        gen.remove_series("p_max_pu")
+        gen.p_max_pu = [1.0, 2.0]
+        gen.p_max_pu = 10.0
         assert gen.p_max_pu == 10.0  # type: ignore[attr-defined]
+        gen.set_parameter(_param(values=(4.0, 5.0)))
+        gen.remove_parameter("p_max_pu")
+        assert getattr(gen, "p_max_pu", None) is None
 
     def test_assigning_an_empty_list_clears_the_series(self) -> None:
         # An empty list means "no series": clear the field, discarding the scalar.
@@ -688,7 +682,7 @@ def test_a_constant_can_be_removed_again() -> None:
         Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(30.0,))
     )
 
-    assert generator.remove_series("p_max_pu") is not None
+    assert generator.remove_parameter("p_max_pu") is not None
     assert generator.find_parameter("p_max_pu") is None
     assert generator.has_parameters is False
 
@@ -718,7 +712,7 @@ def test_a_constants_value_in_force_is_a_scalar_not_a_one_long_series() -> None:
     assert component.find_value("operating_life") == 30.0
 
 
-def test_a_constant_gives_back_the_scalar_it_replaced() -> None:
+def test_a_constant_replaces_the_scalar_it_displaces() -> None:
     from tz_ps_models.parameter import ValueKind
 
     component = ComponentModel(name="c1", component_type="technology")
@@ -728,13 +722,12 @@ def test_a_constant_gives_back_the_scalar_it_replaced() -> None:
     )
 
     # A constant shares the attribute's slot with any scalar there, exactly as a
-    # series does, so removing it reverts to that scalar rather than losing it.
-    component.remove_series("operating_life")
-    assert component.find_value("operating_life") == 5.0
+    # series does, so it replaces that scalar and removing it leaves nothing.
+    component.remove_parameter("operating_life")
+    assert component.find_value("operating_life") is None
 
 
-def test_removing_a_constant_can_clear_the_slot_instead() -> None:
-    from tz_ps_models.component import SeriesRemovalMode
+def test_removing_a_constant_leaves_the_attribute_unset() -> None:
     from tz_ps_models.parameter import ValueKind
 
     component = ComponentModel(name="c1", component_type="technology")
@@ -743,7 +736,7 @@ def test_removing_a_constant_can_clear_the_slot_instead() -> None:
         Parameter(attribute="operating_life", value_kind=ValueKind.CONSTANT, values=(30.0,))
     )
 
-    component.remove_series("operating_life", mode=SeriesRemovalMode.CLEAR)
+    component.remove_parameter("operating_life")
     assert component.find_value("operating_life") is None
 
 
@@ -794,7 +787,7 @@ def test_a_rejected_assignment_leaves_the_stored_value_alone() -> None:
     assert component.find_value("operating_life") == 30.0
 
 
-def test_a_scalar_written_over_a_constant_becomes_what_removal_reverts_to() -> None:
+def test_each_write_replaces_the_last_whatever_its_kind() -> None:
     from tz_ps_models.parameter import ValueKind
 
     generator = _Gen(name="g1", component_type="generator")
@@ -805,10 +798,10 @@ def test_a_scalar_written_over_a_constant_becomes_what_removal_reverts_to() -> N
     generator.p_max_pu = 0.9
     generator.p_max_pu = [1.0, 2.0]
 
-    # 0.9 is what the field held when the series took the slot, so that is what
-    # removing the series must bring back - not the 0.5 from two writes earlier.
-    generator.remove_series("p_max_pu")
-    assert generator.find_value("p_max_pu") == 0.9
+    # Four writes of three kinds, and the attribute never holds two values: the
+    # series is the only one left, so removing it leaves the attribute unset.
+    generator.remove_parameter("p_max_pu")
+    assert generator.find_value("p_max_pu") is None
 
 
 def test_a_copied_component_does_not_share_its_parameters() -> None:
@@ -858,8 +851,7 @@ def test_two_spellings_of_one_attribute_are_refused() -> None:
         )
 
 
-def test_the_scalar_behind_a_series_is_a_session_memory() -> None:
-    from tz_ps_models.component import SeriesRemovalMode
+def test_a_series_replaces_the_scalar_rather_than_shadowing_it() -> None:
     from tz_ps_models.network import NetworkModel
 
     network = _registered_network()
@@ -870,11 +862,12 @@ def test_the_scalar_behind_a_series_is_a_session_memory() -> None:
     reloaded = NetworkModel.model_validate(network.model_dump())
     restored = _solar(reloaded)
 
-    # The scalar a series displaced is not on the wire - there is nowhere to put
-    # it - so a reloaded network reverts to nothing rather than to 0.5.
-    assert solar.remove_series("p_max_pu", mode=SeriesRemovalMode.REVERT_TO_STATIC) is not None
-    assert solar.find_value("p_max_pu") == 0.5
-    assert restored.remove_series("p_max_pu", mode=SeriesRemovalMode.REVERT_TO_STATIC) is not None
+    # One attribute holds one value, so removing the series leaves nothing behind
+    # it. A held model and a reloaded one must agree, or a removal would answer
+    # differently either side of a save.
+    assert solar.remove_parameter("p_max_pu") is not None
+    assert solar.find_value("p_max_pu") is None
+    assert restored.remove_parameter("p_max_pu") is not None
     assert restored.find_value("p_max_pu") is None
 
 

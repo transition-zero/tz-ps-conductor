@@ -97,7 +97,12 @@ These checks cover the change:
 - Strict mypy passes on the source, the tests and both notebooks.
 - `test_typed_component_access_typing.py` types `list_components(Bus)` as `list[Bus]`.
 - The contract conformance feature passes, `git diff main -- contracts/` is empty, and the three route functions keep their names.
-- These searches leave out this document, whose rename table names the old methods. They print only ruling 11's note in `docs/specs/2026-09-25-python-api-objects-by-default-design.md`, which names the old methods on purpose:
+- These searches leave out this document, whose rename table names the old methods. They print only two notes, which name the old methods on purpose:
+
+  - ruling 11's note in `docs/specs/2026-09-25-python-api-objects-by-default-design.md`;
+  - the note on this rename in `docs/specs/2026-09-28-rename-project-design.md`.
+
+  The searches:
 
   ```
   git grep -nwE 'list_components_of_type|get_current_network' -- backend docs ':!docs/specs/2026-09-25-network-project-method-renames-design.md'

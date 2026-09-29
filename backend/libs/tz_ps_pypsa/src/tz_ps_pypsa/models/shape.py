@@ -17,7 +17,7 @@ class Shape(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "shapes"
+    url_token: ClassVar[str] = "shapes"
 
     name: str = Field(
         description="Unique name",

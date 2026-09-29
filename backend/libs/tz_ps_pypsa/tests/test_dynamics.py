@@ -124,7 +124,7 @@ class TestImportDynamics:
         assert curve.x_values == (0.0, 0.5, 1.0)
         assert curve.values == (0.0, 30.0, 75.0)
 
-    def test_dynamic_series_overrides_the_static_scalar(self) -> None:
+    def test_dynamic_series_replaces_the_static_scalar(self) -> None:
         model = _import(
             _network(
                 [
@@ -135,13 +135,13 @@ class TestImportDynamics:
                 ]
             )
         )
-        # The series wins; the displaced static is remembered and revealed again
-        # when the series is removed.
+        # The series wins, and it replaces the static rather than sitting on top
+        # of it, so removing it leaves the attribute unset.
         assert model.find_value(_solar(), "p_max_pu") == (0.1, 0.2, 0.3)
         solar = model.find_component(_solar())
         assert solar is not None
-        solar.remove_series("p_max_pu")
-        assert model.find_value(_solar(), "p_max_pu") == 0.5
+        solar.remove_parameter("p_max_pu")
+        assert model.find_value(_solar(), "p_max_pu") is None
 
     def test_output_attributes_are_excluded_even_when_populated(self) -> None:
         model = _import(
