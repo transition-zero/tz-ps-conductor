@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -55,7 +56,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
-from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
+from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror, ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
     build_network_directory_from_segments,
@@ -96,6 +97,15 @@ logger = logging.getLogger(__name__)
 
 _STATUS = "status"
 """The stored document's own status field, which every network document holds."""
+
+
+class _PendingRenameError(Exception):
+    """Raised under the network lock and caught above every lock, because finishing a
+    rename takes the project locks first."""
+
+    def __init__(self, project: str) -> None:
+        super().__init__(project)
+        self.project = project
 
 
 @dataclass(frozen=True)
@@ -367,6 +377,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         # Held across the ref transaction and the mirror write so the two move together,
         # and so a run's refs cannot land after a delete removed every ref it found.
         with self._mirror.hold(key):
+            # A rename that stopped before its ref transaction has moved the mirror but
+            # not the refs, so a save here would recreate the old mirror record.
+            if self._is_a_rename_pending(key.project):
+                raise _PendingRenameError(key.project)
             self._validate_what_this_builds_on(key, save)
             advanced = self._point_refs_at(key, commit_sha, save)
             if advanced:
@@ -386,6 +400,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             ),
             advanced,
         )
+
+    def _is_a_rename_pending(self, project: str) -> bool:
+        return _git.find_ref_sha(self._root, _git_rename.build_intent_ref(project)) is not None
 
     def _validate_what_this_builds_on(self, key: NetworkKey, save: _Save) -> None:
         """The record and parent this save derives from, rechecked under the lock: a delete
@@ -487,7 +504,23 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return 1
         return _git.read_commit_metadata(self._root, parent_sha).version_number + 1
 
+    def _write_after_any_pending_rename(self, write: Callable[[], VersionInfo]) -> VersionInfo:
+        while True:
+            try:
+                return write()
+            except _PendingRenameError as pending:
+                _git_rename.finish_the_pending_renames_naming(
+                    self._root, ProjectMirror(self._root), pending.project
+                )
+
     def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+        return self._write_after_any_pending_rename(
+            lambda: self._add_to_an_existing_project(network, title, description)
+        )
+
+    def _add_to_an_existing_project(
+        self, network: NetworkModel, title: str, description: str
+    ) -> VersionInfo:
         with project_lock(self._root, network.project_name):
             if not has_git_project(self._root, network.project_name):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
@@ -536,8 +569,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         validate_run_facts(content, status, parent_version_id, authored_by)
         write_request = _WriteRequest(key, content, status, title, description, authored_by)
         if authored_by is None:
-            return self._write_version_appended_by_a_person(write_request, parent_version_id)
-        return self._write_version_appended_by_a_run(write_request, parent_version_id, authored_by)
+            return self._write_after_any_pending_rename(
+                lambda: self._write_version_appended_by_a_person(write_request, parent_version_id)
+            )
+        return self._write_after_any_pending_rename(
+            lambda: self._write_version_appended_by_a_run(
+                write_request, parent_version_id, authored_by
+            )
+        )
 
     def _write_version_appended_by_a_person(
         self, write_request: _WriteRequest, parent_version_id: VersionId

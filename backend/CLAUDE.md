@@ -720,7 +720,11 @@ commit graph.
   half-moved mirror as new records. The JSON steps rerun only while their own alias or
   intent says they did not finish, so a project NON_VERSIONED made under the old name
   since is not swept in. Writes finish a pending intent as on JSON, and construction
-  imports aliases found only in `projects/_aliases.json`.
+  imports aliases found only in `projects/_aliases.json`. **A network save checks for the
+  intent again under its network lock**, since a rename stopped before its ref transaction
+  leaves the old refs beside a moved mirror: `_write_version` raises
+  `_PendingRenameError`, and `_write_after_any_pending_rename` finishes the rename above
+  every lock and starts the write again. Never finish one under a network lock.
 - **A save whose network went while it waited is `NetworkNotFoundError`**, as on JSON.
 
 #### The JSON mirror

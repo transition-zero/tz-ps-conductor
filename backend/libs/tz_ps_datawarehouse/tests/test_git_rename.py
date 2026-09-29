@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
 )
@@ -346,6 +347,25 @@ class TestAWriteMeetingAPendingRename:
         # Assert
         self._assert_the_rename_is_whole(tmp_path)
         assert not _git_pair(tmp_path).projects.exists("acme")
+
+    def test_saving_a_network_under_the_old_name_is_refused_and_resurrects_nothing(
+        self, tmp_path: Path, interrupted: Pair
+    ) -> None:
+        # Arrange
+        edited = _network()
+        edited.add_or_replace(ComponentModel(name="b2", component_type="Bus"))
+
+        # Act
+        with pytest.raises(NetworkNotFoundError):
+            interrupted.networks.update(KEY, edited, "v3")
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+        git = _git_pair(tmp_path)
+        assert git.networks.list() == [RENAMED]
+        assert not git.projects.exists("acme")
+        titles = {each.title for each in git.networks.list_versions(RENAMED)}
+        assert titles.isdisjoint(_IMPORT_TITLES)
 
     def test_renaming_the_target_onward_carries_every_network(
         self, tmp_path: Path, interrupted: Pair

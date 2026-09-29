@@ -239,7 +239,7 @@ class TestNoBareRaises:
 
     # A builtin carries no WARNING to lose and never reaches a transport, so the
     # rule this checks does not reach one.
-    _NOT_A_DOMAIN_ERROR = frozenset({"NotImplementedError"})
+    _NOT_A_DOMAIN_ERROR = frozenset({"NotImplementedError", "_PendingRenameError"})
 
     @pytest.mark.parametrize("module", [git_json_network_warehouse, git_json_project_warehouse])
     def test_no_bare_domain_error_raises(self, module: types.ModuleType) -> None:
