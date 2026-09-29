@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from shutil import rmtree
 from typing import NamedTuple
 
 import pytest
@@ -424,3 +425,66 @@ def test_a_rename_leaves_no_mirror_record_under_the_old_name(tmp_path: Path) -> 
     old = projects_directory / encode_project_segment("acme")
     assert not (old / "project.json").exists()
     assert not (old / "networks" / encode_segment("baseline") / "network.json").exists()
+
+
+class TestANonVersionedChangeAfterAStoppedRename:
+    """The rename stopped before its mirror step, and NON_VERSIONED then changed the old
+    project: the newer edit wins, as it does for any record changed outside git."""
+
+    def _non_versioned(self, root: Path) -> JsonProjectWarehouse:
+        return JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
+
+    def test_a_non_versioned_rename_is_kept(self, tmp_path: Path) -> None:
+        # Arrange
+        git, _ = _seed(tmp_path)
+        _interrupt_a_rename(git, "after its intent")
+        self._non_versioned(tmp_path).rename("acme", "other")
+
+        # Act
+        reopened = _git_pair(tmp_path)
+
+        # Assert
+        assert [record.project.name for record in reopened.projects.list()] == ["", "other"]
+        assert reopened.networks.list() == [NetworkKey(project="other", name="baseline")]
+
+    def test_a_non_versioned_delete_is_kept(self, tmp_path: Path) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme", description="2030 pathways"))
+        _interrupt_a_rename(git, "after its intent")
+        self._non_versioned(tmp_path).delete("acme")
+
+        # Act
+        reopened = _git_pair(tmp_path)
+
+        # Assert
+        assert [record.project.name for record in reopened.projects.list()] == [""]
+
+    def test_a_missing_mirror_root_still_renames(self, tmp_path: Path) -> None:
+        # Arrange
+        git, _ = _seed(tmp_path)
+        _interrupt_a_rename(git, "after its intent")
+        rmtree(tmp_path / "projects")
+
+        # Act
+        reopened = _git_pair(tmp_path)
+
+        # Assert
+        assert reopened.projects.get("zenith").project == ProjectModel(
+            name="zenith", description="2030 pathways"
+        )
+
+    def test_a_project_never_mirrored_is_still_renamed(self, tmp_path: Path) -> None:
+        # Arrange
+        git, _ = _seed(tmp_path)
+        _interrupt_a_rename(git, "after its intent")
+        (tmp_path / "projects" / encode_project_segment("acme") / "project.json").unlink()
+        _git.delete_refs(tmp_path, [_git.build_project_mirror_ref(encode_project_segment("acme"))])
+
+        # Act
+        reopened = _git_pair(tmp_path)
+
+        # Assert
+        assert reopened.projects.get("zenith").project == ProjectModel(
+            name="zenith", description="2030 pathways"
+        )

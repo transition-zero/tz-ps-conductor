@@ -20,6 +20,7 @@ from tz_ps_datawarehouse.adapters.outbound import _git, _json_rename
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._json_rename import RenameIntent
 from tz_ps_datawarehouse.adapters.outbound._paths import (
+    PROJECTS_DIRECTORY,
     build_network_record_path_from_segments,
     build_project_aliases_path,
     build_project_record_path,
@@ -101,6 +102,8 @@ def finish_every_pending_rename(root: Path) -> None:
 def finish_the_pending_renames_naming(root: Path, mirror: ProjectMirror, *names: str) -> None:
     """Only those naming one of ``names`` on either side, when given. Each is looked up
     again under its project locks, since another process may have finished it."""
+    # Read before any lock: `record_lock` creates the directory this asks about.
+    is_mirror_root_present = (root / PROJECTS_DIRECTORY).is_dir()
     for _, sha in _git.list_refs(root, _RENAMES_REF):
         listed = _read_intent(root, sha)
         if names and listed.old not in names and listed.new not in names:
@@ -109,13 +112,41 @@ def finish_the_pending_renames_naming(root: Path, mirror: ProjectMirror, *names:
             found = _find_intent(root, listed.old)
             if found is None:
                 continue
-            intent, intent_sha = found
-            if _git.find_ref_sha(root, _build_current_ref(intent.old)) is None:
-                _update_every_ref(root, [_build_intent_deletion(intent, intent_sha)])
-                logger.warning("discarded the rename of absent project %r", intent.old)
-                continue
-            rename(root, mirror, intent, intent_sha=intent_sha)
+            _finish_or_discard(root, mirror, *found, is_mirror_root_present)
         logger.warning("finished the rename of project %r to %r", listed.old, listed.new)
+
+
+def _finish_or_discard(
+    root: Path,
+    mirror: ProjectMirror,
+    intent: RenameIntent,
+    intent_sha: str,
+    is_mirror_root_present: bool,
+) -> None:
+    """Call under ``hold_both_projects``."""
+    if _git.find_ref_sha(root, _build_current_ref(intent.old)) is None:
+        _update_every_ref(root, [_build_intent_deletion(intent, intent_sha)])
+        logger.warning("discarded the rename of absent project %r", intent.old)
+    elif is_mirror_root_present and _was_the_mirror_changed_since(root, intent):
+        _update_every_ref(root, [_build_intent_deletion(intent, intent_sha)])
+        logger.warning(
+            "discarded the rename of project %r, changed where NON_VERSIONED reads it",
+            intent.old,
+        )
+    else:
+        rename(root, mirror, intent, intent_sha=intent_sha)
+
+
+def _was_the_mirror_changed_since(root: Path, intent: RenameIntent) -> bool:
+    """Neither side's mirror record is there, but git published the old one, so
+    NON_VERSIONED renamed or deleted it after the rename stopped. The scans that follow
+    carry that newer edit into git. With no marker the old record was never mirrored,
+    and the rename publishes it. A missing mirror root decides nothing, as in the reverse
+    pass."""
+    if any(build_project_record_path(root, name).exists() for name in (intent.old, intent.new)):
+        return False
+    marker_ref = _git.build_project_mirror_ref(encode_project_segment(intent.old))
+    return _git.find_ref_sha(root, marker_ref) is not None
 
 
 def _build_current_ref(project: str) -> str:

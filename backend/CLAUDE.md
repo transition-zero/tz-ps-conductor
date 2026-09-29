@@ -725,7 +725,10 @@ commit graph.
   leaves the old refs beside a moved mirror: `_write_version` raises
   `_PendingRenameError`, and `_write_after_any_pending_rename` finishes the rename above
   every lock and starts the write again; `add` checks under its project lock the same way.
-  Never finish one under a network lock.
+  Never finish one under a network lock. **A roll-forward discards an intent whose old
+  project NON_VERSIONED changed since:** neither side's mirror record is there, but the
+  old one has a publish marker, so the scans carry that newer edit into git. The mirror
+  root's presence is read before `hold_both_projects`, whose locks create it.
 - **A save whose network went while it waited is `NetworkNotFoundError`**, as on JSON.
 
 #### The JSON mirror
