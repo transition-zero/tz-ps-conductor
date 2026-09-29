@@ -711,6 +711,25 @@ commit graph.
   check and `_commit_project`, since that unguarded write would otherwise resurrect a
   project a concurrent delete removed. `delete()` holds it across its existence check,
   ref deletion and mirror removal.
+- **A project rename is one ref transaction** (`_git_rename`). Each network gains a
+  `Rename project` commit that rewrites only the document and reuses the parent's other
+  tree entries by sha, so no parquet is extracted. Under the JSON lock order it writes an
+  intent ref, moves the mirror with `_json_rename`'s steps, then one `update-ref --stdin`
+  moves every ref, rewrites the alias ref and deletes the intent. **Construction finishes
+  a pending intent before the forward scan** (`before_the_scan`), or the scan imports the
+  half-moved mirror as new records. The JSON steps rerun only while their own alias or
+  intent says they did not finish, so a project NON_VERSIONED made under the old name
+  since is not swept in. Writes finish a pending intent as on JSON, and construction
+  imports aliases found only in `projects/_aliases.json`. **A network save checks for the
+  intent again under its network lock**, since a rename stopped before its ref transaction
+  leaves the old refs beside a moved mirror: `_write_version` raises
+  `_PendingRenameError`, and `_write_after_any_pending_rename` finishes the rename above
+  every lock and starts the write again; `add` checks under its project lock the same way.
+  Never finish one under a network lock. **A roll-forward discards an intent whose old
+  project NON_VERSIONED changed since:** neither side's mirror record is there, but the
+  old one has a publish marker, so the scans carry that newer edit into git. The mirror
+  root's presence is read before `hold_both_projects`, whose locks create it.
+- **A save whose network went while it waited is `NetworkNotFoundError`**, as on JSON.
 
 #### The JSON mirror
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -48,14 +49,14 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename
 from tz_ps_datawarehouse.adapters.outbound._authored_document import build_authored_document
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
-from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
+from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror, ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
     build_network_directory_from_segments,
@@ -96,6 +97,15 @@ logger = logging.getLogger(__name__)
 
 _STATUS = "status"
 """The stored document's own status field, which every network document holds."""
+
+
+class _PendingRenameError(Exception):
+    """Raised under the network lock and caught above every lock, because finishing a
+    rename takes the project locks first."""
+
+    def __init__(self, project: str) -> None:
+        super().__init__(project)
+        self.project = project
 
 
 @dataclass(frozen=True)
@@ -218,7 +228,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         limits: DuckdbLimits | None = None,
     ) -> None:
         _git.validate_git_installed()
-        _git.create_repository_if_absent(root)
+        _git.create_repository_if_absent(
+            root, before_the_scan=_git_rename.finish_every_pending_rename
+        )
         self._root = root
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
@@ -365,6 +377,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         # Held across the ref transaction and the mirror write so the two move together,
         # and so a run's refs cannot land after a delete removed every ref it found.
         with self._mirror.hold(key):
+            # A rename that stopped before its ref transaction has moved the mirror but
+            # not the refs, so a save here would recreate the old mirror record.
+            if self._is_a_rename_pending(key.project):
+                raise _PendingRenameError(key.project)
             self._validate_what_this_builds_on(key, save)
             advanced = self._point_refs_at(key, commit_sha, save)
             if advanced:
@@ -385,18 +401,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             advanced,
         )
 
-    def _validate_what_this_builds_on(self, key: NetworkKey, save: _Save) -> None:
-        """The record and the parent version this save derives from, rechecked under the
-        lock: both were resolved before it was taken, and a delete landing in between
-        would otherwise publish a version whose parent no ref names.
+    def _is_a_rename_pending(self, project: str) -> bool:
+        return _git.find_ref_sha(self._root, _git_rename.build_intent_ref(project)) is not None
 
-        A record that went entirely is already answered - a run's write by
-        NetworkNotFoundError here, a person's by the tip guard, whose expected sha the
-        vanished current ref can no longer hold - so only the parent is left to settle,
-        and only while the record is still there.
+    def _validate_what_this_builds_on(self, key: NetworkKey, save: _Save) -> None:
+        """The record and parent this save derives from, rechecked under the lock: a delete
+        or rename landing after they were resolved would publish a version whose parent no
+        ref names. A first version is the one save whose record is absent by design.
         """
         if not self.exists(key):
-            if save.authoring_run_id is not None:
+            if save.current.expected != _git.UNBORN:
                 raise_logged(logger, NetworkNotFoundError(key))
             return
         if save.parent_sha is not None:
@@ -490,8 +504,26 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return 1
         return _git.read_commit_metadata(self._root, parent_sha).version_number + 1
 
+    def _write_after_any_pending_rename(self, write: Callable[[], VersionInfo]) -> VersionInfo:
+        while True:
+            try:
+                return write()
+            except _PendingRenameError as pending:
+                _git_rename.finish_the_pending_renames_naming(
+                    self._root, ProjectMirror(self._root), pending.project
+                )
+
     def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+        return self._write_after_any_pending_rename(
+            lambda: self._add_to_an_existing_project(network, title, description)
+        )
+
+    def _add_to_an_existing_project(
+        self, network: NetworkModel, title: str, description: str
+    ) -> VersionInfo:
         with project_lock(self._root, network.project_name):
+            if self._is_a_rename_pending(network.project_name):
+                raise _PendingRenameError(network.project_name)
             if not has_git_project(self._root, network.project_name):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             return self._create_the_first_version(network, title=title, description=description)
@@ -539,8 +571,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         validate_run_facts(content, status, parent_version_id, authored_by)
         write_request = _WriteRequest(key, content, status, title, description, authored_by)
         if authored_by is None:
-            return self._write_version_appended_by_a_person(write_request, parent_version_id)
-        return self._write_version_appended_by_a_run(write_request, parent_version_id, authored_by)
+            return self._write_after_any_pending_rename(
+                lambda: self._write_version_appended_by_a_person(write_request, parent_version_id)
+            )
+        return self._write_after_any_pending_rename(
+            lambda: self._write_version_appended_by_a_run(
+                write_request, parent_version_id, authored_by
+            )
+        )
 
     def _write_version_appended_by_a_person(
         self, write_request: _WriteRequest, parent_version_id: VersionId
@@ -759,7 +797,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha = self._get_commit_sha(key, version_id)
         logger.debug("read network %r (project %r) version %s", key.name, key.project, commit_sha)
         return NetworkVersion(
-            network=self._load_network_at_commit(name, commit_sha),
+            network=build_network_as_written(
+                key, self._load_network_at_commit(name, commit_sha), None
+            ),
             version=_build_version_info_from_commit(
                 commit_sha, _git.read_commit_metadata(self._root, commit_sha)
             ),
@@ -794,7 +834,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         _, name = _build_segments(key)
         record = self._read_record_at_commit(name, self._get_commit_sha(key, version_id))
         logger.debug("read record for network %r (project %r)", key.name, key.project)
-        return record
+        return record if record.key == key else record.model_copy(update={"key": key})
 
     def _load_network_at_commit(self, name_segment: str, commit_sha: str) -> NetworkModel:
         try:

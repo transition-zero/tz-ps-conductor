@@ -200,7 +200,6 @@ def acme(projects: ProjectWarehouse, networks: NetworkWarehouse) -> ProjectRecor
     return record
 
 
-@pytest.mark.usefixtures("git_rename_pending")
 class TestRename:
     def test_the_record_keeps_its_description_and_created_at_and_moves_updated_at(
         self, projects: ProjectWarehouse, acme: ProjectRecord
@@ -358,7 +357,6 @@ class TestRename:
         assert len(projects.list_network_records("zenith")) == 2
 
 
-@pytest.mark.usefixtures("git_rename_pending")
 class TestARefusedRenameMovesNothing:
     def test_an_absent_project(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
@@ -443,7 +441,6 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-@pytest.mark.usefixtures("git_rename_pending")
 class TestFindRenamedProject:
     def test_a_name_never_renamed_answers_none(
         self, projects: ProjectWarehouse, acme: ProjectRecord
@@ -589,7 +586,6 @@ BASELINE = NetworkKey(project="acme", name="baseline")
 RENAMED_BASELINE = NetworkKey(project="zenith", name="baseline")
 
 
-@pytest.mark.usefixtures("git_rename_pending")
 class TestTheRenameHoldsEveryNetworkLock:
     def test_a_save_during_a_rename_waits_then_finds_the_network_gone(
         self,

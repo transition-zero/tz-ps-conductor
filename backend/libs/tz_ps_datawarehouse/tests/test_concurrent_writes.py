@@ -264,9 +264,7 @@ class TestDeleteRacesAConcurrentWrite:
 
             release.set()
             deleting.result(timeout=_HELD_WRITE_SECONDS)
-            # The write read the network before delete removed it, so this is the
-            # network having moved from under it, not the write's own absence.
-            with pytest.raises(VersionConflictError):
+            with pytest.raises(NetworkNotFoundError):
                 writing.result(timeout=_HELD_WRITE_SECONDS)
 
 
