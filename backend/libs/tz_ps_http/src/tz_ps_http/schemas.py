@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any
@@ -27,9 +28,10 @@ ComponentBody = dict[str, Any]
 """One component as it travels on the wire, keyed by attribute name."""
 
 
-class FieldError(BaseModel):
+class LocatedError(BaseModel):
     location: str
-    """Dotted path to the field that failed, e.g. ``body.name``."""
+    """A dotted path to the body field that failed, e.g. ``body.name``, or the identifier
+    of a refused series, e.g. ``Generator.gas.p_max_pu``."""
 
     message: str
 
@@ -45,7 +47,7 @@ class Error(BaseModel):
     status: int
     detail: str
     instance: str | None = None
-    errors: list[FieldError] | None = None
+    errors: list[LocatedError] | None = None
 
 
 _COMPONENT_REF = "#/components/schemas/{model}"
@@ -83,6 +85,15 @@ def _validate_a_trimmed_name(name: str) -> str:
 TrimmedName = Annotated[str, Field(min_length=1), AfterValidator(_validate_a_trimmed_name)]
 """What NamedModel accepts, restated so the failure arrives as a 422 with a field entry
 rather than as an exception raised inside a model the route has already called."""
+
+
+def _validate_trimmed_text(text: str) -> str:
+    if text.strip() != text:
+        raise ValueError(f"{text!r} has leading/trailing whitespace")
+    return text
+
+
+TrimmedText = Annotated[str, Field(min_length=1), AfterValidator(_validate_trimmed_text)]
 
 AddressableName = Annotated[TrimmedName, AfterValidator(validate_addressable_name)]
 """A TrimmedName that a URL path segment can also carry, for the two names a path
@@ -124,11 +135,26 @@ class ProjectPage(BaseModel):
     offset: int
 
 
+def _validate_distinct_timesteps(timesteps: list[str]) -> list[str]:
+    # Counted in one pass: a year of hourly labels makes a scan per label 76 million
+    # comparisons.
+    repeated = sorted(label for label, count in Counter(timesteps).items() if count > 1)
+    if repeated:
+        raise ValueError(f"timesteps are not unique: {repeated}")
+    return timesteps
+
+
 class NetworkCreate(BaseModel):
     name: AddressableName
     # Trimmed for the same reason a name is: Framework.get strips before it looks the
     # name up, so " " would reach it as "" and raise from below the route.
     framework: TrimmedName
+
+    timesteps: Annotated[list[TrimmedText], AfterValidator(_validate_distinct_timesteps)] = []
+    """The labels a per-timestep series is written against. Restated here, rather than
+    left to the model, so a repeated label arrives as a 422 with a field entry instead
+    of as an exception from inside a model the route has already called. Left empty the
+    network has no time axis, and a solve runs against the one its framework invents."""
 
 
 class Network(BaseModel):
@@ -139,6 +165,7 @@ class Network(BaseModel):
     version_id: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
     metadata: dict[str, MetadataValue] = {}
+    timesteps: list[str] = []
 
 
 class NetworkPage(BaseModel):

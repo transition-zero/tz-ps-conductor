@@ -23,6 +23,7 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ProjectNotFoundError,
     ReservedProjectError,
+    SolveResult,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
@@ -376,10 +377,12 @@ class TestListVersions:
         written = [
             warehouse.update(
                 KEY,
-                build_solved_handover().handover,
+                SolveResult(
+                    RunAttempt(run_id=f"R{attempt}", attempt_id=f"J{attempt}"),
+                    build_solved_handover().handover,
+                ),
                 f"results of R{attempt}",
                 parent_version_id=read.version_id,
-                authored_by=RunAttempt(run_id=f"R{attempt}", attempt_id=f"J{attempt}"),
             )
             for attempt in range(1, 5)
         ]
@@ -724,10 +727,9 @@ class TestAddAuthoredVersionLeavesTheTipAlone:
     ) -> VersionInfo:
         return warehouse.update(
             KEY,
-            build_solved_handover().handover,
+            SolveResult(RunAttempt(run_id="R1", attempt_id="J1"), build_solved_handover().handover),
             "results of R1",
             parent_version_id=parent,
-            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
         )
 
     def test_the_edit_made_during_the_solve_stays_the_latest_version(
@@ -782,10 +784,9 @@ class TestTheAttemptRefGoesWithTheVersion:
         first = warehouse.add(_network(), "create network")
         warehouse.update(
             KEY,
-            build_solved_handover().handover,
+            SolveResult(RunAttempt(run_id=run, attempt_id="J1"), build_solved_handover().handover),
             "results",
             parent_version_id=first.version_id,
-            authored_by=RunAttempt(run_id=run, attempt_id="J1"),
         )
         return warehouse
 

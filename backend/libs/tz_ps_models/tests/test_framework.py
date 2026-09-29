@@ -9,7 +9,12 @@ import pytest
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType
 from tz_ps_models.errors import UnknownFrameworkError
-from tz_ps_models.framework import ComponentModelFramework, Framework, get_series_fields
+from tz_ps_models.framework import (
+    ComponentModelFramework,
+    Framework,
+    get_series_fields,
+    is_writable_outside_a_solve,
+)
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 
 
@@ -199,7 +204,7 @@ def test_component_model_framework_import_network_raises() -> None:
 
 
 def _component_type(name: str, framework_name: str) -> ComponentType:
-    return ComponentType(name=name, framework_name=framework_name, list_name=f"{name}s")
+    return ComponentType(name=name, framework_name=framework_name, url_token=f"{name}s")
 
 
 def test_list_parameter_types_with_matching_component_type_returns_empty_list() -> None:
@@ -317,7 +322,7 @@ def _generator_type() -> ComponentType:
     return ComponentType(
         name="Generator",
         framework_name="pypsa",
-        list_name="generators",
+        url_token="generators",
         parameter_types=(
             ParameterType(
                 name="p_max_pu",
@@ -377,3 +382,57 @@ def test_resolver_falls_back_to_the_instance_when_framework_lacks_metadata() -> 
 
     generator = _TypedGenerator(name="solar", component_type="Generator")
     assert get_series_fields(generator, "unregistered") == frozenset({"p_max_pu"})
+
+
+def _parameter_type(name: str, support: SeriesSupport, *, is_output: bool) -> ParameterType:
+    return ParameterType(
+        name=name,
+        framework_name="pypsa",
+        value_type=ValueType.FLOAT,
+        display_name=name,
+        series_support=support,
+        is_output_field=is_output,
+    )
+
+
+def _generator_with(*parameter_types: ParameterType) -> ComponentType:
+    return ComponentType(
+        name="Generator",
+        framework_name="pypsa",
+        url_token="generators",
+        parameter_types=parameter_types,
+    )
+
+
+def _register_pypsa_generator_with(*parameter_types: ParameterType) -> None:
+    Framework.register(_FrameworkWithTypes("pypsa", (_generator_with(*parameter_types),)))
+
+
+def test_an_attribute_that_may_vary_is_writable_outside_a_solve() -> None:
+    _register_pypsa_generator_with(
+        _parameter_type("p_max_pu", SeriesSupport.OPTIONAL, is_output=False)
+    )
+    assert is_writable_outside_a_solve("Generator", "p_max_pu", "pypsa")
+
+
+def test_an_attribute_declared_as_a_constant_cannot() -> None:
+    _register_pypsa_generator_with(_parameter_type("p_nom", SeriesSupport.NONE, is_output=False))
+    assert not is_writable_outside_a_solve("Generator", "p_nom", "pypsa")
+
+
+def test_a_solver_output_cannot() -> None:
+    _register_pypsa_generator_with(_parameter_type("p", SeriesSupport.REQUIRED, is_output=True))
+    assert not is_writable_outside_a_solve("Generator", "p", "pypsa")
+
+
+def test_an_attribute_the_framework_does_not_declare_can() -> None:
+    # A multi-port component grows one per network instance, so no ParameterType
+    # names it and refusing it would refuse a real value.
+    _register_pypsa_generator_with(
+        _parameter_type("efficiency", SeriesSupport.OPTIONAL, is_output=False)
+    )
+    assert is_writable_outside_a_solve("Generator", "efficiency2", "pypsa")
+
+
+def test_an_unregistered_framework_declares_nothing_to_refuse() -> None:
+    assert is_writable_outside_a_solve("Generator", "p_max_pu", "nonesuch")

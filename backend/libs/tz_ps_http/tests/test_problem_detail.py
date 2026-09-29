@@ -21,7 +21,8 @@ def test_an_ambiguous_component_type_is_reported_rather_than_swallowed() -> None
     generic internal error would defeat it: the operator would see a crash rather than
     the two frameworks that disagree."""
     from tz_ps_http.app import _PROBLEM_BY_ERROR
-    from tz_ps_http.errors import AmbiguousComponentTypeError
+
+    from tz_ps_composer.errors import AmbiguousComponentTypeError
 
     problem = _PROBLEM_BY_ERROR[AmbiguousComponentTypeError]
 

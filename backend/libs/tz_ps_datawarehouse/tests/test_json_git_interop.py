@@ -20,6 +20,7 @@ from shutil import rmtree
 from typing import Any, NamedTuple
 
 import pytest
+from tz_ps_datawarehouse import SolveResult
 from tz_ps_datawarehouse.adapters.outbound import (
     _git,
     json_network_warehouse,
@@ -177,11 +178,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         git.networks.update(
             KEY,
-            None,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1")),
             "run output",
             status=NetworkStatus.FAILED,
             parent_version_id=created.version_id,
-            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
         )
 
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
@@ -199,9 +199,11 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         git.networks.update(
             KEY,
-            _solved_handover(build_solved_handover),
+            SolveResult(
+                RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                _solved_handover(build_solved_handover),
+            ),
             "run output",
-            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
             parent_version_id=created.version_id,
         )
 
@@ -219,9 +221,11 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         git.networks.update(
             KEY,
-            _solved_handover(build_solved_handover),
+            SolveResult(
+                RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                _solved_handover(build_solved_handover),
+            ),
             "run output",
-            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
             parent_version_id=solved_from.version_id,
         )
 

@@ -18,7 +18,7 @@ class Line(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "lines"
+    url_token: ClassVar[str] = "lines"
 
     series_fields: ClassVar[frozenset[str]] = frozenset({"s_max_pu"})
 

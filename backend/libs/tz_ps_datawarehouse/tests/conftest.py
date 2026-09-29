@@ -125,7 +125,7 @@ def _build_solved_handover(
 ) -> SolvedFixture:
     """The output handover a solve writes, without running one."""
     import duckdb
-    from tz_ps_duckdb_filesystem import SERIES, HandoverFileSystem
+    from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
     held = store or InMemoryObjectStore()
     handover = NetworkHandover(
@@ -142,14 +142,14 @@ def _build_solved_handover(
         for index, value in enumerate(values)
     ]
     with duckdb.connect() as connection:
-        connection.register_filesystem(HandoverFileSystem(handover))
+        connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
         connection.execute(
             "CREATE TABLE solved (component_type VARCHAR, component_name VARCHAR, "
             "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
         )
         if rows:
             connection.executemany("INSERT INTO solved VALUES (?, ?, ?, ?, ?)", rows)
-        connection.execute(f"COPY (SELECT * FROM solved) TO '{SERIES}' (FORMAT PARQUET)")
+        connection.execute(f"COPY (SELECT * FROM solved) TO '{SERIES_URL}' (FORMAT PARQUET)")
     return SolvedFixture(handover, held)
 
 

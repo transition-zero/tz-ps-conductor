@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 from pandas import DataFrame
-from tz_ps_duckdb_filesystem import SERIES
+from tz_ps_duckdb_filesystem import SERIES_URL
 
 from tz_ps_solver_pypsa._duckdb import encode_sql_literal
 
@@ -49,7 +49,7 @@ def read_wide_frames(
 def _read_pairs(connection: duckdb.DuckDBPyConnection) -> list[_TypeAndAttribute]:
     found = connection.execute(
         "SELECT DISTINCT component_type, attribute "
-        f"FROM read_parquet({encode_sql_literal(SERIES)}) "
+        f"FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
         "ORDER BY component_type, attribute"
     ).fetchall()
     return [
@@ -81,7 +81,8 @@ def _validate_series_is_not_ragged(
     """
     found = connection.execute(
         "SELECT count(*), count(DISTINCT (component_name, timestep_index)), "
-        f"min(timestep_index), max(timestep_index) FROM read_parquet({encode_sql_literal(SERIES)}) "
+        "min(timestep_index), max(timestep_index) "
+        f"FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
         "WHERE component_type = ? AND attribute = ?",
         [pair.component_type, pair.attribute],
     ).fetchone()
@@ -104,7 +105,7 @@ def _read_component_names(
     connection: duckdb.DuckDBPyConnection, pair: _TypeAndAttribute
 ) -> list[str]:
     found = connection.execute(
-        f"SELECT DISTINCT component_name FROM read_parquet({encode_sql_literal(SERIES)}) "
+        f"SELECT DISTINCT component_name FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
         "WHERE component_type = ? AND attribute = ? ORDER BY component_name",
         [pair.component_type, pair.attribute],
     ).fetchall()
@@ -123,7 +124,7 @@ def _read_values(
     """
     # fetchnumpy keeps the numbers in one array, so no value becomes a Python float.
     found = connection.execute(
-        f"SELECT value FROM read_parquet({encode_sql_literal(SERIES)}) "
+        f"SELECT value FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
         "WHERE component_type = ? AND attribute = ? "
         "ORDER BY timestep_index, component_name",
         [pair.component_type, pair.attribute],

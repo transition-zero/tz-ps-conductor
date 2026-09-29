@@ -7,13 +7,16 @@ namespace, so a wording defined twice silently overwrites and breaks the whole s
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Any
 
 from fastapi.testclient import TestClient
 from httpx import Response
 from tz_ps_http.app import build_app
+from tz_ps_http.routes import JSON_MEDIA_TYPE
+
+__all__ = ["JSON_MEDIA_TYPE"]
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -117,6 +120,14 @@ def delete(client: TestClient, url: str) -> Response:
     return response
 
 
+def patch_bytes(
+    client: TestClient, url: str, body: bytes | Iterator[bytes], media_type: str
+) -> Response:
+    """``body`` may be an iterator, so a scenario can stop sending it part way."""
+    response: Response = client.patch(url, content=body, headers={"Content-Type": media_type})
+    return response
+
+
 def networks_url(project: str = PROJECT) -> str:
     return f"/projects/{project}/networks"
 
@@ -134,9 +145,14 @@ def create_project(client: TestClient, name: str = PROJECT) -> Response:
 
 
 def create_network(
-    client: TestClient, project: str = PROJECT, network: str = NETWORK, framework: str = FRAMEWORK
+    client: TestClient,
+    project: str = PROJECT,
+    network: str = NETWORK,
+    framework: str = FRAMEWORK,
+    timesteps: Sequence[str] = (),
 ) -> Response:
-    return post(client, networks_url(project), {"name": network, "framework": framework})
+    body = {"name": network, "framework": framework, "timesteps": list(timesteps)}
+    return post(client, networks_url(project), body)
 
 
 # The URL segment and the body's component_type are different spellings of one type and

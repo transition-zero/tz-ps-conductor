@@ -26,6 +26,7 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ProjectNotFoundError,
     ReservedProjectError,
+    SolveResult,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _json_rename, json_network_warehouse
@@ -1135,10 +1136,9 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
 
         results = network_warehouse.update(
             KEY,
-            build_solved_handover().handover,
+            SolveResult(RunAttempt(run_id="R1", attempt_id="J1"), build_solved_handover().handover),
             "results of R1",
             parent_version_id=first.version_id,
-            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
         )
 
         current = network_warehouse.get_record(_network().network_key).version
@@ -1159,10 +1159,9 @@ class TestAddAuthoredVersionReplacesTheOneVersion:
 
         network_warehouse.update(
             KEY,
-            build_solved_handover().handover,
+            SolveResult(RunAttempt(run_id="R1", attempt_id="J1"), build_solved_handover().handover),
             "results of R1",
             parent_version_id=solved_input.version_id,
-            authored_by=RunAttempt(run_id="R1", attempt_id="J1"),
         )
 
         stored = network_warehouse.get_version(_network().network_key).network

@@ -66,8 +66,11 @@ export interface Error {
   /** Per-request correlation id, as `urn:uuid:<uuid>`. */
   instance?: string;
   /**
-     * Per-field validation failures, present on
-     * `/problems/validation-failed`.
+     * Located failures, present on `/problems/validation-failed`,
+     * `/problems/invalid-component-attributes` and
+     * `/problems/invalid-uploaded-series`. The location is a dotted body
+     * field path, or the `ComponentType.name.attribute` identifier of a
+     * refused series.
      */
   errors?: ErrorErrorsItem[];
 }

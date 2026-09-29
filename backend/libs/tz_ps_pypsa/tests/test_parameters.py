@@ -69,7 +69,7 @@ def test_falls_back_to_field_reflection_when_no_generated_parameter_types() -> N
     # a ComponentType carrying no generated parameter_types (a framework without
     # codegen) still yields one ParameterType per non-identity model field,
     # derived by reflection, with capability unknown (defaults False).
-    bare = ComponentType(name="Bus", framework_name=FRAMEWORK_NAME, list_name="buses")
+    bare = ComponentType(name="Bus", framework_name=FRAMEWORK_NAME, url_token="buses")
     assert bare.parameter_types == ()
     result = list_parameter_types(bare)
     assert {p.name for p in result} == set(Bus.model_fields) - {
@@ -83,7 +83,7 @@ def test_falls_back_to_field_reflection_when_no_generated_parameter_types() -> N
 def test_reflection_rejects_a_component_type_from_another_framework() -> None:
     # the helper guards its own framework, independent of the
     # PyPSAFramework.list_parameter_types wrapper that also checks ownership.
-    foreign = ComponentType(name="Bus", framework_name="pandapower", list_name="buses")
+    foreign = ComponentType(name="Bus", framework_name="pandapower", url_token="buses")
     with pytest.raises(ValueError, match=f"Invalid component type for {FRAMEWORK_NAME} framework"):
         list_parameter_types(foreign)
 
@@ -117,7 +117,7 @@ def test_description_carries_through_from_the_model_field() -> None:
 
 def test_rejects_component_type_from_another_framework() -> None:
     fw = PyPSAFramework()
-    foreign = ComponentType(name="Bus", framework_name="pandapower", list_name="buses")
+    foreign = ComponentType(name="Bus", framework_name="pandapower", url_token="buses")
     with pytest.raises(ValueError, match=f"Invalid component type for {FRAMEWORK_NAME} framework"):
         fw.list_parameter_types(foreign)
 
@@ -135,7 +135,7 @@ def test_get_value_type_rejects_unmappable_annotation() -> None:
 
 
 def test_get_model_class_rejects_a_component_type_with_no_generated_model() -> None:
-    missing = ComponentType(name="NoSuchComponent", framework_name=FRAMEWORK_NAME, list_name="x")
+    missing = ComponentType(name="NoSuchComponent", framework_name=FRAMEWORK_NAME, url_token="x")
     with pytest.raises(ValueError, match="No generated model for component type"):
         _get_model_class(missing)
 
@@ -154,10 +154,9 @@ def test_pypsa_capability_still_comes_from_its_generated_registry() -> None:
     assert "p_max_pu" in capable
 
 
-def test_a_rejected_series_does_not_change_what_removal_reverts_to() -> None:
-    # The scalar behind a series is recorded as part of the write. A write that
-    # pydantic rejects must not record anything, or a later removal reverts to a
-    # value the caller replaced long ago.
+def test_a_rejected_write_leaves_the_held_value_alone() -> None:
+    # A write pydantic rejects must change nothing, or the attribute would be left
+    # holding neither the old value nor the refused one.
     from pydantic import ValidationError
     from tz_ps_pypsa.models import Generator
 
@@ -167,11 +166,12 @@ def test_a_rejected_series_does_not_change_what_removal_reverts_to() -> None:
         # to fail, and wire data is not type-checked on the way in.
         generator.p_max_pu = cast(Any, ["not-a-number"])
 
-    generator.p_max_pu = 0.7
-    generator.p_max_pu = [1.0, 2.0, 3.0]
-    generator.remove_series("p_max_pu")
+    assert generator.find_value("p_max_pu") == 0.5
 
-    assert generator.find_value("p_max_pu") == 0.7
+    generator.p_max_pu = [1.0, 2.0, 3.0]
+    generator.remove_parameter("p_max_pu")
+
+    assert generator.find_value("p_max_pu") is None
 
 
 def test_a_declared_field_counts_as_a_spelling_already_held() -> None:

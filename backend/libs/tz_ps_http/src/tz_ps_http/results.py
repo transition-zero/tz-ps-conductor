@@ -19,9 +19,9 @@ from tz_ps_models import (
 )
 from tz_ps_models.parameter import ValueKind
 
+from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.errors import UnreportableObjectiveError
 from tz_ps_http.schemas import OutputsByType
-from tz_ps_http.vocabulary import Vocabulary
 
 logger = logging.getLogger(__name__)
 
@@ -55,13 +55,13 @@ def build_outputs(result: RunResult) -> OutputsByType:
 
 
 def _build_output_series(result: RunResult) -> list[OutputSeries]:
-    vocabulary = Vocabulary.find_for_framework(result.framework_name)
-    if vocabulary is None:
+    spellings = ComponentTypeSpellings.find_for_framework(result.framework_name)
+    if spellings is None:
         # Do not raise here instead: results are read back long after the solve, and a
         # deployment that no longer registers the framework can still report the run's
         # objective and snapshots.
         return []
-    url_tokens = _build_url_tokens_by_type(vocabulary, result)
+    url_tokens = _build_url_tokens_by_type(spellings, result)
     snapshot_count = len(result.timesteps)
     return [
         series
@@ -71,13 +71,15 @@ def _build_output_series(result: RunResult) -> list[OutputSeries]:
     ]
 
 
-def _build_url_tokens_by_type(vocabulary: Vocabulary, result: RunResult) -> dict[str, str]:
+def _build_url_tokens_by_type(
+    spellings: ComponentTypeSpellings, result: RunResult
+) -> dict[str, str]:
     """Resolved per component type, not per component: what a Generator reports is what
     every other generator reports."""
     return {
-        type_name: declared.list_name
+        type_name: declared.url_token
         for type_name in {key.component_type for key in result.result_parameters}
-        if (declared := vocabulary.find_declared_type(type_name)) is not None
+        if (declared := spellings.find_declared_type(type_name)) is not None
     }
 
 

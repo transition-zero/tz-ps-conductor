@@ -67,4 +67,6 @@ export interface Network {
   status?: NetworkStatus;
   /** The network-level values that solve produced, such as the objective. Read at the version this body reports, on every route that answers a network. */
   metadata?: NetworkMetadata;
+  /** The labels a per-timestep series is written against, and so how long one written to this network has to be. Read at the version this body reports, like `metadata`. */
+  timesteps?: string[];
 }

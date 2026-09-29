@@ -18,7 +18,7 @@ class Bus(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "buses"
+    url_token: ClassVar[str] = "buses"
 
     series_fields: ClassVar[frozenset[str]] = frozenset({"v_mag_pu_set"})
 

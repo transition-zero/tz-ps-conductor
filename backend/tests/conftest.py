@@ -90,6 +90,7 @@ def solved_project() -> "Project":
     """A project with one network: a hand-saved version, then a SUCCEEDED version a
     run authored off it - mirroring TestListVersionsFilters.solved_once, built through
     Project's own public surface."""
+    from tz_ps_datawarehouse import SolveResult
     from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
 
     from tz_ps_composer.dependencies import get_warehouse
@@ -107,10 +108,10 @@ def solved_project() -> "Project":
     )
     get_warehouse().networks.update(
         solved.network_key,
-        solved,
+        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
         "results of run-1",
+        status=solved.status,
         parent_version_id=info.version_id,
-        authored_by=RunAttempt(run_id="run-1", attempt_id="job-1"),
     )
     return project
 
@@ -125,6 +126,7 @@ def twice_solved_project() -> TwiceSolvedNetwork:
     run_id and parent_version_id, so a get_results() search that silently dropped
     either kwarg would still answer with v4 - the one status=SUCCEEDED alone
     selects - rather than failing outright."""
+    from tz_ps_datawarehouse import SolveResult
     from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
 
     from tz_ps_composer.dependencies import get_warehouse
@@ -142,10 +144,10 @@ def twice_solved_project() -> TwiceSolvedNetwork:
     )
     v2 = get_warehouse().networks.update(
         solved_once.network_key,
-        solved_once,
+        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
         "results of run-1",
+        status=solved_once.status,
         parent_version_id=v1.version_id,
-        authored_by=RunAttempt(run_id="run-1", attempt_id="job-1"),
     )
 
     v3 = project.save_network(project.get_network("baseline"), title="v3")
@@ -158,10 +160,10 @@ def twice_solved_project() -> TwiceSolvedNetwork:
     )
     v4 = get_warehouse().networks.update(
         solved_twice.network_key,
-        solved_twice,
+        SolveResult(RunAttempt(run_id="run-2", attempt_id="job-2")),
         "results of run-2",
+        status=solved_twice.status,
         parent_version_id=v3.version_id,
-        authored_by=RunAttempt(run_id="run-2", attempt_id="job-2"),
     )
 
     return TwiceSolvedNetwork(project=project, v1=v1, v2=v2, v4=v4)

@@ -17,7 +17,7 @@ class TransformerType(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "transformer_types"
+    url_token: ClassVar[str] = "transformer_types"
 
     name: str = Field(
         description="Unique name",

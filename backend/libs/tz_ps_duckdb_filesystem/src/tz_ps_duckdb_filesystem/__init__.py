@@ -1,17 +1,17 @@
 from __future__ import annotations
 
-from tz_ps_duckdb_filesystem.handover_filesystem import (
+from tz_ps_duckdb_filesystem.stored_object_filesystem import (
     PARQUET_COPY_OPTIONS,
     PROTOCOL,
-    SERIES,
-    TOPOLOGY,
-    HandoverFileSystem,
+    SERIES_URL,
+    TOPOLOGY_URL,
+    StoredObjectFileSystem,
 )
 
 __all__ = [
     "PROTOCOL",
-    "HandoverFileSystem",
-    "TOPOLOGY",
-    "SERIES",
+    "StoredObjectFileSystem",
+    "TOPOLOGY_URL",
+    "SERIES_URL",
     "PARQUET_COPY_OPTIONS",
 ]

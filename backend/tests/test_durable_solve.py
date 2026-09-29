@@ -30,6 +30,7 @@ from tz_ps_composer.dependencies import (
     clear_dependencies,
     clear_runner,
     get_runner,
+    get_series_staging_space,
     get_warehouse,
 )
 from tz_ps_composer.network import Network
@@ -87,7 +88,7 @@ def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
     """A run reads a stored version and writes another, so the results of a solve are
     only readable when the network it solved is in the warehouse."""
     warehouse = get_warehouse()
-    projects = Project.build_factory(warehouse)
+    projects = Project.build_factory(warehouse, get_series_staging_space())
     projects.create_project("acme")
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
@@ -126,7 +127,7 @@ def test_the_run_record_outlives_the_runner(
 @pytest.fixture
 def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
     warehouse = get_warehouse()
-    Project.build_factory(warehouse).create_project("acme")
+    Project.build_factory(warehouse, get_series_staging_space()).create_project("acme")
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
     filed.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")

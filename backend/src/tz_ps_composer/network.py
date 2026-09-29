@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import JsonValue, ValidationError
-from tz_ps_datawarehouse import Warehouse
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -27,11 +26,7 @@ from tz_ps_models import (
 )
 from tz_ps_runner import Runner, SolveRun
 
-from tz_ps_composer.dependencies import (
-    get_file_loader,
-    get_runner,
-    get_warehouse,
-)
+from tz_ps_composer.dependencies import get_file_loader, get_runner
 from tz_ps_composer.errors import (
     AttributeFailure,
     ComponentNotFoundError,
@@ -41,7 +36,7 @@ from tz_ps_composer.errors import (
 )
 
 if TYPE_CHECKING:
-    from tz_ps_composer.project import Project
+    from tz_ps_composer.project import Project, ProjectFactory
 
 
 def _build_attribute_path(location: tuple[int | str, ...], component_type: str) -> str:
@@ -80,8 +75,8 @@ class Network:
     # an untouched one without reading the version back.
     _saved_document: str
 
-    # None for a network built in memory, which falls back to the shared warehouse.
-    _warehouse: Warehouse | None
+    # None for a network built in memory, which falls back to the shared factory.
+    _projects: ProjectFactory | None
 
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         framework = framework if isinstance(framework, str) else framework.name
@@ -89,7 +84,7 @@ class Network:
         new_self._model = NetworkModel(name=name, framework_name=framework)
         new_self._version_info = None
         new_self._saved_document = ""
-        new_self._warehouse = None
+        new_self._projects = None
         return new_self
 
     def __eq__(self, other: object) -> bool:
@@ -240,8 +235,8 @@ class Network:
         self._version_info = info
         self._saved_document = self._model.model_dump_json()
 
-    def _set_warehouse(self, warehouse: Warehouse) -> None:
-        self._warehouse = warehouse
+    def _set_projects(self, projects: ProjectFactory) -> None:
+        self._projects = projects
 
     @property
     def project_name(self) -> str:
@@ -259,9 +254,7 @@ class Network:
 
         # imports Network at module level, so importing Project here (rather
         # than at the top of this file) avoids a circular import.
-        return Project.build_factory(self._warehouse or get_warehouse()).get_project(
-            self.project_name
-        )
+        return (self._projects or Project.build_default_factory()).get_project(self.project_name)
 
     @project.setter
     def project(self, project: Project) -> None:
@@ -577,12 +570,11 @@ class Network:
         """
         from tz_ps_composer.project import Project
 
-        warehouse = self._warehouse or get_warehouse()
+        projects = self._projects or Project.build_default_factory()
         name = self.project_name or UNFILED_PROJECT
-        projects = Project.build_factory(warehouse)
         project = (
             projects.get_project(name)
-            if warehouse.projects.exists(name)
+            if projects.has_project(name)
             else projects.create_project(name)
         )
         project.save_network_version(self, title="save before solving")

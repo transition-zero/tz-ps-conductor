@@ -17,7 +17,7 @@ class ShuntImpedance(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "shunt_impedances"
+    url_token: ClassVar[str] = "shunt_impedances"
 
     name: str = Field(
         description="Unique name",

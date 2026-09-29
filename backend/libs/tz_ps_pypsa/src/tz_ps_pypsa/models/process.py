@@ -20,7 +20,7 @@ class Process(ComponentModel):
 
     model_config = ConfigDict(extra="allow", validate_assignment=True)
 
-    list_name: ClassVar[str] = "processes"
+    url_token: ClassVar[str] = "processes"
 
     series_fields: ClassVar[frozenset[str]] = frozenset(
         {

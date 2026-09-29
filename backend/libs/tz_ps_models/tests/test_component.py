@@ -338,12 +338,12 @@ def _clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_component_type_framework_returns_registered_framework() -> None:
     fw = Framework.register(_MockFramework("pypsa"))
-    component_type = ComponentType(name="Bus", framework_name="pypsa", list_name="Buses")
+    component_type = ComponentType(name="Bus", framework_name="pypsa", url_token="Buses")
     assert component_type.framework is fw
 
 
 def test_component_type_framework_raises_for_unregistered_framework() -> None:
-    component_type = ComponentType(name="Bus", framework_name="unknown", list_name="Buses")
+    component_type = ComponentType(name="Bus", framework_name="unknown", url_token="Buses")
     with pytest.raises(UnknownFrameworkError, match="not registered"):
         _ = component_type.framework
 
@@ -363,7 +363,7 @@ def test_a_subclass_can_declare_series_capable_attributes() -> None:
 
 
 def test_component_type_series_fields_default_empty() -> None:
-    component_type = ComponentType(name="Bus", framework_name="pypsa", list_name="buses")
+    component_type = ComponentType(name="Bus", framework_name="pypsa", url_token="buses")
     assert component_type.series_fields == frozenset()
 
 
@@ -372,7 +372,7 @@ def test_component_type_series_fields_derive_from_parameter_types() -> None:
     component_type = ComponentType(
         name="Generator",
         framework_name="pypsa",
-        list_name="generators",
+        url_token="generators",
         parameter_types=(
             _build_parameter_type("p_max_pu", series_support=SeriesSupport.OPTIONAL),
             _build_parameter_type("marginal_cost", series_support=SeriesSupport.OPTIONAL),
@@ -388,7 +388,7 @@ def test_series_fields_exclude_output_parameter_types() -> None:
     component_type = ComponentType(
         name="Generator",
         framework_name="pypsa",
-        list_name="generators",
+        url_token="generators",
         parameter_types=(
             _build_parameter_type("p_max_pu", series_support=SeriesSupport.OPTIONAL),
             _build_parameter_type("p", series_support=SeriesSupport.OPTIONAL, output_field=True),
@@ -403,7 +403,7 @@ def test_component_type_parameter_types_serialise_as_an_ordered_list() -> None:
     component_type = ComponentType(
         name="Generator",
         framework_name="pypsa",
-        list_name="generators",
+        url_token="generators",
         parameter_types=(
             _build_parameter_type("p_max_pu", series_support=SeriesSupport.OPTIONAL),
             _build_parameter_type("marginal_cost", series_support=SeriesSupport.OPTIONAL),
@@ -545,7 +545,7 @@ def _generator_type() -> ComponentType:
     return ComponentType(
         name="Generator",
         framework_name="pypsa",
-        list_name="generators",
+        url_token="generators",
         parameter_types=(
             _build_parameter_type("p", series_support=SeriesSupport.OPTIONAL, output_field=True),
             _build_parameter_type("p_max_pu", series_support=SeriesSupport.OPTIONAL),
@@ -565,7 +565,7 @@ class TestDropOutputs:
         assert component.find_parameter("p") is None
 
     def test_an_output_held_as_an_extra_goes(self) -> None:
-        # An extra is not a parameter, so remove_series never reaches it.
+        # An extra is not a parameter, so remove_parameter never reaches it.
         component = ComponentModel(name="gas", component_type="Generator")
         component.p = 5.0
 
