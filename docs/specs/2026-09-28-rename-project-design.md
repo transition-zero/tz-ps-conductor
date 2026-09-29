@@ -222,8 +222,11 @@ What exists now:
   project lock is held, so a concurrent add is either seen or refused.
 - **Git.** Build the rename commits before taking the locks, as `_write_version` does
   (`git_json_network_warehouse.py:364`). Under the locks, one ref transaction carries
-  each network's expected tip. A tip that moved in between fails the transaction: the
-  rename rebuilds once, then answers 409 `version-conflict`.
+  each network's expected tip. A save can move a tip only before the rename holds its
+  locks, so the rename rebuilds its commits under the locks when a tip moved while it
+  waited. No writer that takes the locks can then move a tip, so there is no 409: a
+  transaction that still fails raises `GitCommandError` and leaves the intent for the
+  roll-forward.
 - **(a) A network save.** A save that runs first travels with the rename. A save that runs
   during it waits, then gets 404 `network-not-found` (JSON: `record_lock_if_present`
   answers False, `_paths.py:341-355`; git: the tip guard fails, 404 or 409). The save
@@ -328,7 +331,8 @@ one.
   `<root>/projects/_renames/<old segment>.json`. Construction finishes a pending intent
   before any mirror scan, rolling forward. Without that, the git forward scan imports the
   half-moved mirror files as new records. A `create`, `update`, `rename` or `delete` that names a
-  pending intent's old or new project first finishes that intent under the same locks, so
+  pending intent's old or new project, and a network `add` into either, first finishes that
+  intent under the same locks, so
   a process that never constructed after the crash cannot put a record where the
   roll-forward will later move one.
 - **JSON (`JsonProjectWarehouse.rename`).** Under the Decision 6 locks:
@@ -348,9 +352,11 @@ one.
   2. rename the mirror records with the JSON routine above;
   3. run one transaction that creates every new `current`, `versions/*` and `mirror` ref
      (expected `UNBORN`), deletes every old one (expected their old values), rewrites the
-     alias ref (expected its old sha) and deletes the intent ref;
-  4. record the new mirror markers, a separate transaction as `record_mirror_publish` is
-     (`_git.py:660-667`). A stale marker is already handled by the tip comparison.
+     alias ref (expected its old sha) and deletes the intent ref. The new mirror markers
+     go in the same transaction, so no marker names a ref the rename has not moved. Each
+     network's marker keeps its mtime, which the move preserves. The project's marker
+     takes the mtime of the mirror write, and a roll-forward that did not write the mirror
+     file uses an mtime of 0, so the scan compares the content.
 
   A rename that stops before step 3 leaves the old refs beside a moved mirror. A network
   save that then finds the old project's intent ref under its network lock releases the
@@ -358,6 +364,13 @@ one.
   then refused as in **Decision 6** (a), and does not recreate the old mirror record. It
   never finishes a rename while it holds a network lock, because finishing takes the
   project locks first.
+
+  A rename can stop before its mirror step, and NON_VERSIONED can then rename or delete
+  the old project. In that case the roll-forward discards the intent rather than finish
+  it. It tells this apart from a mirror that was never written by state git already
+  holds: neither side's mirror record is there, but the old project has a publish
+  marker. The scans then carry the newer edit into git, as they do for any record changed
+  outside git. A missing mirror root decides nothing, as in the reverse pass.
 - **Both network adapters** stamp the requested key on `get_version` and `get_record`.
 
 ### The composer's Python API (`tz_ps_composer`)
