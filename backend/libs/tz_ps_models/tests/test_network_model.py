@@ -1620,3 +1620,13 @@ class TestListOutputParameters:
         found = list_output_parameters(document)
 
         assert any(parameter is entry for entry in document["parameters"] for parameter in found)
+
+
+@pytest.mark.parametrize("value", ["hello", True])
+def test_an_objective_that_is_not_a_number_or_a_sentinel_is_refused(value: Any) -> None:
+    network = NetworkModel(name="n", framework_name="acme-fw", metadata={"objective": 1.0})
+
+    with pytest.raises(ValidationError, match="objective' must be a number"):
+        network.metadata = {"objective": value}
+
+    assert network.metadata == {"objective": 1.0}

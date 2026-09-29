@@ -116,6 +116,75 @@ def solved_project() -> "Project":
     return project
 
 
+SolvedGenerators = Callable[..., "Project"]
+
+
+@pytest.fixture
+def solved_generators() -> SolvedGenerators:
+    """Write project "acme" with network "baseline": a hand-saved version, then a
+    SUCCEEDED version run-1 authored off it, whose generators carry p_nom_opt outputs.
+
+    On "pypsa": generator "gas" (p_nom 100, marginal_cost 50, p_max_pu 0.9) and "wind"
+    (p_nom_extendable, p_max_pu as a series), with p_nom_opt 100 and 150. On any other
+    framework, one generic generator "gas" with p_nom 100 and p_nom_opt 150.
+    """
+    from tz_ps_models import NetworkModel, RunAttempt
+
+    from tz_ps_composer.dependencies import get_warehouse
+    from tz_ps_composer.network import Network
+    from tz_ps_composer.project import Project
+
+    def write(
+        framework: str = "pypsa",
+        metadata: dict[str, object] | None = None,
+    ) -> Project:
+        network = Network(name="baseline", framework=framework)
+        if framework == "pypsa":
+            network.timesteps = ["t0", "t1"]
+            network.add_component_by_name("Bus", "b0")
+            network.add_component_by_name(
+                "Generator", "gas", bus="b0", p_nom=100.0, marginal_cost=50.0, p_max_pu=0.9
+            )
+            network.add_component_by_name(
+                "Generator", "wind", bus="b0", p_nom_extendable=True, p_max_pu=[0.3, 0.7]
+            )
+            outputs = {"gas": 100.0, "wind": 150.0}
+        else:
+            network.add_component_by_name("Generator", "gas", p_nom=100.0)
+            outputs = {"gas": 150.0}
+        project = Project.create("acme")
+        info = project.save_network(network, title="v1")
+
+        # A document, not an edit: an edit clears outputs, and a solve writes them into
+        # the version it authors.
+        document = network.model.model_dump(mode="json")
+        document["status"] = "succeeded"
+        document["metadata"] = (
+            {"objective": 1500.0, "solve_time": 0.25} if metadata is None else metadata
+        )
+        document["parameters"] += [
+            {
+                "component_type": "Generator",
+                "component_name": name,
+                "attribute": "p_nom_opt",
+                "value_kind": "constant",
+                "values": [value],
+            }
+            for name, value in outputs.items()
+        ]
+        solved = NetworkModel.model_validate({**document, "project_name": "acme"})
+        get_warehouse().networks.update(
+            solved.network_key,
+            solved,
+            "results of run-1",
+            parent_version_id=info.version_id,
+            authored_by=RunAttempt(run_id="run-1", attempt_id="job-1"),
+        )
+        return project
+
+    return write
+
+
 @pytest.fixture
 def twice_solved_project() -> TwiceSolvedNetwork:
     """A project whose network is solved, saved again, then solved a second time:
