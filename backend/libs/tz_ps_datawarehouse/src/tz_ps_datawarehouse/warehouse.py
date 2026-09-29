@@ -147,16 +147,6 @@ def find_renamed_project(
         current, since, renamed = step.new_name, step.renamed_at, True
 
 
-def list_renamed_projects(
-    aliases: Sequence[ProjectAlias], name: str, *, as_of: datetime
-) -> list[str]:
-    return [
-        find_renamed_project(aliases, each.new_name, as_of=each.renamed_at) or each.new_name
-        for each in aliases
-        if each.old_name == name and each.renamed_at <= as_of
-    ]
-
-
 class ProjectWarehouse(Protocol):
     def create(self, project: ProjectModel) -> ProjectRecord:
         """Create a project record, answering with the record written.
@@ -205,12 +195,6 @@ class ProjectWarehouse(Protocol):
         """The current name of the project called ``name`` at ``as_of``, or None if it has
         not been renamed since. Follows chained renames. A rename before ``as_of`` does
         not apply, so a run of a project that later took a freed name stays on it."""
-        ...
-
-    def list_renamed_projects(self, name: str, *, as_of: datetime) -> list[str]:
-        """Where each rename of ``name`` at or before ``as_of`` leads now, each chain
-        followed as ``find_renamed_project`` follows it. Not every answer is the same
-        project: a caller tells which, if any, is its own by version."""
         ...
 
     def get(self, name: str) -> ProjectRecord:

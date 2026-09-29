@@ -141,7 +141,7 @@ class Runner:
         if run.network is None:
             # It finished; there was simply no stored network for it to author.
             raise UnknownResultError(run_id)
-        key = read_current_key(self.projects, self.networks, run, run.network)
+        key = read_current_key(self.projects, run, run.network)
         try:
             version = run.output_version_id or self._authored(key, run_id)
             if version is None:

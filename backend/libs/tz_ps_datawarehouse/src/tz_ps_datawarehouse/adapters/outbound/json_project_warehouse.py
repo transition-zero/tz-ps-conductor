@@ -35,11 +35,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     ReservedProjectError,
 )
-from tz_ps_datawarehouse.warehouse import (
-    ProjectWarehouse,
-    find_renamed_project,
-    list_renamed_projects,
-)
+from tz_ps_datawarehouse.warehouse import ProjectWarehouse, find_renamed_project
 
 if TYPE_CHECKING:
     # At runtime the network adapter imports this module, to finish a pending rename.
@@ -133,9 +129,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
         return find_renamed_project(_json_rename.read_aliases(self._root), name, as_of=as_of)
-
-    def list_renamed_projects(self, name: str, *, as_of: datetime) -> list[str]:
-        return list_renamed_projects(_json_rename.read_aliases(self._root), name, as_of=as_of)
 
     def _build_record_path(self, name: str) -> Path:
         return build_project_record_path(self._root, name)

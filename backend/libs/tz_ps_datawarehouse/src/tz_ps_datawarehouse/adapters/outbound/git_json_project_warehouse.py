@@ -44,11 +44,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     ReservedProjectError,
 )
-from tz_ps_datawarehouse.warehouse import (
-    ProjectWarehouse,
-    find_renamed_project,
-    list_renamed_projects,
-)
+from tz_ps_datawarehouse.warehouse import ProjectWarehouse, find_renamed_project
 
 logger = logging.getLogger(__name__)
 
@@ -291,9 +287,6 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
 
     def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
         return find_renamed_project(_git_rename.read_aliases(self._root), name, as_of=as_of)
-
-    def list_renamed_projects(self, name: str, *, as_of: datetime) -> list[str]:
-        return list_renamed_projects(_git_rename.read_aliases(self._root), name, as_of=as_of)
 
     def get(self, name: str) -> ProjectRecord:
         segment = encode_project_segment(name)
