@@ -784,7 +784,9 @@ commit graph.
   the locks**: a git read takes no lock, so a run can read the old name until the
   transaction commits. The mirror's copy goes first, so a stop between the two leaves the
   next construction to import it. **The intent ref is deleted with git's restamp, not in
-  the ref transaction**, so a stop before the restamp is rolled forward to it. **Construction finishes a pending intent
+  the ref transaction**, so a stop before the restamp is rolled forward to it, with the
+  time recorded in the intent (`restamped_at`), never the reopen time: NON_VERSIONED may
+  have reused the old name meanwhile. With none recorded it keeps the first stamp. **Construction finishes a pending intent
   before the forward scan** (`before_the_scan`), or the scan imports the half-moved mirror
   as new records. The JSON steps rerun only while their own alias or intent says they did
   not finish, so a project NON_VERSIONED made under the old name since is not swept in.

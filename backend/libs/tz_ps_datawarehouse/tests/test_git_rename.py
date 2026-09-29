@@ -187,6 +187,7 @@ _WHERE_A_RENAME_CAN_STOP = {
     "before the mirror's alias": (_json_rename, "add_alias"),
     "between the mirror step and the ref transaction": (_git_rename, "_update_every_ref"),
     "between the ref transaction and the restamp": (_json_rename, "replace_alias"),
+    "before the restamp is recorded": (_git_rename, "_record_the_restamp"),
 }
 
 
@@ -489,3 +490,50 @@ class TestANonVersionedChangeAfterAStoppedRename:
         assert reopened.projects.get("zenith").project == ProjectModel(
             name="zenith", description="2030 pathways"
         )
+
+
+class TestARenameStoppedAfterItsRefTransaction:
+    @pytest.mark.parametrize(
+        "stop_at", ["before the restamp is recorded", "between the ref transaction and the restamp"]
+    )
+    def test_a_project_non_versioned_made_under_the_old_name_keeps_its_runs(
+        self, tmp_path: Path, stop_at: str
+    ) -> None:
+        # Arrange
+        git, _ = _seed(tmp_path)
+        _interrupt_a_rename(git, stop_at)
+        JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path)).create(
+            ProjectModel(name="acme", description="a new acme")
+        )
+        solved_at = datetime.now(UTC)
+
+        # Act
+        reopened = _git_pair(tmp_path)
+
+        # Assert
+        assert reopened.projects.find_renamed_project("acme", as_of=solved_at) is None
+
+    def test_the_mirror_and_git_keep_one_stamp(self, tmp_path: Path) -> None:
+        # Arrange
+        git, _ = _seed(tmp_path)
+        update = _git_rename._update_every_ref
+        calls: list[int] = []
+
+        def stop_at_the_second(*args: object, **kwargs: object) -> None:
+            calls.append(1)
+            if len(calls) == 2:
+                raise OSError("the process stopped here")
+            update(*args, **kwargs)  # type: ignore[arg-type]
+
+        with pytest.MonkeyPatch.context() as stopping:
+            stopping.setattr(_git_rename, "_update_every_ref", stop_at_the_second)
+            with pytest.raises(OSError):
+                git.projects.rename("acme", "zenith")
+
+        # Act
+        _git_pair(tmp_path)
+
+        # Assert
+        in_git = _git_rename.read_aliases(tmp_path)
+        assert len(in_git) == 1
+        assert in_git == _json_rename.read_aliases(tmp_path)

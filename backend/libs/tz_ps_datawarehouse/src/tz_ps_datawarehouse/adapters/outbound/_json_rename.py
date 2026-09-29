@@ -34,7 +34,8 @@ _ALIASES = TypeAdapter(list[ProjectAlias])
 
 class RenameIntent(BaseModel):
     """Carries the caller's ``description`` so a rolled-forward rename writes it; None
-    keeps the project's own."""
+    keeps the project's own. ``restamped_at`` is the git alias's final stamp, recorded
+    once its ref transaction commits, so a rolled-forward restamp writes the same one."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -42,6 +43,7 @@ class RenameIntent(BaseModel):
     new: str
     renamed_at: datetime
     description: str | None = None
+    restamped_at: datetime | None = None
 
 
 @contextmanager
