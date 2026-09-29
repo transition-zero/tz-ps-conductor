@@ -351,6 +351,13 @@ one.
      alias ref (expected its old sha) and deletes the intent ref;
   4. record the new mirror markers, a separate transaction as `record_mirror_publish` is
      (`_git.py:660-667`). A stale marker is already handled by the tip comparison.
+
+  A rename that stops before step 3 leaves the old refs beside a moved mirror. A network
+  save that then finds the old project's intent ref under its network lock releases the
+  lock, finishes the rename, and starts the write again from its parent lookup. It is
+  then refused as in **Decision 6** (a), and does not recreate the old mirror record. It
+  never finishes a rename while it holds a network lock, because finishing takes the
+  project locks first.
 - **Both network adapters** stamp the requested key on `get_version` and `get_record`.
 
 ### The composer's Python API (`tz_ps_composer`)
