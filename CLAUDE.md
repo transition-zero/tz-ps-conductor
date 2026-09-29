@@ -54,9 +54,10 @@ required check pending forever.
   `ready_for_review` is in `types:` because it is not a default type; without it a
   PR opened as a draft never re-evaluates the guard.
 - **`versions` and `pypsa-registry-drift` carry no guard.**
-  `backend/tests/test_generate_registry.py` pins that the drift job has no job-level
-  `if`, and the drift job `needs: versions`, so guarding either would skip the drift
-  check.
+  `backend/tests/test_generate_registry.py` pins that neither job, nor the drift job's
+  `registry-check` step, carries an `if`, so the check cannot be switched off while
+  still reading as declared. `versions` is in it because the drift job `needs` it, and
+  a job whose `needs` is skipped is skipped with it.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
   backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would
