@@ -1,8 +1,5 @@
-"""JSON-file ProjectWarehouse adapter: one JSON file per project, at
-``<root>/projects/<name-slug>.json``.
-
-Shares its ``root`` with a JsonNetworkWarehouse passed in at construction
-(``<root>/networks/...`` - see that module).
+"""One ``<root>/projects/<project-segment>/project.json`` per project. Shares ``root``
+with the JsonNetworkWarehouse passed in, whose networks sit under the project's directory.
 """
 
 from __future__ import annotations
@@ -13,11 +10,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound import _json_rename
+from tz_ps_datawarehouse.adapters.outbound._json_rename import RenameIntent
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     build_project_record_path,
     list_project_record_paths,
@@ -28,7 +28,6 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
     get_existing_project_name,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     ProjectAlreadyExistsError,
@@ -36,7 +35,13 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     ReservedProjectError,
 )
-from tz_ps_datawarehouse.warehouse import ProjectWarehouse
+from tz_ps_datawarehouse.warehouse import ProjectWarehouse, find_renamed_project
+
+if TYPE_CHECKING:
+    # At runtime the network adapter imports this module, to finish a pending rename.
+    from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import (
+        JsonNetworkWarehouse,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +50,85 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def __init__(self, root: Path, networks: JsonNetworkWarehouse) -> None:
         self._root = root
         self._networks = networks
+        self._finish_every_pending_rename()
+
+    def _finish_every_pending_rename(self, *names: str) -> None:
+        """Only those naming one of ``names`` on either side, when given. A write naming a
+        project calls this first: another process may have stopped mid-rename, and a later
+        roll-forward would move records over what the write left."""
+        for listed in _json_rename.list_intents(self._root):
+            if names and listed.old not in names and listed.new not in names:
+                continue
+            with _json_rename.hold_both_projects(self._root, listed.old, listed.new):
+                intent = _json_rename.find_intent(self._root, listed.old)
+                if intent is None:
+                    continue
+                self._finish_rename(intent)
+            logger.warning("finished the rename of project %r to %r", intent.old, intent.new)
+
+    def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
+        # After the pending renames, which can create `old`; before any lock, whose file
+        # would create an absent project's directory.
+        self._finish_every_pending_rename(old, new_name)
+        if not self.exists(old):
+            raise_logged(logger, ProjectNotFoundError(old))
+        self._validate_renameable(old, new_name)
+        if old == new_name:
+            current = self.get(old)
+            if description is None or description == current.project.description:
+                return current
+            return self.update(ProjectModel(name=old, description=description))
+        with _json_rename.hold_both_projects(self._root, old, new_name):
+            if not self._build_record_path(old).exists():
+                raise_logged(logger, ProjectNotFoundError(old))
+            if self._build_record_path(new_name).exists():
+                raise_logged(logger, ProjectAlreadyExistsError(new_name))
+            intent = RenameIntent(
+                old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
+            )
+            record = self._finish_rename(intent, write_the_intent=True)
+        logger.info("renamed project %r to %r", old, new_name)
+        return record
+
+    def _validate_renameable(self, old: str, new_name: str) -> None:
+        for name in (old, new_name):
+            if name == "":
+                raise_logged(logger, ReservedProjectError(name))
+        ProjectModel(name=new_name)
+
+    def _finish_rename(
+        self, intent: RenameIntent, *, write_the_intent: bool = False
+    ) -> ProjectRecord:
+        """Call under ``hold_both_projects``."""
+        with _json_rename.hold_every_network_and_the_aliases(self._root, intent.old) as paths:
+            payloads = _json_rename.read_network_payloads(paths)
+            if write_the_intent:
+                _json_rename.write_intent(self._root, intent)
+            for path, payload in zip(paths, payloads, strict=True):
+                _json_rename.move_network(self._root, path, payload, intent.new)
+            record = self._move_project_record(intent)
+            _json_rename.add_alias(self._root, intent)
+            _json_rename.clear_intent(self._root, intent)
+        return record
+
+    def _move_project_record(self, intent: RenameIntent) -> ProjectRecord:
+        old_path = self._build_record_path(intent.old)
+        if not old_path.exists():
+            return self._read(self._build_record_path(intent.new))
+        existing = self._read(old_path)
+        description = (
+            existing.project.description if intent.description is None else intent.description
+        )
+        record = self._write_record(
+            ProjectModel(name=intent.new, description=description),
+            created_at=existing.created_at,
+            updated_at=intent.renamed_at,
+        )
+        old_path.unlink()
+        return record
+
+    def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
+        return find_renamed_project(_json_rename.read_aliases(self._root), name, as_of=as_of)
 
     def _build_record_path(self, name: str) -> Path:
         return build_project_record_path(self._root, name)
@@ -52,6 +136,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def create(self, project: ProjectModel) -> ProjectRecord:
         if project.name == "":
             raise_logged(logger, ReservedProjectError(project.name))
+        self._finish_every_pending_rename(project.name)
         path = self._build_record_path(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.
         with record_lock(path):
@@ -76,6 +161,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def update(self, project: ProjectModel) -> ProjectRecord:
         if project.name == "":
             raise_logged(logger, ReservedProjectError(project.name))
+        self._finish_every_pending_rename(project.name)
         with self._hold_existing_record(project.name) as path:
             existing = self._read(path)
             record = self._write_record(
@@ -155,10 +241,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def delete(self, name: str) -> None:
         if name == "":
             raise_logged(logger, ReservedProjectError(name))
-        # JsonNetworkWarehouse.add and GitJsonNetworkWarehouse.add also nest a network
-        # record lock inside a project's, reached through _create_the_first_version.
-        # Anything that nests the two must take the project lock first — with two sites
-        # taking the same pair, that ordering is what stops them deadlocking.
+        self._finish_every_pending_rename(name)
+        # The project lock before any network lock, as both adapters' add and rename take
+        # them, or they deadlock.
         with self._hold_existing_record(name) as path:
             remaining = self._networks.list(name)
             if remaining:

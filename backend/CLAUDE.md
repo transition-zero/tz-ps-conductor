@@ -646,6 +646,19 @@ repeated here.
   - **`write_atomically` waits out a rename Windows refuses** (a virus scanner holding
     the file): `_replace_with_retries` retries for five seconds, only when
     `_paths._IS_WINDOWS`, so a real permission problem elsewhere raises at once.
+  - **The lock order: a project before its networks.** `add` and project `delete` nest
+    one network lock inside the project lock. A rename takes both project locks sorted
+    by path, then the old project's network locks sorted by path and listed under those
+    locks, then the alias lock, and holds them all to the end. Anything that nests locks
+    takes them in this order.
+- **A project rename moves records, never a directory.** Each partition directory moves
+  with `os.replace`, and each document is rewritten with its mtime put back: **the mtime
+  is the version id** that every run's `output_version_id` holds. The old directories
+  stay, holding their lock files, because Windows cannot rename a directory with a
+  handle open inside it. An intent in `projects/_renames/` is written first and cleared
+  last, and every step is safe to repeat. Construction finishes a pending intent, and so
+  does **a `create`, `update`, `rename` or `delete` naming either side of it, and a network
+  `add` into either side**, since another process may have stopped mid-rename. See `docs/specs/2026-09-28-rename-project-design.md`.
 - **One unreadable warehouse record fails the whole read,** unlike a job row. A
   **network** separates the cases: a parse failure (bad JSON, bytes, a missing key, a
   malformed timestamp or series name) is `CorruptRecordError`
@@ -1095,6 +1108,7 @@ JSON key all stay until a decision moves them.
 | `set_` | Replace the value of a named slot, in memory | writes it anyway | storage |
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
+| `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |

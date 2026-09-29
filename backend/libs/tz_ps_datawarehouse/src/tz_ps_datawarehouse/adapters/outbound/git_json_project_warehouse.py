@@ -16,6 +16,7 @@ see ``_reconcile_a_missing_mirror`` below, which runs after that adapter's own.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from pathlib import Path
 
 from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
@@ -242,6 +243,12 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             record = self._commit_project(project, title="Update project", expected=None)
         logger.info("updated project %r", project.name)
         return record
+
+    def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
+        raise NotImplementedError("the git warehouse does not rename a project yet")
+
+    def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
+        raise NotImplementedError("the git warehouse does not rename a project yet")
 
     def get(self, name: str) -> ProjectRecord:
         segment = encode_project_segment(name)

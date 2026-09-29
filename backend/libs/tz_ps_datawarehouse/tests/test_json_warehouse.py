@@ -28,7 +28,7 @@ from tz_ps_datawarehouse import (
     ReservedProjectError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.adapters.outbound import json_network_warehouse
+from tz_ps_datawarehouse.adapters.outbound import _json_rename, json_network_warehouse
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -1256,3 +1256,266 @@ def test_a_record_whose_network_block_lacks_an_identity_reports_corruption(tmp_p
         warehouse.list_records("acme")
     with pytest.raises(CorruptRecordError):
         warehouse.list("acme")
+
+
+class TestAReadAnswersTheKeyItWasAskedFor:
+    def test_get_version(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        # Arrange
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        _rewrite(path, network={**stored["network"], "project_name": "elsewhere"})
+
+        # Act
+        found = network_warehouse.get_version(KEY)
+
+        # Assert
+        assert found.network.network_key == KEY
+
+    def test_get_record(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        # Arrange
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        _rewrite(path, network={**stored["network"], "project_name": "elsewhere"})
+
+        # Act
+        found = network_warehouse.get_record(KEY)
+
+        # Assert
+        assert found.key == KEY
+
+
+RENAMED = NetworkKey(project="zenith", name="baseline")
+LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
+
+
+def _refuse(*args: object, **kwargs: object) -> None:
+    raise OSError("the process stopped here")
+
+
+_unlink = Path.unlink
+
+
+def _refuse_the_project_record(path: Path, missing_ok: bool = False) -> None:
+    if path.name == "project.json":
+        _refuse()
+    _unlink(path, missing_ok=missing_ok)
+
+
+_WHERE_A_RENAME_CAN_STOP: dict[str, tuple[object, str, Callable[..., None]]] = {
+    "after its intent": (_json_rename, "move_network", _refuse),
+    "before a network's version id is restored": (os, "utime", _refuse),
+    "before the old document is removed": (Path, "unlink", _refuse),
+    "after its networks": (JsonProjectWarehouse, "_move_project_record", _refuse),
+    "before the old project record is removed": (Path, "unlink", _refuse_the_project_record),
+    "after the project": (_json_rename, "add_alias", _refuse),
+}
+
+
+class TestAnInterruptedRename:
+    @pytest.fixture(params=list(_WHERE_A_RENAME_CAN_STOP))
+    def interrupted(
+        self,
+        request: pytest.FixtureRequest,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> VersionId:
+        """The network's version id before the rename."""
+        project_warehouse.create(_project(description="2030 pathways"))
+        version_id = network_warehouse.add(_network_with_a_long_series(), "v1").version_id
+        owner, name, stop = _WHERE_A_RENAME_CAN_STOP[str(request.param)]
+        with pytest.MonkeyPatch.context() as stopping:
+            stopping.setattr(owner, name, stop)
+            with pytest.raises(OSError):
+                project_warehouse.rename("acme", "zenith")
+        return version_id
+
+    def _reopen(self, root: Path) -> tuple[JsonProjectWarehouse, JsonNetworkWarehouse]:
+        networks = JsonNetworkWarehouse(root)
+        return JsonProjectWarehouse(root, networks), networks
+
+    def test_the_project_goes_by_its_new_name(self, tmp_path: Path, interrupted: VersionId) -> None:
+        # Act
+        projects, _ = self._reopen(tmp_path)
+
+        # Assert
+        assert projects.get("zenith").project == _project("zenith", "2030 pathways")
+        assert not projects.exists("acme")
+
+    def test_the_network_keeps_its_numbers_and_its_version_id(
+        self, tmp_path: Path, interrupted: VersionId
+    ) -> None:
+        # Act
+        _, networks = self._reopen(tmp_path)
+
+        # Assert
+        found = networks.get_version(RENAMED, version_id=interrupted)
+        held = found.network.find_component(ComponentKey(name="gas", component_type="Generator"))
+        assert held is not None
+        assert {each.attribute: each.values for each in held.parameters}["p"] == _long_values()
+        assert networks.list() == [RENAMED]
+
+    def test_the_alias_is_recorded(self, tmp_path: Path, interrupted: VersionId) -> None:
+        # Act
+        projects, _ = self._reopen(tmp_path)
+
+        # Assert
+        assert projects.find_renamed_project("acme", as_of=LONG_AGO) == "zenith"
+
+    def test_a_later_construction_leaves_a_new_project_under_the_old_name(
+        self, tmp_path: Path, interrupted: VersionId
+    ) -> None:
+        # Arrange
+        finished, networks = self._reopen(tmp_path)
+        finished.create(_project("acme", "a new acme"))
+        networks.add(_network(), "v1")
+
+        # Act
+        projects, networks = self._reopen(tmp_path)
+
+        # Assert
+        assert projects.get("acme").project.description == "a new acme"
+        assert networks.list() == [KEY, RENAMED]
+
+
+class TestAWriteMeetingAPendingRename:
+    """``project_warehouse`` was built before the intent, so it plays a second process that
+    never rolled the rename forward."""
+
+    @pytest.fixture(params=list(_WHERE_A_RENAME_CAN_STOP))
+    def interrupted(
+        self,
+        request: pytest.FixtureRequest,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> VersionId:
+        """The network's version id before the rename."""
+        project_warehouse.create(_project(description="2030 pathways"))
+        version_id = network_warehouse.add(_network_with_a_long_series(), "v1").version_id
+        owner, name, stop = _WHERE_A_RENAME_CAN_STOP[str(request.param)]
+        with pytest.MonkeyPatch.context() as stopping:
+            stopping.setattr(owner, name, stop)
+            with pytest.raises(OSError):
+                project_warehouse.rename("acme", "zenith")
+        return version_id
+
+    def _reopen(self, root: Path) -> tuple[JsonProjectWarehouse, JsonNetworkWarehouse]:
+        networks = JsonNetworkWarehouse(root)
+        return JsonProjectWarehouse(root, networks), networks
+
+    def test_adding_a_network_under_the_old_name_leaves_the_moved_one(
+        self, tmp_path: Path, network_warehouse: JsonNetworkWarehouse, interrupted: VersionId
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            network_warehouse.add(_network(), "v1")
+
+        # Assert
+        _, networks = self._reopen(tmp_path)
+        assert networks.list() == [RENAMED]
+        assert networks.get_version(RENAMED).version.version_id == interrupted
+        moved = build_network_record_path(tmp_path, "zenith", "baseline")
+        assert len(list_series_directories(moved)) == 1
+
+    def _assert_the_rename_is_whole(self, root: Path) -> None:
+        projects, networks = self._reopen(root)
+        assert projects.get("zenith").project == _project("zenith", "2030 pathways")
+        assert [record.key for record in projects.list_network_records("zenith")] == [RENAMED]
+
+    @pytest.mark.usefixtures("interrupted")
+    def test_creating_the_target_is_refused_and_overwrites_nothing(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectAlreadyExistsError):
+            project_warehouse.create(_project("zenith", "a stranger"))
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+
+    @pytest.mark.usefixtures("interrupted")
+    def test_renaming_onto_the_target_is_refused_and_overwrites_nothing(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project("other", "a stranger"))
+
+        # Act
+        with pytest.raises(ProjectAlreadyExistsError):
+            project_warehouse.rename("other", "zenith")
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+
+    @pytest.mark.usefixtures("interrupted")
+    def test_a_new_project_under_the_old_name_keeps_its_own_networks(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        # Act
+        project_warehouse.create(_project("acme", "a new acme"))
+        network_warehouse.add(_network("acme", "fresh"), "v1")
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+        _, networks = self._reopen(tmp_path)
+        assert networks.list("acme") == [NetworkKey(project="acme", name="fresh")]
+
+    @pytest.mark.usefixtures("interrupted")
+    def test_deleting_the_old_name_finds_it_gone(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            project_warehouse.delete("acme")
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+
+    @pytest.mark.usefixtures("interrupted")
+    def test_updating_the_target_survives_a_later_construction(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act
+        project_warehouse.update(_project("zenith", "edited"))
+
+        # Assert
+        projects, _ = self._reopen(tmp_path)
+        assert projects.get("zenith").project == _project("zenith", "edited")
+        assert [record.key for record in projects.list_network_records("zenith")] == [RENAMED]
+
+    @pytest.mark.usefixtures("interrupted")
+    def test_updating_the_old_name_finds_it_gone(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            project_warehouse.update(_project("acme", "edited"))
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+
+    @pytest.mark.usefixtures("interrupted")
+    def test_renaming_the_target_onward_carries_every_network(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act
+        project_warehouse.rename("zenith", "apex")
+
+        # Assert
+        projects, networks = self._reopen(tmp_path)
+        assert projects.get("apex").project == _project("apex", "2030 pathways")
+        assert not projects.exists("zenith")
+        assert networks.list() == [NetworkKey(project="apex", name="baseline")]

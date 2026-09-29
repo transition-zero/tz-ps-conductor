@@ -21,7 +21,9 @@ stored body, which is where listing reads it from.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 from tz_ps_models import (
@@ -31,6 +33,7 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkStatus,
     NetworkVersion,
+    ProjectAlias,
     ProjectModel,
     ProjectRecord,
     RunAttempt,
@@ -108,6 +111,22 @@ def list_selected_versions(
     return chosen
 
 
+def find_renamed_project(
+    aliases: Sequence[ProjectAlias], name: str, *, as_of: datetime
+) -> str | None:
+    """Each step continues from its rename's time, so a rename and its reverse cannot loop."""
+    current, since, renamed = name, as_of, False
+    while True:
+        step = min(
+            (each for each in aliases if each.old_name == current and each.renamed_at > since),
+            key=lambda each: each.renamed_at,
+            default=None,
+        )
+        if step is None:
+            return current if renamed else None
+        current, since, renamed = step.new_name, step.renamed_at, True
+
+
 class ProjectWarehouse(Protocol):
     def create(self, project: ProjectModel) -> ProjectRecord:
         """Create a project record, answering with the record written.
@@ -124,14 +143,38 @@ class ProjectWarehouse(Protocol):
         """Update an existing project record's description in place, answering with
         the record written.
 
-        Only ``description`` changes; ``name`` is the record's identity, so
-        renaming is out of scope (create a new project instead). ``created_at``
-        does not move.
+        Only ``description`` changes; ``name`` is the record's identity, which only
+        ``rename`` moves. ``created_at`` does not move.
 
         Raises ProjectNotFoundError if ``project.name`` does not exist. Raises
         ReservedProjectError for the reserved unassigned project (the empty name): it
         is not a record a caller owns, so it has no description to set.
         """
+        ...
+
+    def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
+        """Move the project, its networks and all their versions to ``new_name``.
+
+        Keeps ``created_at`` and every version id, so a run's ``output_version_id`` still
+        names its results; moves ``updated_at``. Records a ``ProjectAlias``.
+        ``description=None`` keeps the description. ``old == new_name`` is ``update``, or
+        writes nothing when the description is None or unchanged.
+
+        Holds both project locks, ordered by record path, then every network lock of
+        ``old``, sorted, then the alias lock, to the end; a save to one of the networks
+        meanwhile waits, then finds it absent.
+
+        Raises ProjectNotFoundError for an absent ``old`` before checking ``new_name``;
+        ReservedProjectError when either is the empty name; ValueError for a ``new_name``
+        ``ProjectModel`` refuses; ProjectAlreadyExistsError when it is taken. A refused
+        rename moves nothing.
+        """
+        ...
+
+    def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
+        """The current name of the project called ``name`` at ``as_of``, or None if it has
+        not been renamed since. Follows chained renames. A rename before ``as_of`` does
+        not apply, so a run of a project that later took a freed name stays on it."""
         ...
 
     def get(self, name: str) -> ProjectRecord:

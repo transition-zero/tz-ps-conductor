@@ -46,6 +46,7 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound import _json_rename
 from tz_ps_datawarehouse.adapters.outbound._authored_document import (
     build_authored_document,
 )
@@ -68,6 +69,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
 )
 from tz_ps_datawarehouse.adapters.outbound._project_gate import has_json_project, project_lock
 from tz_ps_datawarehouse.adapters.outbound._series_codec import HandoverReader, StoredSeries
+from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     SERIES_KEY,
     SplitRecord,
@@ -219,10 +221,18 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         discard_series_except(path, keep=fresh)
 
     def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+        self._finish_any_pending_rename_naming(network.project_name)
         with project_lock(self._root, network.project_name):
             if not has_json_project(self._root, network.project_name):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             return self._create_the_first_version(network, title=title, description=description)
+
+    def _finish_any_pending_rename_naming(self, project: str) -> None:
+        """Building the project warehouse finishes every pending rename. Call with no
+        lock held: finishing takes the project locks first."""
+        intents = _json_rename.list_intents(self._root)
+        if any(project in (intent.old, intent.new) for intent in intents):
+            JsonProjectWarehouse(self._root, self)
 
     def _create_the_first_version(
         self,
@@ -392,7 +402,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             key.project,
             info.version_number,
         )
-        return NetworkVersion(network=stored.network, version=info)
+        return NetworkVersion(
+            network=build_network_as_written(key, stored.network, None), version=info
+        )
 
     def build_diff(
         self, network: NetworkModel, *, version_id: VersionId | None = None
@@ -427,7 +439,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if version_id is not None and version_id != record.version.version_id:
             raise_logged(logger, VersionNotFoundError(key, version_id))
         logger.debug("read record for network %r (project %r)", key.name, key.project)
-        return record
+        return record if record.key == key else record.model_copy(update={"key": key})
 
     def list_versions(
         self,
