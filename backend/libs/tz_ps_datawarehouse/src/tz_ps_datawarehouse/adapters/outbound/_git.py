@@ -48,11 +48,11 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    CarriedSelection,
-    SplitDocument,
+    SeriesToCopy,
     StoredSeries,
+    VersionToWrite,
     build_restored_document,
-    build_split_document,
+    build_version_to_write,
     holds_a_partition,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
@@ -311,7 +311,7 @@ SERIES_DIRECTORY = "series"
 def write_network_tree(
     root: Path,
     name_segment: str,
-    split: SplitDocument,
+    version_to_write: VersionToWrite,
     limits: DuckdbLimits,
     carried_from: StoredSeries | None = None,
 ) -> str:
@@ -325,12 +325,16 @@ def write_network_tree(
     change as a small diff when the text moves as little as the content did. That is
     why `NetworkModel` orders its components and `indent=2` stays.
     """
-    content = json.dumps(split.document, indent=2) + "\n"
+    content = json.dumps(version_to_write.document, indent=2) + "\n"
     entries = {f"{name_segment}.json": write_object(root, content.encode("utf-8"))}
     with tempfile.TemporaryDirectory() as scratch:
         dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
         dataset.write(
-            split.rows, split.handover, CarriedSelection.build_if_any(carried_from, split.carried)
+            version_to_write.rows,
+            version_to_write.series_to_copy_from_update,
+            SeriesToCopy.build_if_any(
+                carried_from, version_to_write.series_to_copy_from_previous_version
+            ),
         )
         entries.update(
             {
@@ -1076,8 +1080,10 @@ def _commit_network(
     no pinned `author_date` - it is dated now, when the reconciliation happened, not
     whenever the file on disk was last touched.
     """
-    split = build_split_document(network.model_dump(mode="json"))
-    tree_sha = write_network_tree(root, name_segment, split, DuckdbLimits.build_default(root))
+    version_to_write = build_version_to_write(network.model_dump(mode="json"))
+    tree_sha = write_network_tree(
+        root, name_segment, version_to_write, DuckdbLimits.build_default(root)
+    )
     return _commit_tree(
         root,
         tree_sha,

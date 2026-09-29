@@ -80,7 +80,9 @@ import type {
   NetworkCreate,
   NetworkPage,
   NetworkResults,
-  NetworkVersionPage
+  NetworkVersion,
+  NetworkVersionPage,
+  SeriesPatch
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -537,7 +539,119 @@ export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwo
 
 
 
-export const getListNetworkVersionsUrl = (project: string,
+export const getUpdateNetworkSeriesUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series`
+}
+
+/**
+ * Name only the series you want to change. A series the body does not name
+ * is carried forward unchanged, which is why this is `PATCH` and not `PUT`.
+ *
+ * An empty array or `null` removes that attribute's value from that
+ * component, leaving the attribute unset. An attribute holds one value, so
+ * a series written here replaces any static value it had and a removal
+ * never uncovers one. Nothing else removes one, so an
+ * omitted key never deletes.
+ *
+ * The body streams into storage as it arrives, and the server stages it to
+ * parquet without making a Python object for any number. A body larger than
+ * the server's memory is served.
+ *
+ * The results of the previous version are dropped, as they are for any
+ * other edit, and the network reports `not_run` again.
+ *
+ * Every series in the body must name a component the network holds, name an
+ * attribute the framework lets carry a series and that a solve does not
+ * write, hold one value per timestep of the network, and index those
+ * timesteps 0 to n-1. A body failing any of these is refused whole with 422
+ * `invalid-uploaded-series`, whose `errors` member names each failing
+ * series as `<component_type>.<component_name>.<attribute>`.
+ * @summary Change the per-timestep series of a network.
+ */
+export const updateNetworkSeries = async (project: string,
+    name: string,
+    seriesPatch: SeriesPatch, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NetworkVersion>(getUpdateNetworkSeriesUrl(project,name),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(seriesPatch)
+  }
+);}
+
+
+
+
+
+export const getUpdateNetworkSeriesMutationKey = () => ['updateNetworkSeries'] as const;
+
+export const getUpdateNetworkSeriesMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateNetworkSeries>>, TError,UpdateNetworkSeriesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateNetworkSeries>>, TError,UpdateNetworkSeriesMutationVariables, TContext> => {
+
+const mutationKey = getUpdateNetworkSeriesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateNetworkSeries>>, UpdateNetworkSeriesMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  updateNetworkSeries(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateNetworkSeriesMutationResult = NonNullable<Awaited<ReturnType<typeof updateNetworkSeries>>>
+    export type UpdateNetworkSeriesMutationBody = SeriesPatch
+    export type UpdateNetworkSeriesMutationError = ErrorType<Error>
+    export type UpdateNetworkSeriesMutationVariables = {project: string;name: string;data: SeriesPatch}
+
+    /**
+ * @summary Change the per-timestep series of a network.
+ */
+export const useUpdateNetworkSeries = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateNetworkSeries>>, TError,UpdateNetworkSeriesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateNetworkSeries>>,
+        TError,
+        UpdateNetworkSeriesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateNetworkSeriesMutationOptions(options), queryClient);
+    }
+    export const getListNetworkVersionsUrl = (project: string,
     name: string,) => {
 
 

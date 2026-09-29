@@ -1,0 +1,150 @@
+"""What a person's series change must satisfy before it becomes a version.
+
+A solve's series are filtered rather than refused: a solver that reports a component the
+network no longer holds has its series dropped, because the solve still produced
+results. A person's change is the other way round. A person who names a component that is not
+there, an attribute that cannot vary, or a length that does not fit the time axis has
+sent the wrong file, and writing part of it would leave them guessing which part landed.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from tz_ps_models import (
+    NetworkKey,
+    SeriesIdentity,
+    is_writable_outside_a_solve,
+    list_component_keys,
+)
+from tz_ps_ports import StoredObject
+
+from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    MisindexedSeriesError,
+    ParquetSeriesReader,
+)
+from tz_ps_datawarehouse.errors import RefusedSeries, SeriesChangeRefusedError
+
+_FRAMEWORK_NAME = "framework_name"
+
+_TIMESTEPS = "timesteps"
+
+
+@dataclass(frozen=True)
+class _NetworkFacts:
+    components: set[tuple[str, str]]
+    framework_name: str
+    timestep_count: int
+
+    @classmethod
+    def build_from_document(cls, document: Mapping[str, Any]) -> _NetworkFacts:
+        return cls(
+            components=list_component_keys(document),
+            framework_name=str(document.get(_FRAMEWORK_NAME, "")),
+            timestep_count=len(document.get(_TIMESTEPS) or ()),
+        )
+
+
+@dataclass(frozen=True)
+class ValidatedSeriesReader:
+    """A change's parquet, with its series read once and validated against the document
+    they are written onto.
+
+    ``build_version_with_incoming_series`` asks its reader for the lengths and tags the
+    document from that answer, so the merge has to see exactly what was validated. Reading
+    them twice would also run the query twice.
+    """
+
+    reader: ParquetSeriesReader
+    lengths: dict[SeriesIdentity, int]
+
+    @classmethod
+    def build_for_document(
+        cls,
+        key: NetworkKey,
+        document: Mapping[str, Any],
+        reader: ParquetSeriesReader,
+        removed_series: frozenset[SeriesIdentity],
+    ) -> ValidatedSeriesReader:
+        """Raises SeriesChangeRefusedError, naming every refused write and removal."""
+        facts = _NetworkFacts.build_from_document(document)
+        lengths = _read_validated_lengths(key, facts, reader, removed_series)
+        return cls(reader, lengths)
+
+    @property
+    def parquet(self) -> StoredObject:
+        return self.reader.parquet
+
+    @property
+    def max_inline_length(self) -> int | None:
+        return self.reader.max_inline_length
+
+    def read_lengths(self) -> dict[SeriesIdentity, int]:
+        return self.lengths
+
+    def read_values(
+        self, identities: Sequence[SeriesIdentity]
+    ) -> dict[SeriesIdentity, list[float]]:
+        return self.reader.read_values(identities)
+
+
+def _read_validated_lengths(
+    key: NetworkKey,
+    facts: _NetworkFacts,
+    reader: ParquetSeriesReader,
+    removed_series: frozenset[SeriesIdentity],
+) -> dict[SeriesIdentity, int]:
+    try:
+        lengths = reader.read_lengths()
+    except MisindexedSeriesError as misindexed:
+        raise SeriesChangeRefusedError(
+            key,
+            [RefusedSeries(series.identity, series.reason) for series in misindexed.misindexed],
+        ) from misindexed
+    refused = [
+        refusal
+        for identity in sorted(lengths)
+        if (refusal := _build_refusal(facts, identity, lengths[identity])) is not None
+    ]
+    refused.extend(_list_removal_refusals(facts, removed_series))
+    if refused:
+        raise SeriesChangeRefusedError(key, refused)
+    return lengths
+
+
+def _list_removal_refusals(
+    facts: _NetworkFacts, removed_series: frozenset[SeriesIdentity]
+) -> list[RefusedSeries]:
+    return [
+        _build_absent_component_refusal(identity)
+        for identity in sorted(removed_series)
+        if (identity.component_type, identity.component_name) not in facts.components
+    ]
+
+
+def _build_absent_component_refusal(identity: SeriesIdentity) -> RefusedSeries:
+    return RefusedSeries(
+        identity,
+        f"{identity.component_type} {identity.component_name!r} is not a component of this network",
+    )
+
+
+def _build_refusal(
+    facts: _NetworkFacts, identity: SeriesIdentity, length: int
+) -> RefusedSeries | None:
+    component_type, component_name, attribute = identity
+    if (component_type, component_name) not in facts.components:
+        return _build_absent_component_refusal(identity)
+    if not is_writable_outside_a_solve(component_type, attribute, facts.framework_name):
+        return RefusedSeries(
+            identity, f"a {component_type} takes no series for {attribute!r} outside a solve"
+        )
+    if length != facts.timestep_count:
+        return RefusedSeries(
+            identity,
+            f"the series holds {length} value(s) and this network has "
+            f"{facts.timestep_count} timestep(s)",
+        )
+    return None

@@ -62,7 +62,7 @@ component_types = (
     ComponentType(
         name="Bus",
         framework_name=FRAMEWORK_NAME,
-        list_name="buses",
+        url_token="buses",
         description="Fundamental node where all components attach.",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -250,7 +250,7 @@ component_types = (
     ComponentType(
         name="Carrier",
         framework_name=FRAMEWORK_NAME,
-        list_name="carriers",
+        url_token="carriers",
         description='Energy carriers of buses (e.g. "AC" for alternating current, "DC" for direct current, "hydrogen", or "heat") or technologies of other components (e.g. "wind", "gas turbine", "electrolyser", or "heat pump")',  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -310,7 +310,7 @@ component_types = (
     ComponentType(
         name="Generator",
         framework_name=FRAMEWORK_NAME,
-        list_name="generators",
+        url_token="generators",
         description="Power generator for the bus carrier it attaches to.",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -969,7 +969,7 @@ component_types = (
     ComponentType(
         name="GlobalConstraint",
         framework_name=FRAMEWORK_NAME,
-        list_name="global_constraints",
+        url_token="global_constraints",
         description="Constraints in the optimisation problem that apply to multiple components at once.",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -1053,7 +1053,7 @@ component_types = (
     ComponentType(
         name="Line",
         framework_name=FRAMEWORK_NAME,
-        list_name="lines",
+        url_token="lines",
         description="Lines include distribution and transmission lines, overhead lines and cables.",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -1525,7 +1525,7 @@ component_types = (
     ComponentType(
         name="LineType",
         framework_name=FRAMEWORK_NAME,
-        list_name="line_types",
+        url_token="line_types",
         description="Standard line types with per length values for impedances.",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -1597,7 +1597,7 @@ component_types = (
     ComponentType(
         name="Link",
         framework_name=FRAMEWORK_NAME,
-        list_name="links",
+        url_token="links",
         description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
         parameter_types=(
@@ -2262,7 +2262,7 @@ component_types = (
     ComponentType(
         name="Load",
         framework_name=FRAMEWORK_NAME,
-        list_name="loads",
+        url_token="loads",
         description="Loads represent a demand at the bus they are connected to (e.g. PQ power consumer).",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -2354,7 +2354,7 @@ component_types = (
     ComponentType(
         name="Process",
         framework_name=FRAMEWORK_NAME,
-        list_name="processes",
+        url_token="processes",
         description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
         parameter_types=(
@@ -3072,7 +3072,7 @@ component_types = (
     ComponentType(
         name="Shape",
         framework_name=FRAMEWORK_NAME,
-        list_name="shapes",
+        url_token="shapes",
         description="Geographical shapes of network components.",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -3112,7 +3112,7 @@ component_types = (
     ComponentType(
         name="ShuntImpedance",
         framework_name=FRAMEWORK_NAME,
-        list_name="shunt_impedances",
+        url_token="shunt_impedances",
         description="Shunt with voltage-dependent admittance.",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -3194,7 +3194,7 @@ component_types = (
     ComponentType(
         name="StorageUnit",
         framework_name=FRAMEWORK_NAME,
-        list_name="storage_units",
+        url_token="storage_units",
         description="Storage units enable inter-temporal energy shifting with fixed nominal-energy-to-nominal-power ratio.",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -3748,7 +3748,7 @@ component_types = (
     ComponentType(
         name="Store",
         framework_name=FRAMEWORK_NAME,
-        list_name="stores",
+        url_token="stores",
         description="Stores provide fundamental inter-temporal storage functionality not limited in charging or discharging power.",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -4160,7 +4160,7 @@ component_types = (
     ComponentType(
         name="Transformer",
         framework_name=FRAMEWORK_NAME,
-        list_name="transformers",
+        url_token="transformers",
         description="2-winding transformer.",  # noqa: E501
         parameter_types=(
             ParameterType(
@@ -4704,7 +4704,7 @@ component_types = (
     ComponentType(
         name="TransformerType",
         framework_name=FRAMEWORK_NAME,
-        list_name="transformer_types",
+        url_token="transformer_types",
         description="Standard 2-winding transformer types.",  # noqa: E501
         parameter_types=(
             ParameterType(

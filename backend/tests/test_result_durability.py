@@ -26,6 +26,7 @@ from tz_ps_models import (
     Outcome,
     ParameterType,
     RecordResult,
+    SeriesIdentity,
     VersionId,
 )
 from tz_ps_models.parameter import SeriesSupport, ValueType
@@ -65,7 +66,7 @@ class _FauxFramework(Framework):
             ComponentType(
                 name=_GAS.component_type,
                 framework_name=_FRAMEWORK,
-                list_name="generators",
+                url_token="generators",
                 parameter_types=(
                     ParameterType(
                         name="p",
@@ -102,7 +103,7 @@ class _Solver:
             request.output_handover,
             metadata={OBJECTIVE: 1500.0},
             timesteps=("now", "later"),
-            series={(_GAS.component_type, _GAS.name, "p"): (30.0, 20.0)},
+            series={SeriesIdentity(_GAS.component_type, _GAS.name, "p"): (30.0, 20.0)},
         )
 
 

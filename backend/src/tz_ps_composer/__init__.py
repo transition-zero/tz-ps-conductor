@@ -15,6 +15,7 @@ from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework
 from tz_ps_composer.dependencies import (
     clear_runner,
     get_config,
+    get_object_store,
     get_runner,
     get_warehouse,
 )
@@ -37,6 +38,7 @@ __all__ = [
     "Network",
     "Project",
     "ProjectFactory",
+    "get_object_store",
     "get_runner",
     "get_warehouse",
     "get_config",

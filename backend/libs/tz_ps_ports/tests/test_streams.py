@@ -32,7 +32,7 @@ def test_a_stream_missing_seek_is_not_one() -> None:
 
 
 def test_a_caller_may_close_a_stream_with_a_with_block() -> None:
-    """The conformance suite and `HandoverFileSystem.info` both do this, and mypy
+    """The conformance suite and `StoredObjectFileSystem.info` both do this, and mypy
     rejects it on a Protocol declaring no `__enter__`."""
     with io.BytesIO(b"parquet") as stream:
         assert stream.read() == b"parquet"

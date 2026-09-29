@@ -55,3 +55,14 @@ class NetworkNotSolvedError(ComposerError):
             f"network {name!r} in project {project!r} has no results to report (status {status})"
         )
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
+
+
+class AmbiguousComponentTypeError(ComposerError):
+    """The catalogue's two spellings do not pair up one to one: a url token naming more
+    than one component type, or a type addressed by more than one url token.
+
+    Nothing forbids it. A framework declares its own vocabulary and knows nothing of its
+    siblings, and one framework can declare the clash by itself. It is refused rather
+    than resolved because either answer would be wrong for one of them, and which one
+    survived would depend on registration order.
+    """

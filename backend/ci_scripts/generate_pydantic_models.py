@@ -506,7 +506,7 @@ def _model_module(
         + '", validate_assignment=True)',
         "",
     ]
-    lines.append(f"    list_name: ClassVar[str] = {list_name!r}")
+    lines.append(f"    url_token: ClassVar[str] = {list_name!r}")
     lines.append("")
     if series:
         lines.append(f"    series_fields: ClassVar[frozenset[str]] = {_frozenset_literal(series)}")
@@ -571,7 +571,7 @@ def _component_type_literal(
         "ComponentType(",
         f"    name={stem!r},",
         "    framework_name=FRAMEWORK_NAME,",
-        f"    list_name={list_name!r},",
+        f"    url_token={list_name!r},",
         f"    description={description!r},  # noqa: E501",
     ]
     pattern = _expanded_output_pattern(expansion)

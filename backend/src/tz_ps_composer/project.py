@@ -3,11 +3,12 @@ A caller with its own goes through ``Project.build_factory(warehouse)``."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import uuid4
 
-from tz_ps_datawarehouse import NetworkNotFoundError, Warehouse
+from tz_ps_datawarehouse import NetworkNotFoundError, StorageConfig, Warehouse
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
@@ -19,9 +20,16 @@ from tz_ps_models import (
     VersionInfo,
 )
 
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+from tz_ps_composer.dependencies import get_config, get_object_store, get_warehouse
 from tz_ps_composer.errors import NetworkNotSolvedError, ProjectMismatchError
 from tz_ps_composer.network import Network
+from tz_ps_composer.series_patch import (
+    STAGING_KEY_PREFIX,
+    SeriesChangeStaging,
+    SeriesPatch,
+    build_series_change,
+)
 
 
 class Project:
@@ -199,6 +207,52 @@ class Project:
             newest = self.list_versions(name)[-1]
             raise NetworkNotSolvedError(self.name, name, newest.status.value)
         return found[-1]
+
+    def write_series(
+        self,
+        name: str,
+        content: Iterable[bytes] | SeriesPatch,
+        *,
+        title: str,
+        description: str = "",
+        staging_id: str | None = None,
+    ) -> VersionInfo:
+        """Change the per-timestep series of one of this project's networks.
+
+        ``content`` is either the bytes of the JSON body, in as many chunks as the caller
+        has, or a ``SeriesPatch`` mapping already in memory. A stream keeps every number
+        out of Python, because DuckDB is what reads it; a mapping cannot, because its
+        numbers are Python floats before this call.
+
+        A series ``content`` does not name is carried forward. ``None`` or an empty
+        sequence against a name removes that series. No ``NetworkModel`` is built on
+        either side.
+
+        ``staging_id`` is the key segment of the staged objects, so an object a killed
+        process leaves behind names the caller that wrote it. It defaults to a fresh id.
+
+        Raises NetworkNotFoundError when the network is absent, VersionConflictError
+        when another writer moved the network on first, and SeriesChangeRefusedError
+        when the content holds a series this network cannot take.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        staging = self._build_staging(key, staging_id)
+        try:
+            change = build_series_change(key, staging, content)
+            return self._warehouse.networks.update(key, change, title, description=description)
+        finally:
+            # The staged objects are the wire of this one call, so they never outlive it.
+            staging.discard()
+
+    def _build_staging(self, key: NetworkKey, staging_id: str | None) -> SeriesChangeStaging:
+        record = self._warehouse.networks.get_record(key)
+        storage = get_config(StorageConfig)
+        return SeriesChangeStaging.build_under(
+            get_object_store(),
+            f"{STAGING_KEY_PREFIX}/{staging_id or uuid4()}",
+            ComponentTypeSpellings.build_for_framework(record.framework_name),
+            storage.duckdb_limits,
+        )
 
     def save_network_version(self, network: Network, *, title: str) -> VersionInfo:
         """Save as a further version of whatever is already filed under this name."""

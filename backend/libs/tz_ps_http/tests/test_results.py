@@ -31,7 +31,7 @@ class _StubFramework(Framework):
         return (
             ComponentType(
                 name="Widget",
-                list_name="widgets",
+                url_token="widgets",
                 framework_name=FRAMEWORK_NAME,
                 parameter_types=(
                     ParameterType(

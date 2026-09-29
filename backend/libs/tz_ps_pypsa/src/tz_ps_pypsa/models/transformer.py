@@ -18,7 +18,7 @@ class Transformer(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "transformers"
+    url_token: ClassVar[str] = "transformers"
 
     series_fields: ClassVar[frozenset[str]] = frozenset({"phase_shift", "s_max_pu"})
 

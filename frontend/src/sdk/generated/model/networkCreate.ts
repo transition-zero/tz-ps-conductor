@@ -59,4 +59,12 @@ export interface NetworkCreate {
      * @minLength 1
      */
   framework: string;
+  /**
+     * The network's time axis, as labels a solve uses for its snapshots.
+     * They must be distinct. Left empty the network has no time axis, a
+     * solve runs against the one its framework invents, and no series can
+     * be uploaded for it.
+     * @items.minLength 1
+     */
+  timesteps?: string[];
 }

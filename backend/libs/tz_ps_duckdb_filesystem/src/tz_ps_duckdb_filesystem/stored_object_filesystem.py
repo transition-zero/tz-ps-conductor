@@ -1,17 +1,18 @@
-"""An fsspec filesystem over one NetworkHandover, so DuckDB reads and writes its two
-objects without ever seeing a key.
+"""An fsspec filesystem over one or two stored objects, so DuckDB reads and writes them
+without ever seeing a key.
 
-A handover holds its keys privately, so no URL carrying a key can address one. This
-filesystem is bound to a single handover and serves exactly two fixed paths, which is
-what lets a caller name an object in SQL while holding neither the key nor the store.
+A stored object holds its key privately, so no URL carrying a key can address one. This
+filesystem is bound to a series object, and optionally a topology object, and serves
+fixed paths, which is what lets a caller name an object in SQL while holding neither the
+key nor the store.
 
 Register one on a connection, then name the object by its fixed path::
 
-    connection.register_filesystem(HandoverFileSystem(handover))
-    connection.execute(f"COPY (SELECT * FROM series) TO '{SERIES}' (FORMAT PARQUET)")
-    connection.execute(f"SELECT count(*) FROM read_parquet('{SERIES}')")
+    connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
+    connection.execute(f"COPY (SELECT * FROM series) TO '{SERIES_URL}' (FORMAT PARQUET)")
+    connection.execute(f"SELECT count(*) FROM read_parquet('{SERIES_URL}')")
 
-One connection serves one handover. Registering a second replaces the first, because
+One connection serves one filesystem. Registering a second replaces the first, because
 fsspec keys a filesystem on its protocol and both answer ``handover``.
 """
 
@@ -21,15 +22,15 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fsspec import AbstractFileSystem
-from tz_ps_ports import NetworkHandover, ObjectNotFoundError
+from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
 
 from tz_ps_duckdb_filesystem._write_through_stream import _WriteThroughStream
 
 PROTOCOL = "handover"
 
-TOPOLOGY = f"{PROTOCOL}://topology"
+TOPOLOGY_URL = f"{PROTOCOL}://topology"
 
-SERIES = f"{PROTOCOL}://series"
+SERIES_URL = f"{PROTOCOL}://series"
 
 PARQUET_COPY_OPTIONS = "FORMAT PARQUET, USE_TMP_FILE FALSE"
 """The options every ``COPY ... TO`` through either filesystem here must carry.
@@ -57,22 +58,29 @@ _WRITE_MODE = frozenset({"wb", "bw"})
 _FROM_THE_END = 2
 
 
-class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
+class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
     """A write through this filesystem commits when the stream closes, whether or not the
     caller's work succeeded, because fsspec hands ``close`` no exception state. A caller
-    whose write raises must discard the handover's objects itself.
+    whose write raises must discard the objects itself.
     """
 
     # fsspec ships no py.typed marker, so AbstractFileSystem types as Any here.
     protocol = PROTOCOL
 
     # fsspec's default keys an instance on its constructor arguments and would hold a
-    # strong reference to every handover for the life of the process.
+    # strong reference to every object for the life of the process.
     cachable = False
 
-    def __init__(self, handover: NetworkHandover, **settings: Any) -> None:
+    def __init__(
+        self, *, series: StoredObject, topology: StoredObject | None = None, **settings: Any
+    ) -> None:
         super().__init__(**settings)
-        self._handover = handover
+        self._series = series
+        self._topology = topology
+
+    @classmethod
+    def build_for_handover(cls, handover: NetworkHandover) -> StoredObjectFileSystem:
+        return cls(series=handover.series, topology=handover.topology)
 
     def _open(self, path: str, mode: str = "rb", **settings: Any) -> Any:
         name = self._strip_protocol(path)
@@ -81,7 +89,7 @@ class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
         if mode in _READ_MODE:
             return self._open_for_read(name)
         raise ValueError(
-            f"a handover serves {sorted(_READ_MODE | _WRITE_MODE)}, not {mode!r}: "
+            f"a stored object is served in {sorted(_READ_MODE | _WRITE_MODE)}, not {mode!r}: "
             "an object store write replaces the object, so it can neither append nor "
             "refuse an object that is already there"
         )
@@ -89,23 +97,30 @@ class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
     def _open_for_read(self, name: str) -> Any:
         try:
             if name == _TOPOLOGY_PATH:
-                return self._handover.open_topology_for_read()
-            return self._handover.open_series_for_read()
+                return self._get_topology().open_for_read()
+            return self._series.open_for_read()
         except ObjectNotFoundError as missing:
             # fsspec reads only an OSError as an absence, and `info` says the same.
             raise FileNotFoundError(name) from missing
 
     def _open_for_write(self, name: str) -> Any:
         if name == _TOPOLOGY_PATH:
-            return self._handover.open_topology_for_write()
-        return self._handover.open_series_for_write()
+            return self._get_topology().open_for_write()
+        return self._series.open_for_write()
+
+    def _get_topology(self) -> StoredObject:
+        """Raises FileNotFoundError when no topology object was given, because that is
+        the one failure fsspec reads as an absence."""
+        if self._topology is None:
+            raise FileNotFoundError(_TOPOLOGY_PATH)
+        return self._topology
 
     @classmethod
     def _strip_protocol(cls, path: str) -> str:
         name = str(path).removeprefix(f"{PROTOCOL}://").strip("/")
         if name not in (_TOPOLOGY_PATH, _SERIES_PATH):
             raise ValueError(
-                f"a handover holds {_TOPOLOGY_PATH!r} and {_SERIES_PATH!r}, not {name!r}"
+                f"this filesystem serves {_TOPOLOGY_PATH!r} and {_SERIES_PATH!r}, not {name!r}"
             )
         return name
 
@@ -116,9 +131,11 @@ class HandoverFileSystem(AbstractFileSystem):  # type: ignore[misc]
             return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}
 
     def ls(self, path: str, detail: bool = True, **settings: Any) -> list[Any]:
-        # For the effect of refusing a path this handover does not hold.
+        # For the effect of refusing a path this filesystem does not hold.
         self._strip_protocol(path)
-        names = [_SERIES_PATH, _TOPOLOGY_PATH]
+        names = [_SERIES_PATH]
+        if self._topology is not None:
+            names.append(_TOPOLOGY_PATH)
         if detail:
             return [{"name": name, "size": None, "type": "file"} for name in names]
         return names

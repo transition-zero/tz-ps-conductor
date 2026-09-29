@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tz_ps_datawarehouse import SolveResult
 from tz_ps_datawarehouse.adapters.outbound import json_network_warehouse
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
@@ -20,7 +21,7 @@ from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNet
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import NetworkNotFoundError, VersionNotFoundError
-from tz_ps_duckdb_filesystem import SERIES, HandoverFileSystem
+from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -34,6 +35,7 @@ from tz_ps_models import (
     ParameterType,
     ProjectModel,
     RunAttempt,
+    SeriesIdentity,
     SeriesSupport,
     ValueType,
     VersionId,
@@ -41,7 +43,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-from tz_ps_testing.solved_handover import SeriesKey, write_solved_handover
+from tz_ps_testing.solved_handover import write_solved_handover
 
 FRAMEWORK = "solving_fw"
 
@@ -53,12 +55,12 @@ ATTEMPT = "job-1"
 
 CAPABLE = frozenset({"p", "p_max_pu"})
 
-_GAS_P: SeriesKey = ("generator", "gas", "p")
+_GAS_P = SeriesIdentity("generator", "gas", "p")
 
-_GHOST: SeriesKey = ("widget", "thing", "p")
+_GHOST = SeriesIdentity("widget", "thing", "p")
 
 
-def _solved_handover(series: dict[SeriesKey, tuple[float, ...]]) -> NetworkHandover:
+def _solved_handover(series: dict[SeriesIdentity, tuple[float, ...]]) -> NetworkHandover:
     prefix = "handover/job-1/0/output"
     return write_solved_handover(_handover(InMemoryObjectStore(), prefix), series=series)
 
@@ -85,7 +87,7 @@ class _SolvingFramework(Framework):
             ComponentType(
                 name="generator",
                 framework_name=FRAMEWORK,
-                list_name="generators",
+                url_token="generators",
                 parameter_types=(
                     _parameter_type("p", is_output=True),
                     _parameter_type("p_max_pu", is_output=False),
@@ -148,10 +150,9 @@ def _published(
 ) -> VersionInfo:
     return stored.update(
         KEY,
-        handover,
+        SolveResult(RunAttempt(run_id=RUN, attempt_id=attempt), handover),
         "results",
         parent_version_id=parent,
-        authored_by=RunAttempt(run_id=RUN, attempt_id=attempt),
     )
 
 
@@ -392,10 +393,9 @@ class TestAuthoringTheVersionASolveProduced:
         with pytest.raises(NetworkNotFoundError):
             stored.update(
                 NetworkKey(project="acme", name="gone"),
-                solved.handover,
+                SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT), solved.handover),
                 "results",
                 parent_version_id=parent,
-                authored_by=RunAttempt(run_id=RUN, attempt_id=ATTEMPT),
             )
 
         info = _published(stored, solved.handover, parent)
@@ -441,9 +441,9 @@ def _handover_values(handover: NetworkHandover) -> list[float]:
     import duckdb
 
     with duckdb.connect() as connection:
-        connection.register_filesystem(HandoverFileSystem(handover))
+        connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
         found = connection.execute(
-            f"SELECT value FROM read_parquet('{SERIES}') ORDER BY timestep_index"
+            f"SELECT value FROM read_parquet('{SERIES_URL}') ORDER BY timestep_index"
         ).fetchall()
     return [float(row[0]) for row in found]
 
@@ -512,12 +512,12 @@ class TestAParentThatKeepsItsNumbersInParquet:
         def _capture(
             dataset: StoredSeries,
             rows: Any,
-            handover: Any = None,
-            carried: Any = None,
+            copy_from_update: Any = None,
+            copy_from_previous_version: Any = None,
         ) -> None:
             written["rows"] = list(rows)
-            written["carried"] = carried
-            original(dataset, rows, handover, carried)
+            written["copy_from_previous_version"] = copy_from_previous_version
+            original(dataset, rows, copy_from_update, copy_from_previous_version)
 
         monkeypatch.setattr(StoredSeries, "write", _capture)
         solved = build_solved_handover(
@@ -527,4 +527,4 @@ class TestAParentThatKeepsItsNumbersInParquet:
         _published(parent, solved.handover, self._current(parent))
 
         assert written["rows"] == []
-        assert written["carried"].identities == [("generator", "gas", "p_max_pu")]
+        assert written["copy_from_previous_version"].series == [("generator", "gas", "p_max_pu")]

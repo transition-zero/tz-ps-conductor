@@ -270,3 +270,19 @@ def find_declared_kind(
     """
     found = _find_parameter_type(component_type, attribute, framework_name)
     return None if found is None else _DECLARED_KIND[found.series_support]
+
+
+def is_writable_outside_a_solve(component_type: str, attribute: str, framework_name: str) -> bool:
+    """Whether a caller outside a solve may write one, which is why an attribute the
+    framework declares as a solver output answers False.
+
+    An attribute no ``ParameterType`` names answers True. A multi-port component grows
+    one per network instance - ``efficiency2`` is capable exactly when ``efficiency``
+    is - and no declaration reaches those, so refusing them would refuse a real value.
+    The same answer covers a framework this deployment does not register, which declares
+    nothing at all.
+    """
+    found = _find_parameter_type(component_type, attribute, framework_name)
+    if found is None:
+        return True
+    return found.series_support is not SeriesSupport.NONE and not found.is_output_field

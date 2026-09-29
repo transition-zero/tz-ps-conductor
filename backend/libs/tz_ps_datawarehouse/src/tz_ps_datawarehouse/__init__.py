@@ -21,8 +21,10 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    RefusedSeries,
     ReservedProjectError,
     RunNotFoundError,
+    SeriesChangeRefusedError,
     StorageUnwritableError,
     UnknownJobError,
     UnknownResultError,
@@ -40,6 +42,8 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
+    SeriesChange,
+    SolveResult,
     Warehouse,
 )
 
@@ -61,6 +65,8 @@ __all__ = [
     "RunRequest",
     "RunStore",
     "RunSubmission",
+    "SeriesChange",
+    "SolveResult",
     "Warehouse",
     # errors
     "CorruptRecordError",
@@ -71,6 +77,8 @@ __all__ = [
     "NetworkAlreadyExistsError",
     "ProjectAlreadyExistsError",
     "ProjectHasNetworksError",
+    "RefusedSeries",
+    "SeriesChangeRefusedError",
     "StorageUnwritableError",
     "UnknownJobError",
     "NetworkNotFoundError",

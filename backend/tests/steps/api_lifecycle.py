@@ -14,7 +14,7 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
-from tz_ps_models import FailureReason, NetworkRef
+from tz_ps_models import FailureReason, NetworkRef, SeriesIdentity
 from tz_ps_ports import (
     NetworkHandover,
     ObjectStore,
@@ -24,7 +24,7 @@ from tz_ps_ports import (
     SolveTask,
 )
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
-from tz_ps_testing.solved_handover import SeriesKey, write_solved_handover
+from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.steps.api_client import (
     COUPLED_COMPONENTS,
@@ -142,7 +142,7 @@ def _object_store() -> ObjectStore:
     return build_object_store(get_config(StorageConfig))
 
 
-Dispatch = Mapping[SeriesKey, tuple[float, ...]]
+Dispatch = Mapping[SeriesIdentity, tuple[float, ...]]
 """One solved series each, keyed by component type, component name and attribute."""
 
 
@@ -158,8 +158,8 @@ def _reporting(series: Dispatch, timesteps: tuple[str, ...] = (SNAPSHOT,)) -> So
     return _write
 
 
-def _generator(name: str, attribute: str = "p") -> SeriesKey:
-    return ("Generator", name, attribute)
+def _generator(name: str, attribute: str = "p") -> SeriesIdentity:
+    return SeriesIdentity("Generator", name, attribute)
 
 
 def _with_output(name: str, value: str) -> SolvedResult:
@@ -178,7 +178,7 @@ def _with_an_input_reported(name: str) -> SolvedResult:
 
 
 def _with_an_undeclared_type(type_name: str) -> SolvedResult:
-    return _reporting({_generator("gas"): (30.0,), (type_name, "thing", "p"): (1.0,)})
+    return _reporting({_generator("gas"): (30.0,), SeriesIdentity(type_name, "thing", "p"): (1.0,)})
 
 
 def _refusing(reason: FailureReason) -> SolvedResult:

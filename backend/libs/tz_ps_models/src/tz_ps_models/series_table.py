@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 SERIES_COLUMNS = (
     "component_type",
@@ -19,6 +20,22 @@ solver and a warehouse agree on a parquet file without either naming the other.
 """
 
 
+class SeriesIdentity(NamedTuple):
+    """The three columns that name one series, in the spelling storage uses.
+
+    Here rather than in a writer for the reason ``SERIES_COLUMNS`` is: a package below
+    records what two packages above it agree on.
+    """
+
+    component_type: str
+    component_name: str
+    attribute: str
+
+    @property
+    def identifier(self) -> str:
+        return f"{self.component_type}.{self.component_name}.{self.attribute}"
+
+
 @dataclass(frozen=True)
-class SeriesHandover:
+class SolvedSeriesFile:
     location: Path

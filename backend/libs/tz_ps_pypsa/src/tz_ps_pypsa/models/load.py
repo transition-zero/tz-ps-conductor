@@ -18,7 +18,7 @@ class Load(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "loads"
+    url_token: ClassVar[str] = "loads"
 
     series_fields: ClassVar[frozenset[str]] = frozenset({"p_set", "q_set"})
 

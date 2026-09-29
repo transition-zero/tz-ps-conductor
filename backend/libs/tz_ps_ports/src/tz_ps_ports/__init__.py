@@ -22,6 +22,7 @@ from tz_ps_ports.solver import (
     SolveRequest,
     SolverFactory,
 )
+from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
 
 __all__ = [
@@ -30,6 +31,7 @@ __all__ = [
     "WritableBinaryStream",
     "NetworkHandover",
     "NetworkHandoverRecord",
+    "StoredObject",
     "Solver",
     "SolverFactory",
     "SolverDependencies",

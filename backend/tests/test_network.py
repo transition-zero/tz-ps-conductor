@@ -10,7 +10,6 @@ from tz_ps_models import (
     ComponentModel,
     Framework,
     NamedModel,
-    SeriesRemovalMode,
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
@@ -462,14 +461,13 @@ class TestSeries:
         assert self._solar(reloaded).p_max_pu == (0.1, 0.5, 0.9)
         assert reloaded == network
 
-    def test_removing_a_series_reverts_to_the_static_scalar_or_clears(self) -> None:
+    def test_removing_a_series_leaves_the_attribute_unset(self) -> None:
+        # The scalar is replaced by the series, not hidden behind it, so a removal
+        # has one answer whether or not a scalar was there first.
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = 0.4  # a static scalar
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]  # a series over it
-        self._solar(network).remove_series("p_max_pu")  # default: revert to scalar
-        assert self._solar(network).p_max_pu == 0.4
+        self._solar(network).p_max_pu = 0.4
         self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
-        self._solar(network).remove_series("p_max_pu", mode=SeriesRemovalMode.CLEAR)
+        self._solar(network).remove_parameter("p_max_pu")
         assert self._solar(network).p_max_pu is None
 
     def test_assigning_an_empty_list_clears_the_series(self) -> None:

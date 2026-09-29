@@ -27,7 +27,7 @@ _STATUS = "status"
 _TIMESTEPS = "timesteps"
 
 
-def build_authored_document(parent: Mapping[str, Any], solved: Mapping[str, Any]) -> dict[str, Any]:
+def build_solved_document(parent: Mapping[str, Any], solved: Mapping[str, Any]) -> dict[str, Any]:
     """The parent version's document carrying what one solve produced.
 
     ``solved`` is the handover's topology document. The status comes from it rather than

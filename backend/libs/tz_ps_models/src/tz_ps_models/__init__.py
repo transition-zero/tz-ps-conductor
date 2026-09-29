@@ -3,7 +3,6 @@ from tz_ps_models.component import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
-    SeriesRemovalMode,
 )
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
@@ -17,7 +16,7 @@ from tz_ps_models.errors import (
     ValueCountError,
     ValueKindError,
 )
-from tz_ps_models.framework import Framework, get_series_fields
+from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.job import (
     FailureReason,
     Job,
@@ -46,7 +45,7 @@ from tz_ps_models.project import (
 )
 from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunView
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
-from tz_ps_models.series_handover import SERIES_COLUMNS, SeriesHandover
+from tz_ps_models.series_table import SERIES_COLUMNS, SeriesIdentity, SolvedSeriesFile
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
@@ -79,7 +78,6 @@ __all__ = [
     "ComponentKey",
     "Config",
     "ComponentType",
-    "SeriesRemovalMode",
     "InvalidObjectKeyError",
     "MalformedParameterError",
     "ModelsError",
@@ -103,7 +101,8 @@ __all__ = [
     "RunAttribute",
     "RunResult",
     "SERIES_COLUMNS",
-    "SeriesHandover",
+    "SeriesIdentity",
+    "SolvedSeriesFile",
     "ObjectKey",
     "Outcome",
     "Job",
@@ -111,5 +110,6 @@ __all__ = [
     "RunAttempt",
     "RunView",
     "NetworkRef",
+    "is_writable_outside_a_solve",
     "get_series_fields",
 ]

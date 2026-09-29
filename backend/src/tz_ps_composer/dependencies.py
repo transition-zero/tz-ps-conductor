@@ -55,6 +55,7 @@ _lock = threading.RLock()
 _sections: dict[str, object] | None = None
 _runner: Runner | None = None
 _warehouse: Warehouse | None = None
+_object_store: ObjectStore | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
@@ -181,9 +182,17 @@ def get_warehouse() -> Warehouse:
         return _warehouse
 
 
+def get_object_store() -> ObjectStore:
+    global _object_store
+    with _lock:
+        if _object_store is None:
+            _object_store = build_object_store(get_config(StorageConfig))
+        return _object_store
+
+
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _warehouse, _frameworks_discovered
+    global _sections, _warehouse, _object_store, _frameworks_discovered
     with _lock:
         try:
             clear_runner()
@@ -194,13 +203,12 @@ def clear_dependencies() -> None:
                 _frameworks_discovered = False
                 _sections = None
                 _warehouse = None
+                _object_store = None
 
 
 def build_runner() -> Runner:
     storage = get_config(StorageConfig)
-    return start_durable_runner(
-        _build_durable_runner_dependencies(storage, build_object_store(storage))
-    )
+    return start_durable_runner(_build_durable_runner_dependencies(storage, get_object_store()))
 
 
 def build_object_store(storage: StorageConfig) -> ObjectStore:

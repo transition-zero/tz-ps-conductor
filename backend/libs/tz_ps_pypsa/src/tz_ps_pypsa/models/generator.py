@@ -18,7 +18,7 @@ class Generator(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "generators"
+    url_token: ClassVar[str] = "generators"
 
     series_fields: ClassVar[frozenset[str]] = frozenset(
         {

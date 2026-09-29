@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
+from collections.abc import AsyncIterator, Iterator
 from typing import Annotated
 from urllib.parse import quote
 
@@ -26,12 +28,15 @@ from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 
 from tz_ps_composer import Network, Project, get_runner, get_warehouse
+from tz_ps_composer.component_type_spellings import (
+    ComponentTypeSpellings,
+    list_component_type_spellings,
+)
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import get_correlation_id
-from tz_ps_http.errors import ComponentTypeMismatchError
+from tz_ps_http.errors import ComponentTypeMismatchError, UnsupportedMediaTypeError
 from tz_ps_http.results import build_outputs, get_objective
-from tz_ps_http.vocabulary import Vocabulary, list_spellings
 
 
 def get_runner_dependency() -> Runner:
@@ -187,6 +192,7 @@ def create_network(
     Framework.validate_framework_name(body.framework)
     owner = Project.build_factory(warehouse).get_project(project)
     network = Network(name=body.name, framework=body.framework)
+    network.timesteps = body.timesteps
     owner.save_network(network, title="create network", description=_build_request_note(request))
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
@@ -224,6 +230,86 @@ def get_network(
 ) -> schemas.Network:
     holder = Project.build_factory(warehouse).get_project(project)
     return _build_network_resource(holder.get_network_record(name, version_id=version))
+
+
+JSON_MEDIA_TYPE = "application/json"
+
+
+@router.patch(
+    "/projects/{project}/networks/{name}/series",
+    operation_id="update_network_series",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 415, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Name only the series you want to change. A series the body does not name is "
+        "carried forward unchanged, which is why this is PATCH and not PUT. An empty "
+        "array or null removes that attribute's series from that component, and "
+        "nothing else removes one. The results of the previous version are dropped, "
+        "as they are for any other edit."
+    ),
+    # Stated here because the route reads the body as bytes rather than as a model, so
+    # FastAPI has nothing to describe it from.
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {JSON_MEDIA_TYPE: {"schema": {"$ref": "#/components/schemas/SeriesPatch"}}},
+        }
+    },
+)
+async def update_network_series(
+    project: ProjectSegment,
+    name: str,
+    request: Request,
+    warehouse: WarehouseDep,
+) -> schemas.NetworkVersion:
+    """The body is streamed as bytes and never parsed here: DuckDB is what reads it, so
+    no number in it becomes a Python float on the way to storage, and the body is never
+    held whole.
+
+    The warehouse write blocks, so it goes to a thread rather than the event loop.
+    """
+    _validate_media_type(request)
+    body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
+    info = await asyncio.to_thread(_write_the_version, warehouse, project, name, body, request)
+    return _build_version_resource(info)
+
+
+def _validate_media_type(request: Request) -> None:
+    given = request.headers.get("content-type", "")
+    # A client may add parameters, as `application/json; charset=utf-8`.
+    if given.split(";")[0].strip().lower() != JSON_MEDIA_TYPE:
+        raise UnsupportedMediaTypeError(given, JSON_MEDIA_TYPE)
+
+
+def _iterate_chunks_on_the_loop(
+    chunks: AsyncIterator[bytes], loop: asyncio.AbstractEventLoop
+) -> Iterator[bytes]:
+    """Iterated on the worker thread; each chunk is awaited on ``loop``, which owns the
+    request."""
+    while True:
+        chunk = asyncio.run_coroutine_threadsafe(_read_next(chunks), loop).result()
+        if chunk is None:
+            return
+        if chunk:
+            yield chunk
+
+
+async def _read_next(chunks: AsyncIterator[bytes]) -> bytes | None:
+    return await anext(chunks, None)
+
+
+def _write_the_version(
+    warehouse: Warehouse, project: str, name: str, body: Iterator[bytes], request: Request
+) -> VersionInfo:
+    holder = Project.build_factory(warehouse).get_project(project)
+    return holder.write_series(
+        name,
+        body,
+        title="update series",
+        description=_build_request_note(request),
+        staging_id=get_correlation_id(request),
+    )
 
 
 @router.get(
@@ -265,6 +351,7 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         version_id=record.version.version_id,
         status=record.version.status,
         metadata=dict(record.metadata),
+        timesteps=list(record.timesteps),
     )
 
 
@@ -289,8 +376,8 @@ def create_component(
     warehouse: WarehouseDep,
 ) -> schemas.ComponentBody:
     network = _get_network(project, name, warehouse)
-    vocabulary = Vocabulary.build_for_framework(network.framework_name)
-    declared = vocabulary.get_component_type_by_segment(component_type)
+    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    declared = spellings.get_component_type_by_url_token(component_type)
     _validate_component_type_matches(declared, body.component_type)
     component = network.add_component_by_name(declared.name, body.name, **body.attributes)
     network.save(
@@ -299,7 +386,7 @@ def create_component(
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", name, "components", component_type
     )
-    return _build_component_body(component, vocabulary)
+    return _build_component_body(component, spellings)
 
 
 @router.get(
@@ -317,12 +404,12 @@ def list_components(
     version: VersionQuery = None,
 ) -> schemas.ComponentPage:
     network = _get_network(project, name, warehouse, version)
-    vocabulary = Vocabulary.build_for_framework(network.framework_name)
+    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     components = network.list_components_of_type(
-        vocabulary.get_component_type_by_segment(component_type).name
+        spellings.get_component_type_by_url_token(component_type).name
     )
     return schemas.ComponentPage(
-        items=[_build_component_body(component, vocabulary) for component in components]
+        items=[_build_component_body(component, spellings) for component in components]
     )
 
 
@@ -338,14 +425,14 @@ def list_all_components(
     project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
 ) -> schemas.NetworkComponents:
     network = _get_network(project, name, warehouse, version)
-    vocabulary = Vocabulary.build_for_framework(network.framework_name)
+    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     grouped: schemas.ComponentsByType = {}
     for component in network.model.components:
-        declared = vocabulary.find_declared_type(component.component_type)
+        declared = spellings.find_declared_type(component.component_type)
         if declared is None:
             continue
-        grouped.setdefault(declared.list_name, []).append(
-            _build_component_body(component, vocabulary)
+        grouped.setdefault(declared.url_token, []).append(
+            _build_component_body(component, spellings)
         )
     return schemas.NetworkComponents(version_id=network.version, components=grouped)
 
@@ -391,7 +478,7 @@ def get_network_results(
     description="The component types this deployment accepts. Cache on registry_revision.",
 )
 def list_component_types() -> schemas.ComponentTypesResponse:
-    spellings = list_spellings()
+    spellings = list_component_type_spellings()
     return schemas.ComponentTypesResponse(
         registry_revision=_hash_catalogue(spellings),
         component_types=[
@@ -414,17 +501,17 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
     if discriminator != declared.name:
         raise ComponentTypeMismatchError(
             f"component_type {discriminator!r} is not the type the path segment "
-            f"{declared.list_name!r} addresses, which is {declared.name!r}"
+            f"{declared.url_token!r} addresses, which is {declared.name!r}"
         )
 
 
 def _build_component_body(
-    component: ComponentModel, vocabulary: Vocabulary
+    component: ComponentModel, spellings: ComponentTypeSpellings
 ) -> schemas.ComponentBody:
     """A component stored under a different casing (`bus`) still goes out under the
     declared spelling (`Bus`), because the write path compares the discriminator
     exactly."""
-    declared = vocabulary.get_declared_type(component.component_type)
+    declared = spellings.get_declared_type(component.component_type)
     return {**component.serialize_write_body(), "component_type": declared.name}
 
 

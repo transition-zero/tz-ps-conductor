@@ -18,7 +18,7 @@ class StorageUnit(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "storage_units"
+    url_token: ClassVar[str] = "storage_units"
 
     series_fields: ClassVar[frozenset[str]] = frozenset(
         {

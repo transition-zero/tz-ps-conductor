@@ -11,8 +11,10 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    SeriesIdentity,
     VersionInfo,
 )
+from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     SERIES_DIRECTORY,
@@ -21,15 +23,15 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    CarriedSelection,
-    HandoverReader,
-    HandoverSelection,
     IncompleteSeriesError,
     Row,
+    SeriesReader,
+    SeriesToCopy,
     StoredSeries,
     build_restored_document,
-    build_split_document,
-    build_split_with_handover,
+    build_version_to_write,
+    build_version_with_incoming_series,
+    build_version_without_removed_series,
     holds_a_partition,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -47,11 +49,11 @@ class SplitRecord:
     payload: dict[str, Any]
     rows: list[Row]
 
-    handover: HandoverSelection | None = None
+    series_to_copy_from_update: SeriesToCopy[StoredObject] | None = None
 
-    carried: CarriedSelection | None = None
-    """The parent version's parquet, and which of its series this version keeps. Without
-    it a version authored from a stored document names numbers that nothing holds."""
+    series_to_copy_from_previous_version: SeriesToCopy[StoredSeries] | None = None
+    """Without it a version built on a stored document names numbers that nothing
+    holds."""
 
     def serialize(self, series_name: str) -> str:
         """The document as it is written, naming the directory that holds its
@@ -63,8 +65,9 @@ def build_split_record(
     document: dict[str, Any],
     created_at: datetime,
     max_inline_length: int | None = None,
-    handover: HandoverReader | None = None,
+    reader: SeriesReader | None = None,
     carried_from: StoredSeries | None = None,
+    removed_series: frozenset[SeriesIdentity] = frozenset(),
 ) -> SplitRecord:
     """The same split a ``StoredNetwork`` dump makes, for a caller holding the document
     itself: the warehouse authors a run's version without ever building the model.
@@ -73,16 +76,23 @@ def build_split_record(
     holds a fresh ``NetworkModel`` dump passes none, because such a document holds every
     one of its numbers.
     """
-    split = build_split_with_handover(build_split_document(document, max_inline_length), handover)
+    version_to_write = build_version_without_removed_series(
+        build_version_with_incoming_series(
+            build_version_to_write(document, max_inline_length), reader
+        ),
+        removed_series,
+    )
     payload: dict[str, Any] = {
         "created_at": created_at.isoformat(),
-        "network": split.document,
+        "network": version_to_write.document,
     }
     return SplitRecord(
         payload,
-        split.rows,
-        split.handover,
-        CarriedSelection.build_if_any(carried_from, split.carried),
+        version_to_write.rows,
+        version_to_write.series_to_copy_from_update,
+        SeriesToCopy.build_if_any(
+            carried_from, version_to_write.series_to_copy_from_previous_version
+        ),
     )
 
 
@@ -94,10 +104,10 @@ class StoredNetwork:
     def serialize(
         self,
         max_inline_length: int | None = None,
-        handover: HandoverReader | None = None,
+        reader: SeriesReader | None = None,
     ) -> SplitRecord:
         return build_split_record(
-            self.network.model_dump(mode="json"), self.created_at, max_inline_length, handover
+            self.network.model_dump(mode="json"), self.created_at, max_inline_length, reader
         )
 
     @classmethod
@@ -181,4 +191,5 @@ def build_record(
         created_at=created_at,
         metadata=dict(document.get("metadata") or {}),
         version=version,
+        timesteps=tuple(str(label) for label in document.get("timesteps") or ()),
     )

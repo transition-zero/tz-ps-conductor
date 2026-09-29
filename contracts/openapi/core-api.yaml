@@ -137,8 +137,11 @@ components:
         errors:
           type: array
           description: |
-            Per-field validation failures, present on
-            `/problems/validation-failed`.
+            Located failures, present on `/problems/validation-failed`,
+            `/problems/invalid-component-attributes` and
+            `/problems/invalid-uploaded-series`. The location is a dotted body
+            field path, or the `ComponentType.name.attribute` identifier of a
+            refused series.
           items:
             type: object
             required: [location, message]
@@ -224,6 +227,13 @@ components:
             The network-level values that solve produced, such as the objective.
             Read at the version this body reports, on every route that answers a
             network.
+        timesteps:
+          type: array
+          items: {type: string}
+          description: >-
+            The labels a per-timestep series is written against, and so how long
+            one written to this network has to be. Read at the version this body
+            reports, like `metadata`.
 
     NetworkVersion:
       type: object
@@ -295,6 +305,29 @@ components:
                 type: array
                 items: {type: number}
 
+    SeriesPatch:
+      type: object
+      description: |
+        Url token, then attribute, then component name, then the series: one
+        number for each timestep of the network. The same three-level shape a
+        run's `outputs` are keyed by, so a client reads results and writes
+        inputs with one data structure.
+
+        Name only the series you want to change. A series the body does not
+        name is carried forward unchanged.
+
+        An empty array or `null` removes that attribute's value from that
+        component, leaving the attribute unset. An attribute holds one value, so
+        a series written here replaces any static value it had and a removal
+        never uncovers one.
+      additionalProperties:
+        type: object
+        additionalProperties:
+          type: object
+          additionalProperties:
+            type: [array, 'null']
+            items: {type: number}
+
     NetworkCreate:
       type: object
       required: [name, framework]
@@ -306,6 +339,15 @@ components:
           description: |
             The modelling framework the network is built on. A framework
             this deployment has not registered is rejected with 422.
+        timesteps:
+          type: array
+          items: {type: string, minLength: 1}
+          default: []
+          description: |
+            The network's time axis, as labels a solve uses for its snapshots.
+            They must be distinct. Left empty the network has no time axis, a
+            solve runs against the one its framework invents, and no series can
+            be uploaded for it.
 
     NetworkPage:
       type: object
@@ -694,6 +736,81 @@ paths:
             A stored network cannot be read by this deployment's model. The problem
             document names the record; the listing reports no networks until it is
             repaired or removed.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/series:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    patch:
+      tags: [networks]
+      operationId: update_network_series
+      summary: Change the per-timestep series of a network.
+      description: |
+        Name only the series you want to change. A series the body does not name
+        is carried forward unchanged, which is why this is `PATCH` and not `PUT`.
+
+        An empty array or `null` removes that attribute's value from that
+        component, leaving the attribute unset. An attribute holds one value, so
+        a series written here replaces any static value it had and a removal
+        never uncovers one. Nothing else removes one, so an
+        omitted key never deletes.
+
+        The body streams into storage as it arrives, and the server stages it to
+        parquet without making a Python object for any number. A body larger than
+        the server's memory is served.
+
+        The results of the previous version are dropped, as they are for any
+        other edit, and the network reports `not_run` again.
+
+        Every series in the body must name a component the network holds, name an
+        attribute the framework lets carry a series and that a solve does not
+        write, hold one value per timestep of the network, and index those
+        timesteps 0 to n-1. A body failing any of these is refused whole with 422
+        `invalid-uploaded-series`, whose `errors` member names each failing
+        series as `<component_type>.<component_name>.<attribute>`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SeriesPatch'}
+      responses:
+        '200':
+          description: The version the change wrote.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: Another writer moved the network on while this change ran.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: The body is not `application/json`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The body holds a series this network cannot take.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network cannot be read by this deployment's model, or the
+            body is not the JSON object this route reads.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

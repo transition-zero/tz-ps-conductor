@@ -42,6 +42,7 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunAttempt,
+    SeriesIdentity,
     VersionId,
     VersionInfo,
     document_without_results,
@@ -50,7 +51,6 @@ from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename
-from tz_ps_datawarehouse.adapters.outbound._authored_document import build_authored_document
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
@@ -66,12 +66,16 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     get_project_name,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_gate import has_git_project, project_lock
+from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    HandoverReader,
+    ParquetSeriesReader,
+    SeriesReader,
     StoredSeries,
-    build_split_document,
-    build_split_with_handover,
+    build_version_to_write,
+    build_version_with_incoming_series,
+    build_version_without_removed_series,
 )
+from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
 from tz_ps_datawarehouse.adapters.outbound.stored_network import build_record
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -88,9 +92,11 @@ from tz_ps_datawarehouse.errors import (
 )
 from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
+    SeriesChange,
+    SolveResult,
     build_network_as_written,
     list_selected_versions,
-    validate_run_facts,
+    validate_update_arguments,
 )
 
 logger = logging.getLogger(__name__)
@@ -144,13 +150,16 @@ class _Save:
     attempt_id: str | None = None
     """The attempt that produced this version, which is what the replay ref names."""
 
-    handover: HandoverReader | None = None
-    """The parquet a solve wrote, which this version copies into its own layout."""
+    reader: SeriesReader | None = None
+    """The parquet a solve or a person's change wrote, which this version copies into its
+    own layout."""
 
     carried_from: StoredSeries | None = None
     """The parent version's parquet, unpacked from its commit. A document read back out
     of storage holds no values for a series it sent to parquet, so this version copies
     those numbers across or it names numbers that nothing holds."""
+
+    removed_series: frozenset[SeriesIdentity] = frozenset()
 
     @property
     def status(self) -> str:
@@ -169,11 +178,20 @@ class _WriteRequest:
     differently."""
 
     key: NetworkKey
-    content: NetworkModel | NetworkHandover | None
+    content: NetworkModel | SolveResult | SeriesChange | None
     status: NetworkStatus | None
     title: str
     description: str
-    authored_by: RunAttempt | None = None
+
+    @property
+    def authored_by(self) -> RunAttempt | None:
+        return self.content.authored_by if isinstance(self.content, SolveResult) else None
+
+    @property
+    def removed_series(self) -> frozenset[SeriesIdentity]:
+        if isinstance(self.content, SeriesChange):
+            return self.content.removed_series
+        return frozenset()
 
     @property
     def run_id(self) -> str | None:
@@ -388,8 +406,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     key,
                     save.document,
                     created_at=_git.read_root_commit_date(self._root, commit_sha),
-                    handover=save.handover,
+                    reader=save.reader,
                     carried_from=save.carried_from,
+                    removed_series=save.removed_series,
                 )
                 _git.record_mirror_publish(
                     self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
@@ -492,11 +511,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _write_tree(self, name_segment: str, save: _Save) -> str:
-        split = build_split_with_handover(
-            build_split_document(save.document, self._max_inline_length), save.handover
+        version_to_write = build_version_without_removed_series(
+            build_version_with_incoming_series(
+                build_version_to_write(save.document, self._max_inline_length), save.reader
+            ),
+            save.removed_series,
         )
         return _git.write_network_tree(
-            self._root, name_segment, split, self._limits, save.carried_from
+            self._root, name_segment, version_to_write, self._limits, save.carried_from
         )
 
     def _read_version_number_after(self, parent_sha: str | None) -> int:
@@ -560,23 +582,22 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | NetworkHandover | None,
+        content: NetworkModel | SolveResult | SeriesChange | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
-        authored_by: RunAttempt | None = None,
     ) -> VersionInfo:
-        validate_run_facts(content, status, parent_version_id, authored_by)
-        write_request = _WriteRequest(key, content, status, title, description, authored_by)
-        if authored_by is None:
+        validate_update_arguments(content, status, parent_version_id)
+        write_request = _WriteRequest(key, content, status, title, description)
+        if not isinstance(content, SolveResult):
             return self._write_after_any_pending_rename(
                 lambda: self._write_version_appended_by_a_person(write_request, parent_version_id)
             )
         return self._write_after_any_pending_rename(
             lambda: self._write_version_appended_by_a_run(
-                write_request, parent_version_id, authored_by
+                write_request, parent_version_id, content.authored_by
             )
         )
 
@@ -661,10 +682,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 current=current,
                 authoring_run_id=write_request.run_id,
                 attempt_id=write_request.attempt_id,
-                handover=self._build_handover_reader(write_request),
+                reader=self._build_incoming_series_reader(write_request, document),
                 carried_from=self._build_carried_series(
                     write_request, document, parent_sha, Path(scratch)
                 ),
+                removed_series=write_request.removed_series,
             )
             return self._write_version(write_request.key, save)
 
@@ -672,7 +694,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
     ) -> dict[str, Any]:
         """What the new version holds, as a stored network document. Only a whole model
-        builds a NetworkModel; the other two forms read the parent's own document."""
+        builds a NetworkModel; the other three forms read the parent's own document."""
         document = self._build_content_document(write_request, name_segment, parent_sha)
         if write_request.status is not None:
             document[_STATUS] = write_request.status.value
@@ -689,16 +711,33 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 ).model_dump(mode="json")
             )
         parent = self._read_document_at_commit(name_segment, parent_sha)
-        if content is None:
-            return document_without_results(parent)
-        return build_authored_document(parent, read_topology(content))
+        if isinstance(content, SolveResult) and content.handover is not None:
+            return build_solved_document(parent, read_topology(content.handover))
+        # A series change is an edit, so it clears the last solve as every other edit does.
+        return document_without_results(parent)
 
-    def _build_handover_reader(self, write_request: _WriteRequest) -> HandoverReader | None:
-        if not isinstance(write_request.content, NetworkHandover):
-            return None
-        return HandoverReader.build_if_given(
-            write_request.content, self._limits, self._max_inline_length
-        )
+    def _build_incoming_series_reader(
+        self, write_request: _WriteRequest, document: dict[str, Any]
+    ) -> SeriesReader | None:
+        """The parquet whose series this version takes: a solve's, or a person's change.
+
+        A change is checked against ``document`` first, which is the version being
+        written, so a series is refused against what the network will hold. Raises
+        SeriesChangeRefusedError when it refuses the change.
+        """
+        content = write_request.content
+        if isinstance(content, SolveResult) and content.handover is not None:
+            return ParquetSeriesReader(
+                content.handover.series, self._limits, self._max_inline_length
+            )
+        if isinstance(content, SeriesChange):
+            reader = ParquetSeriesReader(
+                content.series_to_write, self._limits, self._max_inline_length
+            )
+            return ValidatedSeriesReader.build_for_document(
+                write_request.key, document, reader, content.removed_series
+            )
+        return None
 
     def _build_carried_series(
         self, write_request: _WriteRequest, document: dict[str, Any], parent_sha: str, scratch: Path
