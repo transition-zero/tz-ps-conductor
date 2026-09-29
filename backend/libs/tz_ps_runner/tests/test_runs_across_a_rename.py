@@ -63,19 +63,28 @@ def backend(request: pytest.FixtureRequest, tmp_path: Path) -> _Backend:
     return _Backend(warehouse, keeps_every_version=kind is WarehouseKind.GIT)
 
 
-@pytest.fixture
-def runner(backend: _Backend, run_store: DurableRunStore, runner_executor: Executor) -> Runner:
-    store = InMemoryObjectStore()
+def _build_runner(
+    warehouse: Warehouse,
+    run_store: DurableRunStore,
+    executor: Executor,
+    store: InMemoryObjectStore | None = None,
+) -> Runner:
+    store = store or InMemoryObjectStore()
     solvers = SolverRegistry(SolverDependencies(object_store=store))
     solvers.add_solver(_CountingSolver())
     return Runner(
         run_store=run_store,
-        networks=backend.warehouse.networks,
-        projects=backend.warehouse.projects,
-        executor=runner_executor,
+        networks=warehouse.networks,
+        projects=warehouse.projects,
+        executor=executor,
         handover=HandoverSpace(store),
         solvers=solvers,
     )
+
+
+@pytest.fixture
+def runner(backend: _Backend, run_store: DurableRunStore, runner_executor: Executor) -> Runner:
+    return _build_runner(backend.warehouse, run_store, runner_executor)
 
 
 class _Solved(NamedTuple):
@@ -307,3 +316,44 @@ class TestARunSubmittedWhileARenameIsUnderWay:
         # Assert
         assert runner.get_run(solved.run_id).output_version_id is not None
         assert _read_objective(runner, solved.run_id) == 1
+
+
+def _refuse(*args: object, **kwargs: object) -> None:
+    raise OSError("the process stopped here")
+
+
+class TestAGitRenameStoppedBeforeItsRestamp:
+    def test_a_run_solved_under_the_old_name_during_it_publishes_after_a_reopen(
+        self,
+        tmp_path: Path,
+        run_store: DurableRunStore,
+        runner_executor: Executor,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        config = StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.GIT)
+        warehouse = build_warehouse(config)
+        network = _store_the_baseline(warehouse)
+        handovers = InMemoryObjectStore()
+        monkeypatch.setattr(_json_rename, "replace_alias", _refuse)
+        with (
+            ThreadPoolExecutor(max_workers=1) as pool,
+            _the_rename_paused_before_it_locks_the_networks(monkeypatch) as paused,
+        ):
+            renaming = pool.submit(warehouse.projects.rename, "acme", "zenith")
+            assert paused.wait(timeout=_HELD_SECONDS), "the rename never reached the pause"
+            solved = _solve(
+                _build_runner(warehouse, run_store, runner_executor, handovers), network
+            )
+
+        with pytest.raises(OSError):
+            renaming.result(timeout=_HELD_SECONDS)
+        monkeypatch.undo()
+        reopened = _build_runner(build_warehouse(config), run_store, runner_executor, handovers)
+
+        # Act
+        _publish(reopened, solved)
+
+        # Assert
+        assert reopened.get_run(solved.run_id).output_version_id is not None
+        assert _read_objective(reopened, solved.run_id) == 1

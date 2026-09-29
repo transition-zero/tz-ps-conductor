@@ -356,11 +356,15 @@ one.
   2. rename the mirror records with the JSON routine above;
   3. run one transaction that creates every new `current`, `versions/*` and `mirror` ref
      (expected `UNBORN`), deletes every old one (expected their old values), rewrites the
-     alias ref (expected its old sha) and deletes the intent ref. The new mirror markers
+     alias ref (expected its old sha). The new mirror markers
      go in the same transaction, so no marker names a ref the rename has not moved. Each
      network's marker keeps its mtime, which the move preserves. The project's marker
      takes the mtime of the mirror write, and a roll-forward that did not write the mirror
-     file uses an mtime of 0, so the scan compares the content.
+     file uses an mtime of 0, so the scan compares the content;
+  4. restamp the alias, the mirror's copy first, then git's in a transaction that also
+     deletes the intent ref. The intent outlives step 3, so a rename that stops before
+     git's restamp is rolled forward to it: the old `current` gone, the new one present
+     and git's alias still unrestamped mean only the restamp is left.
 
   A rename that stops before step 3 leaves the old refs beside a moved mirror. A network
   save that then finds the old project's intent ref under its network lock releases the
@@ -437,9 +441,6 @@ one.
 ## What this leaves to a later part
 
 - A Playwright rename journey, under #335.
-- A run that reads the old name after `renamed_at` is taken has a later `created_at`, so
-  the walk skips the rename and its publish writes no version. The part that stamps a
-  rename once the old name can no longer be read closes this.
 - A run queued before a rename and executed after it fails with "no longer stored": the
   worker's solve reads the network under the recorded name, with no alias lookup.
 - A tombstone alias when a renamed project is deleted, if a reused name ever needs a

@@ -125,7 +125,10 @@ def _finish_or_discard(
     is_mirror_root_present: bool,
 ) -> None:
     """Call under ``hold_both_projects``."""
-    if _git.find_ref_sha(root, _build_current_ref(intent.old)) is None:
+    if _is_the_restamp_pending(root, intent):
+        with record_lock(build_project_aliases_path(root)):
+            _restamp_the_alias(root, intent, intent_sha)
+    elif _git.find_ref_sha(root, _build_current_ref(intent.old)) is None:
         _update_every_ref(root, [_build_intent_deletion(intent, intent_sha)])
         logger.warning("discarded the rename of absent project %r", intent.old)
     elif is_mirror_root_present and _was_the_mirror_changed_since(root, intent):
@@ -228,25 +231,39 @@ def rename(
                 *_build_network_ref_updates(root, intent, moves),
                 *_build_project_ref_updates(root, intent, project, mtime_ns),
                 _build_alias_ref_update(root, intent),
-                _build_intent_deletion(intent, written),
             ],
         )
-        _restamp_the_alias(root, intent)
+        _restamp_the_alias(root, intent, written)
     return project.record
 
 
-def _restamp_the_alias(root: Path, intent: RenameIntent) -> None:
-    """A git read takes no lock, so a run can read the old name until the ref transaction
-    commits; restamping after it, still under the locks, puts every such run before
-    ``renamed_at``. The mirror's copy goes first, so a stop between the two leaves it for
-    the next construction to import."""
+def _restamp_the_alias(root: Path, intent: RenameIntent, intent_sha: str) -> None:
+    """Call holding the alias lock. A git read takes no lock, so a run can read the old
+    name until the ref transaction commits; restamping after it, still under the locks,
+    puts every such run before ``renamed_at``. The intent ref goes in the same transaction
+    as git's restamp, so a stop before it leaves the roll-forward to restamp. The mirror's
+    copy goes first, so a stop between the two leaves it for the next construction to
+    import."""
     written = _build_alias(intent)
     restamped = written.model_copy(update={"renamed_at": datetime.now(UTC)})
     _json_rename.replace_alias(root, written, restamped)
     held = read_aliases(root)
     _update_every_ref(
         root,
-        [_build_aliases_update(root, [restamped if each == written else each for each in held])],
+        [
+            _build_aliases_update(root, [restamped if each == written else each for each in held]),
+            _build_intent_deletion(intent, intent_sha),
+        ],
+    )
+
+
+def _is_the_restamp_pending(root: Path, intent: RenameIntent) -> bool:
+    """Only the ref transaction moves both current refs and writes the unrestamped alias
+    to git, and only the restamp takes that alias away."""
+    return (
+        _git.find_ref_sha(root, _build_current_ref(intent.old)) is None
+        and _git.find_ref_sha(root, _build_current_ref(intent.new)) is not None
+        and _build_alias(intent) in read_aliases(root)
     )
 
 

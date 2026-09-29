@@ -186,6 +186,7 @@ _WHERE_A_RENAME_CAN_STOP = {
     "during the mirror step": (_json_rename, "move_network"),
     "before the mirror's alias": (_json_rename, "add_alias"),
     "between the mirror step and the ref transaction": (_git_rename, "_update_every_ref"),
+    "between the ref transaction and the restamp": (_json_rename, "replace_alias"),
 }
 
 

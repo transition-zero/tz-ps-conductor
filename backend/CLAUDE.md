@@ -780,10 +780,11 @@ commit graph.
   `Rename project` commit that rewrites only the document and reuses the parent's other
   tree entries by sha, so no parquet is extracted. Under the JSON lock order it writes an
   intent ref, moves the mirror with `_json_rename`'s steps, then one `update-ref --stdin`
-  moves every ref, rewrites the alias ref and deletes the intent. **The alias is then
-  restamped, still under the locks**: a git read takes no lock, so a run can read the old
-  name until the transaction commits. The mirror's copy goes first, so a stop between the
-  two leaves the next construction to import it. **Construction finishes a pending intent
+  moves every ref and rewrites the alias ref. **The alias is then restamped, still under
+  the locks**: a git read takes no lock, so a run can read the old name until the
+  transaction commits. The mirror's copy goes first, so a stop between the two leaves the
+  next construction to import it. **The intent ref is deleted with git's restamp, not in
+  the ref transaction**, so a stop before the restamp is rolled forward to it. **Construction finishes a pending intent
   before the forward scan** (`before_the_scan`), or the scan imports the half-moved mirror
   as new records. The JSON steps rerun only while their own alias or intent says they did
   not finish, so a project NON_VERSIONED made under the old name since is not swept in.
