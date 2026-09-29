@@ -1398,18 +1398,34 @@ class TestAWriteMeetingAPendingRename:
         request: pytest.FixtureRequest,
         project_warehouse: JsonProjectWarehouse,
         network_warehouse: JsonNetworkWarehouse,
-    ) -> None:
+    ) -> VersionId:
+        """The network's version id before the rename."""
         project_warehouse.create(_project(description="2030 pathways"))
-        network_warehouse.add(_network_with_a_long_series(), "v1")
+        version_id = network_warehouse.add(_network_with_a_long_series(), "v1").version_id
         owner, name, stop = _WHERE_A_RENAME_CAN_STOP[str(request.param)]
         with pytest.MonkeyPatch.context() as stopping:
             stopping.setattr(owner, name, stop)
             with pytest.raises(OSError):
                 project_warehouse.rename("acme", "zenith")
+        return version_id
 
     def _reopen(self, root: Path) -> tuple[JsonProjectWarehouse, JsonNetworkWarehouse]:
         networks = JsonNetworkWarehouse(root)
         return JsonProjectWarehouse(root, networks), networks
+
+    def test_adding_a_network_under_the_old_name_leaves_the_moved_one(
+        self, tmp_path: Path, network_warehouse: JsonNetworkWarehouse, interrupted: VersionId
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            network_warehouse.add(_network(), "v1")
+
+        # Assert
+        _, networks = self._reopen(tmp_path)
+        assert networks.list() == [RENAMED]
+        assert networks.get_version(RENAMED).version.version_id == interrupted
+        moved = build_network_record_path(tmp_path, "zenith", "baseline")
+        assert len(list_series_directories(moved)) == 1
 
     def _assert_the_rename_is_whole(self, root: Path) -> None:
         projects, networks = self._reopen(root)

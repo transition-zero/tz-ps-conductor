@@ -657,8 +657,8 @@ repeated here.
   stay, holding their lock files, because Windows cannot rename a directory with a
   handle open inside it. An intent in `projects/_renames/` is written first and cleared
   last, and every step is safe to repeat. Construction finishes a pending intent, and so
-  does **a `create`, `update`, `rename` or `delete` naming either side of it**, since another
-  process may have stopped mid-rename. See `docs/specs/2026-09-28-rename-project-design.md`.
+  does **a `create`, `update`, `rename` or `delete` naming either side of it, and a network
+  `add` into either side**, since another process may have stopped mid-rename. See `docs/specs/2026-09-28-rename-project-design.md`.
 - **One unreadable warehouse record fails the whole read,** unlike a job row. A
   **network** separates the cases: a parse failure (bad JSON, bytes, a missing key, a
   malformed timestamp or series name) is `CorruptRecordError`

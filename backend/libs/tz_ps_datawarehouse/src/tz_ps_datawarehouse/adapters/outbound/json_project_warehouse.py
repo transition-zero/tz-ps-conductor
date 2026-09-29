@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
@@ -27,7 +28,6 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
 from tz_ps_datawarehouse.adapters.outbound._project_networks import (
     get_existing_project_name,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     ProjectAlreadyExistsError,
@@ -36,6 +36,12 @@ from tz_ps_datawarehouse.errors import (
     ReservedProjectError,
 )
 from tz_ps_datawarehouse.warehouse import ProjectWarehouse, find_renamed_project
+
+if TYPE_CHECKING:
+    # At runtime the network adapter imports this module, to finish a pending rename.
+    from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import (
+        JsonNetworkWarehouse,
+    )
 
 logger = logging.getLogger(__name__)
 
