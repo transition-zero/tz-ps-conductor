@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
 from tz_ps_models import (
     NetworkKey,
     NetworkModel,
@@ -115,6 +116,7 @@ class StoredNetwork:
             MalformedTimestampError,
             MalformedSeriesNameError,
             IncompleteSeriesError,
+            ValidationError,
         ) as unreadable:
             raise CorruptRecordError(path) from unreadable
 
@@ -137,9 +139,9 @@ class StoredNetwork:
 
     @classmethod
     def from_json(cls, raw: Any, record: Path, limits: DuckdbLimits) -> StoredNetwork:
-        """Raises KeyError/TypeError/MalformedTimestampError/IncompleteSeriesError when
-        `raw` is not a record; the caller turns that into CorruptRecordError, which
-        needs the path.
+        """Raises KeyError/TypeError/MalformedTimestampError/IncompleteSeriesError/
+        ValidationError when `raw` is not a record; the caller turns that into
+        CorruptRecordError, which needs the path.
 
         The partitions are read only when the document says a long series left, so a
         record whose series are all inline opens no connection.
