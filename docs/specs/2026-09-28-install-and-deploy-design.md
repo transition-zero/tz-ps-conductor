@@ -149,6 +149,12 @@ the reason. The storage library's rule that construction never guesses is untouc
 still raises `GitNotInstalledError` when asked for git without git. A document that
 names `git` explicitly still gets the error, because the person asked for it.
 
+"Names" is read from `model_fields_set`, never from the value: `StorageConfig`
+defaults `warehouse_kind` to `GIT`, so a validated model cannot tell an omitted field
+from an explicit `"git"`. `get_config` validates the raw section, which is what keeps
+`model_fields_set` to the keys the document gave. Rebuilding the model from a dump
+first would lose that. The file log default below reads `file` the same way.
+
 The file log default is resolved in the composition root, not in `LoggingConfig`:
 `tz_ps_composer.dependencies.build_logging_config` fills a `FileLoggingConfig` at
 `<root>/logs/tz-ps-composer.log`, at INFO, when the document does not name `file`, and a
