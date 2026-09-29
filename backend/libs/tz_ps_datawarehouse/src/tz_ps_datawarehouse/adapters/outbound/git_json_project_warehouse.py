@@ -234,6 +234,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
     def update(self, project: ProjectModel) -> ProjectRecord:
         if project.name == "":
             raise_logged(logger, ReservedProjectError(project.name))
+        self._finish_every_pending_rename(project.name)
         # The write itself is deliberately unguarded (see _commit_project), so this
         # existence check is the only thing standing between it and recreating a
         # project a concurrent delete just removed - held in the same lock

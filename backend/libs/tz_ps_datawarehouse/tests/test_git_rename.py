@@ -5,7 +5,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import ProjectAlreadyExistsError, ProjectNotFoundError
+from tz_ps_datawarehouse import (
+    ProjectAlreadyExistsError,
+    ProjectNotFoundError,
+)
 from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename, _json_rename
 from tz_ps_datawarehouse.adapters.outbound._paths import encode_project_segment, encode_segment
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
@@ -321,6 +324,28 @@ class TestAWriteMeetingAPendingRename:
 
         # Assert
         self._assert_the_rename_is_whole(tmp_path)
+
+    def test_updating_the_target_survives_a_later_construction(
+        self, tmp_path: Path, interrupted: Pair
+    ) -> None:
+        # Act
+        interrupted.projects.update(ProjectModel(name="zenith", description="edited"))
+
+        # Assert
+        git = _git_pair(tmp_path)
+        assert git.projects.get("zenith").project == ProjectModel(
+            name="zenith", description="edited"
+        )
+        assert [record.project.name for record in git.projects.list()] == ["", "zenith"]
+
+    def test_updating_the_old_name_finds_it_gone(self, tmp_path: Path, interrupted: Pair) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            interrupted.projects.update(ProjectModel(name="acme", description="edited"))
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+        assert not _git_pair(tmp_path).projects.exists("acme")
 
     def test_renaming_the_target_onward_carries_every_network(
         self, tmp_path: Path, interrupted: Pair
