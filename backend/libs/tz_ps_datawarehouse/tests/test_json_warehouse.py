@@ -1302,12 +1302,22 @@ def _refuse(*args: object, **kwargs: object) -> None:
     raise OSError("the process stopped here")
 
 
-_WHERE_A_RENAME_CAN_STOP = {
-    "after its intent": (_json_rename, "move_network"),
-    "before a network's version id is restored": (os, "utime"),
-    "before the old document is removed": (Path, "unlink"),
-    "after its networks": (JsonProjectWarehouse, "_move_project_record"),
-    "after the project": (_json_rename, "add_alias"),
+_unlink = Path.unlink
+
+
+def _refuse_the_project_record(path: Path, missing_ok: bool = False) -> None:
+    if path.name == "project.json":
+        _refuse()
+    _unlink(path, missing_ok=missing_ok)
+
+
+_WHERE_A_RENAME_CAN_STOP: dict[str, tuple[object, str, Callable[..., None]]] = {
+    "after its intent": (_json_rename, "move_network", _refuse),
+    "before a network's version id is restored": (os, "utime", _refuse),
+    "before the old document is removed": (Path, "unlink", _refuse),
+    "after its networks": (JsonProjectWarehouse, "_move_project_record", _refuse),
+    "before the old project record is removed": (Path, "unlink", _refuse_the_project_record),
+    "after the project": (_json_rename, "add_alias", _refuse),
 }
 
 
@@ -1323,9 +1333,9 @@ class TestAnInterruptedRename:
         """The network's version id before the rename."""
         project_warehouse.create(_project(description="2030 pathways"))
         version_id = network_warehouse.add(_network_with_a_long_series(), "v1").version_id
-        owner, name = _WHERE_A_RENAME_CAN_STOP[str(request.param)]
+        owner, name, stop = _WHERE_A_RENAME_CAN_STOP[str(request.param)]
         with pytest.MonkeyPatch.context() as stopping:
-            stopping.setattr(owner, name, _refuse)
+            stopping.setattr(owner, name, stop)
             with pytest.raises(OSError):
                 project_warehouse.rename("acme", "zenith")
         return version_id
@@ -1391,9 +1401,9 @@ class TestAWriteMeetingAPendingRename:
     ) -> None:
         project_warehouse.create(_project(description="2030 pathways"))
         network_warehouse.add(_network_with_a_long_series(), "v1")
-        owner, name = _WHERE_A_RENAME_CAN_STOP[str(request.param)]
+        owner, name, stop = _WHERE_A_RENAME_CAN_STOP[str(request.param)]
         with pytest.MonkeyPatch.context() as stopping:
-            stopping.setattr(owner, name, _refuse)
+            stopping.setattr(owner, name, stop)
             with pytest.raises(OSError):
                 project_warehouse.rename("acme", "zenith")
 
@@ -1454,6 +1464,29 @@ class TestAWriteMeetingAPendingRename:
         # Act
         with pytest.raises(ProjectNotFoundError):
             project_warehouse.delete("acme")
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+
+    @pytest.mark.usefixtures("interrupted")
+    def test_updating_the_target_survives_a_later_construction(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act
+        project_warehouse.update(_project("zenith", "edited"))
+
+        # Assert
+        projects, _ = self._reopen(tmp_path)
+        assert projects.get("zenith").project == _project("zenith", "edited")
+        assert [record.key for record in projects.list_network_records("zenith")] == [RENAMED]
+
+    @pytest.mark.usefixtures("interrupted")
+    def test_updating_the_old_name_finds_it_gone(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            project_warehouse.update(_project("acme", "edited"))
 
         # Assert
         self._assert_the_rename_is_whole(tmp_path)

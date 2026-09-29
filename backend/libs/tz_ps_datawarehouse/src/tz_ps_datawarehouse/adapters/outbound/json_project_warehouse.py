@@ -155,6 +155,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def update(self, project: ProjectModel) -> ProjectRecord:
         if project.name == "":
             raise_logged(logger, ReservedProjectError(project.name))
+        self._finish_every_pending_rename(project.name)
         with self._hold_existing_record(project.name) as path:
             existing = self._read(path)
             record = self._write_record(

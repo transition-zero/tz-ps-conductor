@@ -327,7 +327,7 @@ one.
   Git keeps it at `refs/tz-ps-warehouse/renames/<old segment>`, JSON at
   `<root>/projects/_renames/<old segment>.json`. Construction finishes a pending intent
   before any mirror scan, rolling forward. Without that, the git forward scan imports the
-  half-moved mirror files as new records. A `create`, `rename` or `delete` that names a
+  half-moved mirror files as new records. A `create`, `update`, `rename` or `delete` that names a
   pending intent's old or new project first finishes that intent under the same locks, so
   a process that never constructed after the crash cannot put a record where the
   roll-forward will later move one.
