@@ -51,9 +51,9 @@ jobs:
     needs: versions
     runs-on: ${{ matrix.os }}
     # timeout-minutes is job-level, so a per-leg limit needs an expression:
-    # `A && B || C` is the Actions ternary. The Windows runner is slow enough
-    # that 30 is not always sufficient.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 45 || 30 }}
+    # `A && B || C` is the Actions ternary.
+    # The Windows suite runs past 60 minutes; #399 splits and speeds it up.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 30 }}
     permissions:
       contents: read
     strategy:
