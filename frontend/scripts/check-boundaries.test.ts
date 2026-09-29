@@ -57,7 +57,6 @@ const CLEAN: Tree = {
 	"src/ui/hooks/use-mobile.ts": `import { useEffect } from "react";`,
 	"src/sdk/client.ts": "export async function customFetch() {}",
 	"src/sdk/client.test.ts": `import { customFetch } from "./client";`,
-	"src/sdk/spec.ts": `import { readFileSync } from "node:fs";`,
 	"src/sdk/bundle-spec.ts": `import { parse } from "yaml";`,
 	"src/sdk/generated/projects/projects.ts": `import { customFetch } from "../../client";\nimport type { Project } from "../model/project";`,
 	"src/sdk/generated/model/project.ts": "export interface Project {}",

@@ -65,12 +65,10 @@ non-2xx response throws `ApiError`.
 To add an endpoint, change the contract and run `make api` — don't write a fetch
 call or restate a response type by hand.
 
-Calls go to the app's own origin. In dev the Vite server proxies the API's path
-roots — `/projects`, `/component-types`, `/runs` — through to the backend on
-:8080; `vite.config.ts` reads those roots from the contract, so an endpoint under
-a new root is proxied without touching the config. `VITE_API_PROXY_TARGET` points
-the proxy at a different backend, and `VITE_API_BASE_URL` overrides the origin
-the client calls in the first place.
+Calls go to the app's own origin, under `/api`. In dev the Vite server proxies
+`/api` through to the backend on :8080. `VITE_API_PROXY_TARGET` points the proxy
+at a different backend, and `VITE_API_BASE_URL` overrides the base URL the client
+calls in the first place.
 
 ## Tests
 

@@ -12,7 +12,7 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 201
     When network "baseline" is created in "acme" on the "pypsa" framework
     Then the API answers 201
-    And the Location header reads "/projects/acme/networks/baseline"
+    And the Location header reads "/api/projects/acme/networks/baseline"
     And the network body names project "acme" and framework "pypsa"
     When the dispatch components are added to "acme"/"baseline"
     Then every component was created
@@ -79,7 +79,7 @@ Feature: Driving a solve over the HTTP API
     When project "acme" is created
     And network "north south" is created in "acme" on the "pypsa" framework
     Then the API answers 201
-    And the Location header reads "/projects/acme/networks/north%20south"
+    And the Location header reads "/api/projects/acme/networks/north%20south"
     When the Location header is followed
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
@@ -321,7 +321,7 @@ Feature: Driving a solve over the HTTP API
     Given a running API against an empty warehouse
     When project "acme" is created
     Then the API answers 201
-    And the Location header reads "/projects/acme"
+    And the Location header reads "/api/projects/acme"
     When project "acme" is fetched
     Then the API answers 200
     When project "acme" is described as "2030 pathways"
@@ -410,7 +410,7 @@ Feature: Driving a solve over the HTTP API
     And the project body names "_unassigned"
     When network "baseline" is created in "_unassigned" on the "pypsa" framework
     Then the API answers 201
-    And the Location header reads "/projects/_unassigned/networks/baseline"
+    And the Location header reads "/api/projects/_unassigned/networks/baseline"
     And the network body names project "_unassigned" and framework "pypsa"
     When the dispatch components are added to "_unassigned"/"baseline"
     Then every component was created
