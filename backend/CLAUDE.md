@@ -724,7 +724,8 @@ commit graph.
   intent again under its network lock**, since a rename stopped before its ref transaction
   leaves the old refs beside a moved mirror: `_write_version` raises
   `_PendingRenameError`, and `_write_after_any_pending_rename` finishes the rename above
-  every lock and starts the write again. Never finish one under a network lock.
+  every lock and starts the write again; `add` checks under its project lock the same way.
+  Never finish one under a network lock.
 - **A save whose network went while it waited is `NetworkNotFoundError`**, as on JSON.
 
 #### The JSON mirror

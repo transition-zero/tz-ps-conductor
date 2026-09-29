@@ -522,6 +522,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, network: NetworkModel, title: str, description: str
     ) -> VersionInfo:
         with project_lock(self._root, network.project_name):
+            if self._is_a_rename_pending(network.project_name):
+                raise _PendingRenameError(network.project_name)
             if not has_git_project(self._root, network.project_name):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             return self._create_the_first_version(network, title=title, description=description)

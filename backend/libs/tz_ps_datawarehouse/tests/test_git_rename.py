@@ -348,6 +348,17 @@ class TestAWriteMeetingAPendingRename:
         self._assert_the_rename_is_whole(tmp_path)
         assert not _git_pair(tmp_path).projects.exists("acme")
 
+    def test_adding_a_network_under_the_old_name_is_refused_and_moves_nothing(
+        self, tmp_path: Path, interrupted: Pair
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            interrupted.networks.add(_network(), "v1")
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+        assert _git_pair(tmp_path).networks.list() == [RENAMED]
+
     def test_saving_a_network_under_the_old_name_is_refused_and_resurrects_nothing(
         self, tmp_path: Path, interrupted: Pair
     ) -> None:
