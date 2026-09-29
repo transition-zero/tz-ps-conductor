@@ -108,6 +108,14 @@ the earliest entry with `old_name == name` and `renamed_at > as_of`, then contin
   (`runner.py:146-148`). If a later project takes that name, the stored version id
   (a git sha, or a JSON mtime in nanoseconds) will not match, so the read still answers
   `results-expired` rather than another project's numbers.
+- **A run submitted while a rename is under way.** The rename stamps `renamed_at` before
+  the old name stops being readable (on git, only its ref transaction does that), so a run
+  submitted in between has `created_at > renamed_at`, reads the network under the old
+  name, and the walk skips the rename. So when the walk answers `None` and the recorded
+  key is gone, `ProjectWarehouse.list_renamed_projects(name, *, as_of)` names where each
+  rename at or before `as_of` leads now, and the runner takes one only if it is the single
+  key holding the run's version (`output_version_id`, else the pinned version). A project
+  that reused the name holds other version ids, so it never matches.
 
 **Where it is used.**
 
@@ -237,7 +245,8 @@ What exists now:
   tip (`git_json_network_warehouse.py:594-605`, `411-417`). On JSON it lands last-write-wins.
   A publish that resolved the alias before the rename and saves after it gets
   `NetworkNotFoundError`. The publish then reads the run again, resolves again, and
-  retries once when the name changed.
+  retries once when the name changed. A publish of a run submitted during the rename
+  lands through the version-checked fallback of **Decision 2**.
 - **Cost.** JSON takes N + 3 lock files and writes N network documents. Git takes the same
   locks, runs one ref transaction and publishes N mirror records. Saves to every network
   of the project wait for as long as the rename runs.
@@ -320,7 +329,8 @@ one.
     one or with the one it holds.
 
   Update the `update` docstring (`warehouse.py:123-135`), which calls rename out of scope.
-- `ProjectWarehouse.find_renamed_project(name, *, as_of) -> str | None`, and
+- `ProjectWarehouse.find_renamed_project(name, *, as_of) -> str | None`,
+  `list_renamed_projects(name, *, as_of) -> list[str]` for the fallback, and
   `ProjectAlias` in `tz_ps_models` beside `ProjectRecord`.
 - **A rename intent, written first and cleared last.** Neither backend can move several
   records in one step: the JSON records are separate files, and git's mirror sits
@@ -433,6 +443,10 @@ one.
 ## What this leaves to a later part
 
 - A Playwright rename journey, under #335.
+- A run queued before a rename and executed after it fails with "no longer stored": the
+  worker's solve reads the network under the recorded name, with no alias lookup.
+- On JSON, the fallback's version check fails for a run whose network was edited during
+  the solve, since the version id is the document's mtime; that publish writes no version.
 - A tombstone alias when a renamed project is deleted, if a reused name ever needs a
   better answer than `results-expired`.
 - The recorded and current project both on the `Run` body, if a client needs to link a

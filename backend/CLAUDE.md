@@ -979,7 +979,11 @@ lost.
 - **A run keeps the project name it was solved under.** `get_result` and the worker's
   publish resolve it with `worker.read_current_key`. A publish meeting
   `NetworkNotFoundError` retries once if the name now resolves differently, or a rename
-  landing mid-publish would drop a succeeded solve's version.
+  landing mid-publish would drop a succeeded solve's version. **The walk from
+  `created_at` misses a rename under way at submission,** whose alias is stamped first,
+  so when the recorded key is gone, `read_current_key` takes a rename at or before the
+  run only if it leads to the one key holding the run's version. Drop that check and a
+  run of a project that reused the name lands in the renamed one.
 - **The objective and the solve time are network metadata, not an outcome.** A solver
   writes them into the output document's `metadata` as `OBJECTIVE` and `SOLVE_TIME`;
   `build_solved_document` copies them, and `build_run_result` reads them back as

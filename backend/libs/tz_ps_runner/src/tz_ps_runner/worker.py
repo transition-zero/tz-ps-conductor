@@ -54,9 +54,42 @@ def _build_network_key(network: NetworkRef) -> NetworkKey:
     return NetworkKey(project=network.project, name=network.name)
 
 
-def read_current_key(projects: ProjectWarehouse, run: Run, network: NetworkRef) -> NetworkKey:
+def read_current_key(
+    projects: ProjectWarehouse, networks: NetworkWarehouse, run: Run, network: NetworkRef
+) -> NetworkKey:
+    """A rename stamps its alias before the old name stops being readable, so a run
+    submitted in between walks past it. When the recorded key is gone, a rename at or
+    before the run is taken only if it leads to the one key holding the run's version: a
+    project that reused the name holds other version ids."""
     renamed = projects.find_renamed_project(network.project, as_of=run.created_at)
-    return NetworkKey(project=renamed or network.project, name=network.name)
+    if renamed is not None:
+        return NetworkKey(project=renamed, name=network.name)
+    recorded = _build_network_key(network)
+    if networks.exists(recorded):
+        return recorded
+    return _find_the_key_holding_the_run(projects, networks, run, network) or recorded
+
+
+def _find_the_key_holding_the_run(
+    projects: ProjectWarehouse, networks: NetworkWarehouse, run: Run, network: NetworkRef
+) -> NetworkKey | None:
+    version_id = run.output_version_id or network.version_id
+    if version_id is None:
+        return None
+    candidates = {
+        NetworkKey(project=project, name=network.name)
+        for project in projects.list_renamed_projects(network.project, as_of=run.created_at)
+    }
+    holding = [key for key in candidates if _holds_version(networks, key, version_id)]
+    return holding[0] if len(holding) == 1 else None
+
+
+def _holds_version(networks: NetworkWarehouse, key: NetworkKey, version_id: VersionId) -> bool:
+    try:
+        networks.get_record(key, version_id=version_id)
+    except (NetworkNotFoundError, VersionNotFoundError):
+        return False
+    return True
 
 
 def _build_storage_failure(error: Exception) -> Outcome:
@@ -249,14 +282,14 @@ class LocalSolveWorker:
     ) -> VersionInfo:
         """Retried once under a fresh lookup: a rename committing between the lookup and
         the save moves the network."""
-        key = read_current_key(self._projects, run, network)
+        key = read_current_key(self._projects, self._networks, run, network)
         try:
             return self._update_the_network(
                 _AuthoredVersion.build_for_attempt(job_id, run, network, key), attempt
             )
         except NetworkNotFoundError:
             reread = self._lifecycle.get_run_of_job(job_id)
-            moved = read_current_key(self._projects, reread, network)
+            moved = read_current_key(self._projects, self._networks, reread, network)
             if moved == key:
                 raise
             return self._update_the_network(

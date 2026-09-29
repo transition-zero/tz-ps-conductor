@@ -13,6 +13,7 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound import _git_rename, _json_rename
 from tz_ps_models import OBJECTIVE, NetworkKey, NetworkModel, NetworkRef, ProjectModel
 from tz_ps_ports import (
     Executor,
@@ -252,3 +253,76 @@ class TestAPublishAfterARename:
         assert authored is not None
         read = networks.get_version(RENAMED, version_id=authored)
         assert read.network.metadata[OBJECTIVE] == 1
+
+
+def _solve_while_renaming(
+    runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+) -> _Solved:
+    """Submits and solves inside the rename, after its alias is stamped and before the
+    old name stops being readable."""
+    network = _store_the_baseline(backend.warehouse)
+    solved: list[_Solved] = []
+    module, name = (
+        (_git_rename, "_update_every_ref")
+        if backend.keeps_every_version
+        else (_json_rename, "hold_every_network_and_the_aliases")
+    )
+    step = getattr(module, name)
+
+    def solve_then_step(*args: Any, **kwargs: Any) -> Any:
+        if not solved:
+            solved.append(_solve(runner, network))
+        return step(*args, **kwargs)
+
+    monkeypatch.setattr(module, name, solve_then_step)
+    backend.warehouse.projects.rename("acme", "zenith")
+    monkeypatch.undo()
+    return solved[0]
+
+
+class TestARunSubmittedWhileARenameIsUnderWay:
+    def test_its_publish_lands_under_the_new_name(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        solved = _solve_while_renaming(runner, backend, monkeypatch)
+
+        # Act
+        _publish(runner, solved)
+
+        # Assert
+        authored = runner.get_run(solved.run_id).output_version_id
+        assert authored is not None
+        read = backend.warehouse.networks.get_version(RENAMED, version_id=authored)
+        assert read.network.metadata[OBJECTIVE] == 1
+
+    def test_its_result_answers(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        solved = _solve_while_renaming(runner, backend, monkeypatch)
+        _publish(runner, solved)
+
+        # Act
+        objective = _read_objective(runner, solved.run_id)
+
+        # Assert
+        assert objective == 1
+
+    def test_a_run_of_a_project_that_reused_the_name_does_not_follow_the_alias(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        _store_the_baseline(backend.warehouse)
+        backend.warehouse.projects.rename("acme", "zenith")
+        before = backend.warehouse.networks.get_version(RENAMED).version.version_id
+        reused = _store_the_baseline(backend.warehouse)
+        solved = _solve(runner, reused)
+        backend.warehouse.networks.delete(NetworkKey(project="acme", name="baseline"))
+
+        # Act
+        _publish(runner, solved)
+
+        # Assert
+        assert runner.get_run(solved.run_id).output_version_id is None
+        assert backend.warehouse.networks.get_version(RENAMED).version.version_id == before
