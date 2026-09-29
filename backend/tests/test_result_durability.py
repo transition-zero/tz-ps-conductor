@@ -40,7 +40,11 @@ from tz_ps_ports import (
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import build_object_store, get_warehouse
+from tz_ps_composer.dependencies import (
+    build_object_store,
+    get_series_staging_space,
+    get_warehouse,
+)
 from tz_ps_composer.project import Project
 
 _FRAMEWORK = "faux"
@@ -181,7 +185,7 @@ def _baseline_model() -> NetworkModel:
 
 def _store_the_baseline() -> NetworkRef:
     warehouse = get_warehouse()
-    Project.build_factory(warehouse).create_project("acme")
+    Project.build_factory(warehouse, get_series_staging_space()).create_project("acme")
     version = warehouse.networks.add(_baseline_model(), "create network")
     return NetworkRef(project="acme", name="baseline", version_id=version.version_id)
 

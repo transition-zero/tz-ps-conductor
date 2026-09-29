@@ -234,7 +234,8 @@ repeated here.
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create_project`/`get_project` and
   `Network.solve`. A caller with its own instance goes through a factory holding it —
-  `Project.build_factory(warehouse)`. Everything deeper takes what it needs as
+  `Project.build_factory(warehouse, staging_space)`, which a `Network` read through it
+  keeps. Everything deeper takes what it needs as
   constructor arguments, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** `Runner`'s
   `run_store`, `networks`, `executor` and `handover` are required because the root
@@ -1145,7 +1146,10 @@ DuckDB binds that solver alone.
   reason `update`'s content is a union.
 - **The route streams the body to staging.** `update_network_series` hands
   `write_series` an iterator that awaits each chunk of `request.stream()` on the event
-  loop from the worker thread, so the body is never held whole.
+  loop from the worker thread, so Python never holds the body whole. DuckDB does: it
+  parses the one JSON object within its memory limit, and the staging sets
+  `maximum_object_size` to the bytes written, because the 16 MiB default refuses a larger
+  body.
 - **A staged object never outlives the call that made it.** One change stages
   `upload/<staging_id>/series.json` and `upload/<staging_id>/series.parquet`, never
   anything under `handover/<job_id>`, which `discard_orphan_handovers` sweeps by job — a
@@ -1161,9 +1165,13 @@ DuckDB binds that solver alone.
   component, names an attribute that cannot carry one, holds a count that is not the
   network's timestep count, or indexes those timesteps as anything but 0 to n-1, with
   `SeriesChangeRefusedError`.
-  A removal naming an absent component is refused the same way. A url token the framework
-  does not declare is refused while staging, before the warehouse, located in the caller's
-  own spelling, because no component type answers it.
+  A removal naming an absent component is refused the same way, and so is a change that
+  writes and removes one series. The staging refuses, before the warehouse, a url token the
+  framework does not declare (located in the caller's own spelling, because no component
+  type answers it), a series the body names twice, and a series holding `null`. DuckDB
+  keeps both entries of a repeated JSON key, which is why the repeat needs its own check. A
+  body that is not the series shape, or that names no series, is
+  `MalformedSeriesChangeError`, 422 `malformed-series-change`.
   Every series refused by one of the first three is reported together, so a client fixes a
   body in one round trip. Misindexed series are reported together too, but before the other
   checks run, because `read_lengths` raises before it answers any length. No client can

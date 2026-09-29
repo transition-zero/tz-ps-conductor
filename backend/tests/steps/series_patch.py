@@ -167,11 +167,17 @@ def _(
 
 @when(parsers.parse("the series change {body} is sent"))
 def _(lifecycle_context: LifecycleContext, body: str) -> None:
-    lifecycle_context.response = patch_bytes(
-        _client(lifecycle_context),
-        f"{network_url('acme', 'baseline')}/series",
-        body.encode("utf-8"),
-        JSON_MEDIA_TYPE,
+    _send_raw_body(lifecycle_context, body.encode("utf-8"))
+
+
+@when("an empty body is sent as the series change")
+def _(lifecycle_context: LifecycleContext) -> None:
+    _send_raw_body(lifecycle_context, b"")
+
+
+def _send_raw_body(context: LifecycleContext, body: bytes) -> None:
+    context.response = patch_bytes(
+        _client(context), f"{network_url('acme', 'baseline')}/series", body, JSON_MEDIA_TYPE
     )
 
 

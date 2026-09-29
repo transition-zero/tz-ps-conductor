@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
+import tz_ps_pypsa
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -13,12 +17,16 @@ from tz_ps_datawarehouse import (
     StorageConfig,
     build_warehouse,
 )
-from tz_ps_models import NetworkKey, ProjectRecord
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ObjectKey, ProjectRecord
+from tz_ps_ports import WritableBinaryStream
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
+from tz_ps_composer.series_patch import SeriesStagingSpace
 
 
 def _network(name: str = "baseline", project: str = "") -> Network:
@@ -45,7 +53,7 @@ class TestGet:
     def test_the_record_is_the_one_the_record_listing_holds(self) -> None:
         # Arrange
         Project.create_project("acme", description="Acme's networks")
-        factory = Project.build_factory(get_warehouse())
+        factory = Project.build_default_factory()
         (listed,) = [
             record for record in factory.list_project_records() if record.project.name == "acme"
         ]
@@ -58,7 +66,7 @@ class TestGet:
 
     def test_the_record_of_an_unknown_name_raises(self) -> None:
         # Arrange
-        factory = Project.build_factory(get_warehouse())
+        factory = Project.build_default_factory()
 
         # Act / Assert
         with pytest.raises(ProjectNotFoundError):
@@ -140,7 +148,9 @@ class TestListNetworks:
     ) -> None:
         # Arrange
         elsewhere = build_warehouse(StorageConfig(root_path=str(tmp_path / "elsewhere")))
-        project = Project.build_factory(elsewhere).create_project("acme")
+        project = Project.build_factory(elsewhere, get_series_staging_space()).create_project(
+            "acme"
+        )
         project.save_network(_network(name="baseline"), title="v1")
         (listed,) = project.list_networks()
 
@@ -341,7 +351,7 @@ class TestList:
         Project.create_project("alpha")
 
         # Act
-        found = Project.build_factory(get_warehouse()).list_projects()
+        found = Project.build_default_factory().list_projects()
 
         # Assert
         assert all(isinstance(project, Project) for project in found)
@@ -352,7 +362,7 @@ class TestList:
         Project.create_project("acme")
         (listed,) = [
             project
-            for project in Project.build_factory(get_warehouse()).list_projects()
+            for project in Project.build_default_factory().list_projects()
             if project.name == "acme"
         ]
 
@@ -368,7 +378,7 @@ class TestList:
         alpha = Project.create_project("alpha")
 
         # Act
-        found = Project.build_factory(get_warehouse()).list_project_records()
+        found = Project.build_default_factory().list_project_records()
 
         # Assert
         assert all(isinstance(record, ProjectRecord) for record in found)
@@ -416,3 +426,51 @@ class TestTheReservedProject:
 
         # Assert
         assert not project.is_reserved
+
+
+class _RecordingObjectStore(InMemoryObjectStore):
+    def __init__(self) -> None:
+        super().__init__()
+        self.written: list[ObjectKey] = []
+
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        self.written.append(key)
+        with super().open_for_write(key) as stream:
+            yield stream
+
+
+def _build_load_network() -> NetworkModel:
+    network = NetworkModel(
+        project_name="acme",
+        name="baseline",
+        framework_name=tz_ps_pypsa.FRAMEWORK_NAME,
+        timesteps=("t0", "t1"),
+    )
+    network.add_or_replace(ComponentModel(component_type="Bus", name="zone_1"))
+    load: dict[str, Any] = {"component_type": "Load", "name": "demand", "bus": "zone_1"}
+    network.add_or_replace(ComponentModel(**load))
+    return network
+
+
+class TestWriteSeries:
+    def test_the_change_is_staged_in_the_factorys_own_object_store(self, tmp_path: Path) -> None:
+        # Arrange
+        store = _RecordingObjectStore()
+        staging_space = SeriesStagingSpace(store, DuckdbLimits.build_default(tmp_path))
+        project = Project.build_factory(get_warehouse(), staging_space).create_project("acme")
+        get_warehouse().networks.add(_build_load_network(), "create network")
+
+        # Act
+        project.write_series(
+            "baseline",
+            {"loads": {"p_set": {"demand": [30.0, 20.0]}}},
+            title="update series",
+            staging_id="a-request",
+        )
+
+        # Assert
+        assert store.written == [
+            ObjectKey("upload/a-request/series.json"),
+            ObjectKey("upload/a-request/series.parquet"),
+        ]

@@ -176,3 +176,53 @@ Feature: Changing per-timestep series with a JSON body
     Then the API answers 422
     And the problem is a "invalid-uploaded-series"
     And the refusal names the series "widgets.demand.p_set"
+
+  Scenario: A null inside a series is refused, located on that series
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": {"p_set": {"demand": [30.0, null]}}} is sent
+    Then the API answers 422
+    And the problem is a "invalid-uploaded-series"
+    And the refusal names the series "Load.demand.p_set"
+    And the refusal says "holds null at timestep index 1"
+
+  Scenario: A series the body names twice is refused, located on that series
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": {"p_set": {"demand": [30.0, 20.0], "demand": null}}} is sent
+    Then the API answers 422
+    And the problem is a "invalid-uploaded-series"
+    And the refusal names the series "Load.demand.p_set"
+    And the refusal says "names this series 2 times"
+
+  Scenario: A change that names no series is refused and writes no version
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When the series change {} is sent
+    Then the API answers 422
+    And the problem is a "malformed-series-change"
+    And the network is still at the version that was remembered
+
+  Scenario: An empty body is refused and writes no version
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When an empty body is sent as the series change
+    Then the API answers 422
+    And the problem is a "malformed-series-change"
+    And the network is still at the version that was remembered
+
+  Scenario: A body that is not a series patch is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": {"p_set": {"demand": [30.0, "high"]}}} is sent
+    Then the API answers 422
+    And the problem is a "malformed-series-change"
+
+  Scenario: A body that is not JSON is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": is sent
+    Then the API answers 422
+    And the problem is a "malformed-series-change"

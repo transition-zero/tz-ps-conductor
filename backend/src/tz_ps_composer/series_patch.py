@@ -23,6 +23,7 @@ from tz_ps_models import SERIES_COLUMNS, NetworkKey, ObjectKey, SeriesIdentity
 from tz_ps_ports import ObjectStore, StoredObject
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+from tz_ps_composer.errors import MalformedSeriesChangeError
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
@@ -44,7 +45,7 @@ _PARQUET_OBJECT = "series.parquet"
 
 _TYPE_LOOKUP_TABLE = "type_lookup_table"
 
-_CHANGE_ROWS = "change_rows"
+_CHANGE_SERIES = "change_series"
 
 
 @dataclass(frozen=True)
@@ -57,24 +58,28 @@ class SeriesChangeStaging:
     spellings: ComponentTypeSpellings
     limits: DuckdbLimits
 
-    @classmethod
-    def build_under(
-        cls,
-        object_store: ObjectStore,
-        prefix: str,
-        spellings: ComponentTypeSpellings,
-        limits: DuckdbLimits,
-    ) -> SeriesChangeStaging:
-        return cls(
-            StoredObject(object_store, ObjectKey(f"{prefix}/{_JSON_OBJECT}")),
-            StoredObject(object_store, ObjectKey(f"{prefix}/{_PARQUET_OBJECT}")),
-            spellings,
-            limits,
-        )
-
     def discard(self) -> None:
         self.staged_json.discard()
         self.staged_parquet.discard()
+
+
+@dataclass(frozen=True)
+class SeriesStagingSpace:
+    """The object store a change is staged in, and the budget DuckDB stages it within."""
+
+    object_store: ObjectStore
+    limits: DuckdbLimits
+
+    def build_staging(
+        self, staging_id: str, spellings: ComponentTypeSpellings
+    ) -> SeriesChangeStaging:
+        prefix = f"{STAGING_KEY_PREFIX}/{staging_id}"
+        return SeriesChangeStaging(
+            StoredObject(self.object_store, ObjectKey(f"{prefix}/{_JSON_OBJECT}")),
+            StoredObject(self.object_store, ObjectKey(f"{prefix}/{_PARQUET_OBJECT}")),
+            spellings,
+            self.limits,
+        )
 
 
 def build_series_change(
@@ -82,24 +87,32 @@ def build_series_change(
 ) -> SeriesChange:
     """Write ``content`` as one JSON object, then stage its numbers to parquet.
 
-    Raises SeriesChangeRefusedError when ``content`` names a url token the framework does
-    not declare, for a write and a removal alike.
+    Raises MalformedSeriesChangeError when ``content`` is not a series patch or names no
+    series, and SeriesChangeRefusedError when it names a url token the framework does not
+    declare, names one series twice, or holds a null inside a series.
     """
     import duckdb
 
-    _write_the_json(staging, content)
+    size = _write_the_json(staging, content)
     with duckdb.connect() as connection:
         _apply_limits(connection, staging.limits)
-        _create_change_rows(connection, staging)
-        _validate_url_tokens(key, connection)
+        try:
+            _create_change_series(connection, staging, size)
+        except (duckdb.ConversionException, duckdb.InvalidInputException) as malformed:
+            raise MalformedSeriesChangeError(key, _build_reason(malformed)) from malformed
+        _validate_the_change(key, connection)
         _write_the_parquet(connection, staging.staged_parquet)
         return SeriesChange(staging.staged_parquet, _read_removed_series(connection))
 
 
-def _write_the_json(staging: SeriesChangeStaging, content: Iterable[bytes] | SeriesPatch) -> None:
+def _write_the_json(staging: SeriesChangeStaging, content: Iterable[bytes] | SeriesPatch) -> int:
+    """Answers the count of bytes written."""
+    written = 0
     with staging.staged_json.open_for_write() as stream:
         for chunk in _encode_as_json_chunks(content):
             stream.write(chunk)
+            written += len(chunk)
+    return written
 
 
 def _encode_as_json_chunks(content: Iterable[bytes] | SeriesPatch) -> Iterable[bytes]:
@@ -113,7 +126,14 @@ def _apply_limits(connection: DuckDBPyConnection, limits: DuckdbLimits) -> None:
         connection.execute(f"SET {setting}='{value}'")
 
 
-def _create_change_rows(connection: DuckDBPyConnection, staging: SeriesChangeStaging) -> None:
+def _build_reason(error: Exception) -> str:
+    """DuckDB appends the failing SQL after the first line, which a caller must not see."""
+    return str(error).splitlines()[0].strip()
+
+
+def _create_change_series(
+    connection: DuckDBPyConnection, staging: SeriesChangeStaging, size: int
+) -> None:
     """DuckDB keys a filesystem by its protocol and refuses a second registration under
     that name, so the JSON's filesystem is unregistered before the parquet's is
     registered."""
@@ -121,7 +141,7 @@ def _create_change_rows(connection: DuckDBPyConnection, staging: SeriesChangeSta
 
     _create_type_lookup_table(connection, staging.spellings)
     connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_json))
-    connection.execute(_build_change_rows_statement())
+    connection.execute(_build_change_series_statement(size))
     connection.unregister_filesystem(PROTOCOL)
 
 
@@ -139,23 +159,74 @@ def _create_type_lookup_table(
         connection.executemany(f"INSERT INTO {_TYPE_LOOKUP_TABLE} VALUES (?, ?)", rows)
 
 
-def _validate_url_tokens(key: NetworkKey, connection: DuckDBPyConnection) -> None:
-    unknown = connection.execute(
-        f"SELECT DISTINCT url_token, component_name, attribute FROM {_CHANGE_ROWS} "
+def _validate_the_change(key: NetworkKey, connection: DuckDBPyConnection) -> None:
+    if _read_named_series_count(connection) == 0:
+        raise MalformedSeriesChangeError(key, "it names no series to write or remove")
+    refused = [
+        *_list_unknown_token_refusals(connection),
+        *_list_repeated_series_refusals(connection),
+        *_list_null_value_refusals(connection),
+    ]
+    if refused:
+        raise SeriesChangeRefusedError(key, refused)
+
+
+def _read_named_series_count(connection: DuckDBPyConnection) -> int:
+    found = connection.execute(f"SELECT count(*) FROM {_CHANGE_SERIES}").fetchone()
+    return int(found[0]) if found else 0
+
+
+def _list_unknown_token_refusals(connection: DuckDBPyConnection) -> list[RefusedSeries]:
+    """Located by the caller's own spelling, because no component type answers it."""
+    found = connection.execute(
+        f"SELECT DISTINCT url_token, component_name, attribute FROM {_CHANGE_SERIES} "
         "WHERE component_type IS NULL ORDER BY ALL"
     ).fetchall()
-    if unknown:
-        raise SeriesChangeRefusedError(key, [_build_unknown_token_refusal(*row) for row in unknown])
+    return [
+        RefusedSeries(
+            _build_identity(url_token, component_name, attribute),
+            f"no component type is addressed as {url_token!r}",
+        )
+        for url_token, component_name, attribute in found
+    ]
 
 
-def _build_unknown_token_refusal(
-    url_token: str, component_name: str, attribute: str
-) -> RefusedSeries:
-    """Located by the caller's own spelling, because no component type answers it."""
-    return RefusedSeries(
-        SeriesIdentity(str(url_token), str(component_name), str(attribute)),
-        f"no component type is addressed as {url_token!r}",
-    )
+def _list_repeated_series_refusals(connection: DuckDBPyConnection) -> list[RefusedSeries]:
+    """DuckDB keeps every entry of a repeated JSON key, so one series can arrive as both a
+    write and a removal."""
+    found = connection.execute(
+        f"SELECT component_type, component_name, attribute, count(*) FROM {_CHANGE_SERIES} "
+        "WHERE component_type IS NOT NULL GROUP BY ALL HAVING count(*) > 1 ORDER BY ALL"
+    ).fetchall()
+    return [
+        RefusedSeries(
+            _build_identity(component_type, component_name, attribute),
+            f"the change names this series {count} times",
+        )
+        for component_type, component_name, attribute, count in found
+    ]
+
+
+def _list_null_value_refusals(connection: DuckDBPyConnection) -> list[RefusedSeries]:
+    found = connection.execute(
+        f"SELECT DISTINCT component_type, component_name, attribute, "
+        f"list_position(held, NULL) - 1 FROM {_CHANGE_SERIES} "
+        "WHERE component_type IS NOT NULL AND list_position(held, NULL) IS NOT NULL "
+        "ORDER BY ALL"
+    ).fetchall()
+    return [
+        RefusedSeries(
+            _build_identity(component_type, component_name, attribute),
+            f"the series holds null at timestep index {index}, where a number must be",
+        )
+        for component_type, component_name, attribute, index in found
+    ]
+
+
+def _build_identity(
+    component_type: object, component_name: object, attribute: object
+) -> SeriesIdentity:
+    return SeriesIdentity(str(component_type), str(component_name), str(attribute))
 
 
 def _write_the_parquet(connection: DuckDBPyConnection, parquet: StoredObject) -> None:
@@ -168,24 +239,27 @@ def _write_the_parquet(connection: DuckDBPyConnection, parquet: StoredObject) ->
     connection.register_filesystem(StoredObjectFileSystem(series=parquet))
     columns = ", ".join(SERIES_COLUMNS)
     connection.execute(
-        f"COPY (SELECT {columns} FROM {_CHANGE_ROWS} WHERE NOT is_a_removal) "
+        f"COPY (SELECT {columns} FROM ("
+        "SELECT component_type, component_name, attribute, "
+        "generate_subscripts(held, 1) - 1 AS timestep_index, unnest(held) AS value "
+        f"FROM {_CHANGE_SERIES} WHERE NOT is_a_removal)) "
         f"TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})"
     )
 
 
 def _read_removed_series(connection: DuckDBPyConnection) -> frozenset[SeriesIdentity]:
     found = connection.execute(
-        f"SELECT component_type, component_name, attribute FROM {_CHANGE_ROWS} WHERE is_a_removal"
+        f"SELECT component_type, component_name, attribute FROM {_CHANGE_SERIES} WHERE is_a_removal"
     ).fetchall()
-    return frozenset(
-        SeriesIdentity(str(component_type), str(component_name), str(attribute))
-        for component_type, component_name, attribute in found
-    )
+    return frozenset(_build_identity(*row) for row in found)
 
 
-def _build_change_rows_statement() -> str:
-    """One row for each number of a series to write, and one row for each removal, in
-    the storage spelling.
+def _build_change_series_statement(size: int) -> str:
+    """One row for each series the change names, under both its url token and its
+    component type, holding its numbers as one list.
+
+    ``maximum_object_size`` is the body's own size, because the body is one JSON object
+    and DuckDB refuses an object above its 16 MiB default.
 
     The document is cast to a nested MAP once and then unnested. Do not carry the raw
     JSON value through the levels instead: it is one blob per row, so the cost grows
@@ -193,15 +267,15 @@ def _build_change_rows_statement() -> str:
     generators exhausts the DuckDB memory limit.
 
     A url token the framework does not declare answers a NULL component type, which
-    ``_validate_url_tokens`` refuses.
+    ``_list_unknown_token_refusals`` refuses.
     """
     from tz_ps_duckdb_filesystem import SERIES_URL
 
     return f"""
-    CREATE TABLE {_CHANGE_ROWS} AS
+    CREATE TABLE {_CHANGE_SERIES} AS
     WITH document AS (
         SELECT json::MAP(VARCHAR, MAP(VARCHAR, MAP(VARCHAR, DOUBLE[]))) AS body
-        FROM read_json_objects('{SERIES_URL}')
+        FROM read_json_objects('{SERIES_URL}', maximum_object_size={size})
     ),
          tokens AS (SELECT unnest(map_entries(body)) AS token FROM document),
          attributes AS (
@@ -212,26 +286,14 @@ def _build_change_rows_statement() -> str:
              SELECT url_token, attribute.key AS attribute,
                     unnest(map_entries(attribute.value)) AS component
              FROM attributes
-         ),
-         typed AS (
-             SELECT {_TYPE_LOOKUP_TABLE}.component_type AS component_type,
-                    components.url_token AS url_token,
-                    components.component.key AS component_name,
-                    components.attribute AS attribute,
-                    components.component.value IS NULL
-                        OR len(components.component.value) = 0 AS is_a_removal,
-                    coalesce(components.component.value, CAST([] AS DOUBLE[])) AS held
-             FROM components
-             LEFT JOIN {_TYPE_LOOKUP_TABLE}
-                 ON {_TYPE_LOOKUP_TABLE}.url_token = components.url_token
          )
-    SELECT component_type, url_token, component_name, attribute, is_a_removal,
-           generate_subscripts(held, 1) - 1 AS timestep_index,
-           unnest(held) AS value
-    FROM typed
-    WHERE NOT is_a_removal
-    UNION ALL
-    SELECT component_type, url_token, component_name, attribute, is_a_removal, NULL, NULL
-    FROM typed
-    WHERE is_a_removal
+    SELECT {_TYPE_LOOKUP_TABLE}.component_type AS component_type,
+           components.url_token AS url_token,
+           components.component.key AS component_name,
+           components.attribute AS attribute,
+           components.component.value IS NULL
+               OR len(components.component.value) = 0 AS is_a_removal,
+           coalesce(components.component.value, CAST([] AS DOUBLE[])) AS held
+    FROM components
+    LEFT JOIN {_TYPE_LOOKUP_TABLE} ON {_TYPE_LOOKUP_TABLE}.url_token = components.url_token
     """

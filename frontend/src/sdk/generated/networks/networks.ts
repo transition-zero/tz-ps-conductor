@@ -559,18 +559,25 @@ export const getUpdateNetworkSeriesUrl = (project: string,
  * omitted key never deletes.
  *
  * The body streams into storage as it arrives, and the server stages it to
- * parquet without making a Python object for any number. A body larger than
- * the server's memory is served.
+ * parquet without making a Python object for any number. The staging parses
+ * the body whole, within the server's DuckDB memory limit, so a body too
+ * large for that limit fails with 500.
  *
  * The results of the previous version are dropped, as they are for any
  * other edit, and the network reports `not_run` again.
  *
- * Every series in the body must name a component the network holds, name an
- * attribute the framework lets carry a series and that a solve does not
- * write, hold one value per timestep of the network, and index those
- * timesteps 0 to n-1. A body failing any of these is refused whole with 422
+ * Every series in the body must name a url token the framework declares,
+ * name a component the network holds, name an attribute the framework lets
+ * carry a series and that a solve does not write, hold one number per
+ * timestep of the network with no `null` among them, and be named once in
+ * the body. A body failing any of these is refused whole with 422
  * `invalid-uploaded-series`, whose `errors` member names each failing
- * series as `<component_type>.<component_name>.<attribute>`.
+ * series as `<component_type>.<component_name>.<attribute>`. A url token
+ * that no component type answers is named in the caller's own spelling, as
+ * `<url_token>.<component_name>.<attribute>`.
+ *
+ * A body that is not a JSON object of this shape, or that names no series
+ * to write or remove, is refused with 422 `malformed-series-change`.
  * @summary Change the per-timestep series of a network.
  */
 export const updateNetworkSeries = async (project: string,

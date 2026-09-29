@@ -37,6 +37,7 @@ from tz_ps_composer.durability import (
 )
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
+from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
 
 logger = logging.getLogger(__name__)
@@ -188,6 +189,10 @@ def get_object_store() -> ObjectStore:
         if _object_store is None:
             _object_store = build_object_store(get_config(StorageConfig))
         return _object_store
+
+
+def get_series_staging_space() -> SeriesStagingSpace:
+    return SeriesStagingSpace(get_object_store(), get_config(StorageConfig).duckdb_limits)
 
 
 def clear_dependencies() -> None:

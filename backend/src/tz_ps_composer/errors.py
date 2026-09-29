@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from tz_ps_models import NetworkKey
+
 
 class ComposerError(ValueError): ...
 
@@ -40,6 +42,15 @@ class ComponentNotFoundError(ComposerError): ...
 
 
 class ProjectMismatchError(ComposerError): ...
+
+
+class MalformedSeriesChangeError(ComposerError):
+    def __init__(self, key: NetworkKey, reason: str) -> None:
+        super().__init__(
+            f"the series change for project {key.project!r}, name {key.name!r} cannot be "
+            f"read: {reason}"
+        )
+        self.key = key
 
 
 class NetworkNotSolvedError(ComposerError):

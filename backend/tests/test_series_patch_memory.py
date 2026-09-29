@@ -49,6 +49,12 @@ it only with a new measurement beside it.
 _BYTES_PER_PYTHON_FLOAT = 32
 """24 for the float object and 8 for the reference to it."""
 
+_DUCKDB_DEFAULT_MAXIMUM_OBJECT_SIZE = 16_777_216
+"""The largest JSON object DuckDB reads when the reader is not told the size."""
+
+_EIGHTEEN_CHARACTER_VALUE = 1 / 3
+"""Written as 0.3333333333333333, so the larger body passes 16 MiB."""
+
 _BUS = "zone_1"
 
 _PROJECT = "acme"
@@ -89,13 +95,13 @@ def _build_generator(index: int) -> ComponentModel:
     return ComponentModel(**attributes)
 
 
-def _write_body_file(path: Path, generators: int) -> Path:
+def _write_body_file(path: Path, generators: int, value: float = 0.5) -> Path:
     """The request body as a file, built before any measurement starts.
 
     This makes a Python float for each number and the measured call never does, which is
     the point: tracemalloc counts only what is allocated while it traces.
     """
-    series = {f"gen_{index}": [0.5] * TIMESTEP_COUNT for index in range(generators)}
+    series = {f"gen_{index}": [value] * TIMESTEP_COUNT for index in range(generators)}
     path.write_text(json.dumps({"generators": {"p_max_pu": series}}), encoding="utf-8")
     return path
 
@@ -164,8 +170,25 @@ def test_the_body_really_carries_a_year_of_values(tmp_path: Path, stored_network
     _change_the_series("large", _write_body_file(tmp_path / "l.json", MANY_GENERATORS))
 
     held = get_warehouse().networks.get_version(_build_key("large")).network
-    written = sum(
-        len(parameter.values) for component in held.components for parameter in component.parameters
-    )
-    assert written == MANY_GENERATORS * TIMESTEP_COUNT
+    assert _calculate_written_value_count(held) == MANY_GENERATORS * TIMESTEP_COUNT
     assert held.status is NetworkStatus.NOT_RUN
+
+
+def test_a_body_above_duckdbs_default_object_size_is_written(
+    tmp_path: Path, stored_networks: None
+) -> None:
+    body = _write_body_file(tmp_path / "l.json", MANY_GENERATORS, _EIGHTEEN_CHARACTER_VALUE)
+    assert body.stat().st_size > _DUCKDB_DEFAULT_MAXIMUM_OBJECT_SIZE
+
+    _change_the_series("large", body)
+
+    held = get_warehouse().networks.get_version(_build_key("large")).network
+    assert _calculate_written_value_count(held) == MANY_GENERATORS * TIMESTEP_COUNT
+
+
+def _calculate_written_value_count(network: NetworkModel) -> int:
+    return sum(
+        len(parameter.values)
+        for component in network.components
+        for parameter in component.parameters
+    )

@@ -63,17 +63,27 @@ It answers 200 and a `NetworkVersion` body: the version the change wrote.
 `PATCH` and not `PUT`, because a series the body does not name is carried forward. #272
 defines `PUT` on a network as a replace, and one verb must not mean both.
 
-**The route names no parquet and holds no object store.** `Project.write_series` owns the
-staging, because it is the layer that can reach both the component type spellings and
-DuckDB.
+**The route names no parquet.** `Project.write_series` owns the staging, because it is
+the layer that can reach both the component type spellings and DuckDB.
 `tz_ps_http` would need DuckDB in its wheel to do it, and the warehouse must never see a
 url token.
+
+**The project factory holds the staging space.** A `SeriesStagingSpace` is the object store
+and the DuckDB limits that a change is staged with. `Project.build_factory(warehouse,
+staging_space)` takes one, and the route gets both from FastAPI dependencies. So
+`write_series` reads no config, and a caller with its own warehouse also stages in its own
+store.
 
 **`write_series` takes a stream of bytes or a mapping already in memory.** A stream keeps
 every number out of Python; a `SeriesPatch` mapping cannot, because its numbers are Python
 floats before the call. The route streams the body from the socket: the worker thread
-awaits each chunk of `request.stream()` on the event loop, so the body is never held whole
-and a body larger than the server's memory is served.
+awaits each chunk of `request.stream()` on the event loop, so Python never holds the body
+whole.
+
+**DuckDB parses the body whole, within its memory limit.** The body is one JSON object, and
+DuckDB refuses an object above 16 MiB unless `maximum_object_size` says otherwise, so the
+staging sets it to the count of bytes written. A body too large for the DuckDB memory limit
+fails with 500. That limit is `StorageConfig.duckdb_memory_limit_bytes`, 1 GiB by default.
 
 ## 5. The key space
 
@@ -134,9 +144,23 @@ The warehouse refuses an upload as a whole when any of its series:
 - holds a count of values that is not the count of the network's timesteps;
 - indexes those timesteps as anything other than 0 to n-1.
 
-A removal that names a component the network has not got is refused too. A url token
-the framework does not declare is refused while the change is staged, located as
-`<url_token>.<component_name>.<attribute>`, because no component type answers it.
+A removal that names a component the network has not got is refused too.
+
+The staging refuses three more things, each located on its series:
+
+- a url token the framework does not declare, located as
+  `<url_token>.<component_name>.<attribute>`, because no component type answers it;
+- a series the body names twice;
+- a series that holds `null` in place of a number.
+
+DuckDB keeps both entries of a repeated JSON key, so a series named twice can arrive as a
+write and a removal together. The warehouse also refuses a `SeriesChange` that writes and
+removes one series, so a caller that builds a change by hand meets the same rule.
+
+A body that is not a JSON object of the series shape, or that names no series to write or
+remove, is refused while it is staged. The error is `MalformedSeriesChangeError`, which the
+transport answers with 422 `malformed-series-change`. An empty change must not write a
+version, because a version drops the results of the last solve.
 
 Every refused series is reported, not only the first, so a client fixes a change in one
 round trip. The refusal is `SeriesChangeRefusedError`, carrying one `RefusedSeries` per

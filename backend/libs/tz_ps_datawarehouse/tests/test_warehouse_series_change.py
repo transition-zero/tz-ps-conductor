@@ -294,6 +294,18 @@ class TestASeriesChangeTheNetworkCannotTake:
 
         assert [refused.identity for refused in raised.value.refused] == [ghost]
 
+    def test_a_series_both_written_and_removed_is_refused_by_name(
+        self, warehouse_with_solved_network: NetworkWarehouse
+    ) -> None:
+        change = _build_series_change(
+            {GAS_MAX: (0.4, 0.5, 0.6)}, removed_series=frozenset({GAS_MAX})
+        )
+
+        with pytest.raises(SeriesChangeRefusedError) as raised:
+            warehouse_with_solved_network.update(KEY, change, "update series")
+
+        assert [refused.identity for refused in raised.value.refused] == [GAS_MAX]
+
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
             networks.update(KEY, _build_series_change({GAS_MAX: (0.4, 0.5, 0.6)}), "update series")

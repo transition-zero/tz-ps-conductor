@@ -17,6 +17,7 @@ from tz_ps_composer.dependencies import (
     get_config,
     get_object_store,
     get_runner,
+    get_series_staging_space,
     get_warehouse,
 )
 from tz_ps_composer.errors import (
@@ -25,11 +26,13 @@ from tz_ps_composer.errors import (
     DuplicateComponentError,
     InvalidComponentAttributesError,
     InvalidConfigError,
+    MalformedSeriesChangeError,
     NetworkNotSolvedError,
     ProjectMismatchError,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project, ProjectFactory
+from tz_ps_composer.series_patch import SeriesStagingSpace
 
 __version__ = "0.1.0"
 
@@ -38,8 +41,10 @@ __all__ = [
     "Network",
     "Project",
     "ProjectFactory",
+    "SeriesStagingSpace",
     "get_object_store",
     "get_runner",
+    "get_series_staging_space",
     "get_warehouse",
     "get_config",
     "clear_runner",
@@ -51,6 +56,7 @@ __all__ = [
     "DuplicateComponentError",
     "InvalidComponentAttributesError",
     "InvalidConfigError",
+    "MalformedSeriesChangeError",
     "NetworkNotSolvedError",
     "ProjectMismatchError",
     "ComponentNotFoundError",

@@ -39,6 +39,7 @@ from tz_ps_composer import (
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
+    MalformedSeriesChangeError,
     NetworkNotFoundError,
     ProjectMismatchError,
     ProjectNotFoundError,
@@ -254,6 +255,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "Invalid uploaded series",
         members=_build_refused_series,
     ),
+    MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, or a curve it cannot build a model from.

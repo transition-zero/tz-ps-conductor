@@ -109,9 +109,21 @@ def _read_validated_lengths(
         if (refusal := _build_refusal(facts, identity, lengths[identity])) is not None
     ]
     refused.extend(_list_removal_refusals(facts, removed_series))
+    refused.extend(_list_written_and_removed_refusals(lengths, removed_series))
     if refused:
         raise SeriesChangeRefusedError(key, refused)
     return lengths
+
+
+def _list_written_and_removed_refusals(
+    lengths: Mapping[SeriesIdentity, int], removed_series: frozenset[SeriesIdentity]
+) -> list[RefusedSeries]:
+    """Kept, the write would win over the removal for a series stored in parquet and lose
+    to it for one stored inline."""
+    return [
+        RefusedSeries(identity, "the change both writes and removes this series")
+        for identity in sorted(removed_series & lengths.keys())
+    ]
 
 
 def _list_removal_refusals(
