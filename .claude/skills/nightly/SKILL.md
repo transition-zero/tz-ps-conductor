@@ -122,7 +122,8 @@ it does not end the first run's lifted caps.
    - its branch has a commit from the last 12 hours without the `Nightly-Run:` trailer
      (the owner is working on it), or
    - it carries `review-fix-running` added less than 24 hours ago. An older lock is stale:
-     remove it and say so in the digest.
+     remove it and say so in the digest, or
+   - it carries `hold`: the owner has paused it. List it in the digest as held.
 3. **Work each PR** under the lock: add `review-fix-running`, work, then remove it —
    remove it on failure too.
    - Bot findings and a red CI job: follow `address-pr.md`. These are fixed and replied
@@ -148,6 +149,8 @@ Labels and their meanings are in `labels.tsv`.
    - `type:feature` — new behaviour with acceptance criteria.
    - `type:prototype` — a spike or exploration; the output is an answer.
    - `type:design` — needs a design decision or a spec before code.
+   - `type:docs` — documentation only (a README, a `CLAUDE.md`, a spec); no behaviour
+     changes.
    - `size:S` under half a day, one package, no contract change · `size:M` one to two
      days, or one PR across two packages · `size:L` several days, or a stack · `size:XL`
      too big to start; split first.
@@ -162,8 +165,9 @@ Labels and their meanings are in `labels.tsv`.
    2. `size:S` issues of `type:bug` or `type:feature` with acceptance criteria, oldest
       first.
 
-   Skip an issue assigned to someone, one an open PR already references (`#<n>` in a PR
-   body or title), or one a previous digest reported as blocked.
+   Skip an issue labelled `hold`, one assigned to someone, one an open PR already
+   references (`#<n>` in a PR body or title), or one a previous digest reported as
+   blocked. `agent:build` does not override `hold`.
 2. **Build each** with a sub-agent: the Agent tool, `model: sonnet`,
    `isolation: worktree`, and the brief in `build-brief.md` filled in for the issue.
 3. **Review** the sub-agent's branch yourself against the issue, the brief's rules and the
