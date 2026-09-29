@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "backend/**"
+      - "!backend/**/*.md"
       - ".github/workflows/backend.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "backend/**"
+      - "!backend/**/*.md"
       - ".github/workflows/backend.yml"
 
 # Every `run` step executes inside backend/. Note this does NOT affect `uses:`

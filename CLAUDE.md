@@ -32,7 +32,12 @@ root — a `.github/` inside `backend/` or `frontend/` is ignored. Workflows are
 therefore scoped per subproject with:
 
 - a `paths:` filter (e.g. `backend/**`) so a change to one side does not run the
-  other's pipeline, and
+  other's pipeline, with that side's Markdown negated (`!backend/**/*.md`) so a
+  docs-only change runs neither. `lint.yml` and the secret scan, which have no path
+  filter, still run on it, except on a draft onto a feature branch, which their draft
+  guard skips as it skips every guarded job.
+  GitHub refuses `paths` beside `paths-ignore`, and a later entry wins, so keep the
+  negation after the pattern it narrows, and
 - `defaults.run.working-directory` set to the subproject, so `run` steps execute
   in the right directory. This does **not** apply to `uses:` actions, whose paths
   stay repo-relative.
