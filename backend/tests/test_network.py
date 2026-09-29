@@ -16,7 +16,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NetworkStatus
-from tz_ps_pypsa.models import Bus, Generator, Line, Load
+from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
 from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
@@ -663,3 +663,40 @@ class TestSetParameter:
         # PyPSA does declare as series-capable.
         network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
         assert generic.find_parameter("p_max_pu") is not None
+
+
+def _three_bus_network() -> Network:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = ("t0", "t1", "t2")
+    for name in ("a", "b", "c"):
+        network.add_component(Bus(name=name))
+    return network
+
+
+def test_the_keyword_form_builds_the_same_three_port_link() -> None:
+    by_name = _three_bus_network()
+    by_model = _three_bus_network()
+
+    by_name.add_component_by_name(
+        "Link", "l3", bus0="a", bus1="b", bus2="c", efficiency2=[0.9, 0.9, 0.9]
+    )
+    by_model.add_component(
+        Link(name="l3", bus0="a", bus1="b", bus2="c", efficiency2=[0.9, 0.9, 0.9])
+    )
+
+    from_name = by_name.find_component(Link, "l3")
+    from_model = by_model.find_component(Link, "l3")
+    assert isinstance(from_name, Link)
+    assert isinstance(from_model, Link)
+    assert from_name == from_model
+
+
+@pytest.mark.parametrize("port", ["bus2", "bus7"])
+def test_a_badly_typed_port_is_named_in_the_attribute_failure(port: str) -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+
+    with pytest.raises(InvalidComponentAttributesError) as excinfo:
+        network.add_component_by_name("Link", "l3", bus0="a", bus1="b", **{port: 5})
+
+    assert [failure.attribute for failure in excinfo.value.failures] == [port]
+    assert network.find_component("Link", "l3") is None

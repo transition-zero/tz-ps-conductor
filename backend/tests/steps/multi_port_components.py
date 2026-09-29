@@ -170,8 +170,6 @@ def _(multi_port_context: MultiPortContext, payload: str) -> None:
         {"name": "candidate", "component_type": "Link", **fields}
     )
     try:
-        # A port attribute is a runtime extra, so it is invisible to the type
-        # checker - which is the thing under test.
         tz_ps_pypsa.models.Link(name="candidate", **fields)  # type: ignore[arg-type]
         model_accepts = True
     except ValidationError:
