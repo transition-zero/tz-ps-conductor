@@ -1,0 +1,33 @@
+[project]
+name = "tz-ps-app"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "tz-ps-composer-backend[pypsa]",
+    "tz-ps-http",
+    "fastapi>=0.141.1",
+]
+
+[dependency-groups]
+dev = ["tz-ps-testing"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# static/ is gitignored, and hatchling leaves out a file an ignore rule matches unless it
+# is an artifact. Declared for every target: `uv build` makes the wheel from the sdist.
+[tool.hatch.build]
+artifacts = ["src/tz_ps_app/static"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_app"]
+
+[tool.uv.sources]
+tz-ps-composer-backend = { workspace = true }
+tz-ps-http = { workspace = true }
+tz-ps-testing = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]

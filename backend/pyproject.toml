@@ -70,6 +70,7 @@ dev = [
     # The acceptance scenarios drive the HTTP app, so the suite needs it. Dev-only: a
     # runtime dependency here would be a cycle, since tz-ps-http depends on this package.
     "tz-ps-http",
+    "tz-ps-app",
     # Decodes the OTLP export requests the test receiver in tests/support/otlp_receiver.py
     # accepts; nothing shipped talks protobuf directly, so this is dev-only.
     "opentelemetry-proto>=1.44,<1.45",
@@ -122,6 +123,7 @@ mypy_path = [
     "libs/tz_ps_solver_pypsa/src",
     "libs/tz_ps_reader_pypsa/src",
     "libs/tz_ps_http/src",
+    "libs/tz_ps_app/src",
     "libs/tz_ps_testing/src",
     "libs/tz_ps_durable_runner/src",
 ]
@@ -158,6 +160,7 @@ root_packages = [
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
     "tz_ps_http",
+    "tz_ps_app",
     "tz_ps_testing",
     "tz_ps_durable_runner",
 ]
@@ -179,6 +182,7 @@ source_modules = [
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
     "tz_ps_http",
+    "tz_ps_app",
     "tz_ps_durable_runner",
 ]
 forbidden_modules = ["tz_ps_testing"]
@@ -193,6 +197,7 @@ type = "forbidden"
 source_modules = [
     "tz_ps_composer",
     "tz_ps_http",
+    "tz_ps_app",
     "tz_ps_runner",
     "tz_ps_durable_runner",
     "tz_ps_testing",
@@ -214,6 +219,7 @@ name = "only the composition root names an object store adapter"
 type = "forbidden"
 source_modules = [
     "tz_ps_http",
+    "tz_ps_app",
     "tz_ps_runner",
     "tz_ps_durable_runner",
     "tz_ps_testing",
@@ -233,6 +239,7 @@ name = "packages are layered"
 type = "layers"
 layers = [
     "tz_ps_testing",
+    "tz_ps_app",
     "tz_ps_http",
     "tz_ps_composer",
     "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_runner | tz_ps_durable_runner",
@@ -314,6 +321,7 @@ source = [
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
     "tz_ps_http",
+    "tz_ps_app",
     "tz_ps_durable_runner",
 ]
 branch = true
@@ -329,6 +337,7 @@ members = ["libs/*"]
 tz-ps-datawarehouse = { workspace = true }
 tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-http = { workspace = true }
+tz-ps-app = { workspace = true }
 tz-ps-local-objectstore = { workspace = true }
 tz-ps-durable-runner = { workspace = true }
 tz-ps-ports = { workspace = true }
