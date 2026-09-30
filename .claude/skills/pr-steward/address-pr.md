@@ -1,7 +1,8 @@
-# Addressing one PR's bot findings
+# Addressing one PR's findings
 
 Adapted from the team's `/pr-address` skill for an unattended run: nothing here asks a
-question, and nothing here answers a person.
+question. People's comments follow `SKILL.md` step 5; this file covers how any finding is
+verified, fixed and answered.
 
 ## 1. Collect the findings
 
@@ -17,7 +18,7 @@ gh api "$R/commits/<head sha>/check-runs" --jq '.check_runs[] | {id, name, concl
 - **Bots** are exactly these logins: `coderabbitai[bot]`, `Copilot`,
   `copilot-pull-request-reviewer[bot]` and `claude[bot]`. Match the whole login, never a
   substring: a person's login can contain a bot's name. Everyone else except `jdunkerley`
-  is a person, handled by the nightly skill's drafts.
+  is a person, handled by `SKILL.md` step 5.
 - A thread is open when no reply by `jdunkerley` follows the bot's last message in it.
 - **Read the review bodies too.** Copilot lists findings under
   `### Suppressed comments (N)`; CodeRabbit puts findings about unchanged lines in a
@@ -34,8 +35,12 @@ that "it looks fine" is not a reason to decline. Classify each as:
 
 - **fix** — valid; change the code.
 - **decline** — does not hold; the reply says why, briefly and technically.
-- **defer** — valid but outside this PR, or it touches a path the skill's hard limits
-  exclude; list it under "For your local session".
+- **defer** — valid but outside this PR, or it touches a path the skill's rules exclude;
+  post it on the PR with `needs owner`.
+- **decide** (Minor or nitpick only) — valid, and the fix needs a choice: take the
+  smallest, most conservative option and record it under `## Decided by the routine`.
+- **ask** (Major or Critical) — valid, and the fix needs a design choice: post the options
+  with their consequences and add `needs owner`; fix nothing else on that PR this run.
 
 ## 3. Fix
 
@@ -44,8 +49,8 @@ In a worktree on the PR's branch:
 1. For a behaviour bug, write the failing test first and watch it fail for the finding's
    reason.
 2. Make the smallest change that fixes it.
-3. Prove the test with `prove-the-test.md`: a test that stays green without the fix does
-   not pin it.
+3. Prove the test with `../nightly/prove-the-test.md`: a test that stays green without
+   the fix does not pin it.
 4. Run the full check of each subproject the change touches (`make -C backend check`,
    `make -C frontend check`), not only the scoped tests.
 
@@ -58,14 +63,14 @@ diff and that list to a fresh sub-agent and ask only for regressions the fixes i
 
 ## 4. Commit and push
 
-Commit with the nightly trailers (the skill's "Run identity"), then check the commit
+Commit with the steward's trailers (`SKILL.md`, "Run identity"), then check the commit
 landed before using its SHA: a pre-commit hook that reformats aborts the commit and leaves
 the change unstaged.
 
 ```bash
 git status --short     # must be empty
 git log --oneline -1   # must be your commit
-git push
+git push --force-with-lease=<branch>:<head sha you read> origin <branch>
 ```
 
 ## 5. Reply
