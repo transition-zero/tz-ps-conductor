@@ -1,12 +1,12 @@
 ---
 name: pr-steward
-description: Every 30 minutes, take the owner's PRs labelled PR Ready through one CodeRabbit review each to merge, and, for the Dependabot owner, merge green Dependabot PRs. The owner is the account the routine runs as; each person runs their own. Run by a scheduled cloud routine; `/pr-steward preflight` checks the setup, `/pr-steward dry-run` reports without writing.
+description: Every hour, take the owner's PRs labelled PR Ready through one CodeRabbit review each to merge, and, for the Dependabot owner, merge green Dependabot PRs. The owner is the account the routine runs as; each person runs their own. Run by a scheduled cloud routine; `/pr-steward preflight` checks the setup, `/pr-steward dry-run` reports without writing.
 argument-hint: "[preflight|dry-run]"
 ---
 
 # PR Steward
 
-One run every 30 minutes, unattended, on `transition-zero/tz-ps-composer`. **The owner**
+One run an hour, unattended, on `transition-zero/tz-ps-composer`. **The owner**
 is the GitHub account the routine runs as, `ME` (Setup step 1). Each person who wants a
 steward schedules their own routine; it works only on that person's PRs and keeps its own
 tracker. The design is
@@ -233,8 +233,13 @@ Skip this step if a step 4 push happened in this run, so one run does one thing 
    recently closed call whose `updated_at` is in the last 90 minutes, and every PR merged
    in this run. Pipe it to `bash .claude/skills/pr-steward/coderabbit.sh slot "$now"`. The
    slot is repo-wide, and a review on a PR that has since merged or closed still used it.
-   - `wait <n>` means stop here, and put the next slot time in the status comment.
-   - `free` means carry on.
+   - `wait <n>` with `n` of 15 or less: the slot opens later in this run. Wait it out in
+     30-second steps, checking the clock each time (one long `sleep` stalls while the
+     machine sleeps). Then take a fresh `now=$(date -u +%s)`, rebuild the input, and run
+     `slot` once more. Runs are an hour apart, so stopping here would lose most of an hour.
+   - `wait <n>` with `n` above 15, or a second `wait`: stop here, and put the next slot
+     time in the status comment.
+   - `free` means carry on, using the fresh `now` in the sub-steps below if one was taken.
 2. For each owner PR labelled `PR Ready` that is ready for review and has no CodeRabbit
    review yet, pipe that PR's `{reviews, comments}` to
    `bash .claude/skills/pr-steward/coderabbit.sh rerequest "$now" "$ME"`:
@@ -297,7 +302,7 @@ comment naming the files.
 Title `PR steward · @<ME>`, body:
 
 ```markdown
-@<ME>'s PR steward (a Claude Code cloud routine, every 30 minutes) keeps one status
+@<ME>'s PR steward (a Claude Code cloud routine, hourly) keeps one status
 comment here: what it merged, promoted and fixed, and what each of @<ME>'s open PRs is
 waiting for.
 
