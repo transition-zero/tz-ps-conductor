@@ -430,6 +430,22 @@ Feature: Driving a solve over the HTTP API
       | git-backed  |
       | file-backed |
 
+  Scenario Outline: The description a project already holds changes nothing on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When project "acme" is created
+    And project "acme" is described as "2030 pathways"
+    And the project's times are remembered
+    And the clock passes a whole second
+    And project "acme" is described as "2030 pathways"
+    Then the API answers 200
+    And the response carries no Content-Location
+    And the project reports the times remembered
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
   Scenario Outline: The current name with a description is a description change on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     When project "acme" is created

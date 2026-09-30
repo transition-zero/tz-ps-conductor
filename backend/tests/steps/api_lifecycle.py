@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
@@ -12,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import DurableRunStore, StorageConfig, WarehouseKind
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import FailureReason, NetworkRef, SeriesIdentity
@@ -38,6 +37,7 @@ from tests.steps.api_client import (
     add_components,
     add_dispatch_components,
     build_client,
+    build_client_on,
     components_url,
     create_network,
     create_project,
@@ -45,17 +45,12 @@ from tests.steps.api_client import (
     get,
     network_url,
     networks_url,
+    patch,
     poll_until_terminal,
     post,
     store_dispatch_network,
 )
-from tz_ps_composer.dependencies import (
-    ENV_VAR,
-    build_object_store,
-    clear_dependencies,
-    get_config,
-    get_warehouse,
-)
+from tz_ps_composer.dependencies import build_object_store, get_config, get_warehouse
 
 
 @dataclass
@@ -198,28 +193,15 @@ def _refusing(reason: FailureReason) -> SolvedResult:
 
 @given("a running API against an empty warehouse")
 def _(lifecycle_context: LifecycleContext) -> None:
-    _start(lifecycle_context)
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
 
 
-_WAREHOUSE_KIND_BY_BACKEND = {
-    "git-backed": WarehouseKind.GIT,
-    "file-backed": WarehouseKind.NON_VERSIONED,
-}
-
-
-# Through the config, not a dependency override, so the app's runner shares the routes'
-# backend.
 @given(parsers.parse("a running API against an empty {backend} warehouse"))
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
-    kind = _WAREHOUSE_KIND_BY_BACKEND[backend]
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"warehouse_kind": kind.value}}))
-    clear_dependencies()
-    _start(lifecycle_context)
-    assert get_config(StorageConfig).warehouse_kind is kind
+    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, backend))
 
 
-def _start(context: LifecycleContext) -> None:
-    client = build_client(context.stack)
+def _start(context: LifecycleContext, client: TestClient) -> None:
     client.event_hooks = {"response": [lambda response: _record(context, response)]}
     context.client = client
 
@@ -313,29 +295,33 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
 
 @when(parsers.parse('project "{name}" is described as "{description}"'))
 def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(
-        f"/api/projects/{name}", json={"description": description}
+    lifecycle_context.response = patch(
+        _client(lifecycle_context), f"/api/projects/{name}", {"description": description}
     )
 
 
 @when(parsers.parse('project "{name}" is described as "{description}" under the name "{other}"'))
 def _(lifecycle_context: LifecycleContext, name: str, description: str, other: str) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(
-        f"/api/projects/{name}", json={"name": other, "description": description}
+    lifecycle_context.response = patch(
+        _client(lifecycle_context),
+        f"/api/projects/{name}",
+        {"name": other, "description": description},
     )
 
 
 @when(parsers.parse('project "{name}" is described as "{description}" with a null name'))
 def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(
-        f"/api/projects/{name}", json={"name": None, "description": description}
+    lifecycle_context.response = patch(
+        _client(lifecycle_context),
+        f"/api/projects/{name}",
+        {"name": None, "description": description},
     )
 
 
 @when(parsers.parse('project "{name}" is renamed to "{new}"'))
 def _(lifecycle_context: LifecycleContext, name: str, new: str) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(
-        f"/api/projects/{name}", json={"name": new}
+    lifecycle_context.response = patch(
+        _client(lifecycle_context), f"/api/projects/{name}", {"name": new}
     )
 
 
@@ -359,7 +345,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 @when(parsers.parse('project "{name}" is changed with an empty body'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(f"/api/projects/{name}", json={})
+    lifecycle_context.response = patch(_client(lifecycle_context), f"/api/projects/{name}", {})
 
 
 @when(parsers.parse('project "{name}" is deleted'))

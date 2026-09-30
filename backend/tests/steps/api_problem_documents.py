@@ -4,8 +4,6 @@ import errno
 from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from dataclasses import dataclass
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 import pytest
@@ -20,14 +18,6 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     Warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-    GitJsonNetworkWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-    GitJsonProjectWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_http.routes import get_warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
@@ -44,6 +34,7 @@ from tests.steps.api_client import (
     NETWORK,
     PROJECT,
     build_client,
+    build_client_on,
     components_url,
     create_network,
     create_project,
@@ -51,6 +42,7 @@ from tests.steps.api_client import (
     get,
     network_url,
     networks_url,
+    patch,
     poll_until_terminal,
     post,
     store_dispatch_network,
@@ -223,8 +215,7 @@ def _duplicate_project(client: TestClient) -> Response:
 
 
 def _patch_project(client: TestClient, project: str, body: dict[str, Any]) -> Response:
-    response: Response = client.patch(f"/api/projects/{project}", json=body)
-    return response
+    return patch(client, f"/api/projects/{project}", body)
 
 
 def _rename_to_a_taken_name(client: TestClient) -> Response:
@@ -346,8 +337,8 @@ def _storage_refusing_its_lock_file(client: TestClient) -> Response:
     def refuse(self: FileLock, *args: object, **kwargs: object) -> None:
         raise OSError(errno.EROFS, "Read-only file system")
 
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(FileLock, "acquire", refuse)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(FileLock, "acquire", refuse)
         return get(client, networks_url(PROJECT))
 
 
@@ -413,26 +404,9 @@ def _(problem_context: ProblemContext) -> None:
     problem_context.client = build_client(problem_context.stack)
 
 
-@given("an API whose warehouse is git-backed")
-def _(problem_context: ProblemContext) -> None:
-    """The other adapter behind the same routes. Nothing else exercises it over HTTP,
-    and it is the one whose duplicate creates answered with the wrong problem type."""
-    root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
-    networks = GitJsonNetworkWarehouse(root)
-    warehouse = Warehouse(networks=networks, projects=GitJsonProjectWarehouse(root, networks))
-    problem_context.client = build_client(
-        problem_context.stack, {get_warehouse_dependency: lambda: warehouse}
-    )
-
-
-@given("an API whose warehouse is file-backed")
-def _(problem_context: ProblemContext) -> None:
-    root = Path(problem_context.stack.enter_context(TemporaryDirectory()))
-    networks = JsonNetworkWarehouse(root)
-    warehouse = Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
-    problem_context.client = build_client(
-        problem_context.stack, {get_warehouse_dependency: lambda: warehouse}
-    )
+@given(parsers.parse("an API whose warehouse is {backend}"))
+def _(problem_context: ProblemContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+    problem_context.client = build_client_on(problem_context.stack, monkeypatch, backend)
 
 
 @given("an API whose warehouse reports every write as superseded")

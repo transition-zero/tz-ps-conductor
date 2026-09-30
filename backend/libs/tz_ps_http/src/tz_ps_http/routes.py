@@ -175,10 +175,7 @@ def update_project(
     projects: ProjectsDep,
 ) -> schemas.Project:
     found = projects.get_project(project)
-    if body.name is not None:
-        found.rename(body.name, description=body.description)
-    elif body.description is not None:
-        found.update_description(body.description)
+    found.rename(body.name or found.name, description=body.description)
     if found.name != project:
         response.headers["Content-Location"] = _build_path(
             "projects", serialize_project_name(found.name)
