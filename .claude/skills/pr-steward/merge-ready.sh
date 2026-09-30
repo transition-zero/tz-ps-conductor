@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# merge-ready.sh   ready | not-ready: <reason>, from {pr: <pulls/n>, reviews, checks}
+set -euo pipefail
+
+# Reviews arrive oldest first, so each person's last APPROVED or CHANGES_REQUESTED is their
+# verdict; COMMENTED is dropped first so a later comment cannot hide an approval.
+# mergeable_state is required as well because the ruleset can demand a fresh approval after
+# a push while the latest review still reads APPROVED.
+jq -r '
+	.pr as $p | [$p.labels[].name] as $l | $p.user.login as $author
+	| ([.reviews[] | select(.user.login != $author) | select(.user.login | endswith("[bot]") | not)
+	    | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED")]
+	   | group_by(.user.login) | map(last.state)) as $latest
+	| if $p.state != "open" or $p.draft then "not-ready: not an open ready PR"
+	  elif $p.base.ref != "main" then "not-ready: base is not main"
+	  elif ($author != "jdunkerley" and $author != "dependabot[bot]") then "not-ready: author not allowed"
+	  elif ($l | index("hold")) or ($l | index("needs owner")) then "not-ready: held for the owner"
+	  elif $author == "dependabot[bot]" and ($l | index("needs owner review")) then "not-ready: needs owner review"
+	  elif $author == "jdunkerley" and (($l | index("coderabbit done")) | not) then "not-ready: no coderabbit done"
+	  elif ($latest | index("CHANGES_REQUESTED")) then "not-ready: changes requested"
+	  elif (($latest | index("APPROVED")) | not) then "not-ready: no approval"
+	  elif (.checks | length) == 0 or any(.checks[]; .status != "completed" or ((.conclusion | IN("success", "skipped", "neutral")) | not)) then "not-ready: checks not green"
+	  elif $p.mergeable_state != "clean" then "not-ready: mergeable_state is \($p.mergeable_state)"
+	  else "ready" end'
