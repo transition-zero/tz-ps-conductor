@@ -43,6 +43,7 @@ def _list_logger_names() -> tuple[str, ...]:
 
 
 _FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
+_LOG_FILE_DAYS_KEPT = 14
 _LEVEL_NAMES = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 
 
@@ -111,7 +112,7 @@ def configure_logging(config: LoggingConfig) -> None:
             # One handler shared by every logger: one per logger would open and
             # rotate the same file once per logger, every night.
             file_handler = logging.handlers.TimedRotatingFileHandler(
-                file_path, when="midnight", backupCount=14, encoding="utf-8"
+                file_path, when="midnight", backupCount=_LOG_FILE_DAYS_KEPT, encoding="utf-8"
             )
             file_handler.setLevel(effective.file.level)
             file_handler.setFormatter(formatter)
