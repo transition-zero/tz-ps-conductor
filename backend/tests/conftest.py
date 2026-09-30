@@ -126,9 +126,15 @@ def solved_generators() -> SolvedGenerators:
 
     On "pypsa": generator "gas" (p_nom 100, marginal_cost 50, p_max_pu 0.9) and "wind"
     (p_nom_extendable, p_max_pu as a series), with p_nom_opt 100 and 150. On any other
-    framework, one generic generator "gas" with p_nom 100 and p_nom_opt 150.
+    framework, one generic generator "gas" with p_nom 100. Its solve reports p_nom_opt
+    150, which the warehouse drops when the framework is not registered, because only a
+    registered framework names its outputs.
     """
-    from tz_ps_models import NetworkModel, RunAttempt
+    from tz_ps_datawarehouse import SolveResult
+    from tz_ps_models import ObjectKey, RunAttempt
+    from tz_ps_ports import NetworkHandover
+    from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+    from tz_ps_testing.series_parquet import write_series_parquet
 
     from tz_ps_composer.dependencies import get_warehouse
     from tz_ps_composer.network import Network
@@ -155,30 +161,37 @@ def solved_generators() -> SolvedGenerators:
         project = Project.create("acme")
         info = project.save_network(network, title="v1")
 
-        # A document, not an edit: an edit clears outputs, and a solve writes them into
-        # the version it authors.
-        document = network.model.model_dump(mode="json")
-        document["status"] = "succeeded"
-        document["metadata"] = (
-            {"objective": 1500.0, "solve_time": 0.25} if metadata is None else metadata
+        handover = NetworkHandover(
+            InMemoryObjectStore(),
+            topology=ObjectKey("solved/topology.json"),
+            series=ObjectKey("solved/series.parquet"),
         )
-        document["parameters"] += [
-            {
-                "component_type": "Generator",
-                "component_name": name,
-                "attribute": "p_nom_opt",
-                "value_kind": "constant",
-                "values": [value],
-            }
-            for name, value in outputs.items()
-        ]
-        solved = NetworkModel.model_validate({**document, "project_name": "acme"})
+        # The warehouse keeps only the parameters the topology's framework names as
+        # outputs, so the topology must name it, as a solver's does.
+        topology = {
+            "framework_name": framework,
+            "status": "succeeded",
+            "metadata": {"objective": 1500.0, "solve_time": 0.25} if metadata is None else metadata,
+            "timesteps": [],
+            "parameters": [
+                {
+                    "component_type": "Generator",
+                    "component_name": name,
+                    "attribute": "p_nom_opt",
+                    "value_kind": "constant",
+                    "values": [value],
+                }
+                for name, value in outputs.items()
+            ],
+        }
+        with handover.open_topology_for_write() as stream:
+            stream.write(json.dumps(topology).encode("utf-8"))
+        write_series_parquet(handover.series, {})
         get_warehouse().networks.update(
-            solved.network_key,
-            solved,
+            network.model.network_key,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1"), handover),
             "results of run-1",
             parent_version_id=info.version_id,
-            authored_by=RunAttempt(run_id="run-1", attempt_id="job-1"),
         )
         return project
 

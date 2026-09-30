@@ -9,7 +9,7 @@ import math
 import pandas as pd
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import ProjectNotFoundError
+from tz_ps_datawarehouse import ProjectNotFoundError, SolveResult
 from tz_ps_models import (
     NetworkModel,
     NetworkStatus,
@@ -214,7 +214,7 @@ def test_a_results_network_on_an_unregistered_framework_gives_a_frame(
 
     assert list(frame.index) == ["gas"]
     assert frame.loc["gas", "p_nom"] == 100.0
-    assert frame.loc["gas", "p_nom_opt"] == 150.0
+    assert "p_nom_opt" not in frame.columns
     assert results.build_frame("Nosuch").shape == (0, 0)
 
 
@@ -286,10 +286,10 @@ def _write_failed_version(project: Project) -> None:
     )
     get_warehouse().networks.update(
         failed.network_key,
-        failed,
+        SolveResult(RunAttempt(run_id="run-2", attempt_id="job-2")),
         "run-2 failed",
+        status=failed.status,
         parent_version_id=v1.version_id,
-        authored_by=RunAttempt(run_id="run-2", attempt_id="job-2"),
     )
 
 
