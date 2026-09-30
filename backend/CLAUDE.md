@@ -406,6 +406,16 @@ repeated here.
   removes that series, and nothing else does, so an omitted key never deletes. The body is
   keyed as a run's `outputs` are — url token, then attribute, then component name, then
   the series — so a client round-trips results into inputs with one data structure.
+- **A write takes an optional `If-Match`, and a network read or write answers an `ETag`.**
+  Both carry the network's `version_id` as one strong entity-tag, `"<version_id>"`; a
+  client takes it from the body's `version_id`, since the SDK cannot read headers. A route
+  takes `if_match: IfMatch = None`, passes it down as `expected_version_id`, and wraps the
+  write in `_validate_if_match(if_match)`, which turns the `VersionConflictError` of a
+  guarded write into `PreconditionFailedError` (412 `precondition-failed`). An unguarded
+  write that loses a race stays 409 `version-conflict`. `ENTITY_TAG_PATTERN` refuses a
+  weak tag, a list and `*` with 422. **The guard is the warehouse's, never the route's:**
+  `NetworkWarehouse.update(expected_version_id=...)` compares under the same lock or ref
+  transaction as the write. `DELETE` takes no `If-Match`.
 - **`update_network_series` reads its body as bytes and never parses it.** FastAPI would
   make a Python float for each number, which is the cost this route exists to avoid, so
   the route hands the bytes to `Project.write_series` and DuckDB reads them. It is
@@ -678,7 +688,8 @@ repeated here.
   a `SolveResult`, `parent_version_id`, `title` and `description` because the Protocol
   requires them, and stores none; its answer names no run and no parent, a replay
   rewrites the one version, and `update()` is last-write-wins — a solve that raced an
-  edit overwrites it. A run version is authored onto whatever is stored when the publish
+  edit overwrites it — unless the caller names an `expected_version_id`, which it checks
+  against the file's mtime under the record lock. A run version is authored onto whatever is stored when the publish
   runs, so an edit made during the solve keeps its components, and results can land on
   inputs they do not answer for; only the git adapter pairs them correctly. Reading a
   JSON record back synthesizes a fixed `VersionInfo` (`version_number=1`, empty title

@@ -107,6 +107,7 @@ class _SupersededNetworks:
         status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
+        expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
         raise VersionConflictError(key, VersionId("the-version-read"), VersionId("the-version-now"))
 
@@ -179,6 +180,18 @@ def _a_component_write(client: TestClient) -> Response:
     create_project(client)
     create_network(client)
     return post(client, components_url("buses"), {"component_type": "Bus", "name": "zone_1"})
+
+
+def _a_write_with_a_stale_if_match(client: TestClient) -> Response:
+    create_project(client)
+    read = create_network(client).json()["version_id"]
+    if_match = {"If-Match": f'"{read}"'}
+    buses = components_url("buses")
+    client.post(buses, json={"component_type": "Bus", "name": "zone_1"}, headers=if_match)
+    response: Response = client.post(
+        buses, json={"component_type": "Bus", "name": "zone_2"}, headers=if_match
+    )
+    return response
 
 
 def _two_undeclared_port_attributes(client: TestClient) -> Response:
@@ -398,6 +411,7 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a body naming the import-only field": _a_body_naming_the_import_only_field,
     "a component already in the network": _duplicate_component,
     "a component write": _a_component_write,
+    "a write with a stale If-Match": _a_write_with_a_stale_if_match,
     "a network name already in the project": _duplicate_network,
     "a project name already in the warehouse": _duplicate_project,
     "a rename to a name already taken": _rename_to_a_taken_name,

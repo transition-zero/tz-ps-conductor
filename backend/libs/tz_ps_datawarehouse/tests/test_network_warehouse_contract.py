@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
     ProjectWarehouse,
     SolveResult,
+    VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
@@ -443,6 +444,104 @@ class TestUpdateArgumentsMisuse:
                 "nothing at all",
                 parent_version_id=parent,
             )
+
+    def test_an_author_naming_an_expected_version_is_refused(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        parent = stored.get_version(KEY).version.version_id
+        with pytest.raises(ValueError, match="expected_version_id"):
+            stored.update(
+                KEY,
+                SolveResult(
+                    RunAttempt(run_id=RUN, attempt_id=ATTEMPT), build_solved_handover().handover
+                ),
+                "results",
+                parent_version_id=parent,
+                expected_version_id=parent,
+            )
+
+
+def _wait_for_a_fresh_version_id() -> None:
+    # A file-backed version id is the file's mtime, which a coarse clock can repeat.
+    time.sleep(0.01)
+
+
+class TestAWriteGuardedOnTheVersionItRead:
+    """``expected_version_id`` guards the tip, and ``parent_version_id`` chooses the
+    lineage, so the two may differ."""
+
+    def test_a_write_naming_a_displaced_version_is_refused(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        read = stored.get_record(KEY).version.version_id
+        _wait_for_a_fresh_version_id()
+        displacing = stored.update(KEY, _network(), "displacing").version_id
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.update(KEY, _network(), "stale", expected_version_id=read)
+        assert stored.get_record(KEY).version.version_id == displacing
+
+    def test_a_write_naming_the_current_version_lands(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        read = stored.get_record(KEY).version.version_id
+        _wait_for_a_fresh_version_id()
+
+        # Act
+        written = stored.update(KEY, _network(), "guarded", expected_version_id=read)
+
+        # Assert
+        assert stored.get_record(KEY).version.version_id == written.version_id
+        assert written.version_id != read
+
+    def test_a_write_naming_no_version_at_all_is_refused(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        current = stored.get_record(KEY).version.version_id
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.update(
+                KEY, _network(), "unknown", expected_version_id=VersionId("no-such-version")
+            )
+        assert stored.get_record(KEY).version.version_id == current
+
+    def test_a_mismatched_parent_lands_while_the_tip_is_the_one_expected(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        root = stored.get_record(KEY).version.version_id
+        _wait_for_a_fresh_version_id()
+        tip = stored.update(KEY, _network(), "tip").version_id
+        _wait_for_a_fresh_version_id()
+
+        # Act
+        written = stored.update(
+            KEY, _network(), "from the root", parent_version_id=root, expected_version_id=tip
+        )
+
+        # Assert
+        assert stored.get_record(KEY).version.version_id == written.version_id
+        assert written.parent_version_id == (root if keeps_every_version else None)
+
+    def test_a_mismatched_parent_is_refused_once_the_tip_has_moved(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        root = stored.get_record(KEY).version.version_id
+        _wait_for_a_fresh_version_id()
+        expected = stored.update(KEY, _network(), "expected").version_id
+        _wait_for_a_fresh_version_id()
+        moved = stored.update(KEY, _network(), "moved").version_id
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.update(
+                KEY,
+                _network(),
+                "from the root",
+                parent_version_id=root,
+                expected_version_id=expected,
+            )
+        assert stored.get_record(KEY).version.version_id == moved
 
 
 class TestStatusIsStored:

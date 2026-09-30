@@ -4,7 +4,8 @@
 
 No version history, and no version genealogy at all: ``update()`` overwrites
 the stored network in place, last-write-wins, with no optimistic-concurrency
-check on ``parent_version_id``. A later, git-backed adapter is where real
+check on ``parent_version_id``. An ``expected_version_id`` is checked, against the
+file's mtime, under the record lock. A later, git-backed adapter is where real
 history and conflict detection land; this one lets a project be persisted
 today without waiting for that. The Protocol's version-history surface
 (``parent_version_id``, ``list_versions``, ``delete_version``) is honoured
@@ -89,6 +90,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     ProjectNotFoundError,
+    VersionConflictError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
@@ -291,12 +293,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
+        expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
-        validate_update_arguments(content, status, parent_version_id)
+        validate_update_arguments(content, status, parent_version_id, expected_version_id)
         # The lock _existing holds covers the write as well as the read: without that,
         # two writers read one version, both pass the check, and the second rename
         # discards the first's write.
         with self._hold_existing_record(key) as path:
+            self._validate_current_version(path, key, expected_version_id)
             info = self._write_the_replacement_version(path, _NewVersion(key, content, status))
         self._log_the_write(key, info, content)
         return info
@@ -424,6 +428,15 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _build_stored_series(self, payload: dict[str, Any], path: Path) -> StoredSeries:
         name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
         return StoredSeries(build_series_directory(path, name), self._limits)
+
+    def _validate_current_version(
+        self, path: Path, key: NetworkKey, expected_version_id: VersionId | None
+    ) -> None:
+        if expected_version_id is None:
+            return
+        found = self._read_version_id(path)
+        if expected_version_id != found:
+            raise_logged(logger, VersionConflictError(key, expected_version_id, found))
 
     def _validate_version(self, path: Path, key: NetworkKey, version_id: VersionId) -> None:
         if version_id == VersionId.LATEST:
