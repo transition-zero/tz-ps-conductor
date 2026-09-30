@@ -221,6 +221,8 @@ points at a deleted file is worse than no comment.
 - **Create no sub-issues until the owner approves the epic.** A draft is revised in the
   epic's body, not as issues. On approval, create each as a GitHub sub-issue of the
   epic, in order, and replace the draft section with the list of them.
+- `/epic` (`.claude/skills/epic/`) runs this process; `/stack` moves a stack's rungs onto
+  their parents after a change.
 
 ## Decisions
 
