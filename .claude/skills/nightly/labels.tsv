@@ -13,3 +13,8 @@ hold	bfbfbf	Paused by the owner: the nightly run neither builds nor pushes it
 nightly:generated	bfd4f2	Opened by the nightly run
 nightly:paused	000000	On the Nightly triage issue: the next run does nothing
 review-fix-running	fbca04	A run is working on this PR; others keep off
+PR Ready	0e8a16	The owner checked this draft: the PR steward may mark it ready and have it reviewed
+coderabbit done	0e8a16	CodeRabbit reviewed it once, its findings are answered, and reviews are paused
+needs owner	d93f0b	A design choice or a larger ask waits for the owner; the PR steward skips it until answered
+needs owner review	d93f0b	The PR steward pushed a fix to this Dependabot PR; the owner removes this label to let it merge
+decided-by-bot	c5def5	The PR body records a Minor decision the PR steward made
