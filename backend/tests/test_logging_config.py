@@ -86,6 +86,33 @@ class TestConfigureLogging:
         assert handlers_after[0] is not handler_before
         assert handlers_after[0].level == logging.DEBUG
 
+    def test_console_at_warning_with_no_file_leaves_debug_disabled(self) -> None:
+        configure_logging(LoggingConfig())
+        logger = logging.getLogger(_LOGGER_NAME)
+        assert not logger.isEnabledFor(logging.DEBUG)
+        assert logger.isEnabledFor(logging.WARNING)
+
+    def test_a_file_at_info_enables_info_but_not_debug(self, tmp_path: Path) -> None:
+        log_path = tmp_path / "warehouse.log"
+        configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
+        logger = logging.getLogger(_LOGGER_NAME)
+        assert not logger.isEnabledFor(logging.DEBUG)
+        assert logger.isEnabledFor(logging.INFO)
+
+    def test_a_debug_console_enables_debug(self) -> None:
+        configure_logging(LoggingConfig(console_level="DEBUG"))
+        assert logging.getLogger(_LOGGER_NAME).isEnabledFor(logging.DEBUG)
+
+    def test_keeps_fourteen_days_of_log_files(self, tmp_path: Path) -> None:
+        log_path = tmp_path / "warehouse.log"
+        configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
+        file_handler = next(
+            h
+            for h in logging.getLogger(_LOGGER_NAME).handlers
+            if isinstance(h, logging.handlers.TimedRotatingFileHandler)
+        )
+        assert file_handler.backupCount == 14
+
     def test_disables_propagation(self) -> None:
         configure_logging(LoggingConfig())
         assert logging.getLogger(_LOGGER_NAME).propagate is False
