@@ -6,7 +6,8 @@ t=$'\t'
 assert_eq "11${t}b11${t}b10${t}sb11
 12${t}b12${t}b11${t}sb12" "$( { pr 10 main b10 2026-09-01T00:00:00Z; pr 11 b10 b11 2026-09-02T00:00:00Z; pr 12 b11 b12 2026-09-03T00:00:00Z; } | order 10)" "order: a straight stack, bottom up"
 assert_eq "" "$( { pr 10 main b10 2026-09-01T00:00:00Z; } | order 10)" "order: nothing above"
-assert_eq "" "$( { pr 11 b10 b11 2026-09-02T00:00:00Z; } | order 10)" "order: a start that is not open lists nothing"
+{ pr 11 b10 b11 2026-09-02T00:00:00Z; } | jq -s '{pulls: ., start: 10}' | bash "$skill/order.sh" >/dev/null 2>&1 && rc=0 || rc=$?
+assert_eq 3 "$rc" "order: a start that is not open is an error, not an empty stack"
 assert_eq "11${t}b11${t}b10${t}sb11
 13${t}b13${t}b11${t}sb13
 12${t}b12${t}b10${t}sb12" "$( { pr 10 main b10 2026-09-01T00:00:00Z; pr 12 b10 b12 2026-09-03T00:00:00Z; pr 11 b10 b11 2026-09-02T00:00:00Z; pr 13 b11 b13 2026-09-04T00:00:00Z; } | order 10)" "order: a fork lists each branch depth-first, oldest child first"

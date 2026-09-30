@@ -15,36 +15,47 @@ runs it the same way every time, for anyone: people, `/epic build`, and the PR s
 ## Cascade
 
 `/stack cascade <n>`: `<n>` is the lowest PR that changed. The rungs above it are moved
-onto their parents, lowest first.
+onto their parents, lowest first. Scratch files (`pulls.json`, the diffs) go in a
+temporary directory (`mktemp -d`), never in a worktree.
 
 1. Fetch the open pulls, then list the rungs above `<n>`:
 
    ```bash
-   gh api --paginate "$R/pulls?state=open&per_page=100" > pulls.json
-   jq -s '{pulls: add, start: <n>}' pulls.json | bash .claude/skills/stack/order.sh
+   gh api --paginate "$R/pulls?state=open&per_page=100" > "$tmp/pulls.json"
+   jq -s '{pulls: add, start: <n>}' "$tmp/pulls.json" | bash .claude/skills/stack/order.sh
    ```
 
-   Each line is `<number>\t<branch>\t<parent branch>\t<head sha>`. Nothing printed means
-   there is nothing to move.
-2. **Record every rung's current head sha, and the parent's, before touching anything.**
-   `<n>`'s old head is the head it had before the change. Take it from the caller, or
-   from `git reflog` of its branch. These old heads are the `<old parent tip>` values, and
-   a rewritten rung cannot give them back.
+   Each line is `<number>	<branch>	<parent branch>	<head sha>`. Nothing printed
+   means there is nothing above `<n>`. Exit status 3 means `<n>` is not open, and
+   usually that it has merged: see "After a parent merges" below.
+2. **Record the old heads before touching anything.**
+   - **`<n>`'s old head** comes from the caller, the one who changed it. It never comes
+     from a guess or the reflog, because a rewrite made elsewhere is not in the local
+     reflog. If the caller does not know it, it is in the PR's timeline (the
+     `head_ref_force_pushed` event's before-commit) or the `backup/<branch>-*` ref that the
+     rewrite left. If none of these gives it, stop and ask.
+   - **Each rung above:** its current head is its old head.
 3. For each rung, in order, work in its worktree. Find it with `git worktree list`, or
-   create one under `.claude/worktrees/`, never in the main checkout. Then run
-   `git fetch origin` and read the PR (`gh api "$R/pulls/<number>"`).
+   create one under `.claude/worktrees/`, never in the main checkout. Then:
+   1. `git fetch origin`.
+   2. `git switch -C <branch> <old head sha>`, so the local branch is exactly the old head.
+   3. Read the PR: `gh api "$R/pulls/<number>"`.
+   4. **If the rung is already on its parent's new head**
+      (`git merge-base --is-ancestor <parent's new head> <old head sha>` exits 0), it was
+      moved by an earlier run or by GitHub. Skip it, and take its current head as the
+      next rung's old parent tip.
+
+   Then move the rung, according to whether it is a draft:
+
    - **A draft** is rebased:
      1. `git branch backup/<branch>-<YYYYMMDDHHMM> <old head sha>`
-     2. `git rebase --onto <parent's new head> <parent's old head> <branch>`. Check the
-        exit status. On a conflict, take the child's side, because the child is the
-        newer intent: `git checkout --theirs <file>`, then `git add <file>`, then
-        `git -c core.editor=true rebase --continue`. If a conflict does not settle that
-        way, run `git rebase --abort`, stop the cascade, and report the rung and its files.
-     3. Show that the rung's own change is intact:
-        `git diff <parent's old head> <old head sha> > old.diff`, then
-        `git diff <parent's new head> HEAD > new.diff`, then
-        `bash .claude/skills/stack/same-diff.sh old.diff new.diff`. On `changed`, stop,
-        show the difference, and push nothing.
+     2. `git rebase -X theirs --onto <parent's new head> <parent's old head> <branch>`.
+        Check the exit status. During a rebase, "theirs" is the child's commit being
+        replayed, so `-X theirs` settles only the conflicting hunks in the child's favour,
+        because the child is the newer intent. The rest of each file keeps the parent's
+        changes. If the rebase still stops, run `git rebase --abort`, stop the cascade,
+        and report the rung and its files.
+     3. Run the diff check below.
      4. `git push --force-with-lease=<branch>:<old head sha> origin <branch>`
    - **A rung ready for review** is never rebased. A rebase rewrites the commits a
      reviewer read, and detaches their resolved threads.
@@ -52,19 +63,44 @@ onto their parents, lowest first.
         it reviews every push. If there is no "Reviews paused" reply on it yet, post
         `@coderabbitai pause` and wait up to 3 minutes for the reply. If none comes,
         push nothing and report it.
-     2. `git merge --no-edit origin/<parent branch>`, taking the child's side of a
-        conflict as above.
-     3. `git push origin <branch>`, with no force.
-4. Report each rung: its old and new head, and whether it was rebased or merged.
+     2. `git merge -X ours --no-edit origin/<parent branch>`. During a merge, "ours" is the
+        child: this is the child's side of each conflicting hunk. **Not** `--theirs`,
+        which in a merge is the parent. If it still stops, run `git merge --abort` and
+        report.
+     3. Run the diff check below.
+     4. `git push origin <branch>`, with no force.
+   - **The diff check.** Show that the rung's own change is intact:
+     1. `git diff <parent's old head> <old head sha> > "$tmp/old.diff"`
+     2. `git diff <parent's new head> HEAD > "$tmp/new.diff"`
+     3. `bash .claude/skills/stack/same-diff.sh "$tmp/old.diff" "$tmp/new.diff"`
+
+     On `changed`, or exit status 2 (a diff came out empty), stop, show the difference,
+     and push nothing. A change to the lines around a hunk also reads as `changed`. That
+     is deliberate: a false stop costs one look, and a false `same` would push silently.
+4. Report each rung: its old and new head, and whether it was rebased, merged or skipped.
+
+### After a parent merges
+
+The repo merges by squash and deletes the merged branch, so a merge leaves its child
+retargeted to `main`. The child still carries the parent's pre-squash commits.
+
+- The first rung is the retargeted child: the open PR whose base is now `main` and whose
+  commits contain the merged PR's last head. Run
+  `git merge-base --is-ancestor <merged head> <child head>`; it exits 0 for that child.
+- The merged PR's last head is `gh api "$R/pulls/<merged>" --jq .head.sha`. It is the
+  child's `<parent's old head>`. `origin/main` is its `<parent's new head>`.
+- Move that child as a rung above, by its draft state. Then cascade from it:
+  `/stack cascade <child>`.
+- If GitHub has already restacked the child onto `main`, step 3's ancestor check skips it.
 
 ## Check
 
-`/stack check <n>`: `<n>` is the top rung. Run each check in its worktree, with the output
-sent to a file and only the tail read:
+`/stack check <n>`: `<n>` is the top rung. In its worktree, and in a fresh one after
+`make install`, run each check with its output sent to a file and only the tail read:
 
 - `make lint`
-- `cd backend`, then `uv run pytest -n auto -q -p no:cacheprovider`
-- `cd frontend`, then `pnpm test`
+- `make -C backend test`
+- `make -C frontend test`
 - `make -C frontend api`, then `git status --short`, which must print nothing: the
   generated SDK is up to date.
 

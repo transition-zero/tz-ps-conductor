@@ -8,5 +8,5 @@ jq -r '
 	| def above($ref): [$p[] | select(.base.ref == $ref)] | sort_by(.created_at)
 		| .[] | ., above(.head.ref);
 	([$p[] | select(.number == $start)] | first) as $s
-	| if $s == null then empty else above($s.head.ref) end
-	| "\(.number)\t\(.head.ref)\t\(.base.ref)\t\(.head.sha)"'
+	| if $s == null then error("#\($start) is not open: after a merge, cascade from the retargeted child") else above($s.head.ref) end
+	| "\(.number)\t\(.head.ref)\t\(.base.ref)\t\(.head.sha)"' || exit 3

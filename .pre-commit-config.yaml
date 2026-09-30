@@ -35,7 +35,7 @@ repos:
         files: ^\.github/workflows/.*\.ya?ml$
         pass_filenames: false
 
-  # --- Skill scripts (pr-steward, stack) ---------------------------------
+  # --- Skill scripts (pr-steward, stack, epic) ---------------------------
   - repo: local
     hooks:
       - id: pr-steward-tests
@@ -49,6 +49,12 @@ repos:
         entry: bash .claude/skills/stack/tests/run.sh
         language: system
         files: ^\.claude/skills/stack/
+        pass_filenames: false
+      - id: epic-tests
+        name: epic script tests
+        entry: bash .claude/skills/epic/tests/run.sh
+        language: system
+        files: ^\.claude/skills/epic/
         pass_filenames: false
 
   # --- Secret scanning (repo-wide) ----------------------------------------

@@ -21,7 +21,8 @@ Build sub-issue #<n>, "<title>" (sub-issue <i> of <k> of epic #<epic>), in
 
 ## Setup
 - `git fetch origin <parent branch>`
-- `git worktree add /Users/<…>/tz-ps-composer/.claude/worktrees/issue-<n> -b issue-<n>-<slug> origin/<parent branch>`
+- `git worktree add "$(git rev-parse --path-format=absolute --git-common-dir)/../.claude/worktrees/issue-<n>" -b issue-<n>-<slug> origin/<parent branch>`
+- `make install` in the new worktree.
 - Work only in that worktree.
 
 ## Rung 1 only
@@ -40,8 +41,8 @@ this rung's own work.
 
 ## Checks
 - `make lint`
-- The full backend suite: `cd backend`, then `uv run pytest -n auto -q -p no:cacheprovider`.
-- Maintainability.
+- The full backend suite: `make -C backend test`.
+- Maintainability: `make -C backend maintainability`.
 - `make -C frontend check`, if you touched `frontend/`.
 
 Send long output to a file and read only its tail.
