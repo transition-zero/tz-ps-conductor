@@ -70,7 +70,7 @@ def test_main_starts_uvicorn_on_the_configured_address(
     monkeypatch.setattr("uvicorn.run", run)
     config_file = tmp_path / "config.json"
     config_file.write_text(
-        json.dumps({"http_server": {"host": "127.0.0.1", "port": 9999}}), encoding="utf-8"
+        json.dumps({"http_server": {"host": "0.0.0.0", "port": 9999}}), encoding="utf-8"
     )
     monkeypatch.setenv(ENV_VAR, str(config_file))
     clear_dependencies()
@@ -78,7 +78,7 @@ def test_main_starts_uvicorn_on_the_configured_address(
     entrypoint.main()
 
     run.assert_called_once()
-    assert run.call_args.kwargs == {"host": "127.0.0.1", "port": 9999}
+    assert run.call_args.kwargs == {"host": "0.0.0.0", "port": 9999}
 
 
 def test_main_ignores_bare_host_and_port_env_vars(

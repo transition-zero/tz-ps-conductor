@@ -15,6 +15,7 @@ from typing import Protocol
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
+    ProjectWarehouse,
     SolveResult,
     VersionNotFoundError,
 )
@@ -53,6 +54,11 @@ def _build_network_key(network: NetworkRef) -> NetworkKey:
     return NetworkKey(project=network.project, name=network.name)
 
 
+def read_current_key(projects: ProjectWarehouse, run: Run, network: NetworkRef) -> NetworkKey:
+    renamed = projects.find_renamed_project(network.project, as_of=run.created_at)
+    return NetworkKey(project=renamed or network.project, name=network.name)
+
+
 def _build_storage_failure(error: Exception) -> Outcome:
     return Outcome.build_failure(FailureReason.STORAGE_ERROR, f"{type(error).__name__}: {error}")
 
@@ -88,7 +94,7 @@ class _AuthoredVersion:
     """Which stored network a publish writes to, off which parent, for which attempt.
 
     ``network`` is the run's and never the solve's: the run says which stored network
-    it answers for, and that is authoritative.
+    it answers for, and that is authoritative. ``key`` is where that network is now.
     """
 
     key: NetworkKey
@@ -97,9 +103,11 @@ class _AuthoredVersion:
     title: str
 
     @classmethod
-    def build_for_attempt(cls, job_id: str, run: Run, network: NetworkRef) -> _AuthoredVersion:
+    def build_for_attempt(
+        cls, job_id: str, run: Run, network: NetworkRef, key: NetworkKey
+    ) -> _AuthoredVersion:
         return cls(
-            key=_build_network_key(network),
+            key=key,
             parent_version_id=network.version_id or VersionId.LATEST,
             author=RunAttempt(run_id=run.run_id, attempt_id=job_id),
             title=f"results of run {run.run_id}",
@@ -137,11 +145,13 @@ class LocalSolveWorker:
         self,
         solvers: SolverRegistry,
         networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
         lifecycle: JobLifecycle,
         handover: HandoverSpace,
     ) -> None:
         self._solvers = solvers
         self._networks = networks
+        self._projects = projects
         self._lifecycle = lifecycle
         self._handover = handover
 
@@ -214,28 +224,44 @@ class LocalSolveWorker:
             return Published(_build_storage_failure(failure), None)
         if run.network is None or run.network.version_id is None:
             return Published(attempt.outcome, None)
-        return self._write_the_authored_version(
-            _AuthoredVersion.build_for_attempt(job_id, run, run.network), attempt
-        )
+        return self._write_the_authored_version(job_id, run, run.network, attempt)
 
     def _write_the_authored_version(
-        self, asked: _AuthoredVersion, attempt: SolveAttempt
+        self, job_id: str, run: Run, network: NetworkRef, attempt: SolveAttempt
     ) -> Published:
         try:
-            info = self._update_the_network(asked, attempt)
+            info = self._update_under_the_current_name(job_id, run, network, attempt)
         except (NetworkNotFoundError, VersionNotFoundError):
             logger.warning(
-                "job %r solved a network that is no longer stored; no version written",
-                asked.author.attempt_id,
+                "job %r solved a network that is no longer stored; no version written", job_id
             )
             return Published(attempt.outcome, None)
         except Exception as failure:
-            logger.exception("could not write a version for job %r", asked.author.attempt_id)
+            logger.exception("could not write a version for job %r", job_id)
             if not attempt.outcome.is_success:
                 # The solve already failed; the failed write is not what to report.
                 return Published(attempt.outcome, None)
             return Published(_build_storage_failure(failure), None)
         return Published(attempt.outcome, info.version_id)
+
+    def _update_under_the_current_name(
+        self, job_id: str, run: Run, network: NetworkRef, attempt: SolveAttempt
+    ) -> VersionInfo:
+        """Retried once under a fresh lookup: a rename committing between the lookup and
+        the save moves the network."""
+        key = read_current_key(self._projects, run, network)
+        try:
+            return self._update_the_network(
+                _AuthoredVersion.build_for_attempt(job_id, run, network, key), attempt
+            )
+        except NetworkNotFoundError:
+            reread = self._lifecycle.get_run_of_job(job_id)
+            moved = read_current_key(self._projects, reread, network)
+            if moved == key:
+                raise
+            return self._update_the_network(
+                _AuthoredVersion.build_for_attempt(job_id, reread, network, moved), attempt
+            )
 
     def _update_the_network(self, asked: _AuthoredVersion, attempt: SolveAttempt) -> VersionInfo:
         if attempt.handover is None:

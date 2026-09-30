@@ -67,6 +67,7 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
         runner = Runner(
             run_store=runs,
             networks=get_warehouse().networks,
+            projects=get_warehouse().projects,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
             handover=HandoverSpace(store),

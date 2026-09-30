@@ -78,11 +78,13 @@ def runner(
     run_store: RunStore,
     runner_executor: Executor,
     networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
     handover_store: ObjectStore,
 ) -> Runner:
     return Runner(
         run_store=run_store,
         networks=networks,
+        projects=projects,
         executor=runner_executor,
         handover=HandoverSpace(handover_store),
     )

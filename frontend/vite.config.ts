@@ -7,7 +7,6 @@ import viteReact from "@vitejs/plugin-react";
 // loadEnv comes from vite: vitest/config re-exports its type but not the value.
 import { loadEnv, type ProxyOptions } from "vite";
 import { defineConfig } from "vitest/config";
-import { apiPathRoots } from "./src/sdk/spec.ts";
 
 // `.env*` files are not in process.env while the config itself is evaluated, so
 // they are read explicitly — otherwise VITE_API_PROXY_TARGET would work from the
@@ -19,19 +18,7 @@ function apiProxy(mode: string): Record<string, ProxyOptions> {
 	const env = { ...loadEnv(mode, process.cwd(), "VITE_"), ...process.env };
 	const target = env.VITE_API_PROXY_TARGET ?? "http://localhost:8080";
 
-	return Object.fromEntries(
-		apiPathRoots("../contracts/openapi/core-api.yaml").map((root) => [
-			root,
-			{
-				target,
-				changeOrigin: true,
-				// The app's pages share these prefixes (/projects/...), so a page
-				// load or refresh asks for HTML and must get the app, not the API.
-				bypass: (req) =>
-					req.headers.accept?.includes("text/html") ? "/index.html" : undefined,
-			},
-		]),
-	);
+	return { "/api": { target, changeOrigin: true } };
 }
 
 const config = defineConfig(({ mode }) => ({

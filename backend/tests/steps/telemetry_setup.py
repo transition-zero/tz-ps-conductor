@@ -244,7 +244,7 @@ def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(reference_root)}}))
     clear_dependencies()
     with TestClient(build_app()) as client:
-        telemetry_context.reference_body = client.get("/component-types").json()
+        telemetry_context.reference_body = client.get("/api/component-types").json()
     clear_dependencies()
 
     telemetry_context.pending_config = TelemetryConfig(
@@ -353,10 +353,10 @@ def _(telemetry_context: TelemetryContext) -> None:
     telemetry_context.stack.close()
 
 
-@when("a client requests GET /component-types")
+@when("a client requests GET /api/component-types")
 def _(telemetry_context: TelemetryContext) -> None:
     assert telemetry_context.client is not None
-    telemetry_context.response = telemetry_context.client.get("/component-types")
+    telemetry_context.response = telemetry_context.client.get("/api/component-types")
 
 
 @then("the span reports that it is not recording")
@@ -364,7 +364,7 @@ def _(telemetry_context: TelemetryContext) -> None:
     assert telemetry_context.last_span_is_recording is False
 
 
-@then("the service answers GET /component-types with 200")
+@then("the service answers GET /api/component-types with 200")
 def _(telemetry_context: TelemetryContext) -> None:
     assert telemetry_context.child_result is not None
     assert telemetry_context.child_result.get("status_code") == 200, telemetry_context.child_result

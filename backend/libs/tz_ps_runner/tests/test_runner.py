@@ -10,6 +10,7 @@ import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
     NetworkWarehouse,
+    ProjectWarehouse,
     RunNotFoundError,
     RunRequest,
     RunStore,
@@ -64,11 +65,12 @@ class _CompletingDuringTheRead(SqliteRunStore):
 
 
 def _runner_dispatching_to(
-    run_store: RunStore, executor: Executor, networks: NetworkWarehouse
+    run_store: RunStore, executor: Executor, networks: NetworkWarehouse, projects: ProjectWarehouse
 ) -> Runner:
     return Runner(
         run_store=run_store,
         networks=networks,
+        projects=projects,
         executor=executor,
         # Nothing here solves, so no handover is ever written into it.
         handover=HandoverSpace(InMemoryObjectStore()),
@@ -76,10 +78,10 @@ def _runner_dispatching_to(
 
 
 def test_solve_creates_a_job_and_delegates_to_the_executor(
-    run_store: DurableRunStore, networks: NetworkWarehouse
+    run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
 ) -> None:
     executor = _RecordingExecutor(run_store)
-    runner = _runner_dispatching_to(run_store, executor, networks)
+    runner = _runner_dispatching_to(run_store, executor, networks, projects)
 
     run_id = runner.solve(BASELINE, {})
 
@@ -87,9 +89,9 @@ def test_solve_creates_a_job_and_delegates_to_the_executor(
 
 
 def test_solve_records_the_run_the_job_attempts(
-    run_store: DurableRunStore, networks: NetworkWarehouse
+    run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
 ) -> None:
-    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store), networks)
+    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store), networks, projects)
 
     run_id = runner.solve(BASELINE, {"solver": "highs"})
 
@@ -99,9 +101,9 @@ def test_solve_records_the_run_the_job_attempts(
 
 
 def test_a_replayed_idempotency_key_returns_the_first_job(
-    run_store: DurableRunStore, networks: NetworkWarehouse
+    run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
 ) -> None:
-    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store), networks)
+    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store), networks, projects)
 
     first = runner.solve(BASELINE, {}, idempotency_key="retry-me")
     second = runner.solve(BASELINE, {}, idempotency_key="retry-me")
@@ -110,10 +112,10 @@ def test_a_replayed_idempotency_key_returns_the_first_job(
 
 
 def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
-    run_store: DurableRunStore, networks: NetworkWarehouse
+    run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
 ) -> None:
     executor = _RecordingExecutor(run_store)
-    runner = _runner_dispatching_to(run_store, executor, networks)
+    runner = _runner_dispatching_to(run_store, executor, networks, projects)
 
     run_id = runner.solve(BASELINE, {}, idempotency_key="retry-me")
     runner.solve(BASELINE, {}, idempotency_key="retry-me")
@@ -122,12 +124,12 @@ def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
 
 
 def test_a_replayed_submission_dispatches_a_job_nothing_ran(
-    run_store: DurableRunStore, networks: NetworkWarehouse
+    run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
 ) -> None:
     """A crash between recording the submission and handing it over leaves a job no
     executor ever saw; the client's retry is what repairs it."""
     executor = _RecordingExecutor(run_store)
-    runner = _runner_dispatching_to(run_store, executor, networks)
+    runner = _runner_dispatching_to(run_store, executor, networks, projects)
     stranded = run_store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
 
     runner.solve(BASELINE, {}, idempotency_key="retry-me")
@@ -136,12 +138,12 @@ def test_a_replayed_submission_dispatches_a_job_nothing_ran(
 
 
 def test_concurrent_replays_of_one_submission_start_one_workflow(
-    run_store: DurableRunStore, networks: NetworkWarehouse
+    run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
 ) -> None:
     """Every caller can read the job as undispatched before any of them records one, so
     the store's claim is the only thing that separates them."""
     executor = _RecordingExecutor(run_store)
-    runner = _runner_dispatching_to(run_store, executor, networks)
+    runner = _runner_dispatching_to(run_store, executor, networks, projects)
     barrier = threading.Barrier(_CONCURRENT_REPLAYS)
 
     def replay() -> str:
@@ -204,12 +206,12 @@ def test_a_successful_completion_finishes_the_run(runner: Runner, run_id: str) -
 
 
 def test_a_completion_during_the_read_still_resolves_the_waiter(
-    database_url: str, networks: NetworkWarehouse
+    database_url: str, networks: NetworkWarehouse, projects: ProjectWarehouse
 ) -> None:
     """A completion landing between the store read and the registration would resolve
     nothing, and the caller would block until its own timeout."""
     store = _CompletingDuringTheRead(database_url)
-    runner = _runner_dispatching_to(store, _RecordingExecutor(store), networks)
+    runner = _runner_dispatching_to(store, _RecordingExecutor(store), networks, projects)
     submission = store.submit(RunRequest())
 
     def complete() -> None:

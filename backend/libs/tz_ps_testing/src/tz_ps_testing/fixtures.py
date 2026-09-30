@@ -23,7 +23,7 @@ BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
 def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Config defaults resolve through expanduser, so a test that builds the real
     dependencies without a `storage` section would otherwise read and write the
-    developer's real ~/tz_ps_composer.
+    developer's real ~/tz-ps-composer.
     """
     home = tmp_path / "home"
     home.mkdir()
@@ -107,6 +107,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
         runner = Runner(
             run_store=runs,
             networks=get_warehouse().networks,
+            projects=get_warehouse().projects,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
             # The port, not an adapter: only tz_ps_composer may name one, and this

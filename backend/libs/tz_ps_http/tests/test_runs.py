@@ -85,6 +85,7 @@ def noop_runner(run_store: DurableRunStore, warehouse: Warehouse, tmp_path: Path
     return Runner(
         run_store=run_store,
         networks=warehouse.networks,
+        projects=warehouse.projects,
         executor=_NoopExecutor(),
         handover=HandoverSpace(InMemoryObjectStore()),
     )
@@ -97,13 +98,13 @@ def _store_network(warehouse: Warehouse, project: str = _PROJECT, name: str = _N
 
 
 def _submit(client: TestClient) -> str:
-    run_id: str = client.post(f"/projects/{_PROJECT}/networks/{_NETWORK}/runs").json()["id"]
+    run_id: str = client.post(f"/api/projects/{_PROJECT}/networks/{_NETWORK}/runs").json()["id"]
     return run_id
 
 
 def _submit_with_key(client: TestClient, key: str) -> Response:
     response: Response = client.post(
-        f"/projects/{_PROJECT}/networks/{_NETWORK}/runs", headers={"Idempotency-Key": key}
+        f"/api/projects/{_PROJECT}/networks/{_NETWORK}/runs", headers={"Idempotency-Key": key}
     )
     return response
 
@@ -114,10 +115,10 @@ def test_submit_returns_202_with_a_location_header(
     client = make_client(solving_runner)
     _store_network(warehouse)
 
-    response = client.post(f"/projects/{_PROJECT}/networks/{_NETWORK}/runs")
+    response = client.post(f"/api/projects/{_PROJECT}/networks/{_NETWORK}/runs")
 
     assert response.status_code == 202
-    assert response.headers["location"] == f"/runs/{response.json()['id']}"
+    assert response.headers["location"] == f"/api/runs/{response.json()['id']}"
 
 
 def test_a_run_records_the_network_and_version_it_ran(
@@ -126,7 +127,7 @@ def test_a_run_records_the_network_and_version_it_ran(
     client = make_client(solving_runner)
     version_id = _store_network(warehouse)
 
-    run = client.post(f"/projects/{_PROJECT}/networks/{_NETWORK}/runs").json()
+    run = client.post(f"/api/projects/{_PROJECT}/networks/{_NETWORK}/runs").json()
 
     assert run["network"] == {
         "project": _PROJECT,
@@ -143,7 +144,7 @@ def test_the_recorded_network_survives_a_later_read(
 
     run_id = _submit(client)
 
-    assert client.get(f"/runs/{run_id}").json()["network"]["name"] == _NETWORK
+    assert client.get(f"/api/runs/{run_id}").json()["network"]["name"] == _NETWORK
 
 
 def test_submitting_for_an_unknown_project_is_404(
@@ -151,7 +152,7 @@ def test_submitting_for_an_unknown_project_is_404(
 ) -> None:
     client = make_client(solving_runner)
 
-    response = client.post("/projects/ghost/networks/baseline/runs")
+    response = client.post("/api/projects/ghost/networks/baseline/runs")
 
     assert response.status_code == 404
     assert response.headers["content-type"].startswith("application/problem+json")
@@ -163,7 +164,7 @@ def test_a_warehouse_error_reads_as_plain_prose(
 ) -> None:
     client = make_client(solving_runner)
 
-    response = client.post("/projects/ghost/networks/baseline/runs")
+    response = client.post("/api/projects/ghost/networks/baseline/runs")
 
     assert response.json()["detail"] == "no project 'ghost'"
 
@@ -174,7 +175,7 @@ def test_submitting_for_an_unknown_network_is_404(
     client = make_client(solving_runner)
     Project.build_factory(warehouse, get_series_staging_space()).create(_PROJECT)
 
-    response = client.post(f"/projects/{_PROJECT}/networks/absent/runs")
+    response = client.post(f"/api/projects/{_PROJECT}/networks/absent/runs")
 
     assert response.status_code == 404
     assert response.json()["title"] == "Network not found"
@@ -188,7 +189,7 @@ def test_a_submitted_run_is_queued_before_execution(
 
     run_id = _submit(client)
 
-    assert client.get(f"/runs/{run_id}").json()["status"] == "queued"
+    assert client.get(f"/api/runs/{run_id}").json()["status"] == "queued"
 
 
 def test_submit_and_poll_reaches_succeeded(
@@ -199,7 +200,7 @@ def test_submit_and_poll_reaches_succeeded(
 
     run_id = _settle(solving_runner, _submit(client))
 
-    assert client.get(f"/runs/{run_id}").json()["status"] == "succeeded"
+    assert client.get(f"/api/runs/{run_id}").json()["status"] == "succeeded"
 
 
 def test_results_of_a_succeeded_run(
@@ -210,7 +211,7 @@ def test_results_of_a_succeeded_run(
 
     run_id = _settle(solving_runner, _submit(client))
 
-    assert client.get(f"/runs/{run_id}/results").json() == {
+    assert client.get(f"/api/runs/{run_id}/results").json() == {
         "run_id": run_id,
         "objective": 1.23,
         "snapshots": [],
@@ -226,7 +227,7 @@ def test_list_runs_returns_every_submitted_run(
     _settle(solving_runner, _submit(client))
     _settle(solving_runner, _submit(client))
 
-    runs = client.get("/runs").json()
+    runs = client.get("/api/runs").json()
 
     assert len(runs) == 2
     assert all(run["status"] == "succeeded" for run in runs)
@@ -242,7 +243,7 @@ def test_a_retried_run_is_listed_once(
     run_id = _settle(solving_runner, _submit(client))
     solving_runner.runs.create_job(run_id)
 
-    runs = client.get("/runs").json()
+    runs = client.get("/api/runs").json()
 
     assert [run["id"] for run in runs] == [run_id]
 
@@ -255,7 +256,7 @@ def test_a_listed_run_reports_its_latest_attempt(
     run_id = _settle(solving_runner, _submit(client))
     solving_runner.runs.create_job(run_id)
 
-    assert [run["status"] for run in client.get("/runs").json()] == ["queued"]
+    assert [run["status"] for run in client.get("/api/runs").json()] == ["queued"]
 
 
 def test_a_retried_run_reports_its_latest_attempt(
@@ -266,7 +267,7 @@ def test_a_retried_run_reports_its_latest_attempt(
     run_id = _settle(solving_runner, _submit(client))
     solving_runner.runs.create_job(run_id)
 
-    assert client.get(f"/runs/{run_id}").json()["status"] == "queued"
+    assert client.get(f"/api/runs/{run_id}").json()["status"] == "queued"
 
 
 def test_a_failed_run_reports_its_error(
@@ -280,7 +281,7 @@ def test_a_failed_run_reports_its_error(
 
     run_id = _settle(runner, _submit(client))
 
-    run = client.get(f"/runs/{run_id}").json()
+    run = client.get(f"/api/runs/{run_id}").json()
     assert run["status"] == "failed"
     assert run["error"] == "no feasible dispatch"
 
@@ -296,7 +297,7 @@ def test_a_failure_without_a_detail_falls_back_to_its_reason(
 
     run_id = _settle(runner, _submit(client))
 
-    assert client.get(f"/runs/{run_id}").json()["error"] == "infeasible"
+    assert client.get(f"/api/runs/{run_id}").json()["error"] == "infeasible"
 
 
 def test_results_before_a_terminal_state_is_409(
@@ -307,7 +308,7 @@ def test_results_before_a_terminal_state_is_409(
 
     run_id = _submit(client)
 
-    response = client.get(f"/runs/{run_id}/results")
+    response = client.get(f"/api/runs/{run_id}/results")
     assert response.status_code == 409
     assert response.headers["content-type"].startswith("application/problem+json")
     body = response.json()
@@ -326,7 +327,7 @@ def test_results_of_a_failed_run_is_409(
 
     run_id = _settle(runner, _submit(client))
 
-    assert client.get(f"/runs/{run_id}/results").status_code == 409
+    assert client.get(f"/api/runs/{run_id}/results").status_code == 409
 
 
 def test_results_whose_objective_is_not_finite_is_409(
@@ -342,7 +343,7 @@ def test_results_whose_objective_is_not_finite_is_409(
 
     run_id = _settle(runner, _submit(client))
 
-    response = client.get(f"/runs/{run_id}/results")
+    response = client.get(f"/api/runs/{run_id}/results")
     assert response.status_code == 409
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["type"] == "/problems/objective-unreportable"
@@ -359,7 +360,7 @@ def test_results_of_a_run_that_produced_no_objective_is_409(
 
     run_id = _settle(runner, _submit(client))
 
-    response = client.get(f"/runs/{run_id}/results")
+    response = client.get(f"/api/runs/{run_id}/results")
     assert response.status_code == 409
     assert response.json()["type"] == "/problems/objective-unreportable"
 
@@ -367,7 +368,7 @@ def test_results_of_a_run_that_produced_no_objective_is_409(
 def test_an_unknown_run_is_404(make_client: MakeClient, noop_runner: Runner) -> None:
     client = make_client(noop_runner)
 
-    response = client.get("/runs/does-not-exist")
+    response = client.get("/api/runs/does-not-exist")
 
     assert response.status_code == 404
     assert response.headers["content-type"].startswith("application/problem+json")
@@ -379,7 +380,7 @@ def test_an_unknown_run_is_404(make_client: MakeClient, noop_runner: Runner) -> 
 def test_unknown_run_results_is_404(make_client: MakeClient, noop_runner: Runner) -> None:
     client = make_client(noop_runner)
 
-    assert client.get("/runs/does-not-exist/results").status_code == 404
+    assert client.get("/api/runs/does-not-exist/results").status_code == 404
 
 
 def test_a_replayed_idempotency_key_returns_the_original_run(
@@ -411,7 +412,7 @@ def test_a_replayed_idempotency_key_does_not_queue_a_second_run(
     _submit_with_key(client, "retry-me")
     _submit_with_key(client, "retry-me")
 
-    assert len(client.get("/runs").json()) == 1
+    assert len(client.get("/api/runs").json()) == 1
 
 
 def test_submissions_without_an_idempotency_key_are_never_deduplicated(
@@ -423,7 +424,7 @@ def test_submissions_without_an_idempotency_key_are_never_deduplicated(
     _submit(client)
     _submit(client)
 
-    assert len(client.get("/runs").json()) == 2
+    assert len(client.get("/api/runs").json()) == 2
 
 
 def test_an_idempotency_key_reused_for_another_network_is_409(
@@ -436,7 +437,7 @@ def test_an_idempotency_key_reused_for_another_network_is_409(
 
     _submit_with_key(client, "retry-me")
     response = client.post(
-        f"/projects/{_PROJECT}/networks/expansion/runs", headers={"Idempotency-Key": "retry-me"}
+        f"/api/projects/{_PROJECT}/networks/expansion/runs", headers={"Idempotency-Key": "retry-me"}
     )
 
     assert response.status_code == 409

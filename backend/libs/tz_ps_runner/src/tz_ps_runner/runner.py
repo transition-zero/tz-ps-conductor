@@ -12,6 +12,7 @@ from pydantic import JsonValue
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
+    ProjectWarehouse,
     RunRequest,
     RunStore,
     UnknownResultError,
@@ -36,7 +37,7 @@ from tz_ps_runner.errors import RunNotFinishedError
 from tz_ps_runner.fold import build_run_result
 from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
-from tz_ps_runner.worker import LocalSolveWorker
+from tz_ps_runner.worker import LocalSolveWorker, read_current_key
 
 logger = logging.getLogger(__name__)
 
@@ -54,12 +55,14 @@ class Runner:
         *,
         run_store: RunStore,
         networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
         executor: Executor,
         handover: HandoverSpace,
         solvers: SolverRegistry | None = None,
     ) -> None:
         self.runs = run_store
         self.networks = networks
+        self.projects = projects
         self.solvers: SolverRegistry = solvers or SolverRegistry(
             SolverDependencies(object_store=handover.object_store)
         )
@@ -68,7 +71,7 @@ class Runner:
         # Public because the durable runtime takes it as the workflow's SolveSteps.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
-        self.worker = LocalSolveWorker(self.solvers, self.networks, self, handover)
+        self.worker = LocalSolveWorker(self.solvers, self.networks, self.projects, self, handover)
         self.executor = executor
 
     def solve(
@@ -138,7 +141,7 @@ class Runner:
         if run.network is None:
             # It finished; there was simply no stored network for it to author.
             raise UnknownResultError(run_id)
-        key = NetworkKey(project=run.network.project, name=run.network.name)
+        key = read_current_key(self.projects, run, run.network)
         try:
             version = run.output_version_id or self._authored(key, run_id)
             if version is None:

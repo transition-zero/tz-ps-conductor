@@ -36,14 +36,14 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 ## Configuration
 
 One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
-file, falling back to `~/tz_ps_composer/config.json`, then to each package's defaults.
+file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
 Individual environment variables do not override it; the Docker image ships its own
 (`deploy/config.json`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
 {
-  "storage": {"kind": "local", "root_path": "~/tz_ps_composer"},
+  "storage": {"kind": "local", "root_path": "~/tz-ps-composer"},
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
@@ -65,8 +65,10 @@ network is written.
 ### Choosing a warehouse backend
 
 `storage.warehouse_kind` is `GIT` by default, keeping every version of each network;
-`GIT` needs the `git` binary on PATH, and without it the process fails at start-up
-rather than quietly storing less. Set it to `NON_VERSIONED` to opt out.
+`GIT` needs the `git` binary on PATH. When the document names no kind and git is
+missing, the process starts `NON_VERSIONED` and logs a warning saying so; when it names
+`GIT`, the process fails at start-up rather than quietly storing less. Set it to
+`NON_VERSIONED` to opt out.
 
 `NON_VERSIONED` keeps one version instead. That matters once a network is solved. A solve
 writes its results as a new version hanging off the version it read. That version becomes
@@ -158,7 +160,7 @@ make serve
 ```
 
 This runs `scripts/serve.sh`, which syncs the workspace with
-`--package tz-ps-http --extra pypsa` and starts the API on `http://0.0.0.0:8080`.
+`--package tz-ps-http --extra pypsa` and starts the API on `http://127.0.0.1:8080`.
 The `pypsa` extra
 brings the framework, its solver, and the pypsa runtime, so a submitted run is
 solved for real. Change the address under `http_server` in the config file (see
@@ -169,7 +171,7 @@ TZ_PS_COMPOSER_CONFIG=/path/to/config.json make serve
 ```
 
 With no `TZ_PS_COMPOSER_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
-in this checkout instead of the shared `~/tz_ps_composer`. Two checkouts either side of a
+in this checkout instead of the shared `~/tz-ps-composer`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
 across worktrees breaks whichever one is behind. Setting the variable turns this off, and
 the data of a checkout goes when the checkout does.
@@ -205,9 +207,9 @@ The API runs networks that are already in the warehouse, so create one first wit
 library (`Project.create` + `Network.save`), then:
 
 ```bash
-curl -s localhost:8080/runs                                   # []
-curl -s -X POST localhost:8080/projects/acme/networks/baseline/runs
-curl -s localhost:8080/runs                                   # poll until the run is terminal
+curl -s localhost:8080/api/runs                               # []
+curl -s -X POST localhost:8080/api/projects/acme/networks/baseline/runs
+curl -s localhost:8080/api/runs                               # poll until the run is terminal
 ```
 
 A run is the solve itself, not one attempt at it, so a retried attempt reports under
@@ -252,7 +254,7 @@ dependency.
 Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 
 ```json
-{"durable": {"worker_concurrency": 4, "max_attempts": 3}, "storage": {"root_path": "~/tz_ps_composer"}}
+{"durable": {"worker_concurrency": 4, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
 ```
 
 | Field | Default | Meaning |

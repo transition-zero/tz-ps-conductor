@@ -54,7 +54,7 @@ info:
     identifier: Apache-2.0
 
 servers:
-  - url: http://localhost:8080
+  - url: http://localhost:8080/api
     description: Local dev
 
 tags:

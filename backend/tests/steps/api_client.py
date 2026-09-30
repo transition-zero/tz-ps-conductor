@@ -129,7 +129,7 @@ def patch_bytes(
 
 
 def networks_url(project: str = PROJECT) -> str:
-    return f"/projects/{project}/networks"
+    return f"/api/projects/{project}/networks"
 
 
 def network_url(project: str = PROJECT, network: str = NETWORK) -> str:
@@ -141,7 +141,7 @@ def components_url(segment: str, project: str = PROJECT, network: str = NETWORK)
 
 
 def create_project(client: TestClient, name: str = PROJECT) -> Response:
-    return post(client, "/projects", {"name": name})
+    return post(client, "/api/projects", {"name": name})
 
 
 def create_network(
@@ -194,7 +194,7 @@ def store_dispatch_network(client: TestClient) -> None:
 def poll_until_terminal(client: TestClient, run_id: str) -> Response:
     deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
-        response = get(client, f"/runs/{run_id}")
+        response = get(client, f"/api/runs/{run_id}")
         if response.json()["status"] in _TERMINAL:
             return response
         time.sleep(0.01)

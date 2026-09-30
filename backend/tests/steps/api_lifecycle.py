@@ -130,6 +130,7 @@ def _stub_runner(run_store: DurableRunStore, solved: SolvedResult) -> Runner:
         # The same warehouse the app reads, so the version the solve authors is one a
         # scenario can then fetch back over HTTP.
         networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
         handover=HandoverSpace(store),
@@ -279,43 +280,43 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
 
 @when(parsers.parse('project "{name}" is fetched'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), f"/projects/{name}")
+    lifecycle_context.response = get(_client(lifecycle_context), f"/api/projects/{name}")
 
 
 @when(parsers.parse('project "{name}" is described as "{description}"'))
 def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
     lifecycle_context.response = _client(lifecycle_context).patch(
-        f"/projects/{name}", json={"description": description}
+        f"/api/projects/{name}", json={"description": description}
     )
 
 
 @when(parsers.parse('project "{name}" is described as "{description}" under the name "{other}"'))
 def _(lifecycle_context: LifecycleContext, name: str, description: str, other: str) -> None:
     lifecycle_context.response = _client(lifecycle_context).patch(
-        f"/projects/{name}", json={"name": other, "description": description}
+        f"/api/projects/{name}", json={"name": other, "description": description}
     )
 
 
 @when(parsers.parse('project "{name}" is changed with an empty body'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(f"/projects/{name}", json={})
+    lifecycle_context.response = _client(lifecycle_context).patch(f"/api/projects/{name}", json={})
 
 
 @when(parsers.parse('project "{name}" is deleted'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
-    lifecycle_context.response = delete(_client(lifecycle_context), f"/projects/{name}")
+    lifecycle_context.response = delete(_client(lifecycle_context), f"/api/projects/{name}")
 
 
 @when(parsers.parse("the first {limit:d} projects are listed"))
 def _(lifecycle_context: LifecycleContext, limit: int) -> None:
     lifecycle_context.response = get(
-        _client(lifecycle_context), f"/projects?limit={limit}&offset=0"
+        _client(lifecycle_context), f"/api/projects?limit={limit}&offset=0"
     )
 
 
 @when(parsers.parse('the projects are listed with "{query}"'))
 def _(lifecycle_context: LifecycleContext, query: str) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), f"/projects?{query}")
+    lifecycle_context.response = get(_client(lifecycle_context), f"/api/projects?{query}")
 
 
 @then(parsers.parse('the project reports description "{description}"'))
@@ -366,7 +367,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 @when("the projects are listed")
 def _(lifecycle_context: LifecycleContext) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), "/projects")
+    lifecycle_context.response = get(_client(lifecycle_context), "/api/projects")
 
 
 @then(parsers.parse("the project listing reads {names}"))
@@ -426,7 +427,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert recorded, "no response was recorded, so the check below proves nothing"
     for response in recorded:
         location = response.headers.get("Location", "")
-        assert "//" not in location and not location.endswith("/projects/"), location
+        assert "//" not in location and not location.endswith("/api/projects/"), location
         if response.content:
             assert not _list_empty_names(response.json()), (response.url, response.json())
 
@@ -493,7 +494,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @when("the run's results are read")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.response = get(
-        _client(lifecycle_context), f"/runs/{lifecycle_context.run_id}/results"
+        _client(lifecycle_context), f"/api/runs/{lifecycle_context.run_id}/results"
     )
 
 
@@ -531,7 +532,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
     """Fetched without a ``version``, so this is the current version. It is the one the
     run wrote only because a successful solve moves current forward."""
     fetched = _body(lifecycle_context)["version_id"]
-    run = get(_client(lifecycle_context), f"/runs/{lifecycle_context.run_id}").json()
+    run = get(_client(lifecycle_context), f"/api/runs/{lifecycle_context.run_id}").json()
     assert run["output_version_id"], run
     assert fetched == run["output_version_id"], (fetched, run)
 
@@ -661,7 +662,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 @when("the component types are listed")
 def _(lifecycle_context: LifecycleContext) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), "/component-types")
+    lifecycle_context.response = get(_client(lifecycle_context), "/api/component-types")
 
 
 @then(parsers.parse("the API answers {status:d}"))
@@ -679,7 +680,7 @@ def _(lifecycle_context: LifecycleContext, location: str) -> None:
 @then("the Location header points at the run")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.response is not None
-    assert lifecycle_context.response.headers["Location"] == f"/runs/{lifecycle_context.run_id}"
+    assert lifecycle_context.response.headers["Location"] == f"/api/runs/{lifecycle_context.run_id}"
 
 
 @then(parsers.parse('the network body names project "{project}" and framework "{framework}"'))
@@ -807,7 +808,7 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
 @then("the outputs name only types the framework declares")
 def _(lifecycle_context: LifecycleContext) -> None:
     outputs = _body(lifecycle_context)["outputs"]
-    catalogue = get(_client(lifecycle_context), "/component-types").json()["component_types"]
+    catalogue = get(_client(lifecycle_context), "/api/component-types").json()["component_types"]
     # outputs are keyed by the plural, the spelling that addresses the collection.
     assert outputs, "nothing was reported, so naming only declared types proves nothing"
     assert set(outputs) <= {entry["url_token"] for entry in catalogue}
@@ -838,7 +839,7 @@ def _(lifecycle_context: LifecycleContext, token: str, name: str) -> None:
 def _(lifecycle_context: LifecycleContext, name: str, declared: str) -> None:
     lifecycle_context.response = post(
         _client(lifecycle_context),
-        "/projects/acme/networks/baseline/components/buses",
+        "/api/projects/acme/networks/baseline/components/buses",
         {"component_type": declared, "name": name},
     )
 

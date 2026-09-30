@@ -76,7 +76,7 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
     src/
       ui/          styles.css; components/ (CLI output plus the hand-written pieces,
                    flat), hooks/, lib/utils.ts
-      sdk/         client.ts, bundle-spec.ts, spec.ts + generated/
+      sdk/         client.ts, bundle-spec.ts + generated/
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts
@@ -130,7 +130,7 @@ which is why the whitespace fixers in `.pre-commit-config.yaml` skip this direct
   regenerates both and fails on a diff. To change the client, change the contract.
 - **Never hand-write a request, or restate a type the contract already describes.**
   Add the endpoint to `contracts/openapi/`, run `pnpm generate-api`, use the hook.
-- **The hand-written files in `src/sdk` are `client.ts`, `bundle-spec.ts` and `spec.ts`**,
+- **The hand-written files in `src/sdk` are `client.ts` and `bundle-spec.ts`**,
   plus their tests. `check:boundaries` fails on any other file outside
   `src/sdk/generated/`. Adding one is a decision, not a fix: `src/sdk` is meant to stay
   generated.
@@ -139,13 +139,10 @@ which is why the whitespace fixers in `.pre-commit-config.yaml` skip this direct
   the one place base URL, headers and error shape are decided. A non-2xx response
   throws `ApiError`; the `ErrorType` alias beside it is the name Orval reads to make
   the generated hooks declare that rather than the response body.
-- **Calls are same-origin; the dev server proxies them.** `vite.config.ts` derives the
-  proxy prefixes from the contract's path roots via `apiPathRoots` in `spec.ts`.
-  Hardcoding that list back in reintroduces a drift that reads as a 404 in dev and
-  nowhere else.
-- **The app's pages share the API's path prefixes** (`/projects/...`), so the dev
-  proxy hands a request that accepts `text/html` to the app (`bypass` in
-  `vite.config.ts`). Drop that and a refresh on any project page reaches the API.
+- **Calls are same-origin, under `/api`; the dev server proxies them.** `/api` is the
+  path of the contract's server URL: `client.ts` puts it before every generated path
+  and `vite.config.ts` proxies `/api` alone to the backend. No page lives under
+  `/api`, so a page load or refresh on `/projects/...` reaches the app, not the API.
 - **Orval generates suspense builders** (`override.query.useSuspenseQuery`). Use
   `getXSuspenseQueryOptions` with `useSuspenseQuery` and `ensureQueryData`: the plain
   `getXQueryOptions` admit `skipToken` and do not type-check against
