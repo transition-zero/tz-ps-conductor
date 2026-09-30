@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# promote.sh   the number of the next draft to mark ready, or nothing, from
+#              {pulls: <open pulls list>, reviewed: [<numbers coderabbit.sh called reviewed>]}
+set -euo pipefail
+
+jq -r '
+	def names: [.labels[].name];
+	def owner: .user.login == "jdunkerley";
+	.reviewed as $reviewed
+	| [.pulls[] | select(owner)] as $mine
+	| ([$mine[] | select(.draft | not) | select(names | index("coderabbit done") | not)
+	    | select(.number as $n | $reviewed | index($n) | not)] | length) as $inflight
+	| [.pulls[] | select(names | index("coderabbit done")) | .head.ref] as $done
+	| if $inflight > 0 then empty else
+		[$mine[] | select(.draft)
+		 | select(names | index("PR Ready"))
+		 | select((names | index("hold")) or (names | index("needs owner")) | not)
+		 | select(.base.ref == "main" or (.base.ref as $b | $done | index($b)))]
+		| sort_by(.created_at) | first | .number // empty
+	end'

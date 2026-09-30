@@ -1,0 +1,15 @@
+# shellcheck shell=bash
+pr() { # number draft labels(csv) base head created
+	jq -n --argjson n "$1" --argjson d "$2" --arg l "$3" --arg b "$4" --arg h "$5" --arg c "$6" \
+		'{number:$n,draft:$d,user:{login:"jdunkerley"},labels:($l|split(",")|map(select(.!=""))|map({name:.})),base:{ref:$b},head:{ref:$h},created_at:$c}'
+}
+promote() { jq -s "{pulls: ., reviewed: $1}" | bash "$skill/promote.sh"; }
+
+assert_eq 11 "$( { pr 12 true 'PR Ready' main b12 2026-09-30T10:00:00Z; pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; } | promote '[]')" "promote: the oldest ready draft goes first"
+assert_eq "" "$( { pr 11 true '' main b11 2026-09-29T10:00:00Z; } | promote '[]')" "promote: no PR Ready, no promotion"
+assert_eq "" "$( { pr 11 true 'PR Ready,hold' main b11 2026-09-29T10:00:00Z; } | promote '[]')" "promote: hold keeps it back"
+assert_eq "" "$( { pr 11 true 'PR Ready,needs owner' main b11 2026-09-29T10:00:00Z; } | promote '[]')" "promote: needs owner keeps it back"
+assert_eq "" "$( { pr 20 true 'PR Ready' b19 b20 2026-09-29T10:00:00Z; pr 19 false '' main b19 2026-09-28T10:00:00Z; } | promote '[19]')" "promote: a child waits for its parent's coderabbit done"
+assert_eq 20 "$( { pr 20 true 'PR Ready' b19 b20 2026-09-29T10:00:00Z; pr 19 false 'coderabbit done' main b19 2026-09-28T10:00:00Z; } | promote '[19]')" "promote: a child goes once its parent is done"
+assert_eq "" "$( { pr 30 false '' main b30 2026-09-28T10:00:00Z; pr 31 true 'PR Ready' main b31 2026-09-29T10:00:00Z; } | promote '[]')" "promote: nothing while a review is in flight"
+assert_eq 31 "$( { pr 30 false '' main b30 2026-09-28T10:00:00Z; pr 31 true 'PR Ready' main b31 2026-09-29T10:00:00Z; } | promote '[30]')" "promote: a reviewed PR awaiting its fixes is not in flight"
