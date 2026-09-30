@@ -38,7 +38,6 @@ from tests.steps.api_client import (
     components_url,
     create_network,
     create_project,
-    delete,
     get,
     network_url,
     networks_url,
@@ -325,7 +324,8 @@ def _no_such_route(client: TestClient) -> Response:
 
 
 def _wrong_method(client: TestClient) -> Response:
-    return delete(client, f"/api/projects/{PROJECT}/networks/{NETWORK}")
+    response: Response = client.put(f"/api/projects/{PROJECT}/networks/{NETWORK}", json={})
+    return response
 
 
 def _storage_refusing_its_lock_file(client: TestClient) -> Response:
