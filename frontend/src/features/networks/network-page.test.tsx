@@ -1,12 +1,26 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import {
+	getDeleteNetworkMockHandler,
 	getGetNetworkMockHandler,
+	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
-import { network } from "#/test/fixtures";
+import {
+	getGetProjectMockHandler,
+	getListProjectsMockHandler,
+} from "#/sdk/generated/projects/projects.msw";
+import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen } from "#/test/render";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 test("the network page shows its name, framework and version", async () => {
@@ -122,4 +136,148 @@ test("a version listing that fails says the version is unavailable", async () =>
 
 	// Assert
 	expect(await screen.findByText("Version unavailable")).toBeInTheDocument();
+});
+
+function iberiaWithBase() {
+	const state = { deleted: false, networkReadsAfterDelete: 0 };
+	const base = network("Iberia 2035", "iberia-base");
+	const other = network("Iberia 2035", "iberia-highvre");
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getGetProjectMockHandler(project("Iberia 2035")),
+		getListNetworksMockHandler(() =>
+			networkPage(state.deleted ? [other] : [base, other]),
+		),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		http.get("*/projects/:project/networks/:name", () => {
+			if (!state.deleted) {
+				return Response.json(base);
+			}
+			state.networkReadsAfterDelete += 1;
+			return problemResponse(404, "network-not-found", "no network");
+		}),
+		getDeleteNetworkMockHandler(() => {
+			state.deleted = true;
+		}),
+	);
+	return state;
+}
+
+async function deleteFromHeader() {
+	await openMenu(
+		await screen.findByRole("button", { name: "Network actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete network" }),
+	);
+	const dialog = await screen.findByRole("alertdialog");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	return dialog;
+}
+
+test("deleting the network from its page goes to its project, without it", async () => {
+	// Arrange
+	const state = iberiaWithBase();
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	const dialog = await deleteFromHeader();
+
+	// Assert
+	expect(dialog).toHaveTextContent("Delete iberia-base?");
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "Iberia 2035" }),
+	).toBeInTheDocument();
+	expect(state.deleted).toBe(true);
+	expect(
+		await screen.findByTestId(gridTestId.rowNode("iberia-highvre")),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByTestId(gridTestId.rowNode("iberia-base")),
+	).not.toBeInTheDocument();
+	expect(await screen.findByText("Deleted iberia-base.")).toBeInTheDocument();
+	expect(state.networkReadsAfterDelete).toBe(0);
+});
+
+test("a refused network delete says why and leaves the network open", async () => {
+	// Arrange
+	iberiaWithBase();
+	server.use(
+		http.delete("*/projects/:project/networks/:name", () =>
+			problemResponse(
+				503,
+				"storage-unavailable",
+				"The warehouse is unreachable.",
+			),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await deleteFromHeader();
+
+	// Assert
+	expect(
+		await screen.findByText("The warehouse is unreachable."),
+	).toBeInTheDocument();
+	expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+		"iberia-base",
+	);
+	expect(screen.queryByText("Deleted iberia-base.")).not.toBeInTheDocument();
+});
+
+test("a network someone else deleted counts as already deleted", async () => {
+	// Arrange
+	const state = iberiaWithBase();
+	server.use(
+		http.delete("*/projects/:project/networks/:name", () => {
+			state.deleted = true;
+			return problemResponse(404, "network-not-found", "no network");
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await deleteFromHeader();
+
+	// Assert
+	expect(
+		await screen.findByText("iberia-base was already deleted."),
+	).toBeInTheDocument();
+	expect(
+		screen.getByRole("heading", { level: 1, name: "Iberia 2035" }),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByTestId(gridTestId.rowNode("iberia-base")),
+	).not.toBeInTheDocument();
+	expect(screen.queryByText("no network")).not.toBeInTheDocument();
+});
+
+test("a deleted network's page is not found afterwards, not served from the cache", async () => {
+	// Arrange
+	iberiaWithBase();
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await deleteFromHeader();
+	await screen.findByText("Deleted iberia-base.");
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "Iberia 2035", name: "iberia-base" },
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByText("Network not found")).toBeInTheDocument();
 });

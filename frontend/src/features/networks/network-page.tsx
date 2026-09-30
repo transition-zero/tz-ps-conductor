@@ -5,12 +5,15 @@ import {
 	getListNetworkVersionsQueryOptions,
 } from "#/sdk/generated/networks/networks";
 import { Badge } from "#/ui/components/badge";
+import { Button } from "#/ui/components/button";
 import {
 	PageHeader,
+	PageHeaderActions,
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { NetworkActions } from "./network-actions";
 import { NetworkVersion } from "./network-version";
 
 export async function loadNetworkPage(
@@ -51,6 +54,19 @@ export function NetworkPage({
 						<NetworkVersion network={network} />
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
+				<PageHeaderActions>
+					<NetworkActions
+						project={project}
+						name={name}
+						trigger={
+							<Button
+								variant="outline"
+								size="icon-lg"
+								aria-label="Network actions"
+							/>
+						}
+					/>
+				</PageHeaderActions>
 			</PageHeader>
 		</div>
 	);
