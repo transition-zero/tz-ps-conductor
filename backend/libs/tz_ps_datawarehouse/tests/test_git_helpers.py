@@ -60,11 +60,10 @@ class TestEnsureRepo:
 
 
 class TestNoRaiseHelpersLogAtDebug:
-    """_find_config_value() and find_ref_sha() bypass run_git()'s
-    raise-on-nonzero-exit behaviour (a missing config key / missing ref is
-    a normal outcome for them, not an error), but they should still emit
-    the same pair of DEBUG lines run_git() emits around every other git
-    invocation in this module."""
+    """_find_config_value() bypasses run_git()'s raise-on-nonzero-exit
+    behaviour (a missing config key is a normal outcome for it, not an
+    error), but it should still emit the same pair of DEBUG lines run_git()
+    emits around every other git invocation in this module."""
 
     def test_config_value_logs_around_the_subprocess_call(
         self, repo: Path, caplog: pytest.LogCaptureFixture
