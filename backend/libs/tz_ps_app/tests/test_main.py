@@ -9,6 +9,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import webbrowser
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -141,6 +142,36 @@ def test_a_default_config_file_that_is_not_json_is_refused_without_a_flag(
 
     assert exit_info.value.code == 2
     assert repr(str(path)) in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+@pytest.mark.parametrize(
+    ("document", "flags"),
+    [(None, ["--port", "0"]), ({"http_server": {"port": 0}}, [])],
+    ids=["flag", "config"],
+)
+def test_port_0_is_refused_before_serving(
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    document: dict[str, object] | None,
+    flags: list[str],
+) -> None:
+    # Arrange
+    if document is not None:
+        _write_default_config(json.dumps(document))
+    opened: list[str] = []
+    monkeypatch.setattr(uvicorn.Server, "run", _refuse_to_serve)
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+
+    # Act
+    with pytest.raises(SystemExit) as exit_info:
+        main(["serve", *flags])
+
+    # Assert
+    assert exit_info.value.code == 2
+    assert "'http_server'" in capsys.readouterr().err
+    assert opened == []
 
 
 @pytest.mark.usefixtures("_unset_config_variable")

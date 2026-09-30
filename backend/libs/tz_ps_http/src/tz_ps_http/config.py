@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from pydantic import Field
 from tz_ps_models import Config
 
 DEFAULT_HOST = "127.0.0.1"
@@ -12,4 +13,4 @@ class HttpServerConfig(Config):
     key: ClassVar[str] = "http_server"
 
     host: str = DEFAULT_HOST
-    port: int = DEFAULT_PORT
+    port: int = Field(default=DEFAULT_PORT, ge=1)
