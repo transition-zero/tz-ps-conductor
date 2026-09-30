@@ -42,8 +42,13 @@ temporary directory (`mktemp -d`), never in a worktree.
    3. Read the PR: `gh api "$R/pulls/<number>"`.
    4. **If the rung is already on its parent's new head**
       (`git merge-base --is-ancestor <parent's new head> <old head sha>` exits 0), it was
-      moved by an earlier run or by GitHub. Skip it, and take its current head as the
-      next rung's old parent tip.
+      moved by an earlier run or by GitHub. Skip it. For the next rung, its current head
+      is the **new** parent tip, and its head from **before** that move is the **old**
+      parent tip. Take that earlier head from the skipped rung's `backup/<branch>-*` ref,
+      or from its PR's `head_ref_force_pushed` event's before-commit. Never use the
+      current head for both: the rebase would then replay nothing, and the next rung
+      would keep the parent's pre-fix lines while the diff check still says `same`. If
+      the earlier head cannot be found, stop and ask.
 
    Then move the rung, according to whether it is a draft:
 
@@ -98,9 +103,8 @@ retargeted to `main`. The child still carries the parent's pre-squash commits.
 `/stack check <n>`: `<n>` is the top rung. In its worktree, and in a fresh one after
 `make install`, run each check with its output sent to a file and only the tail read:
 
-- `make lint`
-- `make -C backend test`
-- `make -C frontend test`
+- `make check`, the root target: lint, both test suites, the frontend typecheck and the
+  frontend build, as CI runs them.
 - `make -C frontend api`, then `git status --short`, which must print nothing: the
   generated SDK is up to date.
 

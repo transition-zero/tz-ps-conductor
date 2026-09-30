@@ -47,16 +47,18 @@ issue, and no document to the side. A change to the process itself goes into the
    - **Who approved:**
 
      ```bash
-     gh api --paginate "$R/issues/<n>/events?per_page=100" > events.json
-     jq -s . events.json | bash .claude/skills/epic/approved-by.sh
+     tmp=$(mktemp -d)
+     gh api --paginate "$R/issues/<n>/events?per_page=100" > "$tmp/events.json"
+     jq -s . "$tmp/events.json" | bash .claude/skills/epic/approved-by.sh
      ```
 
      This must print the `Owner:` login, compared ignoring case. The script reads every
      page, and a removed label counts as no approval. A label added by anyone else does
-     not count. Write `events.json` to a temporary directory, not the worktree.
+     not count.
    - **Nothing still Open:** no `**Open**` remains under `## Decisions`.
-2. **Check it has not run already.** `gh api "$R/issues/<n>/sub_issues"` must be empty.
-   If it is not, a previous run stopped part-way: create only the missing ones.
+2. **See what already exists.** Read `gh api "$R/issues/<n>/sub_issues"`. If the list is
+   empty, create them all. If it is not, a previous run stopped part-way: create only the
+   missing ones.
 3. **Create each sub-issue** from its draft, in order. Its body is the draft word for
    word, except that "Depends on: <i>" becomes the link to sub-issue <i>, and it opens
    with "Part of #<n> (sub-issue <i> of <k>)". Keep each new issue's `id`
