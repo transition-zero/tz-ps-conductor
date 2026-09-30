@@ -8,3 +8,5 @@ assert_eq held "$(comments '[{id:1,body:$m,created_at:"2026-09-30T11:10:00Z"}]' 
 assert_eq free "$(comments '[{id:1,body:$m,created_at:"2026-09-30T11:05:00Z"}]' | bash "$skill/lock.sh" state "$now")" "lock: a 55-minute marker has expired"
 assert_eq free "$(comments '[{id:1,body:"not a marker <!-- pr-steward:working -->",created_at:"2026-09-30T11:59:00Z"}]' | bash "$skill/lock.sh" state "$now")" "lock: the marker must be the first line"
 assert_eq 7 "$(comments '[{id:7,body:$m,created_at:"2026-09-30T10:00:00Z"},{id:8,body:$m,created_at:"2026-09-30T11:50:00Z"}]' | bash "$skill/lock.sh" stale "$now")" "lock: stale lists only expired markers"
+assert_eq held "$(comments '[{id:1,body:$m,created_at:"2026-09-30T12:00:30Z"}]' | bash "$skill/lock.sh" state "$now")" "lock: a marker posted after now holds"
+assert_eq "" "$(comments '[{id:1,body:$m,created_at:"2026-09-30T12:00:30Z"}]' | bash "$skill/lock.sh" stale "$now")" "lock: a marker posted after now is not stale"

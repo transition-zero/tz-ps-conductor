@@ -182,7 +182,7 @@ is where to look when a night misbehaves.
   never worked around.
 - **Which logins are bots:** exactly `coderabbitai[bot]`, `Copilot`,
   `copilot-pull-request-reviewer[bot]` and `claude[bot]`, matched whole; any other login
-  is a person and gets only a drafted reply.
+  is a person, and the run does not reply to people.
 - **Skills in the cloud:** the team's `/pr-address`, `/prove-the-test` and `/pr` live in
   tz-ai-toolkit, which the cloud does not have. The steps `/nightly` needs are adapted into
   supporting files of the skill, under `.claude/skills/nightly/`, so the experiment touches

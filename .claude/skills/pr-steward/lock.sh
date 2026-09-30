@@ -8,7 +8,7 @@ markers() {
 	jq -r --argjson now "$1" '
 		.[] | select((.body | split("\n")[0]) == "<!-- pr-steward:working -->")
 		| {id, age: ($now - (.created_at | fromdateiso8601))}
-		| select(.age >= 0) | "\(.id)\t\(.age)"'
+		| "\(.id)\t\(.age)"'
 }
 
 case "${1:-}" in

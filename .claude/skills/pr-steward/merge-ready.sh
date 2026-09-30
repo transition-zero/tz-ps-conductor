@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# merge-ready.sh   ready | not-ready: <reason>, from {pr: <pulls/n>, reviews, checks}
+# merge-ready.sh   ready | not-ready: <reason>, from {pr: <pulls/n>, reviews, checks, open_threads}
 set -euo pipefail
 
 # Reviews arrive oldest first, so each person's last APPROVED or CHANGES_REQUESTED is their
 # verdict; COMMENTED is dropped first so a later comment cannot hide an approval.
 # The ruleset keeps an approval through later pushes, so an approval counts only when it was
 # given on the head commit.
+# Path filters decide which checks a PR gets: only lint always runs. The Windows leg's
+# Python version follows requires-python, so it is matched by prefix, not by name.
 jq -r '
 	.pr as $p | [$p.labels[].name] as $l | $p.user.login as $author
 	| ([.reviews[] | select(.user.login != $author) | select(.user.login | endswith("[bot]") | not)
@@ -21,5 +23,9 @@ jq -r '
 	  elif any($latest[]; .state == "APPROVED") | not then "not-ready: no approval"
 	  elif any($latest[]; .state == "APPROVED" and .commit_id == $p.head.sha) | not then "not-ready: no approval on the head"
 	  elif (.checks | length) == 0 or any(.checks[]; .status != "completed" or ((.conclusion | IN("success", "skipped", "neutral")) | not)) then "not-ready: checks not green"
+	  elif any(.checks[]; .name == "lint") | not then "not-ready: no lint check"
+	  elif any(.checks[]; .name | startswith("test (")) and (any(.checks[]; .name | startswith("test (windows-latest,")) | not) then "not-ready: no Windows test"
+	  elif .open_threads == null then "not-ready: thread count unknown"
+	  elif .open_threads > 0 then "not-ready: open review threads"
 	  elif $p.mergeable_state != "clean" then "not-ready: mergeable_state is \($p.mergeable_state)"
 	  else "ready" end'

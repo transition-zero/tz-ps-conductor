@@ -8,7 +8,9 @@ jq -r '
 	def owner: .user.login == "jdunkerley";
 	.reviewed as $reviewed
 	| [.pulls[] | select(owner)] as $mine
-	| ([$mine[] | select(.draft | not) | select(names | index("coderabbit done") | not)
+	| ([$mine[] | select(.draft | not) | select(names | index("PR Ready"))
+	    | select((names | index("hold")) or (names | index("needs owner")) | not)
+	    | select(names | index("coderabbit done") | not)
 	    | select(.number as $n | $reviewed | index($n) | not)] | length) as $inflight
 	| [.pulls[] | select(names | index("coderabbit done")) | .head.ref] as $done
 	| if $inflight > 0 then empty else

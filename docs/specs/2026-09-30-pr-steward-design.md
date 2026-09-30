@@ -32,8 +32,9 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
    55 minutes is there, end the run. Otherwise, post the marker. A run that dies holding
    the lock blocks at most one slot.
 2. **Dependabot.**
-   - Green CI and no `needs owner review`: approve, whatever the version bump. Step 3
-     merges it.
+   - Green CI and no `needs owner review`: approve, whatever the version bump, unless the
+     owner's approval is already on the head commit. Step 3 merges it. After Dependabot
+     rebases, the old approval is stale, so the PR is approved again.
    - Red CI: find the cause and push one fix to Dependabot's branch. Then add
      `needs owner review` and leave it for you. Dependabot stops rebasing a branch that
      carries someone else's commit.
@@ -44,12 +45,15 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
      GitHub restack, needs a fresh one. Step 2's approval counts for a Dependabot PR only
      when the PR has no `needs owner review`.
    - CI is green on the head, Windows included.
-   - No review thread is open.
+   - No review thread is open. The run counts the unresolved threads for the merge check;
+     when it cannot read them, the PR does not merge.
    - It has `coderabbit done`. A Dependabot PR needs no CodeRabbit review.
 
    Merges go through `PUT …/pulls/<n>/merge-async` (squash, `direct_merge`, with the head
    sha pinned), because GitHub refuses the ordinary merge for a stacked PR. GitHub then
-   restacks the rungs above.
+   restacks the rungs above. A `202` only queues the merge, so the run reads the PR until
+   it shows `merged`, for up to 2 minutes, before it counts the merge or goes on to the
+   rungs above. A merge that has not happened by then is reported.
 4. **Findings.** This covers every `PR Ready` owner PR whose CodeRabbit review has arrived
    and that has no `coderabbit done` yet. A CodeRabbit walkthrough comment counts as the review, as
    does a "Review finished" notice. For each such PR:
@@ -61,7 +65,8 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
      clear fix is simply fixed.
    - **A finding that does not hold:** reply with the evidence.
    - **Then:** post `@coderabbitai pause` and wait for its reply, so the push does not
-     start a second review. Make one push. Reply on every thread and resolve CodeRabbit's
+     start a second review. If the reply does not come, push nothing: report it, and a
+     later run checks for the reply again. Make one push. Reply on every thread and resolve CodeRabbit's
      threads. Add `coderabbit done`. Cascade the fix up the stack.
 
    At most one PR's fixes are pushed per run.
@@ -76,8 +81,13 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
    - A suspected flake is re-run once (`run_attempt` 1). A second failure is real.
    - A steward fix that stays red gets `needs owner`, not a second attempt.
 7. **Promote.** Promote only when CodeRabbit's hourly slot is free: no CodeRabbit review in
-   the last 60 minutes, and no rate-limit notice naming a later time. Then mark the next
-   `PR Ready` draft ready, which starts its review. First, though, a ready `PR Ready` PR
+   the last 60 minutes, and no rate-limit notice naming a later time. The reviews read for
+   this include PRs closed or merged in the last 90 minutes, and PRs merged in this run.
+   Then promote the next `PR Ready` draft, which starts its review. REST cannot mark a draft
+   ready, so the run adds `steward:promote`, and the `pr-steward-promote.yml` workflow
+   runs `gh pr ready` and removes the label. That workflow's token cannot start CI. A draft
+   onto `main` has already run CI as a draft. A stacked draft gets CI when GitHub restacks
+   it onto `main`, and the merge check blocks it until then. First, though, a ready `PR Ready` PR
    whose review was rate-limited and never came gets one `@coderabbitai review` per expired
    notice, and `needs owner` after three. The oldest goes first. A stacked draft
    goes only once its parent has `coderabbit done`.
@@ -115,6 +125,7 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
 | `needs owner` | routine | a design choice or a larger ask waits for you; the PR is skipped until you answer |
 | `needs owner review` | routine | the routine pushed a fix to a Dependabot PR; you review before it merges |
 | `decided-by-bot` | routine | the PR body records a Minor decision the routine made |
+| `steward:promote` | routine | the promote workflow marks this draft ready, then removes the label |
 
 The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
 
@@ -142,10 +153,11 @@ The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
    - the CodeRabbit-slot check;
    - the lock's expiry.
 4. Rollout goes in order:
-   1. one cloud `preflight` run;
-   2. one cloud `dry-run`, checked by you against the day's real PRs;
-   3. then the cron;
-   4. then the first morning's run logs and tracker are read.
+   1. the `steward:promote` label and the workflow exist on `main`;
+   2. one cloud `preflight` run;
+   3. one cloud `dry-run`, checked by you against the day's real PRs;
+   4. then the cron;
+   5. then the first morning's run logs and tracker are read.
 
 ## Left for later
 

@@ -62,13 +62,16 @@ subcommands use it. Use `gh api` with REST paths only. `R` is
 | Comment on a PR or issue | `gh api "$R/issues/<n>/comments" -F body=@<file>` |
 | Edit or delete a comment | `gh api -X PATCH "$R/issues/comments/<id>" -F body=@<file>` · `gh api -X DELETE "$R/issues/comments/<id>"` |
 | Add or remove a label | `gh api -X POST "$R/issues/<n>/labels" -f "labels[]=<name>"` · `gh api -X DELETE "$R/issues/<n>/labels/<name>"` (URL-encode spaces as `%20`) |
-| Mark a draft ready | `gh api -X PATCH "$R/pulls/<n>" -F draft=false` |
 | Approve | `gh api -X POST "$R/pulls/<n>/reviews" -f event=APPROVE -f body=...` |
 | Request a reviewer again | `gh api -X POST "$R/pulls/<n>/requested_reviewers" -f "reviewers[]=<login>"` |
 | Merge | `gh api -X PUT "$R/pulls/<n>/merge-async" -f merge_method=squash -f merge_action=direct_merge -f sha=<head sha>` |
+| Recently closed PRs | `gh api "$R/pulls?state=closed&sort=updated&direction=desc&per_page=20"` |
 
 The ordinary merge endpoint refuses a PR that is part of a stack, so every merge goes
 through `merge-async`. GitHub then rebases and retargets the rungs above it itself.
+
+REST cannot mark a draft ready. The run adds the `steward:promote` label instead, and the
+`pr-steward-promote.yml` workflow marks the draft ready and removes the label.
 
 **A write that is refused** (by GitHub or by the session's permission check) is not
 retried or worked around another way. The run reports it under "Problems", skips the rest
@@ -117,8 +120,10 @@ Read the tracker's comments into a file. Then:
 For each open, non-draft `dependabot[bot]` PR:
 
 - **Green** (every check run `completed` with `success`, `skipped` or `neutral`), no
-  `needs owner review`, and no approval from `jdunkerley` yet: approve it, whatever the
-  version bump, with the body "CI is green; approved by the PR steward." Step 3 merges it.
+  `needs owner review`, and no `jdunkerley` review with state `APPROVED` whose `commit_id`
+  is the PR's head sha: approve it, whatever the version bump, with the body "CI is green;
+  approved by the PR steward." Step 3 merges it. An approval of an older head does not
+  count, so a PR that Dependabot has rebased is approved again.
 - **Red:** read the failed job's log and find the root cause. Fix it in a worktree on the
   PR's branch, following `address-pr.md` step 3. Push once with a lease on the head you
   read, then add `needs owner review`. Dependabot stops rebasing a branch that carries
@@ -129,12 +134,21 @@ For each open, non-draft `dependabot[bot]` PR:
 ### 3. Merge
 
 For each open PR whose base is `main`, oldest first, build
-`{pr: <pulls/n>, reviews: <all reviews>, checks: <check runs of pr.head.sha>}` and pipe
-it to `bash .claude/skills/pr-steward/merge-ready.sh`. GitHub computes `mergeable_state`
-lazily and answers `unknown` on a first read: while it is `unknown`, wait 5 seconds and
-read the PR again, up to three times, before piping it. On `ready`, merge it with the
-`merge-async` call, pinning `sha` to the head you read. Print nothing else about it; the
-status comment lists merges.
+`{pr: <pulls/n>, reviews: <all reviews>, checks: <check runs of pr.head.sha>, open_threads: <n>}`
+and pipe it to `bash .claude/skills/pr-steward/merge-ready.sh`.
+
+- `open_threads` is the number of threads from the review threads call that are not
+  resolved, counting every thread, a person's or a bot's. If that call fails, leave the
+  field out: the script then answers `not-ready: thread count unknown`.
+- GitHub computes `mergeable_state` lazily and answers `unknown` on a first read: while it
+  is `unknown`, wait 5 seconds and read the PR again, up to three times, before piping it.
+
+On `ready`, merge it with the `merge-async` call, pinning `sha` to the head you read. A
+`202` means only that GitHub queued the merge. Read `gh api "$R/pulls/<n>"` every 10
+seconds until `merged` is `true`, for up to 2 minutes. Only then count it as merged and
+go on to the rungs above it. If it has not merged by then, report it under "Problems" and
+go on to the next candidate. Print nothing else about a merge; the status comment lists
+merges.
 
 After each merge, wait about 30 seconds and re-list the open PRs before the next
 candidate. GitHub has restacked the rungs above, so their base, head and
@@ -167,7 +181,8 @@ When the PR's findings are all answered:
 1. Post `@coderabbitai pause` as a PR comment, and wait (up to 2 minutes) for CodeRabbit's
    "Reviews paused" reply. CodeRabbit reviews every push to an unpaused PR, so pausing
    after the push would spend a slot on a second review and leave findings nobody answers.
-   If no reply comes, push anyway and say so under "Problems".
+   If no reply comes, do not push: report it under "Problems" and leave the PR for the next
+   run, which checks for the reply again before it pushes.
 2. Make one push, with a lease.
 3. Reply on every CodeRabbit thread and resolve it.
 4. Add `coderabbit done`.
@@ -204,8 +219,10 @@ head:
 
 Skip this step if a step 4 push happened in this run, so one run does one thing well.
 
-1. Build `{reviews, comments}` across every open PR, and pipe it to
-   `bash .claude/skills/pr-steward/coderabbit.sh slot "$now"`.
+1. Build `{reviews, comments}` across every open PR, every PR from the recently closed
+   call whose `updated_at` is in the last 90 minutes, and every PR merged in this run.
+   Pipe it to `bash .claude/skills/pr-steward/coderabbit.sh slot "$now"`. A review on a PR
+   that has since merged or closed still used the slot.
    - `wait <n>` means stop here, and put the next slot time in the status comment.
    - `free` means carry on.
 2. For each owner PR labelled `PR Ready` that is ready for review and has no CodeRabbit
@@ -218,8 +235,12 @@ Skip this step if a step 4 push happened in this run, so one run does one thing 
 3. Build `{pulls, reviewed}`. Here `reviewed` holds the numbers of owner PRs that are
    ready for review and for which `coderabbit.sh reviewed` says `reviewed`. Pipe it to
    `bash .claude/skills/pr-steward/promote.sh`.
-4. If it prints a number, mark that draft ready. Marking it ready starts CodeRabbit's
-   automatic review. Post `@coderabbitai review` only as sub-step 2 says.
+4. If it prints a number, add `steward:promote` to it. Do not PATCH `draft`. The workflow
+   marks the draft ready, and that starts CodeRabbit's automatic review. Post
+   `@coderabbitai review` only as sub-step 2 says.
+   - The workflow's token cannot start CI, so its `ready_for_review` runs none. A draft
+     onto `main` has already run CI as a draft. A stacked draft gets CI when GitHub
+     restacks it onto `main`, and `merge-ready.sh` blocks it until then.
 
 ### 8. Report
 
@@ -278,9 +299,10 @@ here: what it merged, promoted and fixed, and what each open PR is waiting for.
 
 ## Modes
 
-- **`preflight`:** run Setup, read one PR's `ccr/review_threads`, and run each script on
-  live data. Post one comment headed `### Preflight · <YYYY-MM-DD>` listing what each
-  check found, and stop. No lock is taken.
+- **`preflight`:** run Setup, read one PR's `ccr/review_threads` and print the keys of one
+  thread in the response, so the owner can check how step 3 counts unresolved threads, and
+  run each script on live data. Post one comment headed `### Preflight · <YYYY-MM-DD>`
+  listing what each check found, and stop. No lock is taken.
 - **`dry-run`:** take the lock, do every read and every script call, and make no other
   write: no merge, approve, promote, push, reply, label or comment. The status comment
   opens with "Dry run —" and lists each write it would have made, prefixed "Would".

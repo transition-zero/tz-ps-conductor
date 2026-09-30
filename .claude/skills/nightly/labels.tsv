@@ -17,3 +17,4 @@ coderabbit done	0e8a16	CodeRabbit reviewed it once, its findings are answered, a
 needs owner	d93f0b	A design choice or a larger ask waits for the owner; the PR steward skips it until answered
 needs owner review	d93f0b	The PR steward pushed a fix to this Dependabot PR; the owner removes this label to let it merge
 decided-by-bot	c5def5	The PR body records a Minor decision the PR steward made
+steward:promote	5319e7	Set by the PR steward: a workflow marks this draft ready, then removes the label
