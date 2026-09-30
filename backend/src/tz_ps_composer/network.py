@@ -257,7 +257,9 @@ class Network:
         if isinstance(component_type, str):
             self._model.validate_component_type(component_type)
         rows = {c.name: _build_row(c) for c in self._model.list_components(component_type)}
-        return pd.DataFrame.from_dict(rows, orient="index")
+        # Not from_dict(orient="index"): it takes the index from the rows' contents, so a
+        # component holding no attributes would lose its row.
+        return pd.DataFrame(list(rows.values()), index=list(rows))
 
     def load_current_network(self) -> Network:
         """This network at its current version, as a new object.

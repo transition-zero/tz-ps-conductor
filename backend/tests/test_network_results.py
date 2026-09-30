@@ -218,6 +218,16 @@ def test_a_results_network_on_an_unregistered_framework_gives_a_frame(
     assert results.build_frame("Nosuch").shape == (0, 0)
 
 
+def test_a_component_holding_no_attributes_keeps_its_row() -> None:
+    network = _build_in_memory_generators()
+    network.add_component_by_name("Bus", "b1", v_nom=400.0)
+
+    frame = network.build_frame("Bus")
+
+    assert list(frame.index) == ["b0", "b1"]
+    assert pd.isna(frame.loc["b0", "v_nom"])
+
+
 def test_a_curve_sits_in_its_cell() -> None:
     network = _build_in_memory_generators()
     network.add_component_by_name("Generator", "gas", bus="b0", p_nom=100.0)
