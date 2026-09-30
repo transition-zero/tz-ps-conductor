@@ -782,11 +782,13 @@ commit graph.
   intent ref, moves the mirror with `_json_rename`'s steps, then one `update-ref --stdin`
   moves every ref and rewrites the alias ref. **The alias is then restamped, still under
   the locks**: a git read takes no lock, so a run can read the old name until the
-  transaction commits. The mirror's copy goes first, so a stop between the two leaves the
-  next construction to import it. **The intent ref is deleted with git's restamp, not in
-  the ref transaction**, so a stop before the restamp is rolled forward to it, with the
-  time recorded in the intent (`restamped_at`), never the reopen time: NON_VERSIONED may
-  have reused the old name meanwhile. With none recorded it keeps the first stamp. **Construction finishes a pending intent
+  transaction commits. The rename records the restamp time in the intent (`restamped_at`),
+  then restamps the mirror's copy and then git's, deleting the intent ref with git's
+  restamp, so a stop after the record is rolled forward to that same time. **A
+  roll-forward never stamps with its own time**: the locks were released when the rename
+  stopped, so NON_VERSIONED may have made a project under the old name, whose runs a later
+  stamp would send to the new name. A rename finished from before its ref transaction, or
+  from before the record, keeps the first stamp. **Construction finishes a pending intent
   before the forward scan** (`before_the_scan`), or the scan imports the half-moved mirror
   as new records. The JSON steps rerun only while their own alias or intent says they did
   not finish, so a project NON_VERSIONED made under the old name since is not swept in.

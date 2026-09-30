@@ -214,7 +214,10 @@ def rename(
     intent_sha: str | None = None,
 ) -> ProjectRecord:
     """Call under ``hold_both_projects``, with git holding ``intent.old``. ``intent_sha``
-    is an intent ref already written, for a rename being finished; None starts one."""
+    is an intent ref already written, for a rename being finished; None starts one. Only a
+    rename that starts here restamps: one being finished released its locks when it
+    stopped, so NON_VERSIONED may have made a project under the old name since, and a
+    stamp taken now would send that project's runs to the new name."""
     with _hold_every_network_and_the_aliases(root, intent.old):
         held = _read_the_network_refs(root, intent.old)
         if moves is None or moves.refs != held:
@@ -231,9 +234,13 @@ def rename(
                 *_build_network_ref_updates(root, intent, moves),
                 *_build_project_ref_updates(root, intent, project, mtime_ns),
                 _build_alias_ref_update(root, intent),
+                *([] if starting else [_build_intent_deletion(intent, written)]),
             ],
         )
-        _restamp_the_alias(root, *_record_the_restamp(root, intent, written))
+        if starting:
+            _restamp_the_alias(root, *_record_the_restamp(root, intent, written))
+        else:
+            logger.warning("kept the first stamp of the rename of project %r", intent.old)
     return project.record
 
 
@@ -256,8 +263,8 @@ def _restamp_the_alias(root: Path, intent: RenameIntent, intent_sha: str) -> Non
     copy goes first, so a stop between the two leaves it for the next construction to
     import. ``intent`` carries the recorded ``restamped_at``, so a roll-forward writes
     the stamp this rename chose rather than the time it reopened."""
-    written = _build_alias(intent)
-    restamped = written.model_copy(update={"renamed_at": intent.restamped_at})
+    written = intent.build_alias()
+    restamped = intent.build_restamped_alias()
     _json_rename.replace_alias(root, written, restamped)
     held = read_aliases(root)
     _update_every_ref(
@@ -284,12 +291,8 @@ def _is_the_restamp_pending(root: Path, intent: RenameIntent) -> bool:
     return (
         _git.find_ref_sha(root, _build_current_ref(intent.old)) is None
         and _git.find_ref_sha(root, _build_current_ref(intent.new)) is not None
-        and _build_alias(intent) in read_aliases(root)
+        and intent.build_alias() in read_aliases(root)
     )
-
-
-def _build_alias(intent: RenameIntent) -> ProjectAlias:
-    return ProjectAlias(old_name=intent.old, new_name=intent.new, renamed_at=intent.renamed_at)
 
 
 def _build_intent_deletion(intent: RenameIntent, intent_sha: str) -> _git.RefUpdate:
@@ -352,7 +355,7 @@ def _has_the_mirror_moved(root: Path, intent: RenameIntent) -> bool:
     """The alias present and the JSON intent gone mean the JSON steps finished. Rerunning
     them could sweep in a project NON_VERSIONED made under the old name since."""
     return (
-        _build_alias(intent) in _json_rename.read_aliases(root)
+        intent.build_alias() in _json_rename.read_aliases(root)
         and _json_rename.find_intent(root, intent.old) is None
     )
 
@@ -448,7 +451,7 @@ def _build_project_ref_updates(
 
 
 def _build_alias_ref_update(root: Path, intent: RenameIntent) -> _git.RefUpdate:
-    alias = _build_alias(intent)
+    alias = intent.build_alias()
     held = read_aliases(root)
     return _build_aliases_update(root, held if alias in held else [*held, alias])
 

@@ -367,8 +367,9 @@ one.
      forward to it: the old `current` gone, the new one present and git's alias still
      unrestamped mean only the restamp is left. The roll-forward writes the recorded
      time, never its own, since the locks were released meanwhile and NON_VERSIONED may
-     have made a project under the old name. With no time recorded it keeps the first
-     stamp.
+     have made a project under the old name. With no time recorded, and for a rename
+     finished from before step 3, it keeps the first stamp, deleting the intent ref in
+     step 3's transaction.
 
   A rename that stops before step 3 leaves the old refs beside a moved mirror. A network
   save that then finds the old project's intent ref under its network lock releases the
@@ -445,8 +446,8 @@ one.
 ## What this leaves to a later part
 
 - A Playwright rename journey, under #335.
-- A git rename that stops between its ref transaction and recording the restamp keeps
-  its first stamp, so a run that read the old name during that rename writes no version.
+- A git rename that stops before recording its restamp keeps its first stamp, so a run
+  that read the old name during that rename writes no version.
 - A run queued before a rename and executed after it fails with "no longer stored": the
   worker's solve reads the network under the recorded name, with no alias lookup.
 - A tombstone alias when a renamed project is deleted, if a reused name ever needs a

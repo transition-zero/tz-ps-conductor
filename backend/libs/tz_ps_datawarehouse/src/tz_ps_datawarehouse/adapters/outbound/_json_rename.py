@@ -45,6 +45,14 @@ class RenameIntent(BaseModel):
     description: str | None = None
     restamped_at: datetime | None = None
 
+    def build_alias(self) -> ProjectAlias:
+        return ProjectAlias(old_name=self.old, new_name=self.new, renamed_at=self.renamed_at)
+
+    def build_restamped_alias(self) -> ProjectAlias:
+        if self.restamped_at is None:
+            raise RuntimeError(f"the rename of project {self.old!r} recorded no restamp")
+        return ProjectAlias(old_name=self.old, new_name=self.new, renamed_at=self.restamped_at)
+
 
 @contextmanager
 def hold_both_projects(root: Path, old: str, new: str) -> Iterator[None]:
@@ -141,7 +149,7 @@ def read_aliases(root: Path) -> list[ProjectAlias]:
 
 def add_alias(root: Path, intent: RenameIntent) -> None:
     """Call under ``hold_every_network_and_the_aliases``."""
-    alias = ProjectAlias(old_name=intent.old, new_name=intent.new, renamed_at=intent.renamed_at)
+    alias = intent.build_alias()
     aliases = read_aliases(root)
     if alias in aliases:
         return

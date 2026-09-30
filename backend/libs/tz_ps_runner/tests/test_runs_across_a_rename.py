@@ -273,12 +273,13 @@ _HELD_SECONDS = 10.0
 
 
 @contextmanager
-def _the_rename_paused_before_it_locks_the_networks(
+def _the_rename_paused_before_it_moves_the_networks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[threading.Event]:
     """Both adapters list the old project's networks through ``_json_rename`` before
-    locking them, git in its mirror step. Released on exit, so a failed assertion leaves
-    nothing waiting."""
+    moving them. JSON has not locked them yet; git is in its mirror step and already holds
+    its own locks, but a git read takes none, so the old name stays readable on both.
+    Released on exit, so a failed assertion leaves nothing waiting."""
     paused, release = threading.Event(), threading.Event()
 
     def pausing_listing(root: Path, project: str | None = None) -> list[Path]:
@@ -302,7 +303,7 @@ class TestARunSubmittedWhileARenameIsUnderWay:
         network = _store_the_baseline(backend.warehouse)
         with (
             ThreadPoolExecutor(max_workers=1) as pool,
-            _the_rename_paused_before_it_locks_the_networks(monkeypatch) as paused,
+            _the_rename_paused_before_it_moves_the_networks(monkeypatch) as paused,
         ):
             renaming = pool.submit(backend.warehouse.projects.rename, "acme", "zenith")
             assert paused.wait(timeout=_HELD_SECONDS), "the rename never reached the pause"
@@ -338,7 +339,7 @@ class TestAGitRenameStoppedBeforeItsRestamp:
         monkeypatch.setattr(_json_rename, "replace_alias", _refuse)
         with (
             ThreadPoolExecutor(max_workers=1) as pool,
-            _the_rename_paused_before_it_locks_the_networks(monkeypatch) as paused,
+            _the_rename_paused_before_it_moves_the_networks(monkeypatch) as paused,
         ):
             renaming = pool.submit(warehouse.projects.rename, "acme", "zenith")
             assert paused.wait(timeout=_HELD_SECONDS), "the rename never reached the pause"

@@ -492,9 +492,14 @@ class TestANonVersionedChangeAfterAStoppedRename:
         )
 
 
-class TestARenameStoppedAfterItsRefTransaction:
+class TestAStoppedRename:
     @pytest.mark.parametrize(
-        "stop_at", ["before the restamp is recorded", "between the ref transaction and the restamp"]
+        "stop_at",
+        [
+            each
+            for each in _WHERE_A_RENAME_CAN_STOP
+            if each != "after its intent"  # the old project is still there to refuse it
+        ],
     )
     def test_a_project_non_versioned_made_under_the_old_name_keeps_its_runs(
         self, tmp_path: Path, stop_at: str
