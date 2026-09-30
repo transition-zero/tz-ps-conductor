@@ -1,12 +1,12 @@
 ---
 name: pr-steward
-description: Every 30 minutes, take the owner's PRs labelled PR Ready through one CodeRabbit review each to merge, and, for the Dependabot owner, merge green Dependabot PRs. The owner is the account the routine runs as; each person runs their own. Run by a scheduled cloud routine; `/pr-steward preflight` checks the setup, `/pr-steward dry-run` reports without writing.
+description: Every hour, take the owner's PRs labelled PR Ready through one CodeRabbit review each to merge, and, for the Dependabot owner, merge green Dependabot PRs. The owner is the account the routine runs as; each person runs their own. Run by a scheduled cloud routine; `/pr-steward preflight` checks the setup, `/pr-steward dry-run` reports without writing.
 argument-hint: "[preflight|dry-run]"
 ---
 
 # PR Steward
 
-One run every 30 minutes, unattended, on `transition-zero/tz-ps-composer`. **The owner**
+One run an hour, unattended, on `transition-zero/tz-ps-composer`. **The owner**
 is the GitHub account the routine runs as, `ME` (Setup step 1). Each person who wants a
 steward schedules their own routine; it works only on that person's PRs and keeps its own
 tracker. The design is
@@ -297,7 +297,7 @@ comment naming the files.
 Title `PR steward · @<ME>`, body:
 
 ```markdown
-@<ME>'s PR steward (a Claude Code cloud routine, every 30 minutes) keeps one status
+@<ME>'s PR steward (a Claude Code cloud routine, hourly) keeps one status
 comment here: what it merged, promoted and fixed, and what each of @<ME>'s open PRs is
 waiting for.
 

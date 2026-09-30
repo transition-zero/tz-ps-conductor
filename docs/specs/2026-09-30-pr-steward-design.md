@@ -2,7 +2,7 @@
 
 2026-09-30 · James Dunkerley
 
-A cloud routine runs every 30 minutes on tz-ps-composer. It takes each of the owner's PRs
+A cloud routine runs hourly on tz-ps-composer. It takes each of the owner's PRs
 from a checked draft to merged: it marks the draft ready, lets CodeRabbit review it once,
 answers the findings, and merges once a person has approved it and CI is green. One
 person's routine also merges Dependabot's PRs when their CI is green.
@@ -36,13 +36,15 @@ account, read at run time with `gh api user --jq .login`. The process is
 
 ## One run
 
-The cron is `*/30 * * * *` (UTC). Each run starts a fresh session on `main` and runs the
-repo skill `/pr-steward`. The steps run in order, and a failed step is reported without
-stopping the ones after it. The exception is step 1: a failed lock ends the run.
+The cron is `5 * * * *` (UTC), hourly: routines cannot run more often than once an
+hour, and CodeRabbit allows one review an hour anyway. Each run starts a fresh session on
+`main` and runs the repo skill `/pr-steward`. The steps run in order, and a failed step is
+reported without stopping the ones after it. The exception is step 1: a failed lock ends
+the run.
 
 1. **Lock.** Read the pinned tracker issue. If a `pr-steward:working` marker younger than
    55 minutes is there, end the run. Otherwise, post the marker. A run that dies holding
-   the lock blocks at most one slot.
+   the lock blocks no later run: its marker expires before the next hourly run starts.
 2. **Dependabot**, only when you are the Dependabot owner.
    - Green CI and no `needs owner review`: approve, whatever the version bump, unless the
      owner's approval is already on the head commit. Step 3 merges it. After Dependabot
