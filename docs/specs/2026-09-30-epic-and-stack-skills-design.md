@@ -25,7 +25,10 @@ committed so the whole team shares them.
 - **The first rung stops for a look.** `/epic build` builds rung 1, which carries the
   spec, and stops. The rest are built by `/epic build <n> --continue`.
 - **The steward lands the stack.** The owner adds `PR Ready` to each rung once they have
-  checked it. That label is the owner's signal, so no skill adds it.
+  checked it. That label is the owner's signal, so no skill adds it. Each person runs
+  their own steward, which works only on PRs they wrote, so the rungs are landed by their
+  author's steward. One named person's steward handles Dependabot, and one person
+  schedules the nightly routine (both in their designs).
 
 ## `/epic`
 
