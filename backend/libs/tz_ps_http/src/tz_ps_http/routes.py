@@ -248,6 +248,7 @@ def create_network(
     owner = projects.get(project)
     network = Network(name=body.name, framework=body.framework)
     network.timesteps = body.timesteps
+    network.description = body.description
     owner.save_network(network, title="create network", description=_build_request_note(request))
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
@@ -290,6 +291,41 @@ def get_network(
     version: VersionQuery = None,
 ) -> schemas.Network:
     record = projects.get(project).get_network_record(name, version_id=version)
+    _set_etag(response, record.version.version_id)
+    return _build_network_resource(record)
+
+
+@router.patch(
+    "/projects/{project}/networks/{name}",
+    operation_id="update_network",
+    response_model=schemas.Network,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Change the network's description, saving a new version. The description it "
+        "already holds writes nothing."
+    ),
+)
+def update_network(
+    project: ProjectSegment,
+    name: str,
+    body: schemas.NetworkUpdate,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.Network:
+    holder = projects.get_project(project)
+    if holder.get_network_record(name).description != body.description:
+        network = holder.get_network(name)
+        network.description = body.description
+        with _validate_if_match(if_match):
+            network.save(
+                title="change description",
+                description=_build_request_note(request),
+                expected_version_id=if_match,
+            )
+    record = holder.get_network_record(name)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)
 
@@ -488,6 +524,7 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         status=record.version.status,
         metadata=dict(record.metadata),
         timesteps=list(record.timesteps),
+        description=record.description,
     )
 
 

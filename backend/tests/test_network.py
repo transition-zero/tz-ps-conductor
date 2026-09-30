@@ -547,6 +547,65 @@ class TestSave:
         assert info.version_number == 2
 
 
+class TestDescription:
+    def test_defaults_to_empty(self) -> None:
+        assert Network(name="n", framework="acme-fw").description == ""
+
+    def test_round_trips_through_save_and_get(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+        network = Network(name="baseline", framework="acme-fw")
+        network.project_name = "acme"
+        network.description = "2030 pathways"
+        network.save(title="v1")
+
+        # Act
+        read = project.get_network("baseline")
+
+        # Assert
+        assert read.description == "2030 pathways"
+
+    def test_a_change_is_saved_as_a_new_version(self) -> None:
+        # Arrange
+        project = Project.create_project("acme")
+        network = Network(name="baseline", framework="acme-fw")
+        network.project_name = "acme"
+        network.save(title="v1")
+        network.description = "2030 pathways"
+
+        # Act
+        info = network.save(title="v2")
+
+        # Assert
+        assert info.version_number == 2
+        assert project.get_network("baseline").description == "2030 pathways"
+
+    def test_describing_a_solved_network_drops_what_the_solve_said(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.model.status = NetworkStatus.SUCCEEDED
+        network.model.metadata = {"objective": 1234.5}
+
+        # Act
+        network.description = "2030 pathways"
+
+        # Assert
+        assert network.model.status is NetworkStatus.NOT_RUN
+        assert network.model.metadata == {}
+
+    def test_the_description_it_already_holds_keeps_what_the_solve_said(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.description = "2030 pathways"
+        network.model.status = NetworkStatus.SUCCEEDED
+
+        # Act
+        network.description = "2030 pathways"
+
+        # Assert
+        assert network.model.status is NetworkStatus.SUCCEEDED
+
+
 class TestValidationOnSaveAndSolve:
     """A network with a series of the wrong length must not reach storage or a
     solver: both entry points validate first."""

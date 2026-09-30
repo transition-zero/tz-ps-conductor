@@ -268,6 +268,11 @@ components:
             The labels a per-timestep series is written against, and so how long
             one written to this network has to be. Read at the version this body
             reports, like `metadata`.
+        description:
+          type: string
+          description: >-
+            What this network is. Read at the version this body reports, like
+            `metadata`, since a change to it saves a new version.
 
     NetworkVersion:
       type: object
@@ -382,6 +387,14 @@ components:
             They must be distinct. Left empty the network has no time axis, a
             solve runs against the one its framework invents, and no series can
             be uploaded for it.
+        description: {type: string, default: ''}
+
+    NetworkUpdate:
+      type: object
+      additionalProperties: false
+      required: [description]
+      properties:
+        description: {type: string}
 
     NetworkPage:
       type: object
@@ -786,6 +799,65 @@ paths:
             A stored network cannot be read by this deployment's model. The problem
             document names the record; the listing reports no networks until it is
             repaired or removed.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    patch:
+      tags: [networks]
+      operationId: update_network
+      summary: Change a network's description.
+      description: |
+        Saves a new version holding the new description, so its results are dropped
+        and the network reports `not_run`, as for any other edit. The description the
+        network already holds writes nothing, and the body reports the current version.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkUpdate'}
+      responses:
+        '200':
+          description: The network at its current version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Network'}
+        '404':
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error (`validation-failed`): the body names no description or
+            names another field, or the `If-Match` is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

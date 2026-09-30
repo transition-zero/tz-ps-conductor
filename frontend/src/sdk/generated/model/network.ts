@@ -69,4 +69,6 @@ export interface Network {
   metadata?: NetworkMetadata;
   /** The labels a per-timestep series is written against, and so how long one written to this network has to be. Read at the version this body reports, like `metadata`. */
   timesteps?: string[];
+  /** What this network is. Read at the version this body reports, like `metadata`, since a change to it saves a new version. */
+  description?: string;
 }

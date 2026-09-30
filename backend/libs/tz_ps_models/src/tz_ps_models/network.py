@@ -84,6 +84,10 @@ class NetworkModel(NamedModel):
         default="", description="Name of the project this network belongs to."
     )
 
+    description: str = Field(
+        default="", description="What this network is, in the modeller's words."
+    )
+
     status: NetworkStatus = Field(
         default=NetworkStatus.NOT_RUN,
         description="What the last solve made of this network.",
@@ -981,6 +985,8 @@ class NetworkRecord(BaseModel):
     timesteps: tuple[str, ...] = ()
     """The axis a per-timestep series is written against, so a caller sees how long one
     has to be without reading the network's values."""
+
+    description: str = ""
 
 
 class NetworkVersion(BaseModel):

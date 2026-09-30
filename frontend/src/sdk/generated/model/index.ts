@@ -157,6 +157,7 @@ export * from './networkPage.ts';
 export * from './networkResults.ts';
 export * from './networkResultsOutputs.ts';
 export * from './networkStatus.ts';
+export * from './networkUpdate.ts';
 export * from './networkVersion.ts';
 export * from './networkVersionPage.ts';
 export * from './networkVersionStatus.ts';

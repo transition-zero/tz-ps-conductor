@@ -67,4 +67,5 @@ export interface NetworkCreate {
      * @items.minLength 1
      */
   timesteps?: string[];
+  description?: string;
 }

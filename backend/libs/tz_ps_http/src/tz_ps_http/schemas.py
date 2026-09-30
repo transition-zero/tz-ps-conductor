@@ -165,6 +165,14 @@ class NetworkCreate(BaseModel):
     of as an exception from inside a model the route has already called. Left empty the
     network has no time axis, and a solve runs against the one its framework invents."""
 
+    description: str = ""
+
+
+class NetworkUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str
+
 
 class Network(BaseModel):
     project: str
@@ -175,6 +183,7 @@ class Network(BaseModel):
     status: NetworkStatus = NetworkStatus.NOT_RUN
     metadata: dict[str, MetadataValue] = {}
     timesteps: list[str] = []
+    description: str = ""
 
 
 class NetworkPage(BaseModel):
