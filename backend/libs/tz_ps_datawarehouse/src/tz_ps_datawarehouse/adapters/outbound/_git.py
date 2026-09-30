@@ -65,7 +65,7 @@ REF_ROOT = "refs/tz-ps-warehouse"
 
 
 class _CommandLine:
-    """Joins only when a handler formats the record, so a disabled DEBUG call costs nothing."""
+    """Joins the arguments only when a handler formats the record."""
 
     def __init__(self, args: list[str]) -> None:
         self._args = args

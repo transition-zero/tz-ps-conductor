@@ -101,4 +101,6 @@ def test_non_finite_outputs_are_logged_once_per_read_with_a_count(
     with caplog.at_level(logging.INFO, logger="tz_ps_http.results"):
         build_outputs(result)
 
-    assert [record.getMessage() for record in caplog.records] == ["dropped 3 non-finite outputs"]
+    assert [record.getMessage() for record in caplog.records] == [
+        "dropped 3 non-finite outputs, first widgets.capacity_opt of 'w1'"
+    ]

@@ -63,7 +63,7 @@ def _build_output_series(result: RunResult) -> list[OutputSeries]:
         return []
     url_tokens = _build_url_tokens_by_type(vocabulary, result)
     snapshot_count = len(result.timesteps)
-    dropped: list[Parameter] = []
+    dropped: list[str] = []
     series = [
         series
         for key, parameters in result.result_parameters.items()
@@ -71,7 +71,7 @@ def _build_output_series(result: RunResult) -> list[OutputSeries]:
         for series in _build_series(url_token, snapshot_count, key, parameters, dropped)
     ]
     if dropped:
-        logger.info("dropped %d non-finite outputs", len(dropped))
+        logger.info("dropped %d non-finite outputs, first %s", len(dropped), dropped[0])
     return series
 
 
@@ -90,13 +90,13 @@ def _build_series(
     snapshot_count: int,
     key: ComponentKey,
     parameters: Sequence[Parameter],
-    dropped: list[Parameter],
+    dropped: list[str],
 ) -> Iterator[OutputSeries]:
     for parameter in parameters:
         values = _build_aligned_values(parameter, snapshot_count)
         if not values:
             if _holds_non_finite(parameter):
-                dropped.append(parameter)
+                dropped.append(f"{url_token}.{parameter.attribute} of {key.name!r}")
             continue
         yield OutputSeries(url_token, parameter.attribute, key.name, values)
 
