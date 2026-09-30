@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import threading
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -13,6 +17,8 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound import _json_rename
+from tz_ps_datawarehouse.adapters.outbound._paths import list_network_record_paths
 from tz_ps_models import OBJECTIVE, NetworkKey, NetworkModel, NetworkRef, ProjectModel
 from tz_ps_ports import (
     Executor,
@@ -57,19 +63,28 @@ def backend(request: pytest.FixtureRequest, tmp_path: Path) -> _Backend:
     return _Backend(warehouse, keeps_every_version=kind is WarehouseKind.GIT)
 
 
-@pytest.fixture
-def runner(backend: _Backend, run_store: DurableRunStore, runner_executor: Executor) -> Runner:
-    store = InMemoryObjectStore()
+def _build_runner(
+    warehouse: Warehouse,
+    run_store: DurableRunStore,
+    executor: Executor,
+    store: InMemoryObjectStore | None = None,
+) -> Runner:
+    store = store or InMemoryObjectStore()
     solvers = SolverRegistry(SolverDependencies(object_store=store))
     solvers.add_solver(_CountingSolver())
     return Runner(
         run_store=run_store,
-        networks=backend.warehouse.networks,
-        projects=backend.warehouse.projects,
-        executor=runner_executor,
+        networks=warehouse.networks,
+        projects=warehouse.projects,
+        executor=executor,
         handover=HandoverSpace(store),
         solvers=solvers,
     )
+
+
+@pytest.fixture
+def runner(backend: _Backend, run_store: DurableRunStore, runner_executor: Executor) -> Runner:
+    return _build_runner(backend.warehouse, run_store, runner_executor)
 
 
 class _Solved(NamedTuple):
@@ -252,3 +267,94 @@ class TestAPublishAfterARename:
         assert authored is not None
         read = networks.get_version(RENAMED, version_id=authored)
         assert read.network.metadata[OBJECTIVE] == 1
+
+
+_HELD_SECONDS = 10.0
+
+
+@contextmanager
+def _the_rename_paused_before_it_moves_the_networks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[threading.Event]:
+    """Both adapters list the old project's networks through ``_json_rename`` before
+    moving them. JSON has not locked them yet; git is in its mirror step and already holds
+    its own locks, but a git read takes none, so the old name stays readable on both.
+    Released on exit, so a failed assertion leaves nothing waiting."""
+    paused, release = threading.Event(), threading.Event()
+
+    def pausing_listing(root: Path, project: str | None = None) -> list[Path]:
+        if not paused.is_set():
+            paused.set()
+            release.wait(timeout=_HELD_SECONDS)
+        return list_network_record_paths(root, project)
+
+    monkeypatch.setattr(_json_rename, "list_network_record_paths", pausing_listing)
+    try:
+        yield paused
+    finally:
+        release.set()
+
+
+class TestARunSubmittedWhileARenameIsUnderWay:
+    def test_a_run_solved_under_the_old_name_before_the_rename_moved_it_still_publishes(
+        self, runner: Runner, backend: _Backend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        network = _store_the_baseline(backend.warehouse)
+        with (
+            ThreadPoolExecutor(max_workers=1) as pool,
+            _the_rename_paused_before_it_moves_the_networks(monkeypatch) as paused,
+        ):
+            renaming = pool.submit(backend.warehouse.projects.rename, "acme", "zenith")
+            assert paused.wait(timeout=_HELD_SECONDS), "the rename never reached the pause"
+            solved = _solve(runner, network)
+
+        renaming.result(timeout=_HELD_SECONDS)
+
+        # Act
+        _publish(runner, solved)
+
+        # Assert
+        assert runner.get_run(solved.run_id).output_version_id is not None
+        assert _read_objective(runner, solved.run_id) == 1
+
+
+def _refuse(*args: object, **kwargs: object) -> None:
+    raise OSError("the process stopped here")
+
+
+class TestAGitRenameStoppedBeforeItsRestamp:
+    def test_a_run_solved_under_the_old_name_during_it_publishes_after_a_reopen(
+        self,
+        tmp_path: Path,
+        run_store: DurableRunStore,
+        runner_executor: Executor,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        config = StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.GIT)
+        warehouse = build_warehouse(config)
+        network = _store_the_baseline(warehouse)
+        handovers = InMemoryObjectStore()
+        monkeypatch.setattr(_json_rename, "replace_alias", _refuse)
+        with (
+            ThreadPoolExecutor(max_workers=1) as pool,
+            _the_rename_paused_before_it_moves_the_networks(monkeypatch) as paused,
+        ):
+            renaming = pool.submit(warehouse.projects.rename, "acme", "zenith")
+            assert paused.wait(timeout=_HELD_SECONDS), "the rename never reached the pause"
+            solved = _solve(
+                _build_runner(warehouse, run_store, runner_executor, handovers), network
+            )
+
+        with pytest.raises(OSError):
+            renaming.result(timeout=_HELD_SECONDS)
+        monkeypatch.undo()
+        reopened = _build_runner(build_warehouse(config), run_store, runner_executor, handovers)
+
+        # Act
+        _publish(reopened, solved)
+
+        # Assert
+        assert reopened.get_run(solved.run_id).output_version_id is not None
+        assert _read_objective(reopened, solved.run_id) == 1

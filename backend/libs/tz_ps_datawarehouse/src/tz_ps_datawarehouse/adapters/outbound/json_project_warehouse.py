@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
@@ -83,10 +83,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 raise_logged(logger, ProjectNotFoundError(old))
             if self._build_record_path(new_name).exists():
                 raise_logged(logger, ProjectAlreadyExistsError(new_name))
-            intent = RenameIntent(
-                old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
-            )
-            record = self._finish_rename(intent, write_the_intent=True)
+            record = self._start_rename(old, new_name, description)
         logger.info("renamed project %r to %r", old, new_name)
         return record
 
@@ -96,19 +93,31 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 raise_logged(logger, ReservedProjectError(name))
         ProjectModel(name=new_name)
 
-    def _finish_rename(
-        self, intent: RenameIntent, *, write_the_intent: bool = False
-    ) -> ProjectRecord:
+    def _start_rename(self, old: str, new_name: str, description: str | None) -> ProjectRecord:
+        """Call under ``hold_both_projects``. ``renamed_at`` is taken under every network
+        lock, since a read takes its network's lock, so no run reads the old name after it."""
+        with _json_rename.hold_every_network_and_the_aliases(self._root, old) as paths:
+            payloads = _json_rename.read_network_payloads(paths)
+            intent = RenameIntent(
+                old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
+            )
+            _json_rename.write_intent(self._root, intent)
+            return self._move_every_record(intent, paths, payloads)
+
+    def _finish_rename(self, intent: RenameIntent) -> ProjectRecord:
         """Call under ``hold_both_projects``."""
         with _json_rename.hold_every_network_and_the_aliases(self._root, intent.old) as paths:
             payloads = _json_rename.read_network_payloads(paths)
-            if write_the_intent:
-                _json_rename.write_intent(self._root, intent)
-            for path, payload in zip(paths, payloads, strict=True):
-                _json_rename.move_network(self._root, path, payload, intent.new)
-            record = self._move_project_record(intent)
-            _json_rename.add_alias(self._root, intent)
-            _json_rename.clear_intent(self._root, intent)
+            return self._move_every_record(intent, paths, payloads)
+
+    def _move_every_record(
+        self, intent: RenameIntent, paths: list[Path], payloads: list[dict[str, Any]]
+    ) -> ProjectRecord:
+        for path, payload in zip(paths, payloads, strict=True):
+            _json_rename.move_network(self._root, path, payload, intent.new)
+        record = self._move_project_record(intent)
+        _json_rename.add_alias(self._root, intent)
+        _json_rename.clear_intent(self._root, intent)
         return record
 
     def _move_project_record(self, intent: RenameIntent) -> ProjectRecord:
