@@ -48,3 +48,9 @@ assert_eq "not-ready: author not allowed" "$(with_owner bob alice bundle alice m
 assert_eq "not-ready: author not allowed" "$(with_owner bob alice bundle 'dependabot[bot]' main '' clean '[{"user":{"login":"alice"},"state":"APPROVED","commit_id":"h1"}]' "$green" | mr)" "merge: only the Dependabot owner merges Dependabot"
 assert_eq "not-ready: no approval" "$(with_owner bob alice bundle bob main 'coderabbit done' clean '[{"user":{"login":"bob"},"state":"APPROVED","commit_id":"h1"}]' "$green" | mr)" "merge: the author's own approval does not count for any owner"
 assert_eq "not-ready: owner unknown" "$(with_owner "" alice bundle alice main 'coderabbit done' clean "$approved" "$green" | mr)" "merge: no owner, no merge"
+skipped='[{"name":"lint","status":"completed","conclusion":"skipped"},{"name":"test (ubuntu-latest, 3.13)","status":"completed","conclusion":"skipped"},{"name":"test (windows-latest, 3.13)","status":"completed","conclusion":"skipped"},{"name":"versions","status":"completed","conclusion":"success"}]'
+assert_eq "not-ready: lint or a test leg did not succeed" "$(bundle alice main 'coderabbit done' clean "$approved" "$skipped" | mr)" "merge: skipped lint and test legs are not green"
+windows_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"test (ubuntu-latest, 3.13)","status":"completed","conclusion":"success"},{"name":"test (windows-latest, 3.13)","status":"completed","conclusion":"skipped"}]'
+assert_eq "not-ready: lint or a test leg did not succeed" "$(bundle alice main 'coderabbit done' clean "$approved" "$windows_skipped" | mr)" "merge: a skipped Windows leg is not green"
+other_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"maintainability","status":"completed","conclusion":"skipped"}]'
+assert_eq ready "$(bundle alice main 'coderabbit done' clean "$approved" "$other_skipped" | mr)" "merge: a skipped job other than lint or tests is fine"

@@ -16,7 +16,7 @@ jq -r '
 	| if $inflight > 0 then empty else
 		[$mine[] | select(.draft)
 		 | select(names | index("PR Ready"))
-		 | select((names | index("hold")) or (names | index("needs owner")) | not)
+		 | select((names | index("hold")) or (names | index("needs owner")) or (names | index("steward:promote")) | not)
 		 | select(.base.ref == "main" or (.base.ref as $b | $done | index($b)))]
 		| sort_by(.created_at) | first | .number // empty
 	end end'

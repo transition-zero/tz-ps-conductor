@@ -26,3 +26,4 @@ assert_eq "" "$( { pr 40 true 'PR Ready' main b40 2026-09-28T10:00:00Z bob; } | 
 assert_eq 41 "$( { pr 40 false 'PR Ready' main b40 2026-09-28T10:00:00Z bob; pr 41 true 'PR Ready' main b41 2026-09-29T10:00:00Z; } | promote '[]')" "promote: another person's review in flight does not block"
 assert_eq 40 "$( { pr 40 true 'PR Ready' main b40 2026-09-28T10:00:00Z bob; pr 41 true 'PR Ready' main b41 2026-09-29T10:00:00Z; } | with_owner bob promote '[]')" "promote: each owner promotes their own drafts"
 assert_eq "" "$( { pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; } | with_owner "" promote '[]')" "promote: no owner, no promotion"
+assert_eq 12 "$( { pr 11 true 'PR Ready,steward:promote' main b11 2026-09-29T10:00:00Z; pr 12 true 'PR Ready' main b12 2026-09-30T10:00:00Z; } | promote '[]')" "promote: a draft whose promotion is already under way is passed over"

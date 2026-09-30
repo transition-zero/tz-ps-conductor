@@ -128,7 +128,8 @@ Read the tracker's comments into a file. Then:
 Skip this step entirely unless `ME` is `DEPENDABOT_OWNER`. Otherwise, for each open,
 non-draft `dependabot[bot]` PR:
 
-- **Green** (every check run `completed` with `success`, `skipped` or `neutral`), no
+- **Green** (at least one check run, and every check run `completed` with `success`,
+  `skipped` or `neutral`, as `merge-ready.sh` requires), no
   `needs owner review`, and no review by `ME` with state `APPROVED` whose `commit_id`
   is the PR's head sha: approve it, whatever the version bump, with the body "CI is green;
   approved by the PR steward." Step 3 merges it. An approval of an older head does not
@@ -252,6 +253,10 @@ Skip this step if a step 4 push happened in this run, so one run does one thing 
    - The workflow's token cannot start CI, so its `ready_for_review` runs none. A draft
      onto `main` has already run CI as a draft. A stacked draft gets CI when GitHub
      restacks it onto `main`, and `merge-ready.sh` blocks it until then.
+   - `promote.sh` passes over a draft that still carries `steward:promote`, because adding
+     a label the PR already has sends no new event. List each such draft under
+     "Problems" as a promotion that did not happen, so the owner can mark it ready or
+     remove the label.
 
 ### 8. Report
 

@@ -158,8 +158,10 @@ The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
 1. The skill, this design, the labels, and nightly's skill and design with its PR phase
    removed ship in one PR. That PR goes through the process itself.
 2. `/pr-steward preflight` checks `gh`, TruffleHog, REST access, the labels and the
-   tracker, and changes nothing. `/pr-steward dry-run` reads everything and writes only
-   the status comment it would have posted.
+   tracker. It writes only what setup needs: it creates the tracker if it is missing,
+   ensures the labels exist (`labels.sh ensure`), and posts one `### Preflight` comment.
+   It takes no lock. `/pr-steward dry-run` reads everything and writes only its lock
+   marker (posted, then deleted) and the status comment it would have posted.
 3. The helper scripts get shell tests against recorded API replies, each proven by
    breaking the script:
    - the promote order for stacks;
