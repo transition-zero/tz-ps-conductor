@@ -4,7 +4,7 @@ Feature: OpenTelemetry scaffolding
 
   Scenario: An unconfigured service sends no telemetry
     Given no telemetry configuration
-    And an OTLP receiver listening on the OTLP/HTTP port 4318 on localhost
+    And an OTLP receiver that the OpenTelemetry endpoint variable points at
     And the service has started
     When a span, a metric data point and a log record are recorded through the OpenTelemetry API
     Then the span reports that it is not recording

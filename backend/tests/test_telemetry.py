@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import logging
+import socket
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -20,8 +21,14 @@ from tests.support.otlp_receiver import OtlpReceiver
 from tz_ps_composer.errors import TelemetryConfigConflictError
 from tz_ps_composer.telemetry import TelemetryConfig, start_telemetry, stop_telemetry
 
+# Bound and never listened on, for this worker's lifetime: an export to it is refused,
+# and no receiver in another worker can take the port.
+_UNLISTENED_SOCKET = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+_UNLISTENED_SOCKET.bind(("localhost", 0))
 
-def _config(port: int = 4318) -> TelemetryConfig:
+
+def _config() -> TelemetryConfig:
+    port = _UNLISTENED_SOCKET.getsockname()[1]
     return TelemetryConfig(enabled=True, endpoint=HttpUrl(f"http://localhost:{port}"))
 
 
@@ -256,7 +263,11 @@ def test_a_start_that_fails_after_the_log_processor_shuts_it_down(
     ("config", "sdk_disabled", "message"),
     [
         (TelemetryConfig(), None, "telemetry is off"),
-        (_config(), None, "telemetry exports to http://localhost:4318/"),
+        (
+            TelemetryConfig(enabled=True, endpoint=HttpUrl("http://localhost:4318")),
+            None,
+            "telemetry exports to http://localhost:4318/",
+        ),
         (_config(), "true", "telemetry is off: OTEL_SDK_DISABLED is set"),
     ],
 )
