@@ -286,18 +286,11 @@ Leave out a section with nothing in it, except the heading line and **Did**.
 
 ## Stacks
 
-A fix pushed to a lower rung is cascaded up with the recipe in the root `CLAUDE.md`,
-lowest rung first:
-
-- A **draft** child is rebased:
-  1. `git branch backup/<branch>-<run time>` first.
-  2. `git rebase --onto <new parent tip> <old parent tip> <child>`, and check its exit
-     status.
-  3. Push with `--force-with-lease=<branch>:<old head sha>`.
-- A child that is **ready for review** takes its parent by merge, not rebase, so its
-  reviewed commits and threads survive.
-- Take the child's side of a conflict. A conflict that does not settle that way stops the
-  cascade at that rung, and gets a `needs owner` comment naming the files.
+Cascade a fix up the stack with `/stack cascade <lowest changed PR>`
+(`.claude/skills/stack/SKILL.md`), lowest rung first. It keeps a backup, rebases drafts,
+merges the parent into a rung that is ready for review after pausing CodeRabbit on it,
+and checks each rung's own diff is unchanged. A conflict it cannot settle, or a changed diff, stops the cascade at that rung and gets a `needs owner`
+comment naming the files.
 
 ## The tracker
 
