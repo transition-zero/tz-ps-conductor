@@ -468,7 +468,8 @@ class NetworkWarehouse(Protocol):
         parent_version_id references this version_id — deleting it would
         break that lineage. Raises LastVersionError if this is the only
         remaining version for the network; use delete() to remove the whole
-        network instead.
+        network instead. Raises CurrentVersionCannotBeDeletedError if it is the
+        current version of a network that holds others.
         """
         ...
 

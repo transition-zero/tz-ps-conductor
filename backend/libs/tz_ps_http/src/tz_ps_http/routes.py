@@ -369,17 +369,64 @@ def _write_the_version(
     "/projects/{project}/networks/{name}/versions",
     operation_id="list_network_versions",
     response_model=schemas.NetworkVersionPage,
-    responses=schemas.build_problem_responses(404),
+    responses=schemas.build_problem_responses(404, 422),
     tags=["networks"],
-    description="The network's versions, oldest first.",
+    description=(
+        "The network's versions, oldest first, narrowed by whichever filters are given. "
+        "The filters AND together."
+    ),
 )
 def list_network_versions(
-    project: ProjectSegment, name: str, projects: ProjectsDep
+    project: ProjectSegment,
+    name: str,
+    projects: ProjectsDep,
+    solved: bool | None = None,
+    status_filter: Annotated[NetworkStatus | None, Query(alias="status")] = None,
+    run_id: str | None = None,
+    parent_version_id: str | None = None,
 ) -> schemas.NetworkVersionPage:
-    history = projects.get(project).list_versions(name)
+    history = projects.get_project(project).list_versions(
+        name,
+        solved=solved,
+        status=status_filter,
+        run_id=run_id,
+        parent_version_id=None if parent_version_id is None else VersionId(parent_version_id),
+    )
     return schemas.NetworkVersionPage(
         items=[_build_version_resource(version) for version in history]
     )
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/versions/{version_id}",
+    operation_id="get_network_version",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 500, 503),
+    tags=["networks"],
+)
+def get_network_version(
+    project: ProjectSegment, name: str, version_id: str, projects: ProjectsDep
+) -> schemas.NetworkVersion:
+    holder = projects.get_project(project)
+    record = holder.get_network_record(name, version_id=VersionId(version_id))
+    return _build_version_resource(record.version)
+
+
+@router.delete(
+    "/projects/{project}/networks/{name}/versions/{version_id}",
+    operation_id="delete_network_version",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=schemas.build_problem_responses(404, 409, 503),
+    tags=["networks"],
+    description=(
+        "Delete one version of a network. Refused for its only version, for its current "
+        "version and for a version another version derives from."
+    ),
+)
+def delete_network_version(
+    project: ProjectSegment, name: str, version_id: str, projects: ProjectsDep
+) -> None:
+    projects.get_project(project).delete_network_version(name, VersionId(version_id))
 
 
 def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:

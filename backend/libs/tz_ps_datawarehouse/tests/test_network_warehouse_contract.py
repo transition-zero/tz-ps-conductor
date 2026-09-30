@@ -9,16 +9,19 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import (
+    CurrentVersionCannotBeDeletedError,
+    LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     NetworkWarehouse,
     ProjectNotFoundError,
     ProjectWarehouse,
     SolveResult,
+    VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
@@ -750,6 +753,88 @@ class TestDelete:
 
         # Assert
         assert not projects.exists(KEY.project)
+
+
+class _Branched(NamedTuple):
+    root: VersionId
+    abandoned: VersionId
+    current: VersionId
+
+
+class TestDeleteVersion:
+    """A backend keeping one version holds only the current one, so every refusal there
+    is either the last version or a version it no longer holds."""
+
+    @pytest.fixture()
+    def branched(self, stored: NetworkWarehouse) -> _Branched:
+        """A root with two children: one abandoned, and the current one."""
+        root = stored.get_record(KEY).version.version_id
+        abandoned = stored.update(KEY, _network(), "abandoned").version_id
+        current = stored.update(KEY, _network(), "current", parent_version_id=root).version_id
+        return _Branched(root, abandoned, current)
+
+    def test_an_abandoned_version_is_deleted(
+        self, stored: NetworkWarehouse, branched: _Branched, keeps_every_version: bool
+    ) -> None:
+        # Act
+        if not keeps_every_version:
+            with pytest.raises(VersionNotFoundError):
+                stored.delete_version(KEY, branched.abandoned)
+            return
+        stored.delete_version(KEY, branched.abandoned)
+
+        # Assert
+        assert [version.version_id for version in stored.list_versions(KEY)] == [
+            branched.root,
+            branched.current,
+        ]
+        with pytest.raises(VersionNotFoundError):
+            stored.get_record(KEY, version_id=branched.abandoned)
+        assert stored.get_record(KEY).version.version_id == branched.current
+
+    def test_the_only_version_is_refused_as_the_last(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        only = stored.get_record(KEY).version.version_id
+
+        # Act / Assert
+        with pytest.raises(LastVersionError):
+            stored.delete_version(KEY, only)
+        assert stored.get_record(KEY).version.version_id == only
+
+    def test_the_current_version_is_refused(
+        self, stored: NetworkWarehouse, branched: _Branched, keeps_every_version: bool
+    ) -> None:
+        # Act / Assert
+        refusal = CurrentVersionCannotBeDeletedError if keeps_every_version else LastVersionError
+        with pytest.raises(refusal):
+            stored.delete_version(KEY, branched.current)
+        assert stored.get_record(KEY).version.version_id == branched.current
+
+    def test_a_version_others_derive_from_is_refused(
+        self, stored: NetworkWarehouse, branched: _Branched, keeps_every_version: bool
+    ) -> None:
+        # Act / Assert
+        refusal = VersionHasDerivedVersionsError if keeps_every_version else VersionNotFoundError
+        with pytest.raises(refusal):
+            stored.delete_version(KEY, branched.root)
+        if keeps_every_version:
+            assert stored.get_record(KEY, version_id=branched.root).version.version_id == (
+                branched.root
+            )
+
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(VersionNotFoundError):
+            stored.delete_version(KEY, VersionId("no-such-version"))
+
+    def test_an_unknown_network_is_refused(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act / Assert
+        with pytest.raises(NetworkNotFoundError):
+            networks.delete_version(KEY, VersionId("no-such-version"))
 
 
 class TestListVersionsFilters:

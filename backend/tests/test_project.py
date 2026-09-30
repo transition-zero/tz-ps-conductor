@@ -19,10 +19,18 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ObjectKey, ProjectRecord
+from tz_ps_models import (
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    ObjectKey,
+    ProjectRecord,
+    VersionId,
+)
 from tz_ps_ports import WritableBinaryStream
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
+from tz_ps_composer import CurrentVersionCannotBeDeletedError
 from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_composer.errors import ProjectMismatchError
 from tz_ps_composer.network import Network
@@ -444,6 +452,45 @@ class TestDeleteNetwork:
         # Act / Assert
         with pytest.raises(NetworkNotFoundError):
             project.delete_network("ghost")
+
+
+class TestDeleteNetworkVersion:
+    @pytest.fixture()
+    def project(self) -> Project:
+        """``baseline`` has a root, an abandoned child of it, and a current child of it."""
+        project = Project.create_project("acme")
+        network = _network(name="baseline")
+        project.save_network(network, title="root")
+        project.save_network(network, title="abandoned")
+        root = project.list_versions("baseline")[0].version_id
+        project.save_network(project.get_network("baseline", version_id=root), title="current")
+        return project
+
+    def _find_version(self, project: Project, title: str) -> VersionId:
+        (found,) = [info for info in project.list_versions("baseline") if info.title == title]
+        return found.version_id
+
+    def test_an_abandoned_version_is_deleted(self, project: Project) -> None:
+        # Arrange
+        abandoned = self._find_version(project, "abandoned")
+
+        # Act
+        project.delete_network_version("baseline", abandoned)
+
+        # Assert
+        assert [info.title for info in project.list_versions("baseline")] == ["root", "current"]
+
+    def test_the_current_version_is_refused(self, project: Project) -> None:
+        # Arrange
+        current = self._find_version(project, "current")
+
+        # Act / Assert
+        with pytest.raises(CurrentVersionCannotBeDeletedError):
+            project.delete_network_version("baseline", current)
+
+    def test_a_name_nothing_is_filed_under_raises(self, project: Project) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            project.delete_network_version("ghost", VersionId("no-such-version"))
 
 
 class TestList:

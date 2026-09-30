@@ -961,6 +961,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return infos
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
+        self._write_after_any_pending_rename(
+            lambda: self._delete_version_unless_a_rename_is_pending(key, version_id)
+        )
+        logger.info(
+            "deleted version %s of network %r (project %r)", version_id, key.name, key.project
+        )
+
+    def _delete_version_unless_a_rename_is_pending(
+        self, key: NetworkKey, version_id: VersionId
+    ) -> None:
         # Refuses to delete the current version below, so the mirror - which only
         # ever holds current - has nothing to update here.
         #
@@ -971,6 +981,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         # against. Under it, one of the two goes second and sees the other.
         project, name = _build_segments(key)
         with self._mirror.hold(key):
+            if self._is_a_rename_pending(key.project):
+                raise _PendingRenameError(key.project)
             current_ref = GitJsonNetworkWarehouse.build_network_current_ref(project, name)
             current_sha = _git.find_ref_sha(self._root, current_ref)
             if current_sha is None:
@@ -1001,9 +1013,6 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             _git.delete_refs(
                 self._root, [version_ref, *self._list_attempt_refs_naming({target_sha})]
             )
-        logger.info(
-            "deleted version %s of network %r (project %r)", target_sha, key.name, key.project
-        )
 
     def delete(self, key: NetworkKey) -> None:
         self._write_after_any_pending_rename(lambda: self._delete_unless_a_rename_is_pending(key))
