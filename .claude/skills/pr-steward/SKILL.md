@@ -233,8 +233,13 @@ Skip this step if a step 4 push happened in this run, so one run does one thing 
    recently closed call whose `updated_at` is in the last 90 minutes, and every PR merged
    in this run. Pipe it to `bash .claude/skills/pr-steward/coderabbit.sh slot "$now"`. The
    slot is repo-wide, and a review on a PR that has since merged or closed still used it.
-   - `wait <n>` means stop here, and put the next slot time in the status comment.
-   - `free` means carry on.
+   - `wait <n>` with `n` of 15 or less: the slot opens later in this run. Wait it out in
+     30-second steps, checking the clock each time (one long `sleep` stalls while the
+     machine sleeps). Then take a fresh `now=$(date -u +%s)`, rebuild the input, and run
+     `slot` once more. Runs are an hour apart, so stopping here would lose most of an hour.
+   - `wait <n>` with `n` above 15, or a second `wait`: stop here, and put the next slot
+     time in the status comment.
+   - `free` means carry on, using the fresh `now` in the sub-steps below if one was taken.
 2. For each owner PR labelled `PR Ready` that is ready for review and has no CodeRabbit
    review yet, pipe that PR's `{reviews, comments}` to
    `bash .claude/skills/pr-steward/coderabbit.sh rerequest "$now" "$ME"`:
