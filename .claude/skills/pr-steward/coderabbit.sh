@@ -1,32 +1,47 @@
 #!/usr/bin/env bash
-# coderabbit.sh slot <now_epoch>   free|wait <minutes>, from {reviews, comments} across open PRs
-# coderabbit.sh reviewed           reviewed|none, from {reviews, comments} for one PR
+# coderabbit.sh slot <now_epoch>        free|wait <minutes>, from {reviews, comments} across open PRs
+# coderabbit.sh reviewed                reviewed|none, from {reviews, comments} for one PR
+# coderabbit.sh rerequest <now_epoch>   ask|none|give-up, from {reviews, comments} for one PR
 set -euo pipefail
 
 # A review with nothing to fix posts no review object, only its "## Walkthrough" summary
-# or a "Review finished" notice. A rate-limit notice replaces the summary. An empty-bodied
-# review is a reply in a thread. The walkthrough is edited on pauses and replies, so its
-# updated_at is never a review time.
+# or a "Review finished" notice. An empty-bodied review is a reply in a thread. The summary
+# is edited on pauses and replies, so only its created_at is a review time, and a limit note
+# left inside a summary is stale; a standalone limit notice is dated by its updated_at,
+# because CodeRabbit rewrites one notice in place.
 events='
 	def cr: .user.login == "coderabbitai[bot]";
-	[.reviews[] | select(cr) | select((.body // "") != "") | .submitted_at | fromdateiso8601] as $reviews
-	| [.comments[] | select(cr) | select(.body | test("Review finished")) | .created_at // .updated_at | fromdateiso8601] as $finished
-	| [.comments[] | select(cr) | select(.body | contains("## Walkthrough"))] as $summaries
-	| [.comments[] | select(cr) | (.body | capture("available in (?<m>[0-9]+) minute")?) as $c
-	   | select($c != null) | (.updated_at | fromdateiso8601) + (($c.m | tonumber) * 60)] as $limits
-	| {reviews: ($reviews + $finished), summaries: ($summaries | length), limits: $limits}'
+	def t(f): f | fromdateiso8601;
+	def summary: .body | contains("## Walkthrough");
+	[.reviews[] | select(cr) | select((.body // "") != "") | t(.submitted_at)] as $reviews
+	| [.comments[] | select(cr) | select(.body | test("Review finished")) | t(.created_at // .updated_at)] as $finished
+	| [.comments[] | select(cr) | select(summary)] as $summaries
+	| [$summaries[] | select(.created_at) | t(.created_at)] as $summaries_at
+	| [.comments[] | select(cr) | select(summary | not) | (.body | capture("available in (?<m>[0-9]+) minute")?) as $c
+	   | select($c != null) | {at: t(.updated_at), until: (t(.updated_at) + (($c.m | tonumber) * 60))}] as $limits
+	| [.comments[] | select(.user.login == "jdunkerley") | select(.body | contains("@coderabbitai review")) | t(.created_at)] as $asks
+	| {reviews: ($reviews + $finished + $summaries_at), reviewed: (($reviews + $finished | length) + ($summaries | length) > 0),
+	   limits: $limits, asks: $asks}'
 
 case "${1:-}" in
 slot)
 	jq -r --argjson now "${2:?now}" "$events"'
-		| ([(.reviews | max // 0) + 3600] + .limits | max) as $until
+		| ([(.reviews | max // 0) + 3600] + [.limits[].until] | max) as $until
 		| if $until <= $now then "free" else "wait \((($until - $now) / 60) | ceil | if . < 1 then 1 else . end)" end'
 	;;
 reviewed)
-	jq -r "$events"' | if (.reviews | length) + .summaries > 0 then "reviewed" else "none" end'
+	jq -r "$events"' | if .reviewed then "reviewed" else "none" end'
+	;;
+rerequest)
+	jq -r --argjson now "${2:?now}" "$events"'
+		| (.limits | max_by(.at)) as $last
+		| if .reviewed or $last == null or $last.until > $now then "none"
+		  elif any(.asks[]; . > $last.at) then "none"
+		  elif (.asks | length) >= 3 then "give-up"
+		  else "ask" end'
 	;;
 *)
-	echo "usage: $0 slot <now_epoch> | reviewed" >&2
+	echo "usage: $0 slot <now_epoch> | reviewed | rerequest <now_epoch>" >&2
 	exit 2
 	;;
 esac
