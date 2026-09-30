@@ -6,15 +6,20 @@ namespace, so a wording defined twice silently overwrites and breaks the whole s
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
+from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_http.app import build_app
 from tz_ps_http.routes import JSON_MEDIA_TYPE
+
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 __all__ = ["JSON_MEDIA_TYPE"]
 
@@ -104,6 +109,21 @@ def build_client(
     return stack.enter_context(TestClient(app, raise_server_exceptions=False))
 
 
+_WAREHOUSE_KIND_BY_BACKEND = {
+    "git-backed": WarehouseKind.GIT,
+    "file-backed": WarehouseKind.NON_VERSIONED,
+}
+
+
+# Through the config, not a dependency override, so the app's runner shares the routes'
+# backend.
+def build_client_on(stack: ExitStack, monkeypatch: pytest.MonkeyPatch, backend: str) -> TestClient:
+    kind = _WAREHOUSE_KIND_BY_BACKEND[backend]
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"warehouse_kind": kind.value}}))
+    clear_dependencies()
+    return build_client(stack)
+
+
 # TestClient's own return type resolves to Any under strict mypy, so pin it in one place.
 def get(client: TestClient, url: str) -> Response:
     response: Response = client.get(url)
@@ -112,6 +132,11 @@ def get(client: TestClient, url: str) -> Response:
 
 def post(client: TestClient, url: str, body: Mapping[str, Any] | None = None) -> Response:
     response: Response = client.post(url) if body is None else client.post(url, json=body)
+    return response
+
+
+def patch(client: TestClient, url: str, body: Mapping[str, Any]) -> Response:
+    response: Response = client.patch(url, json=body)
     return response
 
 

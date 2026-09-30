@@ -163,13 +163,23 @@ def get_project(project: ProjectSegment, projects: ProjectsDep) -> schemas.Proje
     response_model=schemas.Project,
     responses=schemas.build_problem_responses(404, 409, 422, 503),
     tags=["projects"],
-    description="Change a project's description. The name is its identity and cannot change.",
+    description=(
+        "Rename a project, change its description, or both in one write. A rename moves "
+        "its networks and their versions, and the old name then answers 404."
+    ),
 )
 def update_project(
-    project: ProjectSegment, body: schemas.ProjectUpdate, projects: ProjectsDep
+    project: ProjectSegment,
+    body: schemas.ProjectUpdate,
+    response: Response,
+    projects: ProjectsDep,
 ) -> schemas.Project:
     found = projects.get_project(project)
-    found.update_description(body.description)
+    found.rename(body.name or found.name, description=body.description)
+    if found.name != project:
+        response.headers["Content-Location"] = _build_path(
+            "projects", serialize_project_name(found.name)
+        )
     return _build_project_resource(found.record)
 
 

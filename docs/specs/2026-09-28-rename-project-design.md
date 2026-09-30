@@ -187,6 +187,8 @@ mtime restored** (`os.utime(path, ns=…)`), so the version id and every
 - **The current name.** A no-op for the name. With a description, it is today's
   description update. With the name alone, or with the description it already holds, it
   answers 200 with the current record and writes nothing.
+- **The stored description alone.** A PATCH whose description is the one already stored
+  writes nothing, and `updated_at` stays the same, matching the same-name case.
 - **The response.** 200 with the `Project` body under its new name. On a rename,
   `Content-Location: /projects/{new}` is set, built with `_build_path` (`routes.py:545-548`).
   RFC 9110 has `Content-Location` identify the representation's resource, while
