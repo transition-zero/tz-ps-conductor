@@ -256,8 +256,8 @@ repeated here.
   and is read once per process. Individual environment variables never override it; a
   deployment ships its own file. `scripts/serve.sh` sets the variable to a
   workspace-local `root_path` when it is unset, so parallel checkouts do not share a
-  warehouse; setting it yourself turns that off. `tz-ps-composer serve` sets it for
-  one run when given `--root` or `--port`, laying the flags over
+  warehouse; setting it yourself turns that off. `tz-ps-composer serve` and `seed` set
+  it for one run when given `--root` or `--port`, laying the flags over
   `~/tz-ps-composer/config.json` when that file exists and using them alone when it
   does not, and refuses the flags when the variable is already set.
 - **`telemetry`:** `enabled` defaults to `false`, and `enabled` with no `endpoint` is
