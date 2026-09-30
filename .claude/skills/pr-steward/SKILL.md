@@ -23,6 +23,15 @@ when it is `dependabot[bot]`. Match whole logins, never substrings. Every other 
 never touched. A PR labelled `hold` is never touched either, whoever opened it: it is
 listed as held and nothing else.
 
+**Which owner PRs it works on:** only those labelled `PR Ready`. The label stays on after
+step 7 marks a draft ready, so it marks every PR that came through the steward. An owner PR
+without it is the owner's own work: the steward may merge it (step 3) once it meets every
+gate, but never answers, fixes or promotes it.
+
+**Its own comments are marked.** Every comment and reply the run posts starts with the line
+`<!-- pr-steward -->`. The run posts as `jdunkerley`, so "the owner has answered" always
+means a `jdunkerley` comment **without** that marker.
+
 ## Run identity
 
 Every commit the run makes ends with:
@@ -65,7 +74,7 @@ through `merge-async`. GitHub then rebases and retargets the rungs above it itse
 retried or worked around another way. The run reports it under "Problems", skips the rest
 of that PR, and carries on with the next one.
 
-Every GitHub comment the run posts ends with:
+Every GitHub comment the run posts starts with `<!-- pr-steward -->` and ends with:
 
 ```
 
@@ -121,7 +130,9 @@ For each open, non-draft `dependabot[bot]` PR:
 
 For each open PR whose base is `main`, oldest first, build
 `{pr: <pulls/n>, reviews: <all reviews>, checks: <check runs of pr.head.sha>}` and pipe
-it to `bash .claude/skills/pr-steward/merge-ready.sh`. On `ready`, merge it with the
+it to `bash .claude/skills/pr-steward/merge-ready.sh`. GitHub computes `mergeable_state`
+lazily and answers `unknown` on a first read: while it is `unknown`, wait 5 seconds and
+read the PR again, up to three times, before piping it. On `ready`, merge it with the
 `merge-async` call, pinning `sha` to the head you read. Print nothing else about it; the
 status comment lists merges.
 
@@ -133,10 +144,11 @@ candidate. GitHub has restacked the rungs above, so their base, head and
 
 Take the first owner PR, lowest stack rung first, that has all of these:
 
-- it is ready for review, not a draft;
+- it is labelled `PR Ready` and is ready for review, not a draft;
 - `coderabbit.sh reviewed` says `reviewed`, fed `{reviews, comments}` for that PR;
 - it has no `coderabbit done`;
-- it has no `needs owner`, or the owner has commented on it since that label was added.
+- it has no `needs owner`, or the owner has answered on it (a `jdunkerley` comment without
+  the `<!-- pr-steward -->` marker) since that label was added.
 
 Work that one PR with `address-pr.md`. The cap is one PR's push per run.
 
@@ -152,16 +164,20 @@ Work that one PR with `address-pr.md`. The cap is one PR's push per run.
 
 When the PR's findings are all answered:
 
-1. Make one push, with a lease.
-2. Reply on every CodeRabbit thread and resolve it.
-3. Post `@coderabbitai pause` as a PR comment.
+1. Post `@coderabbitai pause` as a PR comment, and wait (up to 2 minutes) for CodeRabbit's
+   "Reviews paused" reply. CodeRabbit reviews every push to an unpaused PR, so pausing
+   after the push would spend a slot on a second review and leave findings nobody answers.
+   If no reply comes, push anyway and say so under "Problems".
+2. Make one push, with a lease.
+3. Reply on every CodeRabbit thread and resolve it.
 4. Add `coderabbit done`.
-5. Cascade the fix up the stack (below).
+5. Cascade the fix up the stack (below). Pause CodeRabbit on a ready child before a
+   cascade pushes to it, the same way.
 
 ### 5. People's comments
 
-On owner PRs, answer each comment from a person other than `jdunkerley` that has no reply
-from `jdunkerley` after it:
+On owner PRs labelled `PR Ready` and without `needs owner`, answer each comment from a
+person other than `jdunkerley` that has no reply from `jdunkerley` after it:
 
 - **A small, local ask** (a nit, a rename, one added test, a change inside one function):
   implement it in that PR's push, as part of step 4's cap. Reply naming the commit. After
@@ -172,12 +188,16 @@ from `jdunkerley` after it:
 
 ### 6. Red CI on owner PRs
 
-For an owner PR whose checks are red on its head:
+For an owner PR labelled `PR Ready`, without `needs owner`, whose checks are red on its
+head:
 
 - Read the failed job's log. If the same check is red on `main`'s latest commit, note it
   once under "Problems" and do not fix it on the PR.
-- If a failure looks like a flake, re-run that job once. A second failure is real.
+- If a failure looks like a flake and the job's `run_attempt` is 1, re-run that job once.
+  A job with `run_attempt` above 1 has already been re-run, and its failure is real.
 - If the failure is in code the PR touches, fix it as that PR's push, under step 4's cap.
+- If the head is already a steward commit (it carries the `PR-Steward-Run:` trailer) and
+  is still red, do not try again: comment what fails and add `needs owner`.
 - **Never skip, disable or quarantine a test.**
 
 ### 7. Promote
@@ -188,12 +208,18 @@ Skip this step if a step 4 push happened in this run, so one run does one thing 
    `bash .claude/skills/pr-steward/coderabbit.sh slot "$now"`.
    - `wait <n>` means stop here, and put the next slot time in the status comment.
    - `free` means carry on.
-2. Build `{pulls, reviewed}`. Here `reviewed` holds the numbers of owner PRs that are
+2. For each owner PR labelled `PR Ready` that is ready for review and has no CodeRabbit
+   review yet, pipe that PR's `{reviews, comments}` to
+   `bash .claude/skills/pr-steward/coderabbit.sh rerequest "$now"`:
+   - `ask`: post `@coderabbitai review` on it, and stop this step: that is the slot.
+   - `give-up`: three requests have been rate-limited. Add `needs owner` with a comment
+     saying so, and carry on.
+   - `none`: carry on.
+3. Build `{pulls, reviewed}`. Here `reviewed` holds the numbers of owner PRs that are
    ready for review and for which `coderabbit.sh reviewed` says `reviewed`. Pipe it to
    `bash .claude/skills/pr-steward/promote.sh`.
-3. If it prints a number, mark that draft ready. Marking it ready starts CodeRabbit's
-   automatic review. Never post `@coderabbitai review`, except once when a rate-limit
-   notice on that PR has since expired.
+4. If it prints a number, mark that draft ready. Marking it ready starts CodeRabbit's
+   automatic review. Post `@coderabbitai review` only as sub-step 2 says.
 
 ### 8. Report
 

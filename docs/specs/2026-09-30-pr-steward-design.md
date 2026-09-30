@@ -13,7 +13,8 @@ merges Dependabot's PRs when their CI is green.
 ## What changes for people
 
 - **You** add `PR Ready` to a draft you have checked. Nothing else starts a PR through the
-  routine.
+  routine, and it answers, fixes and promotes only PRs carrying that label. Your other PRs
+  stay yours; it merges one of them only when it meets every gate below.
 - **Reviewers** see fixes pushed in reply to their small asks, and a proposal (not a code
   change) in reply to a larger one. The routine never resolves a person's thread.
 - **Everyone** can read the pinned "PR steward" issue, whose status comment says what the
@@ -38,8 +39,10 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
      carries someone else's commit.
 3. **Merge.** Merge every PR that meets all of these, taking stacks from the bottom:
    - It is the owner's PR, or Dependabot's.
-   - It has a person's approval and no change request. Step 2's approval counts for a
-     Dependabot PR only when the PR has no `needs owner review`.
+   - It has a person's approval **on its head commit**, and no change request. The ruleset
+     keeps an approval through later pushes, so any push after the approval, a fix or a
+     GitHub restack, needs a fresh one. Step 2's approval counts for a Dependabot PR only
+     when the PR has no `needs owner review`.
    - CI is green on the head, Windows included.
    - No review thread is open.
    - It has `coderabbit done`. A Dependabot PR needs no CodeRabbit review.
@@ -47,8 +50,8 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
    Merges go through `PUT …/pulls/<n>/merge-async` (squash, `direct_merge`, with the head
    sha pinned), because GitHub refuses the ordinary merge for a stacked PR. GitHub then
    restacks the rungs above.
-4. **Findings.** This covers every owner PR whose CodeRabbit review has arrived and that
-   has no `coderabbit done` yet. A CodeRabbit walkthrough comment counts as the review, as
+4. **Findings.** This covers every `PR Ready` owner PR whose CodeRabbit review has arrived
+   and that has no `coderabbit done` yet. A CodeRabbit walkthrough comment counts as the review, as
    does a "Review finished" notice. For each such PR:
    - **Minor or nitpick:** fix it test-first, or decide and carry on. A decision is recorded
      under "Decided by the routine" in the PR body, with the options rejected, and the PR
@@ -57,22 +60,26 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
      add `needs owner`, and skip the PR until you answer on it. A Major finding with one
      clear fix is simply fixed.
    - **A finding that does not hold:** reply with the evidence.
-   - **Then:** make one push. Reply on every thread and resolve CodeRabbit's threads. Post
-     `@coderabbitai pause` and add `coderabbit done`. Cascade the fix up the stack.
+   - **Then:** post `@coderabbitai pause` and wait for its reply, so the push does not
+     start a second review. Make one push. Reply on every thread and resolve CodeRabbit's
+     threads. Add `coderabbit done`. Cascade the fix up the stack.
 
    At most one PR's fixes are pushed per run.
-5. **People's comments** on the owner's PRs:
+5. **People's comments** on `PR Ready` owner PRs:
    - A small, local ask (a nit, a rename, one test, a one-function change) is implemented in
      that PR's next push, with a reply naming the commit.
    - A larger ask, or a question about intent, gets a proposal on its thread and
      `needs owner`.
-6. **Red CI** on an owner PR:
+6. **Red CI** on a `PR Ready` owner PR:
    - A failure in code the PR touches is fixed.
    - A failure that is also red on `main` is noted once on the tracker, not fixed on the PR.
-   - A suspected flake is re-run once. A second failure is real.
+   - A suspected flake is re-run once (`run_attempt` 1). A second failure is real.
+   - A steward fix that stays red gets `needs owner`, not a second attempt.
 7. **Promote.** Promote only when CodeRabbit's hourly slot is free: no CodeRabbit review in
    the last 60 minutes, and no rate-limit notice naming a later time. Then mark the next
-   `PR Ready` draft ready, which starts its review. The oldest goes first. A stacked draft
+   `PR Ready` draft ready, which starts its review. First, though, a ready `PR Ready` PR
+   whose review was rate-limited and never came gets one `@coderabbitai review` per expired
+   notice, and `needs owner` after three. The oldest goes first. A stacked draft
    goes only once its parent has `coderabbit done`.
 8. **Report.** Replace the tracker's status comment with what this run did, what each open
    PR waits for and on whom, and anything refused. Then remove the marker.
