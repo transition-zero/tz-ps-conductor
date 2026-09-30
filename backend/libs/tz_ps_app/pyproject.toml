@@ -6,7 +6,11 @@ dependencies = [
     "tz-ps-composer-backend[pypsa]",
     "tz-ps-http",
     "fastapi>=0.141.1",
+    "uvicorn>=0.30",
 ]
+
+[project.scripts]
+tz-ps-composer = "tz_ps_app.__main__:main"
 
 [dependency-groups]
 dev = ["tz-ps-testing"]

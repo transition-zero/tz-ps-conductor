@@ -29,12 +29,16 @@ def test_defaults_when_its_key_is_absent(monkeypatch: pytest.MonkeyPatch, tmp_pa
 def test_reads_the_bind_address_from_its_key(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _use_config(monkeypatch, tmp_path, {"http_server": {"host": "127.0.0.1", "port": 9000}})
+    _use_config(monkeypatch, tmp_path, {"http_server": {"host": "0.0.0.0", "port": 9000}})
 
     config = get_config(HttpServerConfig)
 
-    assert (config.host, config.port) == ("127.0.0.1", 9000)
+    assert (config.host, config.port) == ("0.0.0.0", 9000)
 
 
 def test_the_config_declares_the_key_it_is_read_from() -> None:
     assert HttpServerConfig.key == "http_server"
+
+
+def test_binds_to_the_loopback_address_by_default() -> None:
+    assert DEFAULT_HOST == "127.0.0.1"

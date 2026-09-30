@@ -252,11 +252,14 @@ repeated here.
   silently ignored**; `extra="forbid"` still catches a misspelt *field*. The composer
   rejects the retired `warehouse` key by name for that reason.
 - **Where it comes from:** `TZ_PS_COMPOSER_CONFIG` holds the JSON inline or a path to a
-  file, falling back to `~/tz_ps_composer/config.json`, then to each package's defaults,
+  file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults,
   and is read once per process. Individual environment variables never override it; a
   deployment ships its own file. `scripts/serve.sh` sets the variable to a
   workspace-local `root_path` when it is unset, so parallel checkouts do not share a
-  warehouse; setting it yourself turns that off, and only that script does it.
+  warehouse; setting it yourself turns that off. `tz-ps-composer serve` sets it for
+  one run when given `--root` or `--port`, laying the flags over
+  `~/tz-ps-composer/config.json` when that file exists and using them alone when it
+  does not, and refuses the flags when the variable is already set.
 - **`telemetry`:** `enabled` defaults to `false`, and `enabled` with no `endpoint` is
   refused, so an endpoint alone sends nothing. An endpoint carrying a user name or
   password is refused; collector credentials go in `OTEL_EXPORTER_OTLP_HEADERS`. The
@@ -264,6 +267,8 @@ repeated here.
   variables stay live (`OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_HEADERS`,
   `OTEL_SDK_DISABLED`, batch sizes, the metric export interval), so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
+- **`logging`:** with no `file`, the log goes to `<root>/logs/tz-ps-composer.log` at
+  INFO, resolved in the composition root, and `"file": null` turns it off.
 - **Nothing below the composition root reads config.** The root reads it and hands
   values down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
   `SolverDependencies`.
@@ -653,10 +658,12 @@ repeated here.
   always False, even straight after a successful solve. Read by name —
   `project.get_results(name)` — which is what `GET /results` does.
 - **Choosing a backend:** `StorageConfig.warehouse_kind` defaults to `GIT`, because a
-  solve needs a version that is not the latest. It is never inferred from the machine:
-  without git, construction fails with `GitNotInstalledError`, which names both ways
-  out. It sits beside `kind` rather than extending it: a git warehouse is still a local
-  root, and the `jobs_url` property still puts the runs and jobs database under it.
+  solve needs a version that is not the latest. The library never infers it from the
+  machine: without git, construction fails with `GitNotInstalledError`, which names both
+  ways out. The composition root alone falls back, passing `NON_VERSIONED` with a
+  warning when the document names no kind and git is not on the path. It sits beside
+  `kind` rather than extending it: a git warehouse is still a local root, and the
+  `jobs_url` property still puts the runs and jobs database under it.
 
 ### Storage: the JSON adapters
 
@@ -1527,7 +1534,7 @@ above and stand as they are.
   `list_...` route answering a page envelope rather than a `list` is correct.
 - **The composition root keeps `build_x()` and `get_x()`.** `build_x` reads the config and
   `get_x` memoises: it builds the dependency on first call rather than raising, and only
-  a bad config, an unopenable storage root or, for the default `GIT` backend, a
+  a bad config, an unopenable storage root or, for a `GIT` backend the document names, a
   missing git binary (`GitNotInstalledError`) makes it fail.
 - **`get_framework_or_fallback` keeps `get_`.** It answers a generic framework rather than
   raising. The name says the fallback, so no caller is surprised. Do not read it as
