@@ -113,6 +113,16 @@ export const getGetNetworkMockHandler = (overrideResponse?: Network | ((info: Pa
   }, options)
 }
 
+export const getDeleteNetworkMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete('*/projects/:project/networks/:name', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 204
+      })
+  }, options)
+}
+
 export const getUpdateNetworkSeriesMockHandler = (overrideResponse?: NetworkVersion | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<NetworkVersion> | NetworkVersion), options?: RequestHandlerOptions) => {
   return http.patch('*/projects/:project/networks/:name/series', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
 
@@ -152,6 +162,7 @@ export const getNetworksMock = () => [
   getListNetworksMockHandler(),
   getCreateNetworkMockHandler(),
   getGetNetworkMockHandler(),
+  getDeleteNetworkMockHandler(),
   getUpdateNetworkSeriesMockHandler(),
   getListNetworkVersionsMockHandler(),
   getGetNetworkResultsMockHandler()

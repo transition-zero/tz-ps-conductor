@@ -626,8 +626,9 @@ paths:
       operationId: delete_project
       summary: Delete a project.
       description: |
-        Refused while the project still holds networks; delete those first. Does
-        not cascade.
+        Refused while the project still holds networks. Delete each first with
+        `DELETE /projects/{project}/networks/{name}` (`delete_network`). Does not
+        cascade.
       responses:
         '204':
           description: Deleted.
@@ -638,8 +639,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The project still holds networks (`project-has-networks`), or is the
-            reserved unassigned project (`reserved-project`), which is refused first.
+            The project still holds networks (`project-has-networks`), which
+            `delete_network` removes, or is the reserved unassigned project
+            (`reserved-project`), which is refused first.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -754,6 +756,27 @@ paths:
             A stored network cannot be read by this deployment's model. The problem
             document names the record; the listing reports no networks until it is
             repaired or removed.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    delete:
+      tags: [networks]
+      operationId: delete_network
+      summary: Delete a network.
+      description: |
+        Deletes the network and every version of it. The name can then be used for a
+        new network. Runs that solved it are kept: `GET /runs/{id}` still reports
+        them, and `GET /runs/{id}/results` answers 409 `results-expired`.
+      responses:
+        '204':
+          description: Deleted.
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

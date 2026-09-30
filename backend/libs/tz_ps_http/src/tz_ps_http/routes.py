@@ -189,7 +189,10 @@ def update_project(
     status_code=status.HTTP_204_NO_CONTENT,
     responses=schemas.build_problem_responses(404, 409, 503),
     tags=["projects"],
-    description="Delete a project. Refused while it still holds networks.",
+    description=(
+        "Delete a project. Refused while it still holds networks; delete each with "
+        "DELETE /projects/{project}/networks/{name} first."
+    ),
 )
 def delete_project(project: ProjectSegment, projects: ProjectsDep) -> None:
     projects.get(project).delete()
@@ -265,6 +268,21 @@ def get_network(
 ) -> schemas.Network:
     holder = projects.get(project)
     return _build_network_resource(holder.get_network_record(name, version_id=version))
+
+
+@router.delete(
+    "/projects/{project}/networks/{name}",
+    operation_id="delete_network",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=schemas.build_problem_responses(404, 503),
+    tags=["networks"],
+    description=(
+        "Delete a network and every version of it. Its runs are kept, and their results "
+        "answer 409 results-expired."
+    ),
+)
+def delete_network(project: ProjectSegment, name: str, projects: ProjectsDep) -> None:
+    projects.get_project(project).delete_network(name)
 
 
 JSON_MEDIA_TYPE = "application/json"

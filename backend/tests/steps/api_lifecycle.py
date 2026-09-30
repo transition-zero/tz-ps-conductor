@@ -566,6 +566,11 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), network_url(project, network))
 
 
+@when(parsers.parse('network "{network}" of "{project}" is deleted'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    lifecycle_context.response = delete(_client(lifecycle_context), network_url(project, network))
+
+
 @when(parsers.parse('version "{version}" of network "{network}" of "{project}" is fetched by id'))
 def _(lifecycle_context: LifecycleContext, version: str, network: str, project: str) -> None:
     lifecycle_context.response = get(
@@ -807,6 +812,11 @@ def _(lifecycle_context: LifecycleContext, name: str, segment: str) -> None:
 @then(parsers.parse('the listing names network "{network}"'))
 def _(lifecycle_context: LifecycleContext, network: str) -> None:
     assert [item["name"] for item in _body(lifecycle_context)["items"]] == [network]
+
+
+@then("the listing names no network")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["items"] == []
 
 
 @then("the network reports the creation time it was created with")
