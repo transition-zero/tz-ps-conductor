@@ -56,20 +56,27 @@ issue, and no document to the side. A change to the process itself goes into the
      page, and a removed label counts as no approval. A label added by anyone else does
      not count.
    - **Nothing still Open:** no `**Open**` remains under `## Decisions`.
-2. **See what already exists.** Read `gh api "$R/issues/<n>/sub_issues"`. If the list is
-   empty, create them all. If it is not, a previous run stopped part-way: create only the
-   missing ones.
-3. **Create each sub-issue** from its draft, in order. Its body is the draft word for
+2. **See what already exists,** so a rerun never makes a second copy. A run can stop after
+   creating an issue but before linking it, and such an issue is not in the sub-issue
+   list. So read both:
+   - the linked ones: `gh api "$R/issues/<n>/sub_issues"`;
+   - the unlinked ones: every open issue whose body opens with "Part of #<n> (sub-issue",
+     found with `gh api --paginate "$R/issues?state=open&per_page=100"`, keeping items with
+     no `pull_request` key.
+
+   Sub-issue <i> exists when either list holds an issue for it. Link each unlinked one
+   (step 4), and create only the ones that are missing.
+3. **Create each missing sub-issue, and link it straight away,** one at a time and in
+   order, so a stop can leave at most one issue unlinked. Its body is the draft word for
    word, except that "Depends on: <i>" becomes the link to sub-issue <i>, and it opens
-   with "Part of #<n> (sub-issue <i> of <k>)". Keep each new issue's `id`
-   (`--jq .id`) for the next step.
+   with "Part of #<n> (sub-issue <i> of <k>)". Keep the new issue's `id` (`--jq .id`) to
+   link it.
 
    ```bash
-   gh api "$R/issues" -f title=... -F body=@<file> -f "labels[]=type:feature" -f "labels[]=size:<S|M|L>"
+   gh api "$R/issues" -f title=... -F body=@<file> -f "labels[]=type:feature" -f "labels[]=size:<S|M|L>" --jq .id
    ```
 
-4. **Link each** as a GitHub sub-issue of the epic, in order, using the new issue's `id`
-   (not its number):
+4. **Link it** as a GitHub sub-issue of the epic, using its `id` (not its number):
 
    ```bash
    gh api -X POST "$R/issues/<n>/sub_issues" -F sub_issue_id=<id>

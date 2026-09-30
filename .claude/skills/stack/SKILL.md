@@ -15,8 +15,16 @@ runs it the same way every time, for anyone: people, `/epic build`, and the PR s
 ## Cascade
 
 `/stack cascade <n>`: `<n>` is the lowest PR that changed. The rungs above it are moved
-onto their parents, lowest first. Scratch files (`pulls.json`, the diffs) go in a
-temporary directory (`mktemp -d`), never in a worktree.
+onto their parents, lowest first.
+
+- **Scratch files** (`pulls.json` and the diffs) go in one temporary directory, never in a
+  worktree. Each Bash call is a fresh shell, so a variable does not survive between calls.
+  Run `mktemp -d` once, note the path it prints, and write that literal path wherever this
+  section shows `$tmp`. Delete it with `rm -rf <that path>` when the cascade ends.
+- **Branch names are data, not shell syntax.** They come from PR data, and a branch name
+  may contain `$`. Wherever this section shows `<branch>` or `<parent branch>`, put the
+  name inside single quotes, for example `git switch -C 'feat/a$b' <old head sha>`. A name
+  that itself contains a single quote is not handled: stop and report it.
 
 1. Fetch the open pulls, then list the rungs above `<n>`:
 
@@ -64,8 +72,8 @@ temporary directory (`mktemp -d`), never in a worktree.
      4. `git push --force-with-lease=<branch>:<old head sha> origin <branch>`
    - **A rung ready for review** is never rebased. A rebase rewrites the commits a
      reviewer read, and detaches their resolved threads.
-     1. If the PR carries `PR Ready`, CodeRabbit must be paused before the push, because
-        it reviews every push. If there is no "Reviews paused" reply on it yet, post
+     1. CodeRabbit must be paused on every rung that is ready for review, before the
+        push, because it reviews every push. If there is no "Reviews paused" reply on it yet, post
         `@coderabbitai pause` and wait up to 3 minutes for the reply. If none comes,
         push nothing and report it.
      2. `git merge -X ours --no-edit origin/<parent branch>`. During a merge, "ours" is the
@@ -75,8 +83,11 @@ temporary directory (`mktemp -d`), never in a worktree.
      3. Run the diff check below.
      4. `git push origin <branch>`, with no force.
    - **The diff check.** Show that the rung's own change is intact:
-     1. `git diff <parent's old head> <old head sha> > "$tmp/old.diff"`
-     2. `git diff <parent's new head> HEAD > "$tmp/new.diff"`
+     1. `git diff --binary <parent's old head> <old head sha> > "$tmp/old.diff"`
+     2. `git diff --binary <parent's new head> HEAD > "$tmp/new.diff"`
+
+     `--binary` puts each binary change's patch in the diff. Without it, two different
+     binary changes both read "Binary files … differ", and `same-diff.sh` refuses them.
      3. `bash .claude/skills/stack/same-diff.sh "$tmp/old.diff" "$tmp/new.diff"`
 
      On `changed`, or exit status 2 (a diff came out empty), stop, show the difference,

@@ -15,3 +15,9 @@ assert_eq 2 "$rc" "same-diff: a missing diff file is an error, not same"
 bash "$skill/same-diff.sh" "$d/empty" "$d/empty" >/dev/null 2>&1 && rc=0 || rc=$?
 assert_eq 2 "$rc" "same-diff: an empty diff is an error, not same"
 rm -rf "$d"
+d=$(mktemp -d)
+printf 'diff --git a/logo.png b/logo.png\nindex 111..222 100644\nBinary files a/logo.png and b/logo.png differ\n' >"$d/a"
+printf 'diff --git a/logo.png b/logo.png\nindex 111..333 100644\nBinary files a/logo.png and b/logo.png differ\n' >"$d/b"
+bash "$skill/same-diff.sh" "$d/a" "$d/b" >/dev/null 2>&1 && rc=0 || rc=$?
+assert_eq 2 "$rc" "same-diff: a binary summary without its patch is an error, not same"
+rm -rf "$d"
