@@ -179,7 +179,7 @@ is where to look when a night misbehaves.
 - **REST only:** the cloud answers GitHub's GraphQL API with 403, which most `gh pr` and
   `gh issue` subcommands use, so the skill calls the REST API through `gh api`, and review
   threads through the cloud's `ccr/` routes. Pinning has no REST route, so the owner pins
-  the tracker issue by hand.
+  the tracker issue by hand; the run asks once, when it creates the issue.
 - **Permissions:** the routine's auto-mode allow rule names the writes the skill prescribes
   on this one repository. A write the session still refuses is reported in the digest,
   never worked around.

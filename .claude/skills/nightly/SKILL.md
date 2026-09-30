@@ -71,8 +71,9 @@ in Phase 0.
 | Edit an issue's body | `gh api -X PATCH "$R/issues/<n>" -F body=@<file>` |
 | Open a draft PR | `gh api "$R/pulls" -f title=... -f head=<branch> -f base=main -F body=@<file> -F draft=true` |
 
-Pinning an issue has no REST route: the run never pins; it says so under "For your local
-session" when the pinned issue is not pinned.
+Pinning an issue has no REST route, and REST does not say whether an issue is pinned: the
+run never pins. Only the run that creates the pinned issue asks, under "For your local
+session", for the owner to pin it. Later runs say nothing about pinning.
 
 **A write the session's permission check refuses** is not retried or worked around by
 another route: the run reports it under "Problems" in the digest, skips the rest of that
