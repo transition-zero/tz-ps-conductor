@@ -135,6 +135,15 @@ alone; check that the commit exists.
   "Generate docstrings" commits onto a PR. Its docstring check is off in
   `.coderabbit.yaml`; if such a commit lands anyway, trim it to the Comments rules
   below in a follow-up commit.
+- **One CodeRabbit cycle per PR.** The plan allows one review an hour, and it reviews
+  every push. Once a PR has had a CodeRabbit review and its findings are answered, post
+  `@coderabbitai pause` on it and request no further review. A PR still unreviewed gets
+  exactly one.
+- **Push a PR once all its open comments are answered,** not fix by fix, and cascade a
+  stack once per round.
+- **Merge a stack bottom-up** as soon as a rung has a person's approval, at least one
+  CodeRabbit review, green CI and no open threads, then rebase the next rung onto `main`.
+  Work the stack as one queue until every rung is merged.
 - **A broken intermediate revision in a stack is the author's call, not a reviewer's.**
   A reviewer will say that a rung which cannot import or type-check is unsafe whatever a
   descendant does. Do not act on that class of comment. The slicing of a stack belongs to
