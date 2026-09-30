@@ -17,9 +17,9 @@ gh api "$R/commits/<head sha>/check-runs" --jq '.check_runs[] | {id, name, concl
 
 - **Bots** are exactly these logins: `coderabbitai[bot]`, `Copilot`,
   `copilot-pull-request-reviewer[bot]` and `claude[bot]`. Match the whole login, never a
-  substring: a person's login can contain a bot's name. Everyone else except `jdunkerley`
-  is a person, handled by `SKILL.md` step 5.
-- A thread is open when no reply by `jdunkerley` follows the bot's last message in it.
+  substring: a person's login can contain a bot's name. Everyone else except the owner
+  (`ME`, from `SKILL.md` Setup) is a person, handled by `SKILL.md` step 5.
+- A thread is open when no reply by `ME` follows the bot's last message in it.
 - **Read the review bodies too.** Copilot lists findings under
   `### Suppressed comments (N)`; CodeRabbit puts findings about unchanged lines in a
   `> [!CAUTION]` block headed `⚠️ Outside diff range comments (N)`. These never reach

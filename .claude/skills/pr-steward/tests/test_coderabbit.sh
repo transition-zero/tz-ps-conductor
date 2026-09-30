@@ -20,12 +20,15 @@ assert_eq none "$(j '{reviews:[],comments:[{user:{login:"notcoderabbitai[bot]x"}
 assert_eq "wait 30" "$(j '{reviews:[],comments:[{user:{login:$cr},body:$w,created_at:"2026-09-30T11:30:00Z",updated_at:"2026-09-30T11:55:00Z"}]}' | bash "$skill/coderabbit.sh" slot "$now")" "slot: a new walkthrough is a review"
 assert_eq free "$(j '{reviews:[],comments:[{user:{login:$cr},body:($w + "\n**Next included review available in 46 minutes.**"),created_at:"2026-09-30T09:00:00Z",updated_at:"2026-09-30T11:50:00Z"}]}' | bash "$skill/coderabbit.sh" slot "$now")" "slot: a stale limit note left in a summary is ignored"
 
-ask() { j "$1" | bash "$skill/coderabbit.sh" rerequest "$now"; }
+ask() { j "$1" | bash "$skill/coderabbit.sh" rerequest "$now" alice; }
 notice() { printf '{user:{login:$cr},body:"Review rate limited. available in %s minutes",created_at:"%s",updated_at:"%s"}' "$1" "$2" "$2"; }
-me() { printf '{user:{login:"jdunkerley"},body:"@coderabbitai review",created_at:"%s",updated_at:"%s"}' "$1" "$1"; }
+asked_by() { printf '{user:{login:"%s"},body:"@coderabbitai review",created_at:"%s",updated_at:"%s"}' "$1" "$2" "$2"; }
+me() { asked_by alice "$1"; }
 assert_eq ask "$(ask "{reviews:[],comments:[$(notice 30 2026-09-30T11:00:00Z)]}")" "rerequest: an expired limit with no ask since"
 assert_eq none "$(ask "{reviews:[],comments:[$(notice 90 2026-09-30T11:00:00Z)]}")" "rerequest: a limit still running"
 assert_eq none "$(ask "{reviews:[],comments:[$(notice 30 2026-09-30T11:00:00Z),$(me 2026-09-30T11:40:00Z)]}")" "rerequest: already asked since the notice"
 assert_eq none "$(ask "{reviews:[],comments:[{user:{login:\$cr},body:\$w,created_at:\"2026-09-30T11:00:00Z\",updated_at:\"2026-09-30T11:00:00Z\"},$(notice 30 2026-09-30T10:00:00Z)]}")" "rerequest: never once it is reviewed"
 assert_eq none "$(ask '{reviews:[],comments:[]}')" "rerequest: no limit notice, nothing to do"
 assert_eq give-up "$(ask "{reviews:[],comments:[$(me 2026-09-30T08:00:00Z),$(me 2026-09-30T09:00:00Z),$(me 2026-09-30T10:00:00Z),$(notice 30 2026-09-30T10:01:00Z)]}")" "rerequest: gives up after three asks"
+assert_eq ask "$(ask "{reviews:[],comments:[$(notice 30 2026-09-30T11:00:00Z),$(asked_by bob 2026-09-30T11:40:00Z)]}")" "rerequest: another login's ask does not count"
+assert_eq ask "$(ask "{reviews:[],comments:[$(asked_by bob 2026-09-30T08:00:00Z),$(asked_by bob 2026-09-30T09:00:00Z),$(asked_by bob 2026-09-30T10:00:00Z),$(notice 30 2026-09-30T10:01:00Z)]}")" "rerequest: another login's asks do not count toward giving up"

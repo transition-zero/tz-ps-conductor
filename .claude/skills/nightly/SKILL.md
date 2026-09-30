@@ -6,10 +6,11 @@ argument-hint: "[preflight]"
 
 # Nightly
 
-One run a night, unattended, acting through the owner's GitHub account (`jdunkerley`) on
-`transition-zero/tz-ps-composer`. The design is `docs/specs/2026-09-27-nightly-agent-design.md`;
-this skill is the contract the run follows. When they disagree, this file wins and the
-design is out of date.
+One run a night, unattended, on `transition-zero/tz-ps-composer`. **The owner** is the
+GitHub account the routine runs as, `ME` (Phase 0 step 1). The team agrees on one person
+to schedule it, and the pinned issue records who (Phase 0 step 3). The design is
+`docs/specs/2026-09-27-nightly-agent-design.md`; this skill is the contract the run
+follows. When they disagree, this file wins and the design is out of date.
 
 The owner's PRs belong to `/pr-steward`: this run never touches an open PR it did not open
 tonight.
@@ -50,12 +51,13 @@ Every PR the run opens carries the `nightly:generated` label.
 **GitHub's GraphQL API answers 403 in a cloud session**, and most `gh issue …` and
 `gh pr …` subcommands use it. Use `gh api` with the REST paths below, and never those
 subcommands. `gh label create` and `gh label delete` are REST and fine. `R` below is
-`repos/transition-zero/tz-ps-composer`.
+`repos/transition-zero/tz-ps-composer`, and `ME` is `gh api user --jq .login`, read once
+in Phase 0.
 
 | To | Call |
 | --- | --- |
 | List open issues (the endpoint includes PRs) | `gh api --paginate "$R/issues?state=open&per_page=100"`, keeping items with no `pull_request` key |
-| List the owner's open PRs | `gh api --paginate "$R/pulls?state=open&per_page=100"`, keeping `user.login == "jdunkerley"` and `draft == false` |
+| List the owner's open PRs | `gh api --paginate "$R/pulls?state=open&per_page=100"`, keeping `user.login == ME` and `draft == false` |
 | Read a PR | `gh api "$R/pulls/<n>"` |
 | Read its checks | `gh api "$R/commits/<head sha>/check-runs"`; each of `.check_runs` has `id`, `name` and `conclusion` |
 | Read a failed job's log | `gh api "$R/actions/jobs/<check run id>/logs"` |
@@ -66,6 +68,7 @@ subcommands. `gh label create` and `gh label delete` are REST and fine. `R` belo
 | Add a label | `gh api -X POST "$R/issues/<n>/labels" -f "labels[]=<name>"` |
 | Remove a label | `gh api -X DELETE "$R/issues/<n>/labels/<name>"` |
 | Create an issue | `gh api "$R/issues" -f title=... -F body=@<file>` |
+| Edit an issue's body | `gh api -X PATCH "$R/issues/<n>" -F body=@<file>` |
 | Open a draft PR | `gh api "$R/pulls" -f title=... -f head=<branch> -f base=main -F body=@<file> -F draft=true` |
 
 Pinning an issue has no REST route: the run never pins; it says so under "For your local
@@ -84,23 +87,29 @@ one line, and the run stops.
 
 1. `bash .claude/skills/nightly/setup-gh.sh` — installs `gh` when missing; `gh` then
    authenticates from `GH_TOKEN`. Every later shell command starts with
-   `export PATH="$HOME/.local/bin:$PATH"`, since each Bash call is a fresh shell. Confirm
-   with `gh api user --jq .login` → `jdunkerley`. Then
+   `export PATH="$HOME/.local/bin:$PATH"`, since each Bash call is a fresh shell. Record
+   `ME=$(gh api user --jq .login)`; if it is empty, end the run with that as the final
+   message. Then
    `bash .claude/skills/nightly/setup-trufflehog.sh`, which installs the pinned TruffleHog
    where the pre-commit hook looks for it. Commit with `SKIP=trufflehog` only if that
    step failed, and say so under "Problems" in the digest.
 2. Find the pinned issue: an open issue titled exactly `Nightly triage`. If there is none,
    create it with the body in "The pinned issue" below (no REST route pins it; see
    "GitHub from the cloud").
-3. If the pinned issue carries `nightly:paused`, post "Paused: nothing done." and stop,
+3. Check who schedules it. Find the body's line `Scheduled by @<login>: one person runs
+   this routine for the repo.`
+   - If `<login>` is not `ME`, post "Another person's nightly already runs here
+     (@<login>); this run does nothing." and stop, before anything changes.
+   - If the line is absent, add it to the body with `ME` as the login, then carry on.
+4. If the pinned issue carries `nightly:paused`, post "Paused: nothing done." and stop,
    before anything changes.
-4. `bash .claude/skills/nightly/labels.sh ensure` — creates or updates every label in
+5. `bash .claude/skills/nightly/labels.sh ensure` — creates or updates every label in
    `labels.tsv`. Then `bash .claude/skills/nightly/labels.sh migrate` — only does work
    while `bug` or `enhancement` still exist.
-5. Read the last digest comment (the newest comment on the pinned issue whose first line
+6. Read the last digest comment (the newest comment on the pinned issue whose first line
    starts `### Nightly run`) and record its time as `LAST_RUN`; on the first run
    `LAST_RUN` is empty.
-6. Install the toolchains once, for the phases that run tests:
+7. Install the toolchains once, for the phases that run tests:
    `make -C backend install` and `make -C frontend install`. A failure here is reported
    and only skips the phases that need that side.
 
@@ -181,8 +190,10 @@ Title `Nightly triage`, body:
 
 ```markdown
 The nightly Claude Code routine posts one comment here each night: the issues it
-labelled, the draft PRs it opened, and what it skipped. Open PRs are the PR steward's
-(the pinned "PR steward" issue).
+labelled, the draft PRs it opened, and what it skipped. Open PRs belong to each author's PR
+steward (their `PR steward · @<login>` issue).
+
+Scheduled by @<ME>: one person runs this routine for the repo.
 
 - Add the `nightly:paused` label to this issue to stop the next run.
 - Design: `docs/specs/2026-09-27-nightly-agent-design.md`.

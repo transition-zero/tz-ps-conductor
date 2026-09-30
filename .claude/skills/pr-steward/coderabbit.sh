@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # coderabbit.sh slot <now_epoch>        free|wait <minutes>, from {reviews, comments} across open PRs
 # coderabbit.sh reviewed                reviewed|none, from {reviews, comments} for one PR
-# coderabbit.sh rerequest <now_epoch>   ask|none|give-up, from {reviews, comments} for one PR
+# coderabbit.sh rerequest <now_epoch> <owner>   ask|none|give-up, from {reviews, comments} for one PR;
+#                                               asks are the owner's @coderabbitai review comments
 set -euo pipefail
 
 # A review with nothing to fix posts no review object, only its "## Walkthrough" summary
@@ -19,7 +20,7 @@ events='
 	| [$summaries[] | select(.created_at) | t(.created_at)] as $summaries_at
 	| [.comments[] | select(cr) | select(summary | not) | (.body | capture("available in (?<m>[0-9]+) minute")?) as $c
 	   | select($c != null) | {at: t(.updated_at), until: (t(.updated_at) + (($c.m | tonumber) * 60))}] as $limits
-	| [.comments[] | select(.user.login == "jdunkerley") | select(.body | contains("@coderabbitai review")) | t(.created_at)] as $asks
+	| [.comments[] | select(.user.login == $ARGS.named.owner) | select(.body | contains("@coderabbitai review")) | t(.created_at)] as $asks
 	| {reviews: ($reviews + $finished + $summaries_at), reviewed: (($reviews + $finished | length) + ($summaries | length) > 0),
 	   limits: $limits, asks: $asks}'
 
@@ -33,7 +34,7 @@ reviewed)
 	jq -r "$events"' | if .reviewed then "reviewed" else "none" end'
 	;;
 rerequest)
-	jq -r --argjson now "${2:?now}" "$events"'
+	jq -r --argjson now "${2:?now}" --arg owner "${3:?owner}" "$events"'
 		| (.limits | max_by(.at)) as $last
 		| if .reviewed or $last == null or $last.until > $now then "none"
 		  elif any(.asks[]; . > $last.at) then "none"
@@ -41,7 +42,7 @@ rerequest)
 		  else "ask" end'
 	;;
 *)
-	echo "usage: $0 slot <now_epoch> | reviewed | rerequest <now_epoch>" >&2
+	echo "usage: $0 slot <now_epoch> | reviewed | rerequest <now_epoch> <owner>" >&2
 	exit 2
 	;;
 esac

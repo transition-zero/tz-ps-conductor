@@ -4,11 +4,22 @@
 
 A cloud routine runs every 30 minutes on tz-ps-composer. It takes each of the owner's PRs
 from a checked draft to merged: it marks the draft ready, lets CodeRabbit review it once,
-answers the findings, and merges once a person has approved it and CI is green. It also
-merges Dependabot's PRs when their CI is green.
+answers the findings, and merges once a person has approved it and CI is green. One
+person's routine also merges Dependabot's PRs when their CI is green.
 
-"You" is James Dunkerley, whose GitHub account the routine acts through. The process is
+"You", the owner, is the person who schedules the routine: it acts through their GitHub
+account, read at run time with `gh api user --jq .login`. The process is
 `.claude/skills/pr-steward/SKILL.md`; this document is the design behind it.
+
+## Team use
+
+- **One routine per person.** Each person who wants a steward schedules their own. It works
+  only on their PRs labelled `PR Ready`, and keeps its own tracker, titled
+  `PR steward · @<login>`, with its own lock. CodeRabbit's slot is repo-wide, so the slot
+  check reads every open PR, whoever wrote it.
+- **One Dependabot owner.** `.claude/skills/pr-steward/dependabot-owner` holds one login.
+  Only that person's steward approves and merges Dependabot PRs; every other steward skips
+  step 2 and never merges one.
 
 ## What changes for people
 
@@ -17,8 +28,9 @@ merges Dependabot's PRs when their CI is green.
   stay yours; it merges one of them only when it meets every gate below.
 - **Reviewers** see fixes pushed in reply to their small asks, and a proposal (not a code
   change) in reply to a larger one. The routine never resolves a person's thread.
-- **Everyone** can read the pinned "PR steward" issue, whose status comment says what the
-  last run did and what each open PR is waiting for.
+- **Everyone** can read each person's "PR steward · @<login>" issue, whose status comment
+  says what that steward's last run did and what each of that person's open PRs is waiting
+  for.
 - **The nightly routine** no longer touches PRs. It keeps triage and its two builds. The
   drafts it opens reach the steward only when you label them `PR Ready`.
 
@@ -31,7 +43,7 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
 1. **Lock.** Read the pinned tracker issue. If a `pr-steward:working` marker younger than
    55 minutes is there, end the run. Otherwise, post the marker. A run that dies holding
    the lock blocks at most one slot.
-2. **Dependabot.**
+2. **Dependabot**, only when you are the Dependabot owner.
    - Green CI and no `needs owner review`: approve, whatever the version bump, unless the
      owner's approval is already on the head commit. Step 3 merges it. After Dependabot
      rebases, the old approval is stale, so the PR is approved again.
@@ -39,7 +51,7 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
      `needs owner review` and leave it for you. Dependabot stops rebasing a branch that
      carries someone else's commit.
 3. **Merge.** Merge every PR that meets all of these, taking stacks from the bottom:
-   - It is the owner's PR, or Dependabot's.
+   - It is the owner's PR, or Dependabot's when the owner is the Dependabot owner.
    - It has a person's approval **on its head commit**, and no change request. The ruleset
      keeps an approval through later pushes, so any push after the approval, a fix or a
      GitHub restack, needs a fresh one. Step 2's approval counts for a Dependabot PR only
@@ -104,7 +116,8 @@ stopping the ones after it. The exception is step 1: a failed lock ends the run.
   - enable CodeRabbit's usage billing;
   - change repository settings, rulesets or branch protection;
   - push to `main`;
-  - touch a PR that is neither the owner's nor Dependabot's.
+  - touch a PR that is not the owner's, or a Dependabot PR unless the owner is the
+    Dependabot owner.
 - **Never skip, disable or quarantine a test** to get green.
 - **Pushes carry a lease** on the head the run read.
   - A PR that is ready for review takes `main` by merge. A draft cascades with

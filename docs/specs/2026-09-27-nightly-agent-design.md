@@ -3,11 +3,13 @@
 2026-09-27 · James Dunkerley
 
 A nightly Claude Code routine triages tz-ps-composer's GitHub issues and builds up to two
-small ones as draft PRs, within 10% of the weekly usage limit. The owner's open PRs belong
-to the PR steward (`docs/specs/2026-09-30-pr-steward-design.md`), which this run never
+small ones as draft PRs, within 10% of the weekly usage limit. Open PRs belong to their
+authors' PR stewards (`docs/specs/2026-09-30-pr-steward-design.md`), which this run never
 overlaps.
 
-"You" in this document is James Dunkerley, whose GitHub account the routine acts through.
+"You" in this document is the person who schedules the routine: it acts through their
+GitHub account, read at run time with `gh api user --jq .login`. The team agrees on one
+such person, and the pinned issue names them.
 The process itself is `.claude/skills/nightly/SKILL.md`; this document is the design
 behind it.
 
@@ -17,7 +19,7 @@ The run is visible but never acts on a teammate's behalf, and never replies to p
 
 - **On issues you wrote:** a `type:` and a `size:` label. A label you set yourself is
   never changed. A `size:S` bug or feature may get a draft PR overnight.
-- **Draft PRs** labelled `nightly:generated`, authored as James, with the Claude co-author
+- **Draft PRs** labelled `nightly:generated`, authored as the person who schedules it, with the Claude co-author
   trailer. They are never marked ready, merged or sent for review by the run.
 - **A pinned "Nightly triage" issue** with one comment per night: anyone can read what the
   run did and why it skipped something.
@@ -31,7 +33,8 @@ One scheduled routine starts Opus on a fresh checkout of `main` and runs the rep
 next still runs.
 
 0. **Preflight.** Install a pinned, checksum-verified `gh` if missing; find or create the
-   pinned issue; stop there if it carries `nightly:paused`, before anything changes; make
+   pinned issue; stop there if its "Scheduled by @<login>" line names another account, or
+   if it carries `nightly:paused`, before anything changes; add that line if absent; make
    sure the labels exist; note when the last digest ran. A failure before
    the pinned issue exists is reported in the run's own log.
 1. **Triage (Opus).** Give new issues one `type:` and one `size:` label; flag issues with
@@ -191,5 +194,7 @@ is where to look when a night misbehaves.
 - **UI builds:** the cloud has no browser, so a UI build opens its draft PR marked
   "screenshots needed" and is listed under "For your local session".
 - **Teammates' issues:** every issue is triaged and eligible to build, whoever wrote it.
-- **Commit identity:** commits and replies appear as James, with the Claude co-author
+- **One scheduler:** one person runs the routine for the repo. A second person's routine
+  finds another login on the pinned issue's "Scheduled by" line, says so, and does nothing.
+- **Commit identity:** commits and replies appear as the scheduling person, with the Claude co-author
   trailer and a `Nightly-Run:` trailer; every PR the run opens carries `nightly:generated`.
