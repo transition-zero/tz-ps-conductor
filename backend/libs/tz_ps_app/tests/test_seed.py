@@ -48,6 +48,49 @@ def test_seeding_twice_leaves_one_project_with_one_network(
     assert [record.key.name for record in records] == [SAMPLE_NETWORK]
 
 
+def _refuse_to_save(*_args: object, **_kwargs: object) -> None:
+    raise OSError("storage is unwritable")
+
+
+def test_a_failed_network_save_leaves_no_sample_project_so_a_retry_installs_both(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    with monkeypatch.context() as failing:
+        failing.setattr(Project, "save_network", _refuse_to_save)
+
+        # Act
+        with pytest.raises(OSError, match="storage is unwritable"):
+            _seed_afresh(monkeypatch, root)
+
+        # Assert
+        assert SAMPLE_PROJECT not in [project.name for project in Project.list_projects()]
+
+    _seed_afresh(monkeypatch, root)
+    records = Project.get_project(SAMPLE_PROJECT).list_network_records()
+    assert [record.key.name for record in records] == [SAMPLE_NETWORK]
+
+
+def test_a_failed_network_save_leaves_an_existing_empty_sample_project_as_it_was(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.delenv(ENV_VAR, raising=False)
+    clear_dependencies()
+    before = Project.create_project(SAMPLE_PROJECT, "a project of my own").record
+    monkeypatch.setattr(Project, "save_network", _refuse_to_save)
+    clear_dependencies()
+
+    # Act
+    main(["seed"])
+
+    # Assert
+    project = Project.get_project(SAMPLE_PROJECT)
+    assert project.record == before
+    assert project.list_network_records() == []
+
+
 @pytest.mark.usefixtures("seeded_root")
 def test_the_sample_network_validates() -> None:
     network = Project.get_project(SAMPLE_PROJECT).get_network(SAMPLE_NETWORK)

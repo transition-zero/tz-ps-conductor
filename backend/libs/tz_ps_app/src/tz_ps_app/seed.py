@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import suppress
+
 from tz_ps_models import Parameter
 from tz_ps_pypsa import FRAMEWORK_NAME
 
@@ -17,7 +19,12 @@ def seed() -> bool:
         return False
     network = build_sample_network()
     project = Project.create_project(SAMPLE_PROJECT, _SAMPLE_DESCRIPTION)
-    project.save_network(network, title="Seed the sample network")
+    try:
+        project.save_network(network, title="Seed the sample network")
+    except Exception:
+        with suppress(Exception):
+            project.delete()
+        raise
     return True
 
 
