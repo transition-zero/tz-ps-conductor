@@ -20,6 +20,7 @@ from tz_ps_models import (
     NetworkRef,
     NetworkStatus,
     Outcome,
+    ParameterType,
     ProjectRecord,
     Run,
     VersionId,
@@ -37,10 +38,7 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.component_type_spellings import (
-    ComponentTypeSpellings,
-    list_component_type_spellings,
-)
+from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import get_correlation_id
@@ -691,27 +689,80 @@ def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
 
 
 @router.get(
-    "/component-types",
-    operation_id="list_component_types",
-    response_model=schemas.ComponentTypesResponse,
+    "/frameworks/{framework}/component-types",
+    operation_id="list_framework_component_types",
+    response_model=schemas.ComponentTypeSummaryPage,
+    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
     tags=["registry"],
-    description="The component types this deployment accepts. Cache on registry_revision.",
+    description="The component types the framework defines, by url token.",
 )
-def list_component_types() -> schemas.ComponentTypesResponse:
-    spellings = list_component_type_spellings()
-    return schemas.ComponentTypesResponse(
-        registry_revision=_hash_catalogue(spellings),
-        component_types=[
-            schemas.ComponentTypeSpelling(url_token=token, component_type=name)
-            for token, name in spellings
-        ],
+def list_framework_component_types(
+    framework: str, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.ComponentTypeSummaryPage | Response:
+    found = Framework.get(framework)
+    declared = sorted(found.component_types, key=lambda component_type: component_type.url_token)
+    body = schemas.ComponentTypeSummaryPage(
+        items=[_build_component_type_summary(component_type) for component_type in declared]
+    )
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+@router.get(
+    "/frameworks/{framework}/component-types/{type}",
+    operation_id="get_framework_component_type",
+    response_model=schemas.ComponentTypeDescription,
+    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
+    tags=["registry"],
+    description="One component type the framework defines, with its fields in declared order.",
+)
+def get_framework_component_type(
+    framework: str,
+    component_type: ComponentTypeSegment,
+    response: Response,
+    if_none_match: IfNoneMatch = None,
+) -> schemas.ComponentTypeDescription | Response:
+    found = Framework.get(framework)
+    declared = ComponentTypeSpellings(found.component_types).get_component_type_by_url_token(
+        component_type
+    )
+    body = _build_component_type_description(declared)
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+def _build_component_type_summary(component_type: ComponentType) -> schemas.ComponentTypeSummary:
+    return schemas.ComponentTypeSummary(
+        component_type=component_type.name,
+        url_token=component_type.url_token,
+        description=component_type.description,
+        field_count=len(component_type.parameter_types),
     )
 
 
-def _hash_catalogue(spellings: list[tuple[str, str]]) -> str:
-    """Changes only when the component-type catalogue does, so it is a cache key."""
-    catalogue = "\n".join(f"{token}={name}" for token, name in spellings)
-    return "sha256:" + hashlib.sha256(catalogue.encode("utf-8")).hexdigest()
+def _build_component_type_description(
+    component_type: ComponentType,
+) -> schemas.ComponentTypeDescription:
+    return schemas.ComponentTypeDescription(
+        component_type=component_type.name,
+        url_token=component_type.url_token,
+        description=component_type.description,
+        fields=[_build_field_description(field) for field in component_type.parameter_types],
+    )
+
+
+def _build_field_description(parameter_type: ParameterType) -> schemas.FieldDescription:
+    return schemas.FieldDescription(
+        name=parameter_type.name,
+        display_name=parameter_type.display_name,
+        description=parameter_type.description,
+        value_type=parameter_type.value_type,
+        unit=None,
+        default=None,
+        required=None,
+        series_support=parameter_type.series_support,
+        is_output=parameter_type.is_output_field,
+        curve=None,
+        references=None,
+    )
 
 
 def _validate_component_type_matches(declared: ComponentType, discriminator: str) -> None:

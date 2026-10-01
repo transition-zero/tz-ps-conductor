@@ -20,7 +20,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -49,30 +49,41 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { ComponentTypesResponseComponentTypesItem } from './componentTypesResponseComponentTypesItem.ts';
+import type { SeriesSupport } from './seriesSupport.ts';
+import type { ValueType } from './valueType.ts';
 
-/**
- * The component types this deployment accepts. This is the runtime
- * set, assembled from every registered framework, so it is a superset
- * of the component schemas in this document whenever a deployment
- * registers more than one framework. Do not validate entries against
- * those schemas.
- */
-export interface ComponentTypesResponse {
+export interface FieldDescription {
+  /** The attribute a component body carries, e.g. `p_nom`. */
+  name: string;
+  display_name: string;
+  description: string;
+  value_type: ValueType;
   /**
-     * Opaque revision identifier for the component-type catalogue.
-     * Changes only when the deployment is upgraded; suitable as a
-     * cache key.
+     * The field's unit, or null where the framework states none.
+     * @nullable
      */
-  registry_revision: string;
+  unit: string | null;
   /**
-     * Each entry carries both spellings of a component type. PyPSA's own
-     * pairs happen to follow one rule, snake_case the type name and
-     * pluralise it, but that is PyPSA's business rather than the API's: a
-     * framework may pair them any way it likes, and a client must not have
-     * to implement a pluralisation rule to address a collection.
-     * `url_token` is the plural `{type}` path segment, and
-     * `component_type` is the singular value a request body carries.
+     * The value the framework uses when a component sets none, or null where the framework states none.
+     * @nullable
      */
-  component_types: ComponentTypesResponseComponentTypesItem[];
+  default: string | number | boolean | null;
+  /**
+     * Whether a component must set the field, or null where the framework does not say.
+     * @nullable
+     */
+  required: boolean | null;
+  series_support: SeriesSupport;
+  /** Whether a solve writes the field, rather than a client. */
+  is_output: boolean;
+  /**
+     * Reserved for the curve the field can hold. Null.
+     * @nullable
+     */
+  curve: null;
+  /**
+     * Reserved for the component type the field refers to. Null.
+     * @nullable
+     */
+  references: null;
 }

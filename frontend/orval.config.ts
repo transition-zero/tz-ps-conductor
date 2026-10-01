@@ -35,6 +35,12 @@ export default defineConfig({
 				operations: {
 					list_frameworks: { query: { options: { staleTime: Infinity } } },
 					get_framework: { query: { options: { staleTime: Infinity } } },
+					list_framework_component_types: {
+						query: { options: { staleTime: Infinity } },
+					},
+					get_framework_component_type: {
+						query: { options: { staleTime: Infinity } },
+					},
 				},
 			},
 		},

@@ -18,6 +18,8 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     NetworkRef,
     NetworkStatus,
+    SeriesSupport,
+    ValueType,
     validate_addressable_name,
 )
 from tz_ps_models.values import MetadataValue
@@ -261,19 +263,6 @@ class ComponentPage(BaseModel):
     items: list[ComponentBody]
 
 
-class ComponentTypeSpelling(BaseModel):
-    url_token: str
-    """The plural `{type}` path segment, e.g. `buses`."""
-
-    component_type: str
-    """The singular name a component body carries, e.g. `Bus`."""
-
-
-class ComponentTypesResponse(BaseModel):
-    registry_revision: str
-    component_types: list[ComponentTypeSpelling]
-
-
 class Framework(BaseModel):
     name: str
     version: str | None
@@ -283,6 +272,38 @@ class Framework(BaseModel):
 
 class FrameworkPage(BaseModel):
     items: list[Framework]
+
+
+class ComponentTypeSummary(BaseModel):
+    component_type: str
+    url_token: str
+    description: str
+    field_count: int
+
+
+class ComponentTypeSummaryPage(BaseModel):
+    items: list[ComponentTypeSummary]
+
+
+class FieldDescription(BaseModel):
+    name: str
+    display_name: str
+    description: str
+    value_type: ValueType
+    unit: str | None
+    default: MetadataValue | None
+    required: bool | None
+    series_support: SeriesSupport
+    is_output: bool
+    curve: None
+    references: None
+
+
+class ComponentTypeDescription(BaseModel):
+    component_type: str
+    url_token: str
+    description: str
+    fields: list[FieldDescription]
 
 
 class Run(BaseModel):

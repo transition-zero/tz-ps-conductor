@@ -12,8 +12,6 @@ from dataclasses import dataclass
 
 from tz_ps_models import ComponentType, Framework, NamedModel, UnknownComponentTypeError
 
-from tz_ps_composer.errors import AmbiguousComponentTypeError
-
 
 @dataclass(frozen=True)
 class ComponentTypeSpellings:
@@ -83,44 +81,3 @@ def _normalise_type_name(name: str) -> str:
         return NamedModel.normalise_name(name, "component type")
     except ValueError as blank:
         raise UnknownComponentTypeError(f"no component type named {name!r}") from blank
-
-
-def list_component_type_spellings() -> list[tuple[str, str]]:
-    """Both spellings of every registered component type, as (url token, type name).
-
-    Each entry carries both spellings of a component type. PyPSA's own pairs happen to
-    follow one rule, snake_case the type name and pluralise it, but that is PyPSA's
-    business rather than the API's: a framework may pair them any way it likes, and a
-    client must not have to implement a pluralisation rule to address a collection.
-
-    Raises AmbiguousComponentTypeError when the two spellings do not pair up one to one,
-    in either direction. A client builds a map each way, so either clash would leave one
-    entry decided by registration order.
-    """
-    spellings: dict[str, str] = {}
-    by_token: dict[str, str] = {}
-    by_name: dict[str, str] = {}
-    for framework in Framework.list_frameworks():
-        for component_type in framework.component_types:
-            # Keyed lowercased so spellings that differ only by case land in the same
-            # bucket, but compared exactly: a client writes the published spelling back
-            # and the write path compares it with ==, so `Bus` and `bus` are a clash,
-            # not a match.
-            held_name = by_token.setdefault(
-                _normalise_type_name(component_type.url_token), component_type.name
-            )
-            if held_name != component_type.name:
-                raise AmbiguousComponentTypeError(
-                    f"url token {component_type.url_token!r} names both {held_name!r} and "
-                    f"{component_type.name!r}; the catalogue cannot answer for both"
-                )
-            held_token = by_name.setdefault(
-                _normalise_type_name(component_type.name), component_type.url_token
-            )
-            if held_token != component_type.url_token:
-                raise AmbiguousComponentTypeError(
-                    f"component type {component_type.name!r} is addressed by both {held_token!r} "
-                    f"and {component_type.url_token!r}; the catalogue cannot answer for both"
-                )
-            spellings[component_type.url_token] = component_type.name
-    return sorted(spellings.items())
