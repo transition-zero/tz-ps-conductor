@@ -458,7 +458,7 @@ class TestDeleteNetworkVersion:
     @pytest.fixture()
     def project(self) -> Project:
         """``baseline`` has a root, an abandoned child of it, and a current child of it."""
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         network = _network(name="baseline")
         project.save_network(network, title="root")
         project.save_network(network, title="abandoned")

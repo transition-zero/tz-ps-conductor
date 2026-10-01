@@ -385,7 +385,7 @@ def list_network_versions(
     run_id: str | None = None,
     parent_version_id: str | None = None,
 ) -> schemas.NetworkVersionPage:
-    history = projects.get_project(project).list_versions(
+    history = projects.get(project).list_versions(
         name,
         solved=solved,
         status=status_filter,
@@ -407,7 +407,7 @@ def list_network_versions(
 def get_network_version(
     project: ProjectSegment, name: str, version_id: str, projects: ProjectsDep
 ) -> schemas.NetworkVersion:
-    holder = projects.get_project(project)
+    holder = projects.get(project)
     record = holder.get_network_record(name, version_id=VersionId(version_id))
     return _build_version_resource(record.version)
 
@@ -426,7 +426,7 @@ def get_network_version(
 def delete_network_version(
     project: ProjectSegment, name: str, version_id: str, projects: ProjectsDep
 ) -> None:
-    projects.get_project(project).delete_network_version(name, VersionId(version_id))
+    projects.get(project).delete_network_version(name, VersionId(version_id))
 
 
 def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:
