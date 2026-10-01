@@ -143,6 +143,9 @@ which is why the whitespace fixers in `.pre-commit-config.yaml` skip this direct
   path of the contract's server URL: `client.ts` puts it before every generated path
   and `vite.config.ts` proxies `/api` alone to the backend. No page lives under
   `/api`, so a page load or refresh on `/projects/...` reaches the app, not the API.
+- **`VITE_BASE_PATH` (default `/`) is Vite's `base`, and the router's `basepath` reads it
+  back as `import.meta.env.BASE_URL`.** A build for a project site sets it to
+  `/tz-ps-composer/`, and `VITE_API_BASE_URL` then names the API's origin plus `/api`.
 - **Orval generates suspense builders** (`override.query.useSuspenseQuery`). Use
   `getXSuspenseQueryOptions` with `useSuspenseQuery` and `ensureQueryData`: the plain
   `getXQueryOptions` admit `skipToken` and do not type-check against

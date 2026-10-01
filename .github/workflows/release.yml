@@ -80,3 +80,12 @@ jobs:
           TAG: v${{ needs.version.outputs.version }}
         run: |
           gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+
+  deploy-pages:
+    needs: release
+    if: ${{ !inputs.dry_run }}
+    uses: ./.github/workflows/deploy-pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

@@ -22,6 +22,7 @@ function apiProxy(mode: string): Record<string, ProxyOptions> {
 }
 
 const config = defineConfig(({ mode }) => ({
+	base: loadEnv(mode, process.cwd(), "VITE_").VITE_BASE_PATH ?? "/",
 	resolve: { tsconfigPaths: true },
 	server: { port: 3000, proxy: apiProxy(mode) },
 	plugins: [

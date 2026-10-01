@@ -60,9 +60,11 @@ required check pending forever.
   a job whose `needs` is skipped is skipped with it. `backend/tests/test_release_manifest.py`
   pins the same for the drift job's `release-manifest-check` step.
 - **`release.yml` runs only on dispatch, `nightly-release.yml` on dispatch and a
-  schedule, and `build-wheel.yml` only when a workflow calls it**, so none carries the
-  draft guard. A real release or nightly refuses to start off `main`; a dry run may
-  start from any branch.
+  schedule, `build-wheel.yml` only when a workflow calls it, and `deploy-pages.yml` on
+  dispatch or when `release.yml` calls it**, so none carries the draft guard. A real
+  release or nightly refuses to start off `main`; a dry run may start from any branch.
+  `deploy-pages.yml` deploys nothing while the repository variable `PAGES_API_BASE_URL`
+  is unset.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
   backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would
