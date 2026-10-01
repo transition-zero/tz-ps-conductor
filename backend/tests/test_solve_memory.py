@@ -20,7 +20,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES, HandoverFileSystem
+from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     OBJECTIVE,
     ComponentModel,
@@ -88,8 +88,8 @@ def _write_a_solved_series_per_generator(handover: NetworkHandover) -> None:
     import duckdb
 
     with duckdb.connect() as connection:
-        connection.register_filesystem(HandoverFileSystem(handover))
-        connection.execute(f"COPY ({_EVERY_SOLVED_ROW}) TO '{SERIES}' ({PARQUET_COPY_OPTIONS})")
+        connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
+        connection.execute(f"COPY ({_EVERY_SOLVED_ROW}) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})")
 
 
 _EVERY_SOLVED_ROW = (
@@ -162,6 +162,7 @@ def runner(tmp_path: Path, object_store: ObjectStore) -> Runner:
     built = Runner(
         run_store=SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url),
         networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
         handover=HandoverSpace(object_store),

@@ -33,6 +33,7 @@ from tz_ps_models.errors import (
     ValueKindError,
 )
 from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.values import normalise_extended_float
 
 if TYPE_CHECKING:
     from tz_ps_models.framework import Framework
@@ -41,28 +42,6 @@ if TYPE_CHECKING:
 def _is_a_finite_number(value: Any) -> bool:
     """A sentinel string is not a number a curve can hold."""
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
-def _finite_or_sentinel(value: Any) -> Any:
-    """Map a non-finite real number to its ExtendedFloat sentinel string.
-
-    Recognises any value ``float()`` accepts (a Python ``float``, a NumPy scalar,
-    or a coercible string like ``"inf"``/``"nan"``), because non-finite values
-    left as ``float`` ``NaN``/``inf`` break round-trip equality and serialise to
-    ``null``. Finite values and non-numeric inputs are returned unchanged (so a
-    finite scalar keeps its original type and a bad value still fails validation).
-    """
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return value
-    if math.isnan(number):
-        return "NaN"
-    if number == math.inf:
-        return "Infinity"
-    if number == -math.inf:
-        return "-Infinity"
-    return value
 
 
 class ValueKind(StrEnum):
@@ -230,7 +209,7 @@ class Parameter(BaseModel):
         if value is None or isinstance(value, (str, bytes)):
             return value
         try:
-            return [_finite_or_sentinel(item) for item in value]
+            return [normalise_extended_float(item) for item in value]
         except TypeError:
             return value
 

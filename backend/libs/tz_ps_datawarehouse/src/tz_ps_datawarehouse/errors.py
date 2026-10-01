@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, VersionId
+from tz_ps_models import NetworkKey, SeriesIdentity, VersionId
 
 
 class NetworkNotFoundError(KeyError):
@@ -237,3 +239,28 @@ class GitCommandError(RuntimeError):
         self.command = command
         self.returncode = returncode
         self.stderr = stderr
+
+
+@dataclass(frozen=True)
+class RefusedSeries:
+    identity: SeriesIdentity
+    reason: str
+
+    @property
+    def identifier(self) -> str:
+        return self.identity.identifier
+
+
+class SeriesChangeRefusedError(ValueError):
+    """Every refused series is carried, not only the first, so a client fixes a change in
+    one round trip. The message names the count alone: a change naming a few thousand
+    absent components must not put a few thousand sentences on the wire.
+    """
+
+    def __init__(self, key: NetworkKey, refused: Sequence[RefusedSeries]) -> None:
+        super().__init__(
+            f"{len(refused)} series cannot be written onto project "
+            f"{key.project!r}, name {key.name!r}"
+        )
+        self.key = key
+        self.refused = tuple(refused)

@@ -10,14 +10,14 @@ takes a row from the networks design, it says so; PR C's collapse is taken whole
 
 A notebook user asks the warehouse for projects and networks and is handed records.
 `ProjectFactory.list_projects()` answers `list[ProjectRecord]`, so describing or deleting
-a listed project means `get_project(record.project.name)` first. `Project.list_networks()`
+a listed project means `get(record.project.name)` first. `Project.list_networks()`
 answers `list[NetworkKey]`, which can be compared and nothing else. The thing a user acts
 on — a `Project` they can describe, a `Network` they can edit, save and solve — is always
 one more call away.
 
 The owner's direction: the plain name answers the object, and the name carrying
 `_record` answers the record. `list_projects() -> list[Project]` beside
-`list_project_records() -> list[ProjectRecord]`; `get_project(name) -> Project` beside
+`list_project_records() -> list[ProjectRecord]`; `get(name) -> Project` beside
 `get_project_record(name)`; `list_networks() -> list[Network]` beside
 `list_network_records()`; `get_network(name) -> Network` beside
 `get_network_record(name)`. The web service reads the `_record` forms.
@@ -57,10 +57,10 @@ On `main` at #304, each read answers one shape:
 
 | Call | Answers | Port call |
 | --- | --- | --- |
-| `ProjectFactory.create_project(name, description="")` | `Project` | `projects.create` |
-| `ProjectFactory.get_project(name)` | `Project` | `projects.get` |
+| `ProjectFactory.create(name, description="")` | `Project` | `projects.create` |
+| `ProjectFactory.get(name)` | `Project` | `projects.get` |
 | `ProjectFactory.list_projects()` | `list[ProjectRecord]` | `projects.list` |
-| `Project.create_project` / `get_project` (classmethods) | `Project` | the same, over the shared warehouse |
+| `Project.create` / `get` (classmethods) | `Project` | the same, over the shared warehouse |
 | `Project.list_networks()` | `list[NetworkKey]` | `projects.list_networks` |
 | `Project.get_network_record(name)` | `NetworkRecord` | `networks.get_record` |
 | `Project.list_network_records()` | `list[NetworkRecord]` | `projects.list_network_records` |
@@ -69,7 +69,7 @@ On `main` at #304, each read answers one shape:
 | `Project.load_network(name, *, version_id=None)` | `Network` | `networks.get_version` |
 | `Project.list_versions(name, ...)` | `list[VersionInfo]` | `networks.list_versions` |
 | `Project.get_results(name, ...)` | `Network` | `list_versions`, then `get_version` |
-| `Network.get_current_network()` | `Network` | through `Project.load_network` |
+| `Network.load_current_network()` | `Network` | through `Project.load_network` |
 
 Two facts shape everything below. A `Project` is cheap: it holds a `ProjectRecord` and a
 `Warehouse` reference and nothing else. A `Network` is not: it holds a whole
@@ -101,12 +101,12 @@ After the five steps, with PR D's rows marked:
 
 | Today | After | Answers | Port call | Step |
 | --- | --- | --- | --- | --- |
-| `ProjectFactory.create_project(name, description="")` | unchanged | `Project` | `projects.create` | |
-| `ProjectFactory.get_project(name)` | unchanged | `Project` | `projects.get` | |
+| `ProjectFactory.create(name, description="")` | unchanged | `Project` | `projects.create` | |
+| `ProjectFactory.get(name)` | unchanged | `Project` | `projects.get` | |
 | — | `ProjectFactory.get_project_record(name)` | `ProjectRecord` | `projects.get` | 1 |
 | `ProjectFactory.list_projects()` | `ProjectFactory.list_project_records()` | `list[ProjectRecord]` | `projects.list` | 1 |
 | — | `ProjectFactory.list_projects()` | `list[Project]` | `projects.list` | 1 |
-| `Project.create_project`, `Project.get_project` (classmethods) | unchanged | `Project` | the same, over the shared warehouse | |
+| `Project.create`, `Project.get` (classmethods) | unchanged | `Project` | the same, over the shared warehouse | |
 | — | `Project.list_projects()` (classmethod) | `list[Project]` | `projects.list`, over the shared warehouse | 1 |
 | — | `Project.is_reserved` (property) | `bool` | nothing | 1 |
 | — | `Project.record` (property) | `ProjectRecord` | nothing | 1 |
@@ -125,7 +125,7 @@ After the five steps, with PR D's rows marked:
 | — | `update_network`, `delete_network`, `delete_network_version` | | | PR D |
 | `Project.name`, `description`, `created_at`, `updated_at` | unchanged | properties over the held record | nothing | |
 | `Project.update_description(text)`, `delete()` | unchanged | `None` | `projects.update` / `delete` | |
-| `Network.get_current_network()` | unchanged; reads through `Project.get_network` | `Network` | `networks.get_version` | 4 |
+| `Network.load_current_network()` | unchanged; reads through `Project.get_network` | `Network` | `networks.get_version` | 4 |
 | every other `Network.*` | unchanged | | | |
 
 And the records and ports under it, all step 5:
@@ -140,9 +140,9 @@ And the records and ports under it, all step 5:
 | `ProjectWarehouse.list_networks(project) -> list[NetworkKey]` | removed; `list_network_records(project)` is the one listing |
 | `stored_network.build_summary(document, version)` | `stored_network.build_record(document, *, created_at, version)` |
 
-`Network` changes nothing about itself. `get_current_network()` already answers a
+`Network` changes nothing about itself. `load_current_network()` already answers a
 `Network`, and so do `get_results()` and every component read. It only follows the
-rename: `get_current_network` and `_get_results_of_the_held_version` call `get_network`
+rename: `load_current_network` and `_get_results_of_the_held_version` call `get_network`
 where they call `load_network`.
 
 **What a `_record` read is for.** It answers the frozen value the warehouse stores,
@@ -158,7 +158,7 @@ from a record like every other route, without a second read.
 **`get_network`, not `load_network`.** Ruled (**Decisions** 5). Both pass the vocabulary:
 `load_` is "a whole model from a source, parsed and checked", which is what the call
 does, and `get_` is "fetch one existing thing by key; raises", which is also what it
-does. `get_network` pairs with `get_network_record` and `get_project`, and `get_results`,
+does. `get_network` pairs with `get_network_record` and `get`, and `get_results`,
 which loads a model the same way, already holds `get_`. Under this direction the
 difference in cost is the `_record` suffix's to say, not the verb's. `load_network` is
 replaced, not kept as an alias. `Network.load_network_file` keeps `load_`: it reads a
@@ -234,7 +234,7 @@ for every project a caller only wanted to display". Under this direction that do
 hold. The wrapper is the whole cost: `ProjectFactory.list_projects()` already reads every
 `ProjectRecord`, and a `Project` adds one small object holding that record and the
 factory's `warehouse`. No read is added and none is deferred. A listed `Project` is
-exactly a `Project` from `get_project`: its `description` is the record it was built
+exactly a `Project` from `get`: its `description` is the record it was built
 from, and `update_description` rebinds it.
 
 Both forms stay, on both kinds (**Decisions** 6). `list_projects()` answers `Project`s and
@@ -242,7 +242,7 @@ never records; `list_project_records()` and `get_project_record()` answer the va
 frozen, comparable, serialisable, the shape to build a table from. The web service is
 their caller in the repository.
 
-`Project` has classmethods `create_project` and `get_project` over the shared warehouse.
+`Project` has classmethods `create` and `get` over the shared warehouse.
 `Project.list_projects()` joins them on the same terms, answering `list[Project]`
 (**Decisions** 3), so a notebook lists projects without
 `Project.build_factory(get_warehouse())`.
@@ -271,20 +271,20 @@ from a record, so `_build_project_resource` takes a `ProjectRecord`.
 
 | Route | Reads, after the five steps | Why | Step |
 | --- | --- | --- | --- |
-| `create_project` | `create_project`, body from `project.record` | acts | 1 |
+| `create_project` | `create`, body from `project.record` | acts | 1 |
 | `list_projects` | `list_project_records()` | serialises | 1 |
 | `get_project` | `get_project_record(project)` | serialises | 1 |
-| `update_project` | `get_project`, `update_description`, body from `found.record` | acts | 1 |
-| `delete_project` | `get_project`, `delete` | acts | unchanged |
-| `create_network` | `get_project`, `save_network`, then body from `get_network_record(body.name)` | acts | 5 |
-| `list_networks` | `get_project(project).list_network_records()`; each item now carries `metadata` | serialises | read unchanged; body 5 |
-| `get_network` | `get_project(project).get_network_record(name, version_id=version)`, one read | serialises | 5 |
+| `update_project` | `get`, `update_description`, body from `found.record` | acts | 1 |
+| `delete_project` | `get`, `delete` | acts | unchanged |
+| `create_network` | `get`, `save_network`, then body from `get_network_record(body.name)` | acts | 5 |
+| `list_networks` | `get(project).list_network_records()`; each item now carries `metadata` | serialises | read unchanged; body 5 |
+| `get_network` | `get(project).get_network_record(name, version_id=version)`, one read | serialises | 5 |
 | `list_network_versions` | `list_versions` | no object form | unchanged |
 | `create_component`, `create_run` | `_get_network(project, name, warehouse)` | act | 4 |
 | `list_components`, `list_all_components` | `_get_network(project, name, warehouse, version)` | read the model | 4 |
 | `get_network_results` | `get_results(name)`, or `get_network(name, version_id=version)` | read the model | 4 |
 
-`list_networks` and `create_network` reach the project through `get_project`, because the
+`list_networks` and `create_network` reach the project through `get`, because the
 network reads and `save_network` are `Project`'s. That is not an object read of the kind
 the rule keeps routes off: a `Project` is its record, read by the same one call
 `get_project_record` makes. `routes.list_networks` must not move to `list_networks()`:
@@ -323,10 +323,10 @@ Test first, in `backend/tests/test_project.py`, `TestList`:
 
 - `list_projects()` answers `Project`s, the reserved one first and the rest by name;
 - a listed `Project` is actable: `update_description` on it is seen by
-  `Project.get_project(...)`, with no `get_project` first;
+  `Project.get(...)`, with no `get` first;
 - `list_project_records()` answers the same names, as `ProjectRecord`s, carrying each
   one's `created_at`;
-- `Project.list_projects()` answers the projects `Project.create_project` made, over the
+- `Project.list_projects()` answers the projects `Project.create` made, over the
   shared warehouse.
 
 In `TestGet`: `get_project_record` answers the record `list_project_records()` holds for
@@ -351,7 +351,7 @@ Change, in `backend/src/tz_ps_composer/project.py`:
 - `Project.__init__`'s docstring names `list_projects()` as a third way in, and the
   module docstring, which names the classmethods over the shared warehouse, gains
   `list_projects` beside them and names the other two as they are spelt,
-  `create_project` and `get_project`.
+  `create` and `get`.
 
 Sweep:
 
@@ -461,7 +461,7 @@ Test first:
 
 Change, in `project.py`: `load_network` renamed `get_network`; `get_network_version`
 deleted; `get_results`'s docstring points at `get_network(name, version_id=...)` for "one
-version in particular". In `network.py`, `get_current_network` and
+version in particular". In `network.py`, `load_current_network` and
 `_get_results_of_the_held_version` call `get_network`.
 
 Sweep:
@@ -736,7 +736,7 @@ Ruled by the owner.
 2. **`iterate_networks()`.** Added, beside `list_networks()`. It accumulates nothing:
    a loop that keeps none of them holds at most two models, the current and the next.
 3. **`Project.list_projects()` classmethod.** Added as recommended, answering
-   `list[Project]` over the shared warehouse, beside `create_project` and `get_project`.
+   `list[Project]` over the shared warehouse, beside `create` and `get`.
 4. **`Project.is_reserved`.** Added as recommended, as a public property, so a loop over
    `list_projects()` can skip the project that refuses `delete` and
    `update_description`.
@@ -766,3 +766,9 @@ Ruled by the owner.
     no aliases; this stack lands first and does not adopt those, and #314 rebases onto
     it. Ruling 5 stays as written here, and the `load_current_network` spelling is
     settled in #314's own review.
+    *Superseded on 2026-09-28:* the team kept #314's renames, which this design was
+    written expecting. `Project.create_project` and `get_project` (and their
+    `ProjectFactory` forms) are now `create` and `get`, and `Network.get_current_network`
+    is `load_current_network`. The rest of this document uses the new names. The
+    `_record` and `list_` methods keep the suffix: `get_project_record`,
+    `list_project_records` and `list_projects`.

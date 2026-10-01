@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
+from collections.abc import AsyncIterator, Iterator
 from typing import Annotated
 from urllib.parse import quote
 
@@ -25,13 +27,24 @@ from tz_ps_models import (
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 
-from tz_ps_composer import Network, Project, get_runner, get_warehouse
+from tz_ps_composer import (
+    Network,
+    Project,
+    ProjectFactory,
+    SeriesStagingSpace,
+    get_runner,
+    get_series_staging_space,
+    get_warehouse,
+)
+from tz_ps_composer.component_type_spellings import (
+    ComponentTypeSpellings,
+    list_component_type_spellings,
+)
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import get_correlation_id
-from tz_ps_http.errors import ComponentTypeMismatchError
+from tz_ps_http.errors import ComponentTypeMismatchError, UnsupportedMediaTypeError
 from tz_ps_http.results import build_outputs, get_objective
-from tz_ps_http.vocabulary import Vocabulary, list_spellings
 
 
 def get_runner_dependency() -> Runner:
@@ -40,6 +53,10 @@ def get_runner_dependency() -> Runner:
 
 def get_warehouse_dependency() -> Warehouse:
     return get_warehouse()
+
+
+def get_series_staging_space_dependency() -> SeriesStagingSpace:
+    return get_series_staging_space()
 
 
 def parse_version_query(version: str | None = Query(default=None)) -> VersionId | None:
@@ -56,6 +73,16 @@ def serialize_project_name(name: str) -> str:
 
 RunnerDep = Annotated[Runner, Depends(get_runner_dependency)]
 WarehouseDep = Annotated[Warehouse, Depends(get_warehouse_dependency)]
+SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging_space_dependency)]
+
+
+def build_projects_dependency(
+    warehouse: WarehouseDep, staging_space: SeriesStagingSpaceDep
+) -> ProjectFactory:
+    return Project.build_factory(warehouse, staging_space)
+
+
+ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 
@@ -67,6 +94,9 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 # without shadowing the builtins here.
 ComponentTypeSegment = Annotated[str, Path(alias="type")]
 RunIdSegment = Annotated[str, Path(alias="id")]
+
+# The contract's server URL, the frontend's base URL and its dev proxy name the same prefix.
+API_PREFIX = "/api"
 
 router = APIRouter()
 
@@ -84,9 +114,9 @@ router = APIRouter()
     description="Create a project. A network belongs to one, so this comes first.",
 )
 def create_project(
-    body: schemas.ProjectCreate, response: Response, warehouse: WarehouseDep
+    body: schemas.ProjectCreate, response: Response, projects: ProjectsDep
 ) -> schemas.Project:
-    project = Project.build_factory(warehouse).create_project(body.name, body.description)
+    project = projects.create(body.name, body.description)
     response.headers["Location"] = _build_path("projects", serialize_project_name(project.name))
     return _build_project_resource(project.record)
 
@@ -100,17 +130,17 @@ def create_project(
     description="List the projects, by name.",
 )
 def list_projects(
-    warehouse: WarehouseDep,
+    projects: ProjectsDep,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> schemas.ProjectPage:
-    projects = sorted(
-        Project.build_factory(warehouse).list_project_records(),
+    records = sorted(
+        projects.list_project_records(),
         key=lambda record: serialize_project_name(record.project.name),
     )
     return schemas.ProjectPage(
-        items=[_build_project_resource(record) for record in projects[offset : offset + limit]],
-        total=len(projects),
+        items=[_build_project_resource(record) for record in records[offset : offset + limit]],
+        total=len(records),
         limit=limit,
         offset=offset,
     )
@@ -123,8 +153,8 @@ def list_projects(
     responses=schemas.build_problem_responses(404, 503),
     tags=["projects"],
 )
-def get_project(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.Project:
-    return _build_project_resource(Project.build_factory(warehouse).get_project_record(project))
+def get_project(project: ProjectSegment, projects: ProjectsDep) -> schemas.Project:
+    return _build_project_resource(projects.get_project_record(project))
 
 
 @router.patch(
@@ -133,13 +163,23 @@ def get_project(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.Pro
     response_model=schemas.Project,
     responses=schemas.build_problem_responses(404, 409, 422, 503),
     tags=["projects"],
-    description="Change a project's description. The name is its identity and cannot change.",
+    description=(
+        "Rename a project, change its description, or both in one write. A rename moves "
+        "its networks and their versions, and the old name then answers 404."
+    ),
 )
 def update_project(
-    project: ProjectSegment, body: schemas.ProjectUpdate, warehouse: WarehouseDep
+    project: ProjectSegment,
+    body: schemas.ProjectUpdate,
+    response: Response,
+    projects: ProjectsDep,
 ) -> schemas.Project:
-    found = Project.build_factory(warehouse).get_project(project)
-    found.update_description(body.description)
+    found = projects.get(project)
+    found.rename(body.name or found.name, description=body.description)
+    if found.name != project:
+        response.headers["Content-Location"] = _build_path(
+            "projects", serialize_project_name(found.name)
+        )
     return _build_project_resource(found.record)
 
 
@@ -151,8 +191,8 @@ def update_project(
     tags=["projects"],
     description="Delete a project. Refused while it still holds networks.",
 )
-def delete_project(project: ProjectSegment, warehouse: WarehouseDep) -> None:
-    Project.build_factory(warehouse).get_project(project).delete()
+def delete_project(project: ProjectSegment, projects: ProjectsDep) -> None:
+    projects.get(project).delete()
 
 
 def _build_project_resource(record: ProjectRecord) -> schemas.Project:
@@ -181,12 +221,13 @@ def create_network(
     body: schemas.NetworkCreate,
     request: Request,
     response: Response,
-    warehouse: WarehouseDep,
+    projects: ProjectsDep,
 ) -> schemas.Network:
     # An unregistered framework's component types could not be validated.
     Framework.validate_framework_name(body.framework)
-    owner = Project.build_factory(warehouse).get_project(project)
+    owner = projects.get(project)
     network = Network(name=body.name, framework=body.framework)
+    network.timesteps = body.timesteps
     owner.save_network(network, title="create network", description=_build_request_note(request))
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
@@ -202,8 +243,8 @@ def create_network(
     tags=["networks"],
     description="List the project's networks, newest first.",
 )
-def list_networks(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.NetworkPage:
-    records = Project.build_factory(warehouse).get_project(project).list_network_records()
+def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.NetworkPage:
+    records = projects.get(project).list_network_records()
     # By key first, so the newest-first sort below leaves ties in a defined order: git
     # dates a commit to the second, and two networks created together would otherwise
     # come back in whichever order the refs happened to be read.
@@ -220,10 +261,90 @@ def list_networks(project: ProjectSegment, warehouse: WarehouseDep) -> schemas.N
     tags=["networks"],
 )
 def get_network(
-    project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+    project: ProjectSegment, name: str, projects: ProjectsDep, version: VersionQuery = None
 ) -> schemas.Network:
-    holder = Project.build_factory(warehouse).get_project(project)
+    holder = projects.get(project)
     return _build_network_resource(holder.get_network_record(name, version_id=version))
+
+
+JSON_MEDIA_TYPE = "application/json"
+
+
+@router.patch(
+    "/projects/{project}/networks/{name}/series",
+    operation_id="update_network_series",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 415, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Name only the series you want to change. A series the body does not name is "
+        "carried forward unchanged, which is why this is PATCH and not PUT. An empty "
+        "array or null removes that attribute's series from that component, and "
+        "nothing else removes one. The results of the previous version are dropped, "
+        "as they are for any other edit."
+    ),
+    # Stated here because the route reads the body as bytes rather than as a model, so
+    # FastAPI has nothing to describe it from.
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {JSON_MEDIA_TYPE: {"schema": {"$ref": "#/components/schemas/SeriesPatch"}}},
+        }
+    },
+)
+async def update_network_series(
+    project: ProjectSegment,
+    name: str,
+    request: Request,
+    projects: ProjectsDep,
+) -> schemas.NetworkVersion:
+    """The body is streamed as bytes and never parsed here: DuckDB is what reads it, so
+    no number in it becomes a Python float on the way to storage, and the body is never
+    held whole.
+
+    The warehouse write blocks, so it goes to a thread rather than the event loop.
+    """
+    _validate_media_type(request)
+    body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
+    info = await asyncio.to_thread(_write_the_version, projects, project, name, body, request)
+    return _build_version_resource(info)
+
+
+def _validate_media_type(request: Request) -> None:
+    given = request.headers.get("content-type", "")
+    # A client may add parameters, as `application/json; charset=utf-8`.
+    if given.split(";")[0].strip().lower() != JSON_MEDIA_TYPE:
+        raise UnsupportedMediaTypeError(given, JSON_MEDIA_TYPE)
+
+
+def _iterate_chunks_on_the_loop(
+    chunks: AsyncIterator[bytes], loop: asyncio.AbstractEventLoop
+) -> Iterator[bytes]:
+    """Iterated on the worker thread; each chunk is awaited on ``loop``, which owns the
+    request."""
+    while True:
+        chunk = asyncio.run_coroutine_threadsafe(_read_next(chunks), loop).result()
+        if chunk is None:
+            return
+        if chunk:
+            yield chunk
+
+
+async def _read_next(chunks: AsyncIterator[bytes]) -> bytes | None:
+    return await anext(chunks, None)
+
+
+def _write_the_version(
+    projects: ProjectFactory, project: str, name: str, body: Iterator[bytes], request: Request
+) -> VersionInfo:
+    holder = projects.get(project)
+    return holder.write_series(
+        name,
+        body,
+        title="update series",
+        description=_build_request_note(request),
+        staging_id=get_correlation_id(request),
+    )
 
 
 @router.get(
@@ -235,9 +356,9 @@ def get_network(
     description="The network's versions, oldest first.",
 )
 def list_network_versions(
-    project: ProjectSegment, name: str, warehouse: WarehouseDep
+    project: ProjectSegment, name: str, projects: ProjectsDep
 ) -> schemas.NetworkVersionPage:
-    history = Project.build_factory(warehouse).get_project(project).list_versions(name)
+    history = projects.get(project).list_versions(name)
     return schemas.NetworkVersionPage(
         items=[_build_version_resource(version) for version in history]
     )
@@ -265,6 +386,7 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         version_id=record.version.version_id,
         status=record.version.status,
         metadata=dict(record.metadata),
+        timesteps=list(record.timesteps),
     )
 
 
@@ -286,11 +408,11 @@ def create_component(
     body: schemas.ComponentCreate,
     request: Request,
     response: Response,
-    warehouse: WarehouseDep,
+    projects: ProjectsDep,
 ) -> schemas.ComponentBody:
-    network = _get_network(project, name, warehouse)
-    vocabulary = Vocabulary.build_for_framework(network.framework_name)
-    declared = vocabulary.get_component_type_by_segment(component_type)
+    network = _get_network(project, name, projects)
+    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    declared = spellings.get_component_type_by_url_token(component_type)
     _validate_component_type_matches(declared, body.component_type)
     component = network.add_component_by_name(declared.name, body.name, **body.attributes)
     network.save(
@@ -299,7 +421,7 @@ def create_component(
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", name, "components", component_type
     )
-    return _build_component_body(component, vocabulary)
+    return _build_component_body(component, spellings)
 
 
 @router.get(
@@ -313,16 +435,16 @@ def list_components(
     project: ProjectSegment,
     name: str,
     component_type: ComponentTypeSegment,
-    warehouse: WarehouseDep,
+    projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.ComponentPage:
-    network = _get_network(project, name, warehouse, version)
-    vocabulary = Vocabulary.build_for_framework(network.framework_name)
-    components = network.list_components_of_type(
-        vocabulary.get_component_type_by_segment(component_type).name
+    network = _get_network(project, name, projects, version)
+    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    components = network.list_components(
+        spellings.get_component_type_by_url_token(component_type).name
     )
     return schemas.ComponentPage(
-        items=[_build_component_body(component, vocabulary) for component in components]
+        items=[_build_component_body(component, spellings) for component in components]
     )
 
 
@@ -335,17 +457,17 @@ def list_components(
     description="Every component of the network, grouped by the type that addresses it.",
 )
 def list_all_components(
-    project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+    project: ProjectSegment, name: str, projects: ProjectsDep, version: VersionQuery = None
 ) -> schemas.NetworkComponents:
-    network = _get_network(project, name, warehouse, version)
-    vocabulary = Vocabulary.build_for_framework(network.framework_name)
+    network = _get_network(project, name, projects, version)
+    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     grouped: schemas.ComponentsByType = {}
     for component in network.model.components:
-        declared = vocabulary.find_declared_type(component.component_type)
+        declared = spellings.find_declared_type(component.component_type)
         if declared is None:
             continue
-        grouped.setdefault(declared.list_name, []).append(
-            _build_component_body(component, vocabulary)
+        grouped.setdefault(declared.url_token, []).append(
+            _build_component_body(component, spellings)
         )
     return schemas.NetworkComponents(version_id=network.version, components=grouped)
 
@@ -359,12 +481,12 @@ def list_all_components(
     description="What the solve that wrote this version produced.",
 )
 def get_network_results(
-    project: ProjectSegment, name: str, warehouse: WarehouseDep, version: VersionQuery = None
+    project: ProjectSegment, name: str, projects: ProjectsDep, version: VersionQuery = None
 ) -> schemas.NetworkResults:
     """With no ``version`` this reports the most recently solved version, which is the
     current one when nothing was saved after the solve.
     """
-    holder = Project.build_factory(warehouse).get_project(project)
+    holder = projects.get(project)
     if version is None:
         network = holder.get_results(name)
     else:
@@ -391,7 +513,7 @@ def get_network_results(
     description="The component types this deployment accepts. Cache on registry_revision.",
 )
 def list_component_types() -> schemas.ComponentTypesResponse:
-    spellings = list_spellings()
+    spellings = list_component_type_spellings()
     return schemas.ComponentTypesResponse(
         registry_revision=_hash_catalogue(spellings),
         component_types=[
@@ -414,17 +536,17 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
     if discriminator != declared.name:
         raise ComponentTypeMismatchError(
             f"component_type {discriminator!r} is not the type the path segment "
-            f"{declared.list_name!r} addresses, which is {declared.name!r}"
+            f"{declared.url_token!r} addresses, which is {declared.name!r}"
         )
 
 
 def _build_component_body(
-    component: ComponentModel, vocabulary: Vocabulary
+    component: ComponentModel, spellings: ComponentTypeSpellings
 ) -> schemas.ComponentBody:
     """A component stored under a different casing (`bus`) still goes out under the
     declared spelling (`Bus`), because the write path compares the discriminator
     exactly."""
-    declared = vocabulary.get_declared_type(component.component_type)
+    declared = spellings.get_declared_type(component.component_type)
     return {**component.serialize_write_body(), "component_type": declared.name}
 
 
@@ -445,10 +567,10 @@ def create_run(
     name: str,
     response: Response,
     runner: RunnerDep,
-    warehouse: WarehouseDep,
+    projects: ProjectsDep,
     idempotency_key: IdempotencyKey = None,
 ) -> schemas.Run:
-    network = _get_network(project, name, warehouse)
+    network = _get_network(project, name, projects)
     submitted = network.solve(runner=runner, idempotency_key=idempotency_key)
     response.headers["Location"] = _build_path("runs", submitted.run_id)
     return _build_run_resource(
@@ -530,13 +652,9 @@ def _build_failure_reason(outcome: Outcome) -> str:
 
 
 def _get_network(
-    project: str, name: str, warehouse: Warehouse, version_id: VersionId | None = None
+    project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
 ) -> Network:
-    return (
-        Project.build_factory(warehouse)
-        .get_project(project)
-        .get_network(name, version_id=version_id)
-    )
+    return projects.get(project).get_network(name, version_id=version_id)
 
 
 def _build_request_note(request: Request) -> str:
@@ -547,4 +665,4 @@ def _build_request_note(request: Request) -> str:
 def _build_path(*segments: str) -> str:
     """A URL path built from names, each percent-encoded. A name still admits a space
     and a percent sign, which an f-string would put on the wire raw."""
-    return "/" + "/".join(quote(segment, safe="") for segment in segments)
+    return API_PREFIX + "/" + "/".join(quote(segment, safe="") for segment in segments)

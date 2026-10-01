@@ -103,6 +103,8 @@ def test_a_handover_gives_out_no_key() -> None:
         "as_record",
         "build_from_record",
         "discard",
+        "series",
+        "topology",
     }
 
 

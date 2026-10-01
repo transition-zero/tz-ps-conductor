@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Callable
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -14,6 +15,12 @@ if TYPE_CHECKING:
 
 
 _frameworks: dict[str, Framework] = {}
+_discover: Callable[[], None] | None = None
+
+
+def _discover_if_set() -> None:
+    if _discover is not None:
+        _discover()
 
 
 @runtime_checkable
@@ -26,6 +33,18 @@ class Framework(Protocol):
     def _normalise_name(cls, framework_name: str) -> str:
         """Tidy a framework model name (strip surrounding whitespace and lowercase)."""
         return NamedModel.normalise_name(framework_name, "framework name")
+
+    @classmethod
+    def set_discovery(cls, discover: Callable[[], None] | None) -> None:
+        """Set what fills the registry before each read, or None to read it as it is.
+
+        Every read calls it, so after its first run it must return at once. It must also
+        allow a read made while it runs, from a framework it is loading: that call has
+        to return rather than start again. ``register`` does not call it, because the
+        discovery itself registers.
+        """
+        global _discover
+        _discover = discover
 
     @classmethod
     def register(cls, framework: Framework) -> Framework:
@@ -47,6 +66,7 @@ class Framework(Protocol):
     @classmethod
     def list_framework_names(cls) -> list[str]:
         """Gets a list of framework names currently registered"""
+        _discover_if_set()
         return [fw.name for fw in _frameworks.values()]
 
     @classmethod
@@ -56,6 +76,7 @@ class Framework(Protocol):
         :param framework_name:
         :return:
         """
+        _discover_if_set()
         normalised_name = cls._find_normalised_name(framework_name)
         if normalised_name is None or normalised_name not in _frameworks:
             raise UnknownFrameworkError(f"framework {framework_name!r} not registered")
@@ -73,11 +94,13 @@ class Framework(Protocol):
     @classmethod
     def list_frameworks(cls) -> list[Framework]:
         """Gets a list of framework models currently registered"""
+        _discover_if_set()
         return [*_frameworks.values()]
 
     @classmethod
     def is_registered(cls, framework_name: str) -> bool:
         """Check if a framework is registered."""
+        _discover_if_set()
         return cls._find_normalised_name(framework_name) in _frameworks
 
     @classmethod
@@ -151,7 +174,7 @@ class Framework(Protocol):
         """Both names are normalised before they are compared.
 
         A classmethod rather than an instance method, so it works without a registered
-        Framework to call it on: NetworkModel.list_components_of_type checks a
+        Framework to call it on: NetworkModel.list_components checks a
         ComponentType against a framework_name string that may name no registered
         framework.
         """
@@ -201,6 +224,7 @@ class ComponentModelFramework(Framework):
 
 
 def get_framework_or_fallback(framework_name: str) -> Framework:
+    _discover_if_set()
     normalised_name = NamedModel.normalise_name(framework_name, "framework name")
     if normalised_name in _frameworks:
         return _frameworks[normalised_name]
@@ -270,3 +294,19 @@ def find_declared_kind(
     """
     found = _find_parameter_type(component_type, attribute, framework_name)
     return None if found is None else _DECLARED_KIND[found.series_support]
+
+
+def is_writable_outside_a_solve(component_type: str, attribute: str, framework_name: str) -> bool:
+    """Whether a caller outside a solve may write one, which is why an attribute the
+    framework declares as a solver output answers False.
+
+    An attribute no ``ParameterType`` names answers True. A multi-port component grows
+    one per network instance - ``efficiency2`` is capable exactly when ``efficiency``
+    is - and no declaration reaches those, so refusing them would refuse a real value.
+    The same answer covers a framework this deployment does not register, which declares
+    nothing at all.
+    """
+    found = _find_parameter_type(component_type, attribute, framework_name)
+    if found is None:
+        return True
+    return found.series_support is not SeriesSupport.NONE and not found.is_output_field

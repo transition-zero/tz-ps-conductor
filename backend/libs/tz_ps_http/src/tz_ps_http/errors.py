@@ -11,17 +11,6 @@ class ComponentTypeMismatchError(HttpError):
     """
 
 
-class AmbiguousComponentTypeError(HttpError):
-    """The catalogue's two spellings do not pair up one to one: a url token naming more
-    than one component type, or a type addressed by more than one url token.
-
-    Nothing forbids it. A framework declares its own vocabulary and knows nothing of its
-    siblings, and one framework can declare the clash by itself. It is refused rather
-    than resolved because either answer would be wrong for one of them, and which one
-    survived would depend on registration order.
-    """
-
-
 class UnreportableObjectiveError(HttpError):
     """The run finished, but its objective is not a number the response can carry.
 
@@ -31,3 +20,12 @@ class UnreportableObjectiveError(HttpError):
 
     def __init__(self, subject: str, reason: str) -> None:
         super().__init__(f"{subject} reports an objective that {reason}")
+
+
+class UnsupportedMediaTypeError(HttpError):
+    """Checked by the route, because the body is bytes rather than a model, and FastAPI
+    matches a media type only for a body it parses itself.
+    """
+
+    def __init__(self, given: str, wanted: str) -> None:
+        super().__init__(f"this route reads {wanted}, not {given or 'a body with no media type'}")

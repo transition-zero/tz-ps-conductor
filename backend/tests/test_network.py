@@ -10,13 +10,12 @@ from tz_ps_models import (
     ComponentModel,
     Framework,
     NamedModel,
-    SeriesRemovalMode,
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NetworkStatus
-from tz_ps_pypsa.models import Bus, Generator, Line, Load
+from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
 from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
@@ -153,20 +152,20 @@ class TestLookup:
         assert n.find_component("Line", "line_2") is None
         assert n.find_component("Bus", "line_1") is None  # name exists, wrong type
 
-    def test_of_type_filters_in_insertion_order(self) -> None:
+    def test_list_components_filters_in_insertion_order(self) -> None:
         n = _example_1()
-        loads = n.list_components_of_type("Load")
+        loads = n.list_components("Load")
         assert [c.name for c in loads] == ["load_1", "load_2"]
         assert all(isinstance(c, Load) for c in loads)
 
-    def test_of_type_accepts_component_type(self) -> None:
+    def test_list_components_accepts_component_type(self) -> None:
         n = _example_1()
         load_type = next(
             ct
             for ct in Framework.get(tz_ps_pypsa.FRAMEWORK_NAME).component_types
             if ct.name == "Load"
         )
-        assert n.list_components_of_type(load_type) == n.list_components_of_type("Load")
+        assert n.list_components(load_type) == n.list_components("Load")
 
     def test_empty_name_rejected(self) -> None:
         with pytest.raises(ValidationError):
@@ -462,14 +461,13 @@ class TestSeries:
         assert self._solar(reloaded).p_max_pu == (0.1, 0.5, 0.9)
         assert reloaded == network
 
-    def test_removing_a_series_reverts_to_the_static_scalar_or_clears(self) -> None:
+    def test_removing_a_series_leaves_the_attribute_unset(self) -> None:
+        # The scalar is replaced by the series, not hidden behind it, so a removal
+        # has one answer whether or not a scalar was there first.
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = 0.4  # a static scalar
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]  # a series over it
-        self._solar(network).remove_series("p_max_pu")  # default: revert to scalar
-        assert self._solar(network).p_max_pu == 0.4
+        self._solar(network).p_max_pu = 0.4
         self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
-        self._solar(network).remove_series("p_max_pu", mode=SeriesRemovalMode.CLEAR)
+        self._solar(network).remove_parameter("p_max_pu")
         assert self._solar(network).p_max_pu is None
 
     def test_assigning_an_empty_list_clears_the_series(self) -> None:
@@ -531,7 +529,7 @@ class TestSave:
     def test_first_save_creates_the_network(
         self,
     ) -> None:
-        Project.create_project("acme")
+        Project.create("acme")
         n = Network(name="baseline", framework="acme-fw")
         n.project_name = "acme"
         info = n.save(title="Initial version")
@@ -541,7 +539,7 @@ class TestSave:
     def test_second_save_updates_the_existing_network(
         self,
     ) -> None:
-        Project.create_project("acme")
+        Project.create("acme")
         n = Network(name="baseline", framework="acme-fw")
         n.project_name = "acme"
         n.save(title="v1")
@@ -663,3 +661,40 @@ class TestSetParameter:
         # PyPSA does declare as series-capable.
         network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
         assert generic.find_parameter("p_max_pu") is not None
+
+
+def _three_bus_network() -> Network:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = ("t0", "t1", "t2")
+    for name in ("a", "b", "c"):
+        network.add_component(Bus(name=name))
+    return network
+
+
+def test_the_keyword_form_builds_the_same_three_port_link() -> None:
+    by_name = _three_bus_network()
+    by_model = _three_bus_network()
+
+    by_name.add_component_by_name(
+        "Link", "l3", bus0="a", bus1="b", bus2="c", efficiency2=[0.9, 0.9, 0.9]
+    )
+    by_model.add_component(
+        Link(name="l3", bus0="a", bus1="b", bus2="c", efficiency2=[0.9, 0.9, 0.9])
+    )
+
+    from_name = by_name.find_component(Link, "l3")
+    from_model = by_model.find_component(Link, "l3")
+    assert isinstance(from_name, Link)
+    assert isinstance(from_model, Link)
+    assert from_name == from_model
+
+
+@pytest.mark.parametrize("port", ["bus2", "bus7"])
+def test_a_badly_typed_port_is_named_in_the_attribute_failure(port: str) -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+
+    with pytest.raises(InvalidComponentAttributesError) as excinfo:
+        network.add_component_by_name("Link", "l3", bus0="a", bus1="b", **{port: 5})
+
+    assert [failure.attribute for failure in excinfo.value.failures] == [port]
+    assert network.find_component("Link", "l3") is None

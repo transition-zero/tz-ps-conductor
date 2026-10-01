@@ -23,13 +23,28 @@ BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
 def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Config defaults resolve through expanduser, so a test that builds the real
     dependencies without a `storage` section would otherwise read and write the
-    developer's real ~/tz_ps_composer.
+    developer's real ~/tz-ps-composer.
     """
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))  # the Windows leg of the CI matrix
     return home
+
+
+@pytest.fixture(autouse=True)
+def registry_without_discovery() -> Iterator[None]:
+    """Once tz_ps_composer is imported, every registry read discovers first. In the test
+    process that would fill a registry a test patched to control which frameworks exist,
+    and configure logging so caplog stops seeing records. Discovery on a registry read is
+    proven in child processes, in tests/test_framework_discovery.py.
+
+    Its own context, not the test's `monkeypatch`: a test that calls `monkeypatch.undo()`
+    part-way through would otherwise put discovery back for the rest of that test.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("tz_ps_models.framework._discover", None)
+        yield
 
 
 @pytest.fixture
@@ -107,6 +122,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
         runner = Runner(
             run_store=runs,
             networks=get_warehouse().networks,
+            projects=get_warehouse().projects,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
             # The port, not an adapter: only tz_ps_composer may name one, and this

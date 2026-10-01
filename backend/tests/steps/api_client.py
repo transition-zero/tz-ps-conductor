@@ -6,14 +6,22 @@ namespace, so a wording defined twice silently overwrites and breaks the whole s
 
 from __future__ import annotations
 
+import json
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
+from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_http.app import build_app
+from tz_ps_http.routes import JSON_MEDIA_TYPE
+
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+
+__all__ = ["JSON_MEDIA_TYPE"]
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -101,6 +109,21 @@ def build_client(
     return stack.enter_context(TestClient(app, raise_server_exceptions=False))
 
 
+_WAREHOUSE_KIND_BY_BACKEND = {
+    "git-backed": WarehouseKind.GIT,
+    "file-backed": WarehouseKind.NON_VERSIONED,
+}
+
+
+# Through the config, not a dependency override, so the app's runner shares the routes'
+# backend.
+def build_client_on(stack: ExitStack, monkeypatch: pytest.MonkeyPatch, backend: str) -> TestClient:
+    kind = _WAREHOUSE_KIND_BY_BACKEND[backend]
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"warehouse_kind": kind.value}}))
+    clear_dependencies()
+    return build_client(stack)
+
+
 # TestClient's own return type resolves to Any under strict mypy, so pin it in one place.
 def get(client: TestClient, url: str) -> Response:
     response: Response = client.get(url)
@@ -112,13 +135,26 @@ def post(client: TestClient, url: str, body: Mapping[str, Any] | None = None) ->
     return response
 
 
+def patch(client: TestClient, url: str, body: Mapping[str, Any]) -> Response:
+    response: Response = client.patch(url, json=body)
+    return response
+
+
 def delete(client: TestClient, url: str) -> Response:
     response: Response = client.delete(url)
     return response
 
 
+def patch_bytes(
+    client: TestClient, url: str, body: bytes | Iterator[bytes], media_type: str
+) -> Response:
+    """``body`` may be an iterator, so a scenario can stop sending it part way."""
+    response: Response = client.patch(url, content=body, headers={"Content-Type": media_type})
+    return response
+
+
 def networks_url(project: str = PROJECT) -> str:
-    return f"/projects/{project}/networks"
+    return f"/api/projects/{project}/networks"
 
 
 def network_url(project: str = PROJECT, network: str = NETWORK) -> str:
@@ -130,13 +166,18 @@ def components_url(segment: str, project: str = PROJECT, network: str = NETWORK)
 
 
 def create_project(client: TestClient, name: str = PROJECT) -> Response:
-    return post(client, "/projects", {"name": name})
+    return post(client, "/api/projects", {"name": name})
 
 
 def create_network(
-    client: TestClient, project: str = PROJECT, network: str = NETWORK, framework: str = FRAMEWORK
+    client: TestClient,
+    project: str = PROJECT,
+    network: str = NETWORK,
+    framework: str = FRAMEWORK,
+    timesteps: Sequence[str] = (),
 ) -> Response:
-    return post(client, networks_url(project), {"name": network, "framework": framework})
+    body = {"name": network, "framework": framework, "timesteps": list(timesteps)}
+    return post(client, networks_url(project), body)
 
 
 # The URL segment and the body's component_type are different spellings of one type and
@@ -178,7 +219,7 @@ def store_dispatch_network(client: TestClient) -> None:
 def poll_until_terminal(client: TestClient, run_id: str) -> Response:
     deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
-        response = get(client, f"/runs/{run_id}")
+        response = get(client, f"/api/runs/{run_id}")
         if response.json()["status"] in _TERMINAL:
             return response
         time.sleep(0.01)

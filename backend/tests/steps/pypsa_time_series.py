@@ -438,7 +438,7 @@ def then_timesteps_is_now(series_context: SeriesContext) -> None:
 @then("the network has no Generator components")
 def then_no_generator_components(series_context: SeriesContext) -> None:
     assert series_context.network is not None
-    assert series_context.network.list_components_of_type("Generator") == []
+    assert series_context.network.list_components("Generator") == []
 
 
 @then(parsers.parse('"{name}" carries the {attribute} series'))
@@ -546,14 +546,12 @@ def then_framework_reports_output_series(series_context: SeriesContext, attribut
     assert parameter_type.series_support is SeriesSupport.REQUIRED
 
 
-@then(parsers.parse("removing that series reveals the static {attribute} of {value:g}"))
-def then_removing_series_reveals_static(
-    series_context: SeriesContext, attribute: str, value: float
-) -> None:
+@then(parsers.parse("removing that series leaves {attribute} unset"))
+def then_removing_series_leaves_it_unset(series_context: SeriesContext, attribute: str) -> None:
     network = series_context.network
     assert network is not None
     name = next(n for (n, attr) in series_context.attached if attr == attribute)
     component = network.find_component(series_context.component_types[name], name)
     assert component is not None
-    component.remove_series(attribute)
-    assert component.metadata[attribute] == value
+    component.remove_parameter(attribute)
+    assert component.find_value(attribute) is None

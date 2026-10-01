@@ -121,6 +121,7 @@ def test_dispatch_failure_records_a_failed_job(run_store: DurableRunStore, tmp_p
     runner = Runner(
         run_store=run_store,
         networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
         executor=_RaisingExecutor(),
         handover=HandoverSpace(_unused_object_store()),
     )

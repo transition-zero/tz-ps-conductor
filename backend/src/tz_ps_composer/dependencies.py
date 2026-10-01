@@ -1,5 +1,5 @@
 """``TZ_PS_COMPOSER_CONFIG`` holds either JSON or a path to a JSON file. Unset,
-``~/tz_ps_composer/config.json`` is read when it exists, otherwise every package falls
+``~/tz-ps-composer/config.json`` is read when it exists, otherwise every package falls
 back to its own defaults. Individual environment variables do not override it: a
 deployment ships its own config.
 """
@@ -10,13 +10,14 @@ import importlib.metadata
 import json
 import logging
 import os
+import shutil
 import threading
 from pathlib import Path
 from typing import TypeVar, cast
 
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
-from tz_ps_datawarehouse import StorageConfig, Warehouse
+from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
@@ -36,14 +37,17 @@ from tz_ps_composer.durability import (
     stop_durable_runner,
 )
 from tz_ps_composer.errors import InvalidConfigError
-from tz_ps_composer.logging_config import LoggingConfig, configure_logging
+from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
+from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
 
 logger = logging.getLogger(__name__)
 
 ENV_VAR = "TZ_PS_COMPOSER_CONFIG"
-DEFAULT_CONFIG_DIRECTORY = "~/tz_ps_composer"
+DEFAULT_CONFIG_DIRECTORY = "~/tz-ps-composer"
 DEFAULT_CONFIG_FILENAME = "config.json"
+LOG_DIRECTORY = "logs"
+LOG_FILENAME = "tz-ps-composer.log"
 # Delete once no deployment still ships a config predating the `storage` rename.
 REPLACED_KEY = "warehouse"
 REPLACEMENT_KEY = "storage"
@@ -55,10 +59,12 @@ _lock = threading.RLock()
 _sections: dict[str, object] | None = None
 _runner: Runner | None = None
 _warehouse: Warehouse | None = None
+_object_store: ObjectStore | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
 _frameworks_discovered = False
+_frameworks_discovering = False
 
 
 def get_file_loader(framework_name: str) -> FileLoader:
@@ -115,29 +121,40 @@ def discover_frameworks() -> None:
     A framework that fails to load is logged and skipped rather than stopping
     the process: one broken plugin should not take the others with it.
     """
-    global _frameworks_discovered
+    global _frameworks_discovered, _frameworks_discovering
     with _lock:
-        if _frameworks_discovered:
+        # _lock is re-entrant, so a plugin reading the registry while it loads reaches
+        # here on the same thread before _frameworks_discovered is set. Setting that
+        # flag early instead would stop a failed entry_points() call being retried.
+        if _frameworks_discovered or _frameworks_discovering:
             return
-        found = list(importlib.metadata.entry_points(group=FRAMEWORK_ENTRY_POINT_GROUP))
-        for entry_point in found:
-            try:
-                Framework.register(entry_point.load()())
-            except Exception:
-                logger.exception("skipping framework plugin %r", entry_point.name)
-        if not found:
-            # A plugin that fails to load is logged by the except above. One that
-            # was never installed reaches neither, and the symptom is the same: no
-            # component types, so nothing declares a value kind and that check stops.
-            logger.warning(
-                "no framework packages found under %r: stored networks will load with "
-                "every component degraded to a generic one and no value kind checked, "
-                "and any series written afterwards will be refused as not "
-                "series-capable. Install a framework package; the 'pypsa' extra "
-                "installs the default one.",
-                FRAMEWORK_ENTRY_POINT_GROUP,
-            )
-        _frameworks_discovered = True
+        _frameworks_discovering = True
+        try:
+            _register_installed_frameworks()
+            _frameworks_discovered = True
+        finally:
+            _frameworks_discovering = False
+
+
+def _register_installed_frameworks() -> None:
+    found = list(importlib.metadata.entry_points(group=FRAMEWORK_ENTRY_POINT_GROUP))
+    for entry_point in found:
+        try:
+            Framework.register(entry_point.load()())
+        except Exception:
+            logger.exception("skipping framework plugin %r", entry_point.name)
+    if not found:
+        # A plugin that fails to load is logged by the except above. One that
+        # was never installed reaches neither, and the symptom is the same: no
+        # component types, so nothing declares a value kind and that check stops.
+        logger.warning(
+            "no framework packages found under %r: stored networks will load with "
+            "every component degraded to a generic one and no value kind checked, "
+            "and any series written afterwards will be refused as not "
+            "series-capable. Install a framework package; the 'pypsa' extra "
+            "installs the default one.",
+            FRAMEWORK_ENTRY_POINT_GROUP,
+        )
 
 
 def get_config(config_type: type[ConfigType]) -> ConfigType:
@@ -148,11 +165,28 @@ def get_config(config_type: type[ConfigType]) -> ConfigType:
         raise InvalidConfigError(f"invalid {config_type.key!r} config: {exc}") from exc
 
 
+def _discover_on_first_lookup() -> None:
+    if _frameworks_discovered:
+        return
+    # Logging first, as get_runner does: a framework that fails to load is reported by
+    # discover_frameworks, and would otherwise go to bare stderr. A bad config must not
+    # fail a registry read, and would fail it on every read after, because nothing is
+    # discovered; get_runner and get_warehouse still raise it.
+    try:
+        configure_logging(get_config(LoggingConfig))
+    except (InvalidConfigError, OSError) as exc:
+        logger.warning("discovering frameworks without the configured logging: %s", exc)
+    discover_frameworks()
+
+
+Framework.set_discovery(_discover_on_first_lookup)
+
+
 def get_runner() -> Runner:
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
-    configure_logging(get_config(LoggingConfig))
+    configure_logging(build_logging_config())
     discover_frameworks()
     # Sync FastAPI endpoints resolve this from a threadpool, so without the lock two
     # cold-start requests each build a Runner and one of them loses its jobs.
@@ -173,7 +207,7 @@ def get_warehouse() -> Warehouse:
     global _warehouse
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
-    configure_logging(get_config(LoggingConfig))
+    configure_logging(build_logging_config())
     discover_frameworks()
     with _lock:
         if _warehouse is None:
@@ -181,9 +215,21 @@ def get_warehouse() -> Warehouse:
         return _warehouse
 
 
+def get_object_store() -> ObjectStore:
+    global _object_store
+    with _lock:
+        if _object_store is None:
+            _object_store = build_object_store(get_config(StorageConfig))
+        return _object_store
+
+
+def get_series_staging_space() -> SeriesStagingSpace:
+    return SeriesStagingSpace(get_object_store(), get_config(StorageConfig).duckdb_limits)
+
+
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _warehouse, _frameworks_discovered
+    global _sections, _warehouse, _object_store, _frameworks_discovered
     with _lock:
         try:
             clear_runner()
@@ -194,13 +240,22 @@ def clear_dependencies() -> None:
                 _frameworks_discovered = False
                 _sections = None
                 _warehouse = None
+                _object_store = None
+
+
+def build_logging_config() -> LoggingConfig:
+    """A document that names no ``file`` logs under the storage root; ``"file": null`` is
+    how a deployment turns file logging off, so absent and null must stay distinct."""
+    config = get_config(LoggingConfig)
+    if "file" in config.model_fields_set:
+        return config
+    path = get_config(StorageConfig).resolved_root_path / LOG_DIRECTORY / LOG_FILENAME
+    return config.model_copy(update={"file": FileLoggingConfig(path=str(path))})
 
 
 def build_runner() -> Runner:
     storage = get_config(StorageConfig)
-    return start_durable_runner(
-        _build_durable_runner_dependencies(storage, build_object_store(storage))
-    )
+    return start_durable_runner(_build_durable_runner_dependencies(storage, get_object_store()))
 
 
 def build_object_store(storage: StorageConfig) -> ObjectStore:
@@ -233,14 +288,33 @@ def _build_durable_runner_dependencies(
         object_store=object_store,
         runs=datawarehouse.build_run_store(storage),
         networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
         solvers=build_solvers(storage, object_store),
         config=get_config(DurableConfig),
     )
 
 
 def build_warehouse() -> Warehouse:
-    configure_logging(get_config(LoggingConfig))
-    return datawarehouse.build_warehouse(get_config(StorageConfig))
+    configure_logging(build_logging_config())
+    storage = _build_warehouse_storage_config()
+    logger.info(
+        "opening a %s warehouse at %s", storage.warehouse_kind.value, storage.resolved_root_path
+    )
+    return datawarehouse.build_warehouse(storage)
+
+
+def _build_warehouse_storage_config() -> StorageConfig:
+    """Only a kind the document leaves unnamed falls back: one that names GIT asked for
+    it, and still gets GitNotInstalledError from the library."""
+    storage = get_config(StorageConfig)
+    if "warehouse_kind" in storage.model_fields_set or shutil.which("git") is not None:
+        return storage
+    logger.warning(
+        "git is not on the path, so the warehouse is %s and keeps one version of each "
+        "network; install git, or set storage.warehouse_kind, to choose",
+        WarehouseKind.NON_VERSIONED.value,
+    )
+    return storage.model_copy(update={"warehouse_kind": WarehouseKind.NON_VERSIONED})
 
 
 def _read_raw_sections() -> dict[str, object]:
@@ -272,7 +346,7 @@ def _parse(raw: str) -> object:
 def _read_json_file(path: Path, raw: str) -> object:
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise InvalidConfigError(
             f"{ENV_VAR} is neither valid JSON nor a readable file path: {raw!r}"
         ) from exc

@@ -12,7 +12,7 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 201
     When network "baseline" is created in "acme" on the "pypsa" framework
     Then the API answers 201
-    And the Location header reads "/projects/acme/networks/baseline"
+    And the Location header reads "/api/projects/acme/networks/baseline"
     And the network body names project "acme" and framework "pypsa"
     When the dispatch components are added to "acme"/"baseline"
     Then every component was created
@@ -79,7 +79,7 @@ Feature: Driving a solve over the HTTP API
     When project "acme" is created
     And network "north south" is created in "acme" on the "pypsa" framework
     Then the API answers 201
-    And the Location header reads "/projects/acme/networks/north%20south"
+    And the Location header reads "/api/projects/acme/networks/north%20south"
     When the Location header is followed
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
@@ -321,7 +321,7 @@ Feature: Driving a solve over the HTTP API
     Given a running API against an empty warehouse
     When project "acme" is created
     Then the API answers 201
-    And the Location header reads "/projects/acme"
+    And the Location header reads "/api/projects/acme"
     When project "acme" is fetched
     Then the API answers 200
     When project "acme" is described as "2030 pathways"
@@ -362,22 +362,148 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 404
     And the problem is a "project-not-found"
 
-  Scenario: Renaming a project through a description update is refused
+  # Git dates a commit to the second, so the clock passes one before the rename.
+  Scenario Outline: A renamed project is read under its new name on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When project "acme" is created
+    And the project's times are remembered
+    And project "acme" is described as "2030 pathways"
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the clock passes a whole second
+    And project "acme" is renamed to "zenith"
+    Then the API answers 200
+    And the project body names "zenith"
+    And the Content-Location header reads "/api/projects/zenith"
+    And the response carries no ETag
+    And the project reports description "2030 pathways"
+    And the project reports the creation time it was created with
+    And the project reports an update time later than the one remembered
+    When project "zenith" is fetched
+    Then the API answers 200
+    And the project body names "zenith"
+    When the networks of "zenith" are listed
+    Then the API answers 200
+    And the listing names network "baseline"
+    And every listed network names project "zenith"
+    When project "acme" is fetched
+    Then the API answers 404
+    And the problem is a "project-not-found"
+    When the networks of "acme" are listed
+    Then the API answers 404
+    And the problem is a "project-not-found"
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  Scenario Outline: A name and a description change in one request on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When project "acme" is created
+    And project "acme" is described as "2030 pathways" under the name "zenith"
+    Then the API answers 200
+    And the project body names "zenith"
+    And the Content-Location header reads "/api/projects/zenith"
+    And the project reports description "2030 pathways"
+    When project "zenith" is fetched
+    Then the project reports description "2030 pathways"
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  # A second passes first, so a write would move the update time on either backend.
+  Scenario Outline: The current name alone changes nothing on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When project "acme" is created
+    And the project's times are remembered
+    And the clock passes a whole second
+    And project "acme" is renamed to "acme"
+    Then the API answers 200
+    And the project body names "acme"
+    And the response carries no Content-Location
+    And the project reports the times remembered
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  Scenario Outline: The description a project already holds changes nothing on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When project "acme" is created
+    And project "acme" is described as "2030 pathways"
+    And the project's times are remembered
+    And the clock passes a whole second
+    And project "acme" is described as "2030 pathways"
+    Then the API answers 200
+    And the response carries no Content-Location
+    And the project reports the times remembered
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  Scenario Outline: The current name with a description is a description change on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When project "acme" is created
+    And project "acme" is described as "2030 pathways" under the name "acme"
+    Then the API answers 200
+    And the project body names "acme"
+    And the response carries no Content-Location
+    And the project reports description "2030 pathways"
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  # The contract types `name` as a string, so a null is outside it; the server reads one
+  # as the field left out.
+  Scenario: A null name with a description is a description change
     Given a running API against an empty warehouse
     When project "acme" is created
-    And project "acme" is described as "2030 pathways" under the name "other"
-    Then the API answers 422
-    And the problem is a "validation-failed"
+    And project "acme" is described as "2030 pathways" with a null name
+    Then the API answers 200
+    And the project body names "acme"
+    And the response carries no Content-Location
+    And the project reports description "2030 pathways"
 
-  Scenario: Changing a project without a description is refused and keeps the stored one
-    Given a running API against an empty warehouse
+  Scenario Outline: Changing a project with an empty body is refused and keeps the stored one on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
     When project "acme" is created
     And project "acme" is described as "2030 pathways"
     And project "acme" is changed with an empty body
     Then the API answers 422
     And the problem is a "validation-failed"
     When project "acme" is fetched
-    Then the project reports description "2030 pathways"
+    Then the project body names "acme"
+    And the project reports description "2030 pathways"
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  Scenario Outline: A run solved before a rename still reports its results on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When project "acme" is renamed to "zenith"
+    Then the API answers 200
+    When the run's results are read
+    Then the API answers 200
+    And the objective is 1500.0
+    And generator "gas" reports a p of 30.0
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
 
   # The unassigned project is listed too, so three created make four.
   Scenario: The project listing pages and reports a total
@@ -410,7 +536,7 @@ Feature: Driving a solve over the HTTP API
     And the project body names "_unassigned"
     When network "baseline" is created in "_unassigned" on the "pypsa" framework
     Then the API answers 201
-    And the Location header reads "/projects/_unassigned/networks/baseline"
+    And the Location header reads "/api/projects/_unassigned/networks/baseline"
     And the network body names project "_unassigned" and framework "pypsa"
     When the dispatch components are added to "_unassigned"/"baseline"
     Then every component was created

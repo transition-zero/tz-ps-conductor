@@ -196,9 +196,14 @@ def _(telemetry_context: TelemetryContext) -> None:
     telemetry_context.run_in_child_process = True
 
 
-@given("an OTLP receiver listening on the OTLP/HTTP port 4318 on localhost")
+@given("an OTLP receiver that the OpenTelemetry endpoint variable points at")
 def _(telemetry_context: TelemetryContext) -> None:
-    telemetry_context.receiver = OtlpReceiver(port=4318)
+    # Stands in for the SDK's default of localhost:4318, which a fixed port would share
+    # with every other test worker.
+    telemetry_context.receiver = OtlpReceiver()
+    telemetry_context.env_overrides["OTEL_EXPORTER_OTLP_ENDPOINT"] = (
+        telemetry_context.receiver.endpoint
+    )
 
 
 @given(
@@ -244,7 +249,7 @@ def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(reference_root)}}))
     clear_dependencies()
     with TestClient(build_app()) as client:
-        telemetry_context.reference_body = client.get("/component-types").json()
+        telemetry_context.reference_body = client.get("/api/component-types").json()
     clear_dependencies()
 
     telemetry_context.pending_config = TelemetryConfig(
@@ -353,10 +358,10 @@ def _(telemetry_context: TelemetryContext) -> None:
     telemetry_context.stack.close()
 
 
-@when("a client requests GET /component-types")
+@when("a client requests GET /api/component-types")
 def _(telemetry_context: TelemetryContext) -> None:
     assert telemetry_context.client is not None
-    telemetry_context.response = telemetry_context.client.get("/component-types")
+    telemetry_context.response = telemetry_context.client.get("/api/component-types")
 
 
 @then("the span reports that it is not recording")
@@ -364,7 +369,7 @@ def _(telemetry_context: TelemetryContext) -> None:
     assert telemetry_context.last_span_is_recording is False
 
 
-@then("the service answers GET /component-types with 200")
+@then("the service answers GET /api/component-types with 200")
 def _(telemetry_context: TelemetryContext) -> None:
     assert telemetry_context.child_result is not None
     assert telemetry_context.child_result.get("status_code") == 200, telemetry_context.child_result

@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from shutil import rmtree
 from typing import Any, NamedTuple
 
 import pytest
+from tz_ps_datawarehouse import SolveResult
 from tz_ps_datawarehouse.adapters.outbound import (
     _git,
     json_network_warehouse,
@@ -176,11 +178,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         git.networks.update(
             KEY,
-            None,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1")),
             "run output",
             status=NetworkStatus.FAILED,
             parent_version_id=created.version_id,
-            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
         )
 
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
@@ -198,9 +199,11 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         git.networks.update(
             KEY,
-            _solved_handover(build_solved_handover),
+            SolveResult(
+                RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                _solved_handover(build_solved_handover),
+            ),
             "run output",
-            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
             parent_version_id=created.version_id,
         )
 
@@ -218,9 +221,11 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         git.networks.update(
             KEY,
-            _solved_handover(build_solved_handover),
+            SolveResult(
+                RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                _solved_handover(build_solved_handover),
+            ),
             "run output",
-            authored_by=RunAttempt(run_id="run-1", attempt_id="attempt-1"),
             parent_version_id=solved_from.version_id,
         )
 
@@ -787,3 +792,108 @@ def test_a_project_written_through_git_reads_the_same_stamps_through_json(
     # Assert
     assert read.created_at == written.created_at
     assert read.updated_at == written.updated_at
+
+
+RENAMED = NetworkKey(project="zenith", name="baseline")
+LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
+
+
+def _seed_a_project_to_rename(root: Path) -> Pair:
+    git = _git_pair(root)
+    git.projects.create(ProjectModel(name="acme", description="2030 pathways"))
+    git.networks.add(_solvable(components=(_bus("b1"),)), "v1")
+    return git
+
+
+def _list_every_warehouse_ref(root: Path) -> list[tuple[str, str]]:
+    return _git.list_refs(root, f"{_git.REF_ROOT}/")
+
+
+class TestAGitRenameReadsBackThroughJson:
+    def test_the_project_reads_back_under_its_new_name(self, tmp_path: Path) -> None:
+        # Arrange
+        git = _seed_a_project_to_rename(tmp_path)
+
+        # Act
+        renamed = git.projects.rename("acme", "zenith")
+
+        # Assert
+        non_versioned = _json_pair(tmp_path)
+        assert non_versioned.projects.get("zenith") == renamed
+        assert not non_versioned.projects.exists("acme")
+
+    def test_the_network_reads_back_under_its_new_key_with_its_version_id(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        git = _seed_a_project_to_rename(tmp_path)
+        before = JsonNetworkWarehouse(tmp_path).get_version(KEY).version.version_id
+
+        # Act
+        git.projects.rename("acme", "zenith")
+
+        # Assert
+        non_versioned = _json_pair(tmp_path)
+        moved = non_versioned.networks.get_version(RENAMED)
+        assert moved.version.version_id == before
+        assert [component.name for component in moved.network.components] == ["b1", "gas"]
+        assert non_versioned.networks.list() == [RENAMED]
+
+    def test_the_json_adapter_resolves_the_alias(self, tmp_path: Path) -> None:
+        # Arrange
+        git = _seed_a_project_to_rename(tmp_path)
+
+        # Act
+        git.projects.rename("acme", "zenith")
+
+        # Assert
+        assert _json_pair(tmp_path).projects.find_renamed_project("acme", as_of=LONG_AGO) == (
+            "zenith"
+        )
+
+    def test_a_second_construction_imports_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        git = _seed_a_project_to_rename(tmp_path)
+        git.projects.rename("acme", "zenith")
+        before = _list_every_warehouse_ref(tmp_path)
+
+        def fails(*args: object, **kwargs: object) -> None:
+            raise AssertionError("an unchanged mirror should not be reloaded")
+
+        monkeypatch.setattr(StoredNetwork, "load", fails)
+
+        # Act
+        _git_pair(tmp_path)
+
+        # Assert
+        assert _list_every_warehouse_ref(tmp_path) == before
+
+
+class TestARenameMadeUnderNonVersioned:
+    def test_git_resolves_its_alias(self, tmp_path: Path) -> None:
+        # Arrange
+        non_versioned = _json_pair(tmp_path)
+        non_versioned.projects.create(ProjectModel(name="acme"))
+        non_versioned.projects.rename("acme", "zenith")
+
+        # Act
+        git = _git_pair(tmp_path)
+
+        # Assert
+        assert git.projects.find_renamed_project("acme", as_of=LONG_AGO) == "zenith"
+
+    def test_a_second_construction_writes_the_alias_nowhere_again(self, tmp_path: Path) -> None:
+        # Arrange
+        non_versioned = _json_pair(tmp_path)
+        non_versioned.projects.create(ProjectModel(name="acme"))
+        non_versioned.projects.rename("acme", "zenith")
+        _git_pair(tmp_path)
+        before = _list_every_warehouse_ref(tmp_path)
+
+        # Act
+        _git_pair(tmp_path)
+
+        # Assert
+        assert _list_every_warehouse_ref(tmp_path) == before

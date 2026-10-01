@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import pytest
@@ -31,7 +32,7 @@ class _StubFramework(Framework):
         return (
             ComponentType(
                 name="Widget",
-                list_name="widgets",
+                url_token="widgets",
                 framework_name=FRAMEWORK_NAME,
                 parameter_types=(
                     ParameterType(
@@ -86,3 +87,20 @@ def test_a_whole_horizon_output_is_repeated_across_the_snapshots(widget_framewor
     result = _widget_ran(_constant("capacity_opt", 7.0))
 
     assert build_outputs(result) == {"widgets": {"capacity_opt": {"w1": [7.0, 7.0]}}}
+
+
+def test_non_finite_outputs_are_logged_once_per_read_with_a_count(
+    widget_framework: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    result = _widget_ran(
+        _constant("capacity_opt", "NaN"),
+        _constant("other_opt", "Infinity"),
+        _constant("third_opt", "-Infinity"),
+    )
+
+    with caplog.at_level(logging.INFO, logger="tz_ps_http.results"):
+        build_outputs(result)
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "dropped 3 non-finite outputs, first widgets.capacity_opt of 'w1'"
+    ]

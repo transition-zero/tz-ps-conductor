@@ -7,7 +7,7 @@ import asyncio
 import threading
 from collections.abc import Mapping
 
-from tz_ps_datawarehouse import NetworkWarehouse, RunStore
+from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse, RunStore
 from tz_ps_models import (
     OBJECTIVE,
     JobStatus,
@@ -71,6 +71,7 @@ async def _awaited(run: SolveRun) -> SolveRun:
 def test_await_wakes_on_the_completion_event_without_polling(
     run_store: RunStore,
     networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
     stored_network: NetworkRef,
     handover_store: ObjectStore,
 ) -> None:
@@ -78,6 +79,7 @@ def test_await_wakes_on_the_completion_event_without_polling(
     runner = Runner(
         run_store=run_store,
         networks=networks,
+        projects=projects,
         executor=executor,
         handover=HandoverSpace(handover_store),
     )
@@ -98,6 +100,7 @@ def test_await_wakes_on_the_completion_event_without_polling(
 def test_await_survives_the_completion_landing_on_another_replica(
     run_store: RunStore,
     networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
     stored_network: NetworkRef,
     handover_store: ObjectStore,
 ) -> None:
@@ -108,12 +111,14 @@ def test_await_survives_the_completion_landing_on_another_replica(
     submitting = Runner(
         run_store=run_store,
         networks=networks,
+        projects=projects,
         executor=_RemoteQueueExecutor(),
         handover=HandoverSpace(handover_store),
     )
     notified = Runner(
         run_store=run_store,
         networks=networks,
+        projects=projects,
         executor=_RemoteQueueExecutor(),
         handover=HandoverSpace(handover_store),
     )

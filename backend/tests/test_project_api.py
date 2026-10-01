@@ -4,6 +4,7 @@ Network remembers."""
 from __future__ import annotations
 
 import pytest
+from tz_ps_datawarehouse import SolveResult
 from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
 
 from tests.conftest import TwiceSolvedNetwork
@@ -27,7 +28,7 @@ def test_list_versions_narrows_to_what_a_solve_wrote(solved_project: Project) ->
 
 def test_a_loaded_network_knows_the_version_it_was_read_at() -> None:
     # Arrange
-    project = Project.create_project("acme")
+    project = Project.create("acme")
     saved = project.save_network(Network("baseline", "acme-fw"), title="first")
 
     # Act
@@ -100,10 +101,10 @@ def test_the_refusal_reports_the_newest_version_not_the_current_one(
     )
     get_warehouse().networks.update(
         failed.network_key,
-        failed,
+        SolveResult(RunAttempt(run_id="run-9", attempt_id="job-9")),
         "results of run-9",
+        status=failed.status,
         parent_version_id=saved.version_id,
-        authored_by=RunAttempt(run_id="run-9", attempt_id="job-9"),
     )
 
     # Act / Assert

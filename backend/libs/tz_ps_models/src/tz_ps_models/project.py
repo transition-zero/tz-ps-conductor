@@ -46,3 +46,14 @@ class ProjectRecord(BaseModel):
     project: ProjectModel
     created_at: datetime
     updated_at: datetime
+
+
+class ProjectAlias(BaseModel):
+    """``renamed_at`` tells a run solved under ``old_name`` before the rename from one
+    under a later project that reused the name."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    old_name: str
+    new_name: str
+    renamed_at: datetime

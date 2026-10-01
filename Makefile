@@ -1,4 +1,6 @@
-.PHONY: install dev lint test check
+.PHONY: install dev lint test check bundle
+
+STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
 # Set the whole repo up. The backend half also installs the shared git hook, so
 # run this rather than either subproject's install on a fresh clone.
@@ -25,9 +27,17 @@ test:
 	$(MAKE) -C frontend test
 
 # Neither of these has a backend counterpart: mypy runs as a pre-commit hook, so
-# `lint` covers it, and the backend has nothing to bundle. The build is a gate
-# rather than a by-product - an import can resolve for tsc and vitest and still
-# fail the bundler.
+# `lint` covers it, and `bundle` below only copies this build into the backend
+# package, which `check` does not need. The build is a gate rather than a
+# by-product - an import can resolve for tsc and vitest and still fail the bundler.
 check: lint test
 	$(MAKE) -C frontend typecheck
 	$(MAKE) -C frontend build
+
+# The built frontend, copied into tz_ps_app so it serves the app and the API from one
+# origin.
+bundle:
+	$(MAKE) -C frontend build
+	rm -rf $(STATIC_DIR)
+	mkdir -p $(STATIC_DIR)
+	cp -R frontend/dist/. $(STATIC_DIR)/

@@ -61,6 +61,7 @@ import type {
   Network,
   NetworkPage,
   NetworkResults,
+  NetworkVersion,
   NetworkVersionPage
 } from '../model';
 
@@ -69,10 +70,11 @@ import {
   getGetNetworkResponseMock,
   getGetNetworkResultsResponseMock,
   getListNetworkVersionsResponseMock,
-  getListNetworksResponseMock
+  getListNetworksResponseMock,
+  getUpdateNetworkSeriesResponseMock
 } from './networks.faker.ts';
 
-export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getListNetworkVersionsResponseMock, getGetNetworkResultsResponseMock } from './networks.faker.ts';
+export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkSeriesResponseMock, getListNetworkVersionsResponseMock, getGetNetworkResultsResponseMock } from './networks.faker.ts';
 
 
 export const getListNetworksMockHandler = (overrideResponse?: NetworkPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkPage> | NetworkPage), options?: RequestHandlerOptions) => {
@@ -111,6 +113,18 @@ export const getGetNetworkMockHandler = (overrideResponse?: Network | ((info: Pa
   }, options)
 }
 
+export const getUpdateNetworkSeriesMockHandler = (overrideResponse?: NetworkVersion | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<NetworkVersion> | NetworkVersion), options?: RequestHandlerOptions) => {
+  return http.patch('*/projects/:project/networks/:name/series', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getUpdateNetworkSeriesResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getListNetworkVersionsMockHandler = (overrideResponse?: NetworkVersionPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkVersionPage> | NetworkVersionPage), options?: RequestHandlerOptions) => {
   return http.get('*/projects/:project/networks/:name/versions', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
 
@@ -138,6 +152,7 @@ export const getNetworksMock = () => [
   getListNetworksMockHandler(),
   getCreateNetworkMockHandler(),
   getGetNetworkMockHandler(),
+  getUpdateNetworkSeriesMockHandler(),
   getListNetworkVersionsMockHandler(),
   getGetNetworkResultsMockHandler()
 ]

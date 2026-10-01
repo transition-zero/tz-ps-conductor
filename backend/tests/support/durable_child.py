@@ -28,7 +28,11 @@ from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import build_object_store, get_warehouse
+from tz_ps_composer.dependencies import (
+    build_object_store,
+    get_series_staging_space,
+    get_warehouse,
+)
 
 FRAMEWORK = "crash-test"
 SENTINEL = "solving.sentinel"
@@ -59,7 +63,7 @@ def _stored() -> NetworkRef:
 
     warehouse = get_warehouse()
     if not warehouse.projects.exists("acme"):
-        Project.build_factory(warehouse).create_project("acme")
+        Project.build_factory(warehouse, get_series_staging_space()).create("acme")
     network = NetworkModel(project_name="acme", name="crash-me", framework_name=FRAMEWORK)
     version = warehouse.networks.add(network, "create network")
     return NetworkRef(project="acme", name="crash-me", version_id=version.version_id)
@@ -75,6 +79,7 @@ def main(state_dir: Path) -> None:
     runner = Runner(
         run_store=runs,
         networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
         solvers=solvers,
         executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
         handover=HandoverSpace(store),

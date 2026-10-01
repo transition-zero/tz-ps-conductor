@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tz_ps_duckdb_filesystem import HandoverFileSystem
+from tz_ps_duckdb_filesystem import StoredObjectFileSystem
 from tz_ps_ports import NetworkHandover, SolveLimits
 
 if TYPE_CHECKING:
@@ -21,7 +21,7 @@ def open_connection(
     connection = duckdb.connect()
     try:
         _set_limits(connection, limits)
-        connection.register_filesystem(HandoverFileSystem(handover))
+        connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
     except Exception:
         # The caller's `with` never engages if this raises, so nothing else would close it.
         connection.close()

@@ -1,11 +1,13 @@
-"""``Project.create_project``/``get_project``/``list_projects`` use the shared warehouse.
-A caller with its own goes through ``Project.build_factory(warehouse)``."""
+"""``Project.create``/``get``/``list_projects`` use the shared warehouse
+and staging space. A caller with its own goes through
+``Project.build_factory(warehouse, staging_space)``."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import uuid4
 
 from tz_ps_datawarehouse import NetworkNotFoundError, Warehouse
 from tz_ps_models import (
@@ -19,36 +21,51 @@ from tz_ps_models import (
     VersionInfo,
 )
 
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_composer.errors import NetworkNotSolvedError, ProjectMismatchError
 from tz_ps_composer.network import Network
+from tz_ps_composer.series_patch import (
+    SeriesChangeStaging,
+    SeriesPatch,
+    SeriesStagingSpace,
+    build_series_change,
+)
 
 
 class Project:
     _record: ProjectRecord
+    _projects: ProjectFactory
     _warehouse: Warehouse
 
-    def __init__(self, record: ProjectRecord, warehouse: Warehouse) -> None:
-        """Internal - use Project.create_project(), Project.get_project() or
+    def __init__(self, record: ProjectRecord, projects: ProjectFactory) -> None:
+        """Internal - use Project.create(), Project.get() or
         Project.list_projects()."""
         self._record = record
-        self._warehouse = warehouse
+        self._projects = projects
+        self._warehouse = projects.warehouse
 
     @classmethod
-    def build_factory(cls, warehouse: Warehouse) -> ProjectFactory:
-        return ProjectFactory(warehouse)
+    def build_factory(
+        cls, warehouse: Warehouse, staging_space: SeriesStagingSpace
+    ) -> ProjectFactory:
+        return ProjectFactory(warehouse, staging_space)
 
     @classmethod
-    def create_project(cls, name: str, description: str = "") -> Project:
-        return ProjectFactory(get_warehouse()).create_project(name, description)
+    def build_default_factory(cls) -> ProjectFactory:
+        return ProjectFactory(get_warehouse(), get_series_staging_space())
 
     @classmethod
-    def get_project(cls, name: str) -> Project:
-        return ProjectFactory(get_warehouse()).get_project(name)
+    def create(cls, name: str, description: str = "") -> Project:
+        return cls.build_default_factory().create(name, description)
+
+    @classmethod
+    def get(cls, name: str) -> Project:
+        return cls.build_default_factory().get(name)
 
     @classmethod
     def list_projects(cls) -> list[Project]:
-        return ProjectFactory(get_warehouse()).list_projects()
+        return cls.build_default_factory().list_projects()
 
     @property
     def record(self) -> ProjectRecord:
@@ -80,6 +97,12 @@ class Project:
         self._record = self._warehouse.projects.update(
             ProjectModel(name=self.name, description=text)
         )
+
+    def rename(self, new: str, *, description: str | None = None) -> None:
+        """``description=None`` keeps the description. Raises ProjectNotFoundError if the
+        project is gone, ProjectAlreadyExistsError if ``new`` is taken, and
+        ReservedProjectError for the reserved unassigned project."""
+        self._record = self._warehouse.projects.rename(self.name, new, description=description)
 
     def delete(self) -> None:
         """Raises ProjectHasNetworksError if any networks are still filed under it, and
@@ -134,7 +157,7 @@ class Project:
         network.project_name = self.name
         network._set_saved_version(stored.version)
         # So network.save() writes back through the warehouse it was loaded from.
-        network._set_warehouse(self._warehouse)
+        network._set_projects(self._projects)
         return network
 
     def get_results(
@@ -200,6 +223,51 @@ class Project:
             raise NetworkNotSolvedError(self.name, name, newest.status.value)
         return found[-1]
 
+    def write_series(
+        self,
+        name: str,
+        content: Iterable[bytes] | SeriesPatch,
+        *,
+        title: str,
+        description: str = "",
+        staging_id: str | None = None,
+    ) -> VersionInfo:
+        """Change the per-timestep series of one of this project's networks.
+
+        ``content`` is either the bytes of the JSON body, in as many chunks as the caller
+        has, or a ``SeriesPatch`` mapping already in memory. A stream keeps every number
+        out of Python, because DuckDB is what reads it; a mapping cannot, because its
+        numbers are Python floats before this call.
+
+        A series ``content`` does not name is carried forward. ``None`` or an empty
+        sequence against a name removes that series. No ``NetworkModel`` is built on
+        either side.
+
+        ``staging_id`` is the key segment of the staged objects, so an object a killed
+        process leaves behind names the caller that wrote it. It defaults to a fresh id.
+
+        Raises NetworkNotFoundError when the network is absent, VersionConflictError
+        when another writer moved the network on first, MalformedSeriesChangeError when
+        the content is not a series patch or names no series, and
+        SeriesChangeRefusedError when the content holds a series this network cannot
+        take.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        staging = self._build_staging(key, staging_id)
+        try:
+            change = build_series_change(key, staging, content)
+            return self._warehouse.networks.update(key, change, title, description=description)
+        finally:
+            # The staged objects are the wire of this one call, so they never outlive it.
+            staging.discard()
+
+    def _build_staging(self, key: NetworkKey, staging_id: str | None) -> SeriesChangeStaging:
+        record = self._warehouse.networks.get_record(key)
+        return self._projects.staging_space.build_staging(
+            staging_id or str(uuid4()),
+            ComponentTypeSpellings.build_for_framework(record.framework_name),
+        )
+
     def save_network_version(self, network: Network, *, title: str) -> VersionInfo:
         """Save as a further version of whatever is already filed under this name."""
         return self._write_the_saved_version(
@@ -246,7 +314,7 @@ class Project:
             raise
 
         network._set_saved_version(info)
-        network._set_warehouse(self._warehouse)
+        network._set_projects(self._projects)
         return info
 
     def _write(
@@ -270,22 +338,27 @@ class Project:
 
 @dataclass(frozen=True)
 class ProjectFactory:
-    """Builds Projects against one warehouse, so no method has to resolve one."""
+    """Builds Projects against one warehouse and one staging space, so no method has to
+    resolve either."""
 
     warehouse: Warehouse
+    staging_space: SeriesStagingSpace
 
-    def create_project(self, name: str, description: str = "") -> Project:
+    def has_project(self, name: str) -> bool:
+        return self.warehouse.projects.exists(name)
+
+    def create(self, name: str, description: str = "") -> Project:
         record = self.warehouse.projects.create(ProjectModel(name=name, description=description))
-        return Project(record, self.warehouse)
+        return Project(record, self)
 
-    def get_project(self, name: str) -> Project:
-        return Project(self.warehouse.projects.get(name), self.warehouse)
+    def get(self, name: str) -> Project:
+        return Project(self.warehouse.projects.get(name), self)
 
     def get_project_record(self, name: str) -> ProjectRecord:
         return self.warehouse.projects.get(name)
 
     def list_projects(self) -> list[Project]:
-        return [Project(record, self.warehouse) for record in self.warehouse.projects.list()]
+        return [Project(record, self) for record in self.warehouse.projects.list()]
 
     def list_project_records(self) -> list[ProjectRecord]:
         return self.warehouse.projects.list()

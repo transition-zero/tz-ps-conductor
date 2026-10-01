@@ -14,7 +14,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
-    build_split_document,
+    build_version_to_write,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import ObjectKey
@@ -62,11 +62,11 @@ def _document(parameters: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _rows_in(handover: NetworkHandover, limits: DuckdbLimits) -> list[tuple[Any, ...]]:
     import duckdb
-    from tz_ps_duckdb_filesystem import SERIES as SERIES_PATH
-    from tz_ps_duckdb_filesystem import HandoverFileSystem
+    from tz_ps_duckdb_filesystem import SERIES_URL as SERIES_PATH
+    from tz_ps_duckdb_filesystem import StoredObjectFileSystem
 
     with duckdb.connect() as connection:
-        connection.register_filesystem(HandoverFileSystem(handover))
+        connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
         found = connection.execute(
             f"SELECT component_type, component_name, attribute, timestep_index, value "
             f"FROM read_parquet('{SERIES_PATH}') ORDER BY attribute, timestep_index"
@@ -79,15 +79,19 @@ class TestTheSplitTheHandoverMakes:
     length."""
 
     def test_a_short_series_still_leaves_the_document(self) -> None:
-        split = build_split_document(_document([_parameter("p_max_pu", [1.0, 2.0])]), 0)
+        version_to_write = build_version_to_write(
+            _document([_parameter("p_max_pu", [1.0, 2.0])]), 0
+        )
 
-        assert "values" not in split.document["parameters"][0]
-        assert split.document["parameters"][0]["form"] == "parquet"
+        assert "values" not in version_to_write.document["parameters"][0]
+        assert version_to_write.document["parameters"][0]["form"] == "parquet"
 
     def test_a_short_series_becomes_rows(self) -> None:
-        split = build_split_document(_document([_parameter("p_max_pu", [1.0, 2.0])]), 0)
+        version_to_write = build_version_to_write(
+            _document([_parameter("p_max_pu", [1.0, 2.0])]), 0
+        )
 
-        assert split.rows == [
+        assert version_to_write.rows == [
             ("Generator", "gas", "p_max_pu", 0, 1.0),
             ("Generator", "gas", "p_max_pu", 1, 2.0),
         ]
@@ -95,18 +99,18 @@ class TestTheSplitTheHandoverMakes:
     def test_a_constant_stays_in_the_document(self) -> None:
         constant = _parameter("p_nom", [42.0], value_kind="constant")
 
-        split = build_split_document(_document([constant]), HANDOVER_INLINE_LIMIT)
+        version_to_write = build_version_to_write(_document([constant]), HANDOVER_INLINE_LIMIT)
 
-        assert split.document["parameters"][0]["values"] == [42.0]
-        assert split.rows == []
+        assert version_to_write.document["parameters"][0]["values"] == [42.0]
+        assert version_to_write.rows == []
 
     def test_a_curve_stays_in_the_document(self) -> None:
         curve = _parameter("capital_cost", [0.0, 0.6], value_kind="curve", x_values=[0.0, 1.0])
 
-        split = build_split_document(_document([curve]), HANDOVER_INLINE_LIMIT)
+        version_to_write = build_version_to_write(_document([curve]), HANDOVER_INLINE_LIMIT)
 
-        assert split.document["parameters"][0]["values"] == [0.0, 0.6]
-        assert split.rows == []
+        assert version_to_write.document["parameters"][0]["values"] == [0.0, 0.6]
+        assert version_to_write.rows == []
 
 
 class TestWritingAHandover:
@@ -216,12 +220,13 @@ class TestReadingATopology:
 
 
 class _Lengths:
-    """A HandoverReader stand-in: add_handover_series asks only these three things."""
+    """A ParquetSeriesReader stand-in, holding only what
+    build_version_with_incoming_series asks for."""
 
     max_inline_length: int | None = None
 
     def __init__(self, handover: NetworkHandover, lengths: dict[Any, int]) -> None:
-        self.handover = handover
+        self.parquet = handover.series
         self._lengths = lengths
 
     def read_lengths(self) -> dict[Any, int]:
@@ -237,8 +242,8 @@ def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
     # A solve can run while an edit removes or renames a component. A parameter naming a
     # component the document no longer holds saves and then fails to load.
     from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-        SplitDocument,
-        build_split_with_handover,
+        VersionToWrite,
+        build_version_with_incoming_series,
     )
 
     document: dict[str, Any] = {
@@ -255,9 +260,13 @@ def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
         },
     )
 
-    split = build_split_with_handover(SplitDocument(document, [], None, []), reader)
+    version_to_write = build_version_with_incoming_series(
+        VersionToWrite(document, [], None, []), reader
+    )
 
-    named = {(p["component_type"], p["component_name"]) for p in split.document["parameters"]}
+    named = {
+        (p["component_type"], p["component_name"]) for p in version_to_write.document["parameters"]
+    }
     assert named == {("Generator", "gas")}
 
 
@@ -268,8 +277,8 @@ def test_a_long_series_the_handover_replaces_leaves_no_rows_behind(
     # Leaving them there writes the old numbers and the handover's into one parquet,
     # under a document declaring a single length.
     from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-        SplitDocument,
-        build_split_with_handover,
+        VersionToWrite,
+        build_version_with_incoming_series,
     )
 
     document: dict[str, Any] = {
@@ -282,9 +291,11 @@ def test_a_long_series_the_handover_replaces_leaves_no_rows_behind(
     handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
     reader = _Lengths(handover, {("Generator", "gas", "p"): 2})
 
-    split = build_split_with_handover(SplitDocument(document, [*stale, *other], None, []), reader)
+    version_to_write = build_version_with_incoming_series(
+        VersionToWrite(document, [*stale, *other], None, []), reader
+    )
 
-    assert split.rows == other
+    assert version_to_write.rows == other
 
 
 @pytest.mark.parametrize("indexes", [(0, 2), (0, 0), (-1, 1), (-2, -1)])
@@ -297,16 +308,15 @@ def test_a_handover_series_with_bad_timestep_indexes_is_refused(
     # tells it apart from a sound series.
     import duckdb
     from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-        HandoverReader,
         MisindexedSeriesError,
+        ParquetSeriesReader,
     )
-    from tz_ps_duckdb_filesystem import SERIES as SERIES_URL
-    from tz_ps_duckdb_filesystem import HandoverFileSystem
+    from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
     handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
     values = ", ".join(f"('Generator', 'gas', 'p', {index}, 1.0)" for index in indexes)
     connection = duckdb.connect()
-    connection.register_filesystem(HandoverFileSystem(handover))
+    connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
     connection.execute(
         "CREATE TABLE s AS SELECT * FROM (VALUES "
         f"{values}) AS t(component_type, component_name, attribute, timestep_index, value)"
@@ -314,4 +324,4 @@ def test_a_handover_series_with_bad_timestep_indexes_is_refused(
     connection.execute(f"COPY s TO {SERIES_URL!r} (FORMAT parquet)")
 
     with pytest.raises(MisindexedSeriesError, match="gas"):
-        HandoverReader(handover, DuckdbLimits.build_default(tmp_path)).read_lengths()
+        ParquetSeriesReader(handover.series, DuckdbLimits.build_default(tmp_path)).read_lengths()

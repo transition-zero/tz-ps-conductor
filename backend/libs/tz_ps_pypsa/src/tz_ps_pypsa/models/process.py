@@ -8,11 +8,12 @@
 
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Literal, NoReturn
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models.values import MetadataValue
 
 
 class Process(ComponentModel):
@@ -20,7 +21,7 @@ class Process(ComponentModel):
 
     model_config = ConfigDict(extra="allow", validate_assignment=True)
 
-    list_name: ClassVar[str] = "processes"
+    url_token: ClassVar[str] = "processes"
 
     series_fields: ClassVar[frozenset[str]] = frozenset(
         {
@@ -410,6 +411,64 @@ class Process(ComponentModel):
         ),
         json_schema_extra={"registry_default": True},
     )
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            name: str,
+            component_type: Literal["Process"] = ...,
+            bus0: str,
+            bus1: str,
+            type: str | None = ...,
+            carrier: str | None = ...,
+            rate0: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = ...,
+            rate1: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = ...,
+            active: bool | None = ...,
+            build_year: int | None = ...,
+            lifetime: ExtendedFloat | None = ...,
+            p_nom: float | None = ...,
+            p_nom_mod: float | None = ...,
+            p_nom_extendable: bool | None = ...,
+            p_nom_min: float | None = ...,
+            p_nom_max: ExtendedFloat | None = ...,
+            p_nom_set: float | None = ...,
+            p_set: float | Sequence[ExtendedFloat] | None = ...,
+            p_init: float | None = ...,
+            p_min_pu: float | Sequence[ExtendedFloat] | None = ...,
+            p_max_pu: float | Sequence[ExtendedFloat] | None = ...,
+            capital_cost: float | Mapping[float, float] | None = ...,
+            overnight_cost: ExtendedFloat | None = ...,
+            discount_rate: ExtendedFloat | None = ...,
+            fom_cost: float | None = ...,
+            marginal_cost: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = ...,
+            marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = ...,
+            stand_by_cost: float | Sequence[ExtendedFloat] | None = ...,
+            length: float | None = ...,
+            terrain_factor: float | None = ...,
+            committable: bool | None = ...,
+            start_up_cost: float | None = ...,
+            shut_down_cost: float | None = ...,
+            min_up_time: int | None = ...,
+            min_down_time: int | None = ...,
+            up_time_before: int | None = ...,
+            down_time_before: int | None = ...,
+            ramp_limit_up: ExtendedFloat | Sequence[ExtendedFloat] | None = ...,
+            ramp_limit_down: ExtendedFloat | Sequence[ExtendedFloat] | None = ...,
+            ramp_limit_start_up: ExtendedFloat | None = ...,
+            ramp_limit_shut_down: ExtendedFloat | None = ...,
+            maintainable: bool | None = ...,
+            maintenance_duration: float | None = ...,
+            maintenance_pu: float | None = ...,
+            maintenance_events: int | None = ...,
+            delay0: int | None = ...,
+            cyclic_delay0: bool | None = ...,
+            delay1: int | None = ...,
+            cyclic_delay1: bool | None = ...,
+            unmapped: dict[str, MetadataValue] = ...,
+            **kwargs: Any,
+        ) -> None: ...
 
     _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile(
         "^(?P<family>cyclic_delay|delay|rate|bus)(?:[2-9]|[1-9]\\d+)$"

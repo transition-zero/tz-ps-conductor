@@ -2,28 +2,34 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import shutil
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+import tz_ps_datawarehouse
 from tz_ps_datawarehouse import (
     RunRequest,
     StorageConfig,
     WarehouseKind,
 )
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
+from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectModel
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 from tz_ps_runner import Runner
 
 from tz_ps_composer import dependencies
 from tz_ps_composer.dependencies import (
+    DEFAULT_CONFIG_DIRECTORY,
     ENV_VAR,
+    build_logging_config,
     build_object_store,
     build_runner,
     build_solver_dependencies,
+    build_warehouse,
     clear_dependencies,
     clear_runner,
     get_config,
@@ -31,6 +37,7 @@ from tz_ps_composer.dependencies import (
     get_warehouse,
 )
 from tz_ps_composer.errors import InvalidConfigError
+from tz_ps_composer.logging_config import FileLoggingConfig
 
 _THREAD_COUNT = 8
 
@@ -59,11 +66,15 @@ def _use_inline(monkeypatch: pytest.MonkeyPatch, sections: dict[str, object]) ->
     clear_dependencies()
 
 
+def test_the_default_root_and_config_directory_are_the_same_folder() -> None:
+    assert (DEFAULT_ROOT_PATH, DEFAULT_CONFIG_DIRECTORY) == ("~/tz-ps-composer", "~/tz-ps-composer")
+
+
 class TestGetConfig:
     def test_a_config_defaults_when_the_file_is_absent(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        # Home is redirected so the default ~/tz_ps_composer/config.json cannot exist.
+        # Home is redirected so the default ~/tz-ps-composer/config.json cannot exist.
         monkeypatch.delenv(ENV_VAR, raising=False)
         _redirect_home(monkeypatch, tmp_path)
         clear_dependencies()
@@ -103,7 +114,7 @@ class TestGetConfig:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
         home = tmp_path / "home"
-        default_directory = home / "tz_ps_composer"
+        default_directory = home / "tz-ps-composer"
         default_directory.mkdir(parents=True)
         write_config(default_directory, {"storage": {"root_path": str(tmp_path / "from-home")}})
         monkeypatch.delenv(ENV_VAR, raising=False)
@@ -154,6 +165,101 @@ class TestWarehouseKind:
 
         with pytest.raises(InvalidConfigError):
             get_config(StorageConfig)
+
+
+def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[WarehouseKind]:
+    chosen: list[WarehouseKind] = []
+
+    def _record(storage: StorageConfig) -> object:
+        chosen.append(storage.warehouse_kind)
+        return object()
+
+    monkeypatch.setattr(tz_ps_datawarehouse, "build_warehouse", _record)
+    return chosen
+
+
+def _read_log(root: Path) -> str:
+    return (root / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
+
+
+class TestWarehouseKindFallback:
+    def test_falls_back_to_non_versioned_when_git_is_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        build_warehouse()
+
+        assert chosen == [WarehouseKind.NON_VERSIONED]
+        warning = next(line for line in _read_log(tmp_path).splitlines() if " WARNING " in line)
+        assert "NON_VERSIONED" in warning
+        assert "git" in warning
+
+    def test_keeps_git_when_git_is_installed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/git")
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        build_warehouse()
+
+        assert chosen == [WarehouseKind.GIT]
+        assert " WARNING " not in _read_log(tmp_path)
+
+    @pytest.mark.parametrize(
+        ("git", "kind"),
+        [("/usr/bin/git", WarehouseKind.GIT), (None, WarehouseKind.NON_VERSIONED)],
+    )
+    def test_announces_the_kind_in_use(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        git: str | None,
+        kind: WarehouseKind,
+    ) -> None:
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        monkeypatch.setattr(shutil, "which", lambda _: git)
+        _spy_on_the_warehouse_kind(monkeypatch)
+
+        build_warehouse()
+
+        info = [line for line in _read_log(tmp_path).splitlines() if " INFO " in line]
+        assert any(kind.value in line for line in info)
+
+    def test_an_explicit_git_without_git_still_raises(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path), "warehouse_kind": "GIT"}})
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+
+        with pytest.raises(GitNotInstalledError):
+            build_warehouse()
+
+
+class TestBuildLoggingConfig:
+    def test_logs_to_a_file_under_the_storage_root_by_default(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+
+        config = build_logging_config()
+
+        expected = str(tmp_path / "logs" / "tz-ps-composer.log")
+        assert config.file == FileLoggingConfig(path=expected, level="INFO")
+
+    def test_a_null_file_turns_file_logging_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _use_inline(monkeypatch, {"logging": {"file": None}})
+
+        assert build_logging_config().file is None
+
+    def test_a_named_file_is_kept(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        named = {"path": str(tmp_path / "elsewhere.log"), "level": "DEBUG"}
+        _use_inline(monkeypatch, {"logging": {"file": named}})
+
+        assert build_logging_config().file == FileLoggingConfig.model_validate(named)
 
 
 class TestInvalidConfig:

@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from tz_ps_app import build_app
+from tz_ps_http import build_app as build_api_app
+
+_INDEX_HTML = "<!doctype html><title>Composer</title>"
+_ASSET_JS = "console.log('asset');"
+_FAVICON_SVG = "<svg xmlns='http://www.w3.org/2000/svg'/>"
+
+
+@pytest.fixture
+def built_client(tmp_path: Path) -> TestClient:
+    static_dir = tmp_path / "static"
+    (static_dir / "assets").mkdir(parents=True)
+    (static_dir / "index.html").write_text(_INDEX_HTML, encoding="utf-8")
+    (static_dir / "favicon.svg").write_text(_FAVICON_SVG, encoding="utf-8")
+    (static_dir / "assets" / "x.js").write_text(_ASSET_JS, encoding="utf-8")
+    return TestClient(build_app(static_dir=static_dir))
+
+
+@pytest.fixture
+def unbuilt_client(tmp_path: Path) -> TestClient:
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    return TestClient(build_app(static_dir=static_dir))
+
+
+@pytest.mark.parametrize("path", ["/", "/projects/acme"])
+def test_a_frontend_path_serves_the_index(built_client: TestClient, path: str) -> None:
+    response = built_client.get(path)
+
+    assert response.status_code == 200
+    assert response.text == _INDEX_HTML
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_an_asset_is_served_as_immutable(built_client: TestClient) -> None:
+    response = built_client.get("/assets/x.js")
+
+    assert response.status_code == 200
+    assert response.text == _ASSET_JS
+    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+def test_a_file_at_the_top_of_the_build_is_served_as_itself(built_client: TestClient) -> None:
+    response = built_client.get("/favicon.svg")
+
+    assert response.status_code == 200
+    assert response.text == _FAVICON_SVG
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_an_api_path_reaches_the_api(built_client: TestClient) -> None:
+    response = built_client.get("/api/projects")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/json"
+
+
+@pytest.mark.parametrize("path", ["/api", "/api/nope"])
+def test_an_unknown_api_path_is_a_problem_not_a_page(built_client: TestClient, path: str) -> None:
+    response = built_client.get(path)
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == "application/problem+json"
+
+
+def test_an_api_path_with_the_wrong_method_is_refused_by_the_api(
+    built_client: TestClient,
+) -> None:
+    response = built_client.get("/api/projects/p/networks/n/runs")
+
+    assert response.status_code == 405
+    assert response.headers["content-type"] == "application/problem+json"
+
+
+def test_an_api_path_with_a_trailing_slash_is_redirected_by_the_api(
+    built_client: TestClient,
+) -> None:
+    response = built_client.get("/api/component-types/", follow_redirects=False)
+
+    assert response.status_code == 307
+    assert response.headers["location"].endswith("/api/component-types")
+
+
+def test_without_a_build_the_root_names_the_bundle_target(unbuilt_client: TestClient) -> None:
+    response = unbuilt_client.get("/")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "make bundle" in response.text
+
+
+def test_without_a_build_a_frontend_path_is_not_found(unbuilt_client: TestClient) -> None:
+    response = unbuilt_client.get("/projects/acme")
+
+    assert response.status_code == 404
+
+
+def test_the_openapi_document_is_the_api_apps_alone(built_client: TestClient) -> None:
+    response = built_client.get("/api/openapi.json")
+
+    paths = response.json()["paths"]
+    assert response.json() == build_api_app().openapi()
+    assert not [path for path in paths if path.startswith("/assets") or "{path}" in path]

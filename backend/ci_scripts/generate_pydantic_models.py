@@ -43,6 +43,7 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
+from tz_ps_models import ComponentModel
 from tz_ps_pypsa.registry.vocabulary import (
     NON_FINITE,
     SERIES_CAPABLE_TYPES,
@@ -143,18 +144,23 @@ def _description_lines(text: str) -> list[str]:
     return lines
 
 
-def _field_lines(attr: Attribute, *, takes_a_curve: bool = False) -> list[str]:
-    """Emit one model field: annotation plus Field(...) metadata."""
-    default = parse_default(attr.default)
-    annotation = _python_type(attr, default)
+def _field_annotation(attr: Attribute, *, takes_a_curve: bool) -> str:
+    annotation = _python_type(attr, parse_default(attr.default))
     if takes_a_curve:
         # A mapping of x to y is how a caller writes a curve. It is an input
         # form only: ``ComponentModel`` lifts it into a curve ``Parameter`` and
         # clears the field, because a field holds one sequence and a curve is two.
         annotation += " | Mapping[float, float]"
-    required = attr.is_required_input
-    if not required:
+    if not attr.is_required_input:
         annotation += " | None"
+    return annotation
+
+
+def _field_lines(attr: Attribute, *, takes_a_curve: bool = False) -> list[str]:
+    """Emit one model field: annotation plus Field(...) metadata."""
+    default = parse_default(attr.default)
+    annotation = _field_annotation(attr, takes_a_curve=takes_a_curve)
+    required = attr.is_required_input
 
     field_args: list[str] = [] if required else ["        default=None,"]
     description = _description(attr)
@@ -412,6 +418,56 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
 '''
 
 
+_INHERITED_FIELD_ANNOTATIONS: dict[str, str] = {"unmapped": "dict[str, MetadataValue]"}
+
+
+def _validate_inherited_fields(stem: str, emitted: set[str]) -> None:
+    base_fields = set(ComponentModel.model_fields)
+    unnamed = sorted(base_fields - emitted)
+    if unnamed:
+        raise ValueError(
+            f"{stem}: ComponentModel field(s) {unnamed} are missing from the constructor "
+            "stub, so they would lose their type; name them in _INHERITED_FIELD_ANNOTATIONS."
+        )
+    stale = sorted(set(_INHERITED_FIELD_ANNOTATIONS) - base_fields)
+    if stale:
+        raise ValueError(
+            f"{stem}: _INHERITED_FIELD_ANNOTATIONS names {stale}, which ComponentModel "
+            "does not declare, so the stub would accept a keyword pydantic refuses."
+        )
+
+
+def _init_stub_lines(stem: str, inputs: list[Attribute], curve_fields: list[str]) -> list[str]:
+    """A constructor signature for mypy, so it accepts ports beyond the declared fields.
+
+    It must stay under ``TYPE_CHECKING``: a real ``__init__`` makes pydantic treat the
+    class as having a custom constructor, which changes how it builds instances.
+    """
+    discriminator = f'component_type: Literal["{stem}"] = ...'
+    parameters: dict[str, str] = {}
+    for attr in inputs:
+        annotation = _field_annotation(attr, takes_a_curve=attr.name in curve_fields)
+        default = "" if attr.is_required_input else " = ..."
+        parameters[attr.name] = f"{attr.name}: {annotation}{default}"
+        if attr.name == "name":
+            parameters["component_type"] = discriminator
+    parameters.setdefault("component_type", discriminator)
+    for name, annotation in _INHERITED_FIELD_ANNOTATIONS.items():
+        parameters[name] = f"{name}: {annotation} = ..."
+    _validate_inherited_fields(stem, set(parameters))
+    return [
+        "    if TYPE_CHECKING:",
+        "",
+        "        def __init__(",
+        "            self,",
+        "            *,",
+        *(f"            {parameter}," for parameter in parameters.values()),
+        "            **kwargs: Any,",
+        "        ) -> None: ...",
+        "",
+    ]
+
+
 def _port_expansion_lines(
     stem: str, expansion: dict[str, Any], inputs: list[Attribute]
 ) -> list[str]:
@@ -471,7 +527,7 @@ def _model_module(
     ]
     if expansion is not None:
         lines.append("import re")
-        typing_import = "from typing import Any, ClassVar, Literal, NoReturn"
+        typing_import = "from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn"
     # One import line: emitting two makes ruff's isort merge them, and the file
     # then no longer matches what the generator produces.
     abstract = [
@@ -492,8 +548,10 @@ def _model_module(
     ]
     if expansion is not None:
         lines.append("from pydantic_core import InitErrorDetails, PydanticCustomError")
+    lines.append(types_import)
+    if expansion is not None:
+        lines.append("from tz_ps_models.values import MetadataValue")
     lines += [
-        types_import,
         "",
         "",
         f"class {stem}(ComponentModel):",
@@ -506,7 +564,7 @@ def _model_module(
         + '", validate_assignment=True)',
         "",
     ]
-    lines.append(f"    list_name: ClassVar[str] = {list_name!r}")
+    lines.append(f"    url_token: ClassVar[str] = {list_name!r}")
     lines.append("")
     if series:
         lines.append(f"    series_fields: ClassVar[frozenset[str]] = {_frozenset_literal(series)}")
@@ -536,6 +594,7 @@ def _model_module(
         lines.append(discriminator)
     lines.append("")
     if expansion is not None:
+        lines += _init_stub_lines(stem, inputs, curve_fields)
         lines += _port_expansion_lines(stem, expansion, inputs)
     return "\n".join(lines)
 
@@ -571,7 +630,7 @@ def _component_type_literal(
         "ComponentType(",
         f"    name={stem!r},",
         "    framework_name=FRAMEWORK_NAME,",
-        f"    list_name={list_name!r},",
+        f"    url_token={list_name!r},",
         f"    description={description!r},  # noqa: E501",
     ]
     pattern = _expanded_output_pattern(expansion)

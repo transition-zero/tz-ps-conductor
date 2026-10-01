@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from tz_ps_http.vocabulary import Vocabulary
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -13,11 +12,13 @@ from tz_ps_models import (
     UnknownFrameworkError,
 )
 
+from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+
 FRAMEWORK_NAME = "stub-fw"
 
 
 def _component_type(name: str, list_name: str) -> ComponentType:
-    return ComponentType(name=name, list_name=list_name, framework_name=FRAMEWORK_NAME)
+    return ComponentType(name=name, url_token=list_name, framework_name=FRAMEWORK_NAME)
 
 
 class _StubFramework(Framework):
@@ -49,14 +50,19 @@ def registered(monkeypatch: pytest.MonkeyPatch) -> _StubFramework:
 
 def test_the_plural_segment_resolves_to_the_class_name(registered: _StubFramework) -> None:
     assert (
-        Vocabulary.build_for_framework(FRAMEWORK_NAME).get_component_type_by_segment("buses").name
+        ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
+        .get_component_type_by_url_token("buses")
+        .name
         == "Bus"
     )
 
 
 def test_the_class_name_resolves_to_the_declared_type(registered: _StubFramework) -> None:
     assert (
-        Vocabulary.build_for_framework(FRAMEWORK_NAME).get_declared_type("Bus").list_name == "buses"
+        ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
+        .get_declared_type("Bus")
+        .url_token
+        == "buses"
     )
 
 
@@ -65,17 +71,19 @@ def test_a_blank_type_name_is_refused_as_an_unknown_type(registered: _StubFramew
     # name tidier raises a plain ValueError that no transport maps - which would answer
     # a 500 where every other unknown type answers 422.
     with pytest.raises(UnknownComponentTypeError):
-        Vocabulary.build_for_framework(FRAMEWORK_NAME).get_declared_type("   ")
+        ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME).get_declared_type("   ")
 
 
 def test_a_segment_nothing_declares_is_refused(registered: _StubFramework) -> None:
     with pytest.raises(UnknownComponentTypeError, match="widgets"):
-        Vocabulary.build_for_framework(FRAMEWORK_NAME).get_component_type_by_segment("widgets")
+        ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME).get_component_type_by_url_token(
+            "widgets"
+        )
 
 
 def test_a_class_name_nothing_declares_is_refused(registered: _StubFramework) -> None:
     with pytest.raises(UnknownComponentTypeError, match="Widget"):
-        Vocabulary.build_for_framework(FRAMEWORK_NAME).get_declared_type("Widget")
+        ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME).get_declared_type("Widget")
 
 
 def test_a_stored_name_differing_only_by_case_resolves_to_the_declared_type(
@@ -84,9 +92,9 @@ def test_a_stored_name_differing_only_by_case_resolves_to_the_declared_type(
     # The data model compares component type names lowercased, so a network can hold a
     # component stored as `bus` against a framework declaring `Bus`. Reading it back has
     # to find the declared type, not refuse it.
-    vocabulary = Vocabulary.build_for_framework(FRAMEWORK_NAME)
+    vocabulary = ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
     assert vocabulary.get_declared_type("bus").name == "Bus"
-    assert vocabulary.get_declared_type("bus").list_name == "buses"
+    assert vocabulary.get_declared_type("bus").url_token == "buses"
 
 
 def test_a_type_name_two_url_tokens_address_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -96,11 +104,11 @@ def test_a_type_name_two_url_tokens_address_is_refused(monkeypatch: pytest.Monke
     two = _StubFramework("two", (_component_type("Bus", "nodes"),))
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
 
-    from tz_ps_http.errors import AmbiguousComponentTypeError
-    from tz_ps_http.vocabulary import list_spellings
+    from tz_ps_composer.component_type_spellings import list_component_type_spellings
+    from tz_ps_composer.errors import AmbiguousComponentTypeError
 
     with pytest.raises(AmbiguousComponentTypeError) as raised:
-        list_spellings()
+        list_component_type_spellings()
 
     assert "Bus" in str(raised.value)
     assert "buses" in str(raised.value) and "nodes" in str(raised.value)
@@ -116,11 +124,11 @@ def test_one_framework_declaring_a_clash_is_reported_without_naming_a_second(
     )
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {"solo": solo})
 
-    from tz_ps_http.errors import AmbiguousComponentTypeError
-    from tz_ps_http.vocabulary import list_spellings
+    from tz_ps_composer.component_type_spellings import list_component_type_spellings
+    from tz_ps_composer.errors import AmbiguousComponentTypeError
 
     with pytest.raises(AmbiguousComponentTypeError) as raised:
-        list_spellings()
+        list_component_type_spellings()
 
     message = str(raised.value)
     assert "Bus" in message and "Node" in message
@@ -130,22 +138,22 @@ def test_one_framework_declaring_a_clash_is_reported_without_naming_a_second(
 def test_an_unregistered_framework_is_refused_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
     with pytest.raises(UnknownFrameworkError, match="nobody-registered"):
-        Vocabulary.build_for_framework("nobody-registered")
+        ComponentTypeSpellings.build_for_framework("nobody-registered")
 
 
 def test_of_registered_answers_none_for_an_unregistered_framework(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
-    assert Vocabulary.find_for_framework("nobody-registered") is None
+    assert ComponentTypeSpellings.find_for_framework("nobody-registered") is None
 
 
 def test_of_registered_answers_the_vocabulary_for_a_registered_one(
     registered: _StubFramework,
 ) -> None:
-    assert Vocabulary.find_for_framework(FRAMEWORK_NAME) == Vocabulary.build_for_framework(
+    assert ComponentTypeSpellings.find_for_framework(
         FRAMEWORK_NAME
-    )
+    ) == ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
 
 
 def test_every_spelling_spans_the_registered_frameworks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -153,9 +161,9 @@ def test_every_spelling_spans_the_registered_frameworks(monkeypatch: pytest.Monk
     two = _StubFramework("two", (_component_type("Load", "loads"),))
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
 
-    from tz_ps_http.vocabulary import list_spellings
+    from tz_ps_composer.component_type_spellings import list_component_type_spellings
 
-    assert list_spellings() == [("buses", "Bus"), ("loads", "Load")]
+    assert list_component_type_spellings() == [("buses", "Bus"), ("loads", "Load")]
 
 
 def test_one_url_token_naming_two_types_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -165,11 +173,11 @@ def test_one_url_token_naming_two_types_is_refused(monkeypatch: pytest.MonkeyPat
     two = _StubFramework("two", (_component_type("Node", "buses"),))
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
 
-    from tz_ps_http.errors import AmbiguousComponentTypeError
-    from tz_ps_http.vocabulary import list_spellings
+    from tz_ps_composer.component_type_spellings import list_component_type_spellings
+    from tz_ps_composer.errors import AmbiguousComponentTypeError
 
     with pytest.raises(AmbiguousComponentTypeError) as raised:
-        list_spellings()
+        list_component_type_spellings()
 
     assert "buses" in str(raised.value)
     assert "Bus" in str(raised.value) and "Node" in str(raised.value)
@@ -185,7 +193,9 @@ def test_a_body_carries_the_declared_spelling_not_the_stored_one(
     from tz_ps_http.routes import _build_component_body
 
     component = ComponentModel(name="b1", component_type="bus")
-    body = _build_component_body(component, Vocabulary.build_for_framework(FRAMEWORK_NAME))
+    body = _build_component_body(
+        component, ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
+    )
 
     assert body["component_type"] == "Bus"
     assert component.serialize_write_body()["component_type"] == "bus"
@@ -220,11 +230,11 @@ def test_a_clash_differing_only_by_case_is_refused(monkeypatch: pytest.MonkeyPat
     two = _StubFramework("two", (_component_type("bus", "nodes"),))
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
 
-    from tz_ps_http.errors import AmbiguousComponentTypeError
-    from tz_ps_http.vocabulary import list_spellings
+    from tz_ps_composer.component_type_spellings import list_component_type_spellings
+    from tz_ps_composer.errors import AmbiguousComponentTypeError
 
     with pytest.raises(AmbiguousComponentTypeError):
-        list_spellings()
+        list_component_type_spellings()
 
 
 def test_one_token_named_in_two_casings_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -236,11 +246,11 @@ def test_one_token_named_in_two_casings_is_refused(monkeypatch: pytest.MonkeyPat
     two = _StubFramework("two", (_component_type("bus", "buses"),))
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
 
-    from tz_ps_http.errors import AmbiguousComponentTypeError
-    from tz_ps_http.vocabulary import list_spellings
+    from tz_ps_composer.component_type_spellings import list_component_type_spellings
+    from tz_ps_composer.errors import AmbiguousComponentTypeError
 
     with pytest.raises(AmbiguousComponentTypeError):
-        list_spellings()
+        list_component_type_spellings()
 
 
 def test_one_type_addressed_by_two_token_casings_is_refused(
@@ -250,11 +260,11 @@ def test_one_type_addressed_by_two_token_casings_is_refused(
     two = _StubFramework("two", (_component_type("Bus", "Buses"),))
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
 
-    from tz_ps_http.errors import AmbiguousComponentTypeError
-    from tz_ps_http.vocabulary import list_spellings
+    from tz_ps_composer.component_type_spellings import list_component_type_spellings
+    from tz_ps_composer.errors import AmbiguousComponentTypeError
 
     with pytest.raises(AmbiguousComponentTypeError):
-        list_spellings()
+        list_component_type_spellings()
 
 
 def test_the_same_type_declared_twice_is_not_ambiguous(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -263,6 +273,6 @@ def test_the_same_type_declared_twice_is_not_ambiguous(monkeypatch: pytest.Monke
     two = _StubFramework("two", (_component_type("Bus", "buses"),))
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
 
-    from tz_ps_http.vocabulary import list_spellings
+    from tz_ps_composer.component_type_spellings import list_component_type_spellings
 
-    assert list_spellings() == [("buses", "Bus")]
+    assert list_component_type_spellings() == [("buses", "Bus")]

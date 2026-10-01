@@ -134,8 +134,8 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     network = netcdf_import_context.network
     assert network is not None
-    assert len(network.list_components_of_type("Bus")) == 2
-    assert len(network.list_components_of_type("Generator")) == 1
+    assert len(network.list_components("Bus")) == 2
+    assert len(network.list_components("Generator")) == 1
 
 
 @then("the returned Network's version is None")
@@ -258,9 +258,9 @@ def _(netcdf_import_context: NetcdfImportContext, attribute: str) -> None:
 @then("the named carriers are imported")
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert netcdf_import_context.network is not None
-    assert {
-        c.name for c in netcdf_import_context.network.model.list_components_of_type("Carrier")
-    } == {"AC"}
+    assert {c.name for c in netcdf_import_context.network.model.list_components("Carrier")} == {
+        "AC"
+    }
 
 
 @then("no component has an empty name")
@@ -271,7 +271,7 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
 
 def _only_bus(context: NetcdfImportContext) -> ComponentModel:
     assert context.network is not None
-    buses = context.network.model.list_components_of_type("Bus")
+    buses = context.network.model.list_components("Bus")
     assert len(buses) == 1
     return buses[0]
 

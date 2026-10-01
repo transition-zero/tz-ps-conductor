@@ -32,7 +32,12 @@ root — a `.github/` inside `backend/` or `frontend/` is ignored. Workflows are
 therefore scoped per subproject with:
 
 - a `paths:` filter (e.g. `backend/**`) so a change to one side does not run the
-  other's pipeline, and
+  other's pipeline, with that side's Markdown negated (`!backend/**/*.md`) so a
+  docs-only change runs neither. `lint.yml` and the secret scan, which have no path
+  filter, still run on it, except on a draft onto a feature branch, which their draft
+  guard skips as it skips every guarded job.
+  GitHub refuses `paths` beside `paths-ignore`, and a later entry wins, so keep the
+  negation after the pattern it narrows, and
 - `defaults.run.working-directory` set to the subproject, so `run` steps execute
   in the right directory. This does **not** apply to `uses:` actions, whose paths
   stay repo-relative.
@@ -49,9 +54,10 @@ required check pending forever.
   `ready_for_review` is in `types:` because it is not a default type; without it a
   PR opened as a draft never re-evaluates the guard.
 - **`versions` and `pypsa-registry-drift` carry no guard.**
-  `backend/tests/test_generate_registry.py` pins that the drift job has no job-level
-  `if`, and the drift job `needs: versions`, so guarding either would skip the drift
-  check.
+  `backend/tests/test_generate_registry.py` pins that neither job, nor the drift job's
+  `registry-check` step, carries an `if`, so the check cannot be switched off while
+  still reading as declared. `versions` is in it because the drift job `needs` it, and
+  a job whose `needs` is skipped is skipped with it.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
   backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would
@@ -129,6 +135,15 @@ alone; check that the commit exists.
   "Generate docstrings" commits onto a PR. Its docstring check is off in
   `.coderabbit.yaml`; if such a commit lands anyway, trim it to the Comments rules
   below in a follow-up commit.
+- **One CodeRabbit cycle per PR.** The plan allows one review an hour, and it reviews
+  every push. Once a PR has had a CodeRabbit review and its findings are answered, post
+  `@coderabbitai pause` on it and request no further review. A PR still unreviewed gets
+  exactly one.
+- **Push a PR once all its open comments are answered,** not fix by fix, and cascade a
+  stack once per round.
+- **Merge a stack bottom-up** as soon as a rung has a person's approval, at least one
+  CodeRabbit review, green CI and no open threads, then rebase the next rung onto `main`.
+  Work the stack as one queue until every rung is merged.
 - **A broken intermediate revision in a stack is the author's call, not a reviewer's.**
   A reviewer will say that a rung which cannot import or type-check is unsafe whatever a
   descendant does. Do not act on that class of comment. The slicing of a stack belongs to
@@ -206,6 +221,8 @@ points at a deleted file is worse than no comment.
 - **Create no sub-issues until the owner approves the epic.** A draft is revised in the
   epic's body, not as issues. On approval, create each as a GitHub sub-issue of the
   epic, in order, and replace the draft section with the list of them.
+- `/epic` (`.claude/skills/epic/`) runs this process; `/stack` moves a stack's rungs onto
+  their parents after a change.
 
 ## Decisions
 

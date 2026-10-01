@@ -4,7 +4,7 @@ import math
 from collections import Counter
 from collections.abc import Mapping, Set
 from datetime import datetime
-from typing import Any, NamedTuple, overload
+from typing import Any, NamedTuple, cast, overload
 
 from pydantic import (
     BaseModel,
@@ -23,6 +23,7 @@ from pydantic_core.core_schema import (
 )
 
 from tz_ps_models.component import (
+    _EXTENDED_FLOAT_SENTINELS,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
@@ -32,13 +33,14 @@ from tz_ps_models.component import (
 from tz_ps_models.errors import MalformedParameterError, ValueCountError, ValueKindError
 from tz_ps_models.framework import Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ValueKind
+from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
     NetworkStatus,
     validate_addressable_name,
 )
-from tz_ps_models.values import MetadataValue, is_metadata_value
+from tz_ps_models.values import MetadataValue, is_metadata_value, normalise_extended_float
 from tz_ps_models.version import VersionInfo
 
 
@@ -100,6 +102,8 @@ class NetworkModel(NamedModel):
                 raise ValueError(
                     f"network metadata {name!r} is not a supported value type ({type(value)})"
                 )
+        if OBJECTIVE in metadata:
+            metadata = {**metadata, OBJECTIVE: _check_objective(metadata[OBJECTIVE])}
         return dict(sorted(metadata.items()))
 
     @field_validator("project_name")
@@ -739,16 +743,14 @@ class NetworkModel(NamedModel):
         return removed
 
     @overload
-    def list_components_of_type(
-        self, component_type: str | ComponentType
-    ) -> list[ComponentModel]: ...
+    def list_components(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
 
     @overload
-    def list_components_of_type(
+    def list_components(
         self, component_type: type[ComponentModelType]
     ) -> list[ComponentModelType]: ...
 
-    def list_components_of_type(
+    def list_components(
         self, component_type: str | ComponentType | type[ComponentModel]
     ) -> list[Any]:
         """All components of one type, in insertion order.
@@ -976,6 +978,10 @@ class NetworkRecord(BaseModel):
     version: VersionInfo
     """The version this record was read at. Carries the status."""
 
+    timesteps: tuple[str, ...] = ()
+    """The axis a per-timestep series is written against, so a caller sees how long one
+    has to be without reading the network's values."""
+
 
 class NetworkVersion(BaseModel):
     """One stored version of a network, with the version it was read at, so a caller
@@ -999,3 +1005,17 @@ class NetworkDiff(BaseModel):
     removed_components: tuple[ComponentModel, ...]
     changed_components: tuple[tuple[ComponentModel, ComponentModel], ...]
     """Each entry is (stored, incoming) for the same ComponentKey."""
+
+
+def _check_objective(value: MetadataValue) -> MetadataValue:
+    # A non-finite float is stored as its sentinel: the warehouse writes a float inf or
+    # nan as null, and that version then fails to read. bool is refused before the
+    # number test, because True is an int.
+    if isinstance(value, bool) or not (
+        isinstance(value, (int, float)) or value in _EXTENDED_FLOAT_SENTINELS
+    ):
+        raise ValueError(
+            f"network metadata {OBJECTIVE!r} must be a number or one of "
+            f"{', '.join(_EXTENDED_FLOAT_SENTINELS)}, not {value!r}"
+        )
+    return cast(MetadataValue, normalise_extended_float(value))

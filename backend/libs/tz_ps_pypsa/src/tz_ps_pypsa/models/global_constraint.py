@@ -17,7 +17,7 @@ class GlobalConstraint(ComponentModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    list_name: ClassVar[str] = "global_constraints"
+    url_token: ClassVar[str] = "global_constraints"
 
     name: str = Field(
         description="Unique name",
