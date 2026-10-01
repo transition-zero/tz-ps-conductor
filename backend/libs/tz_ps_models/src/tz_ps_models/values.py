@@ -12,6 +12,8 @@ from tz_ps_models.types import ExtendedFloat
 # likewise int must come before float, for the same reason.
 MetadataValue: TypeAlias = bool | int | float | str
 
+CurvePoints: TypeAlias = Mapping[float, float] | Mapping[int, float] | Mapping[str, float]
+
 
 def is_series_value(value: Any) -> TypeGuard[list[Any] | tuple[Any, ...]]:
     """A string or bytes is a scalar, never a series."""

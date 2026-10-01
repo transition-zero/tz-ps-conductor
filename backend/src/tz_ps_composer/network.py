@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast, overload
 from pydantic import JsonValue, ValidationError
 from tz_ps_models import (
     OBJECTIVE,
+    AttributeFailure,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
@@ -32,7 +33,6 @@ from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.dependencies import get_file_loader, get_runner
 from tz_ps_composer.errors import (
-    AttributeFailure,
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,

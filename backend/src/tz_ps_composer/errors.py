@@ -2,25 +2,14 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
-
 from tz_ps_models import NetworkKey
+from tz_ps_models.errors import AttributeFailure
 
 
 class ComposerError(ValueError): ...
 
 
 class InvalidConfigError(ComposerError): ...
-
-
-class AttributeFailure(NamedTuple):
-    """One attribute a framework refused, and why."""
-
-    attribute: str
-    """The dotted path within the attributes, carrying no transport prefix: this layer
-    does not know that the attributes arrived in a request body."""
-
-    message: str
 
 
 class InvalidComponentAttributesError(ComposerError):

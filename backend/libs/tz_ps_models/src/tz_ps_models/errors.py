@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import NamedTuple
+
 
 class ModelsError(ValueError): ...
 
@@ -14,6 +16,22 @@ class ValueCountError(ModelsError):
     """A series length is checked by ``NetworkModel.validate_values``, not when the
     parameter is attached, because only the network knows the timestep count. A
     constant needs no network to judge, so that case is checked at construction."""
+
+
+class AttributeFailure(NamedTuple):
+    """One attribute a framework refused, and why."""
+
+    attribute: str
+    """The dotted path within the attributes, carrying no transport prefix: this layer
+    does not know that the attributes arrived in a request body."""
+
+    message: str
+
+
+class ValueShapeError(ModelsError):
+    def __init__(self, message: str, failures: tuple[AttributeFailure, ...] = ()) -> None:
+        super().__init__(message)
+        self.failures = failures
 
 
 class AttributeCollisionError(ModelsError): ...
