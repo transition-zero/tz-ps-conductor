@@ -9,7 +9,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, overload
 
-import pandas as pd
 from pydantic import JsonValue, ValidationError
 from tz_ps_models import (
     OBJECTIVE,
@@ -40,6 +39,8 @@ from tz_ps_composer.errors import (
 )
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from tz_ps_composer.project import Project, ProjectFactory
 
 
@@ -252,6 +253,9 @@ class Network:
     def build_frame(self, component_type: str | type[ComponentModel]) -> pd.DataFrame:
         """One row per component of the type, indexed by name, with a column per
         attribute any of them holds. A new table: editing it changes nothing here."""
+        # Imported here so a server process that never builds a frame does not load pandas.
+        import pandas as pd
+
         # list_components takes any string without checking it, so a misspelt type
         # would otherwise answer an empty frame.
         if isinstance(component_type, str):

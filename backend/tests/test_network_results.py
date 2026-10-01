@@ -5,6 +5,8 @@ objective, which read the results a network holds."""
 from __future__ import annotations
 
 import math
+import subprocess
+import sys
 
 import pandas as pd
 import pytest
@@ -272,6 +274,19 @@ def test_a_frame_is_a_new_table(solved_generators: SolvedGenerators) -> None:
     gas = results.find_component("Generator", "gas")
     assert isinstance(gas, Generator)
     assert gas.p_nom == 100.0
+
+
+def test_importing_the_composer_does_not_load_pandas() -> None:
+    # A child process, because this module has already imported pandas.
+    result = subprocess.run(
+        [sys.executable, "-c", "import sys, tz_ps_composer; print('pandas' in sys.modules)"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "False"
 
 
 def test_the_objective_is_the_one_the_solve_recorded(

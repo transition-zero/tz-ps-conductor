@@ -159,7 +159,7 @@ The objective is a number a solve wrote, so reading it needs no pandas and no re
 
 ## pandas
 
-pandas is a runtime dependency of `tz-ps-composer-backend`, and `tz_ps_composer/network.py` imports it at module level. `build_frame` is typed `pandas.DataFrame`, and mypy strict checks it with `pandas-stubs`, which is already a development dependency.
+pandas is a runtime dependency of `tz-ps-composer-backend`. `build_frame` imports it when called, and `tz_ps_composer/network.py` imports it only for type checking, so a server process that never builds a frame does not load pandas. `build_frame` is typed `pandas.DataFrame`, and mypy strict checks it with `pandas-stubs`, which is already a development dependency.
 
 Every shipped install already carries pandas: the HTTP image through the `pypsa` extra, and the import host through `pypsa-import`. Only a bare install with no framework gains it. `backend/CLAUDE.md` records the choice beside the other dependency rules.
 
@@ -184,6 +184,7 @@ The tests check that:
 - an `unmapped` value appears as a column under its own name, and a declared value of the same name wins;
 - a network never solved gives its inputs, and a framework that is not registered still gives a frame;
 - editing a frame leaves the network unchanged;
+- importing `tz_ps_composer` in a fresh process does not load pandas;
 - the objective answers the recorded value, including `0.0`, and each non-finite spelling;
 - a succeeded network with no objective answers `"NaN"`, and a network with no solve raises;
 - a non-finite objective survives a save and a reload, and assigning an objective that is not a number or a sentinel raises;
@@ -218,7 +219,8 @@ The tests check that:
 - **Build a row from `component.metadata` alone.** It excludes parameters, so every solved output would be missing.
 - **Leave series out of the frame.** Every column would stay numeric, but a series value would need another read.
 - **Every declared attribute as a column.** It matches PyPSA's width, but a PyPSA `Generator` declares dozens of attributes, and a framework that is not registered declares none.
-- **Make pandas an optional extra, or import it inside `build_frame`.** A bare install stays free of pandas, but `build_frame` gains an error for a missing package, and a child-process test must prove it. No shipped install lacks pandas.
+- **Make pandas an optional extra.** A bare install stays free of pandas, but `build_frame` gains an error for a missing package, and a child-process test must prove it. No shipped install lacks pandas.
+- **Import pandas at module level.** Every process that imports `tz_ps_composer` would load pandas, including a server that never builds a frame.
 - **Read a curve as missing, as `find_value` does.** `find_value` answers which value is in force, and a curve has none. A frame answers what a component holds. Reading a curve as missing would also remove the column of an attribute only curves hold.
 - **Leave `unmapped` values out.** An imported column the framework does not declare would be readable only from the component.
 - **Put the table logic in `tz_ps_models`.** Every framework could use it, but pandas would become a dependency of the lowest layer, which every package imports.
