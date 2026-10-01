@@ -57,7 +57,8 @@ required check pending forever.
   `backend/tests/test_generate_registry.py` pins that neither job, nor the drift job's
   `registry-check` step, carries an `if`, so the check cannot be switched off while
   still reading as declared. `versions` is in it because the drift job `needs` it, and
-  a job whose `needs` is skipped is skipped with it.
+  a job whose `needs` is skipped is skipped with it. `backend/tests/test_release_manifest.py`
+  pins the same for the drift job's `release-manifest-check` step.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
   backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would

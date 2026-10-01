@@ -47,6 +47,9 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make openapi-check` | Verify the committed schemas match the registry (CI drift check). |
 | `make models` | Project the same registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
+| `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
+| `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
+| `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
