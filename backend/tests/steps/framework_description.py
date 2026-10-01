@@ -6,8 +6,15 @@ from typing import Any
 
 import pytest
 from httpx import Response
-from pytest_bdd import parsers, then, when
-from tz_ps_models import Framework
+from pytest_bdd import given, parsers, then, when
+from tz_ps_models import (
+    ComponentModel,
+    ComponentType,
+    Framework,
+    NetworkModel,
+    ParameterType,
+    ValueType,
+)
 
 from tests.steps.api_lifecycle import LifecycleContext
 
@@ -17,6 +24,27 @@ FRAMEWORKS_URL = "/api/frameworks"
 @dataclass
 class FrameworkReadContext:
     first: Response | None = None
+    stub: _StubFramework | None = None
+
+
+class _StubFramework(Framework):
+    def __init__(self, name: str, declared: tuple[ComponentType, ...]) -> None:
+        self._name = name
+        self.declared = declared
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return self.declared
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        raise NotImplementedError("`build_component` not implemented")
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("`import_network` not implemented")
 
 
 @pytest.fixture
@@ -132,3 +160,164 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then("the ETag is the one the first read was served")
 def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkReadContext) -> None:
     assert _response(lifecycle_context).headers["ETag"] == _first_etag(framework_read_context)
+
+
+_TYPE_READ = r'(?P<read>the component type list|component type "[^"]+")'
+_LATER_FACTS = ("unit", "default", "required", "curve", "references")
+
+
+def _build_type_url(read: str, framework: str) -> str:
+    listing = f"{FRAMEWORKS_URL}/{framework}/component-types"
+    if read == "the component type list":
+        return listing
+    return f"{listing}/{read.removeprefix('component type ').strip(chr(34))}"
+
+
+def _build_parameter_type(framework: str, name: str, description: str) -> ParameterType:
+    return ParameterType(
+        name=name,
+        framework_name=framework,
+        value_type=ValueType.FLOAT,
+        display_name=name,
+        description=description,
+        is_output_field=False,
+    )
+
+
+@given(
+    parsers.parse(
+        'a stub framework "{framework}" declaring a "{component_type}" at "{url_token}" '
+        'with a field "{field}"'
+    )
+)
+def _(
+    framework_read_context: FrameworkReadContext,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    component_type: str,
+    url_token: str,
+    field: str,
+) -> None:
+    declared = ComponentType(
+        name=component_type,
+        url_token=url_token,
+        framework_name=framework,
+        parameter_types=(_build_parameter_type(framework, field, "before"),),
+    )
+    stub = _StubFramework(framework, (declared,))
+    installed = {item.normalised_name: item for item in Framework.list_frameworks()}
+    monkeypatch.setattr(
+        "tz_ps_models.framework._frameworks", {**installed, stub.normalised_name: stub}
+    )
+    framework_read_context.stub = stub
+
+
+@when(parsers.parse('the stub framework\'s field "{field}" is described differently'))
+def _(framework_read_context: FrameworkReadContext, field: str) -> None:
+    stub = framework_read_context.stub
+    assert stub is not None, "no stub framework was installed"
+    stub.declared = tuple(
+        declared.model_copy(
+            update={"parameter_types": (_build_parameter_type(stub.name, field, "after"),)}
+        )
+        for declared in stub.declared
+    )
+
+
+@when(parsers.re(_TYPE_READ + r' of framework "(?P<framework>[^"]+)" is read'))
+def _(
+    lifecycle_context: LifecycleContext,
+    framework_read_context: FrameworkReadContext,
+    read: str,
+    framework: str,
+) -> None:
+    framework_read_context.first = _send(lifecycle_context, _build_type_url(read, framework))
+
+
+@when(
+    parsers.re(
+        _TYPE_READ + r' of framework "(?P<framework>[^"]+)" is read again with the '
+        r"(?P<form>strong|weak) ETag it was served"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    framework_read_context: FrameworkReadContext,
+    read: str,
+    framework: str,
+    form: str,
+) -> None:
+    etag = _as_form(_first_etag(framework_read_context), form)
+    _send(lifecycle_context, _build_type_url(read, framework), etag)
+
+
+@when("GET /api/component-types is requested")
+def _(lifecycle_context: LifecycleContext) -> None:
+    _send(lifecycle_context, "/api/component-types")
+
+
+@then(parsers.parse("the listing holds {count:d} component types, in url token order"))
+def _(lifecycle_context: LifecycleContext, count: int) -> None:
+    tokens = [item["url_token"] for item in _response(lifecycle_context).json()["items"]]
+    assert len(tokens) == count, tokens
+    assert tokens == sorted(tokens), tokens
+
+
+@then("each listed type carries its spellings, description and field count")
+def _(lifecycle_context: LifecycleContext) -> None:
+    framework = Framework.get("pypsa")
+    for item in _response(lifecycle_context).json()["items"]:
+        declared = framework.get_component_type(item["component_type"])
+        assert item == {
+            "component_type": declared.name,
+            "url_token": declared.url_token,
+            "description": declared.description,
+            "field_count": len(declared.parameter_types),
+        }
+
+
+@then(parsers.parse('the body describes "{component_type}" at url token "{url_token}"'))
+def _(lifecycle_context: LifecycleContext, component_type: str, url_token: str) -> None:
+    body = _response(lifecycle_context).json()
+    declared = Framework.get("pypsa").get_component_type(component_type)
+    assert (body["component_type"], body["url_token"]) == (component_type, url_token), body
+    assert body["description"] == declared.description
+
+
+@then(parsers.parse("its fields are the {component_type}'s parameter types, in declared order"))
+def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
+    fields = _response(lifecycle_context).json()["fields"]
+    declared = Framework.get("pypsa").get_component_type(component_type).parameter_types
+    assert len(declared) > 1
+    assert [
+        {key: value for key, value in field.items() if key not in _LATER_FACTS} for field in fields
+    ] == [
+        {
+            "name": parameter_type.name,
+            "display_name": parameter_type.display_name,
+            "description": parameter_type.description,
+            "value_type": parameter_type.value_type.value,
+            "series_support": parameter_type.series_support.value,
+            "is_output": parameter_type.is_output_field,
+        }
+        for parameter_type in declared
+    ]
+
+
+@then("no field carries a unit, default, requirement, curve or reference yet")
+def _(lifecycle_context: LifecycleContext) -> None:
+    fields = _response(lifecycle_context).json()["fields"]
+    assert fields
+    for field in fields:
+        assert {key: field[key] for key in _LATER_FACTS} == dict.fromkeys(_LATER_FACTS), field
+
+
+@then(parsers.parse('the ETag is framework "{framework}"\'s revision, quoted'))
+def _(lifecycle_context: LifecycleContext, framework: str) -> None:
+    etag = _response(lifecycle_context).headers["ETag"]
+    assert etag == f'"{Framework.get(framework).revision}"'
+
+
+@then("the ETag is not the one the first read was served")
+def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkReadContext) -> None:
+    assert _response(lifecycle_context).headers["ETag"] != _first_etag(framework_read_context)

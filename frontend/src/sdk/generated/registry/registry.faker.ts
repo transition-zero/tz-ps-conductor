@@ -20,7 +20,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -53,8 +53,13 @@ import {
   faker
 } from '@faker-js/faker';
 
+import {
+  SeriesSupport,
+  ValueType
+} from '../model';
 import type {
-  ComponentTypesResponse,
+  ComponentTypeDescription,
+  ComponentTypeSummaryPage,
   Framework,
   FrameworkPage
 } from '../model';
@@ -64,5 +69,7 @@ export const getListFrameworksResponseMock = (overrideResponse: Partial<Extract<
 
 export const getGetFrameworkResponseMock = (overrideResponse: Partial<Extract<Framework, object>> = {}): Framework => ({name: faker.string.alpha({length: {min: 10, max: 20}}), version: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), revision: faker.string.alpha({length: {min: 10, max: 20}}), component_type_count: faker.number.int({min: 0}), ...overrideResponse})
 
-export const getListComponentTypesResponseMock = (overrideResponse: Partial<Extract<ComponentTypesResponse, object>> = {}): ComponentTypesResponse => ({registry_revision: faker.string.alpha({length: {min: 10, max: 20}}), component_types: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({url_token: faker.string.alpha({length: {min: 10, max: 20}}), component_type: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
+export const getListFrameworkComponentTypesResponseMock = (overrideResponse: Partial<Extract<ComponentTypeSummaryPage, object>> = {}): ComponentTypeSummaryPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.string.alpha({length: {min: 10, max: 20}}), url_token: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), field_count: faker.number.int({min: 0})})), ...overrideResponse})
+
+export const getGetFrameworkComponentTypeResponseMock = (overrideResponse: Partial<Extract<ComponentTypeDescription, object>> = {}): ComponentTypeDescription => ({component_type: faker.string.alpha({length: {min: 10, max: 20}}), url_token: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), fields: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), display_name: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), value_type: faker.helpers.arrayElement(Object.values(ValueType)), unit: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), default: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,]), required: faker.helpers.arrayElement([faker.datatype.boolean(), null]), series_support: faker.helpers.arrayElement(Object.values(SeriesSupport)), is_output: faker.datatype.boolean(), curve: null, references: null})), ...overrideResponse})
 
