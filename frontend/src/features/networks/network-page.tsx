@@ -112,7 +112,7 @@ export function NetworkPage({
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
 			<PageHeader>
-				<PageHeaderHeading>
+				<PageHeaderHeading className="grow">
 					<PageHeaderTitle>{network.name}</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex items-center gap-2">
 						<Badge variant="outline">{network.framework}</Badge>
