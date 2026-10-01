@@ -11,9 +11,11 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
+    FieldReference,
     Framework,
     NetworkModel,
     ParameterType,
+    ReferenceKind,
     ValueType,
 )
 
@@ -164,7 +166,6 @@ def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkRead
 
 
 _TYPE_READ = r'(?P<read>the component type list|component type "[^"]+")'
-_LATER_FACTS = ("references",)
 
 
 def _build_type_url(read: str, framework: str) -> str:
@@ -183,6 +184,16 @@ def _build_parameter_type(framework: str, name: str, description: str) -> Parame
         description=description,
         is_output_field=False,
     )
+
+
+def _install_stub(
+    context: FrameworkReadContext, monkeypatch: pytest.MonkeyPatch, stub: _StubFramework
+) -> None:
+    installed = {item.normalised_name: item for item in Framework.list_frameworks()}
+    monkeypatch.setattr(
+        "tz_ps_models.framework._frameworks", {**installed, stub.normalised_name: stub}
+    )
+    context.stub = stub
 
 
 @given(
@@ -205,12 +216,41 @@ def _(
         framework_name=framework,
         parameter_types=(_build_parameter_type(framework, field, "before"),),
     )
-    stub = _StubFramework(framework, (declared,))
-    installed = {item.normalised_name: item for item in Framework.list_frameworks()}
-    monkeypatch.setattr(
-        "tz_ps_models.framework._frameworks", {**installed, stub.normalised_name: stub}
+    _install_stub(framework_read_context, monkeypatch, _StubFramework(framework, (declared,)))
+
+
+@given(
+    parsers.parse(
+        'a stub framework "{framework}" declaring "{first}" at "{first_token}", then '
+        '"{second}" at "{second_token}", each naming a "{target}" at "{target_token}"'
     )
-    framework_read_context.stub = stub
+)
+def _(
+    framework_read_context: FrameworkReadContext,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    first: str,
+    first_token: str,
+    second: str,
+    second_token: str,
+    target: str,
+    target_token: str,
+) -> None:
+    naming = _build_parameter_type(framework, "bus", "names the target").model_copy(
+        update={
+            "references": FieldReference(kind=ReferenceKind.COMPONENT, component_types=(target,))
+        }
+    )
+    declared = tuple(
+        ComponentType(
+            name=name, url_token=url_token, framework_name=framework, parameter_types=(naming,)
+        )
+        for name, url_token in ((first, first_token), (second, second_token))
+    )
+    target_type = ComponentType(name=target, url_token=target_token, framework_name=framework)
+    _install_stub(
+        framework_read_context, monkeypatch, _StubFramework(framework, (*declared, target_type))
+    )
 
 
 @when(parsers.parse('the stub framework\'s field "{field}" is described differently'))
@@ -290,9 +330,7 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
     fields = _response(lifecycle_context).json()["fields"]
     declared = Framework.get("pypsa").get_component_type(component_type).parameter_types
     assert len(declared) > 1
-    assert [
-        {key: value for key, value in field.items() if key not in _LATER_FACTS} for field in fields
-    ] == [
+    assert fields == [
         {
             "name": parameter_type.name,
             "display_name": parameter_type.display_name,
@@ -304,6 +342,9 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
             "series_support": parameter_type.series_support.value,
             "is_output": parameter_type.is_output_field,
             "curve": None if parameter_type.curve is None else parameter_type.curve.model_dump(),
+            "references": None
+            if parameter_type.references is None
+            else parameter_type.references.model_dump(mode="json"),
         }
         for parameter_type in declared
     ]
@@ -315,14 +356,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert fields
     for field in fields:
         assert f"[{field['unit']}]" not in field["description"], field
-
-
-@then("no field carries a reference yet")
-def _(lifecycle_context: LifecycleContext) -> None:
-    fields = _response(lifecycle_context).json()["fields"]
-    assert fields
-    for field in fields:
-        assert {key: field[key] for key in _LATER_FACTS} == dict.fromkeys(_LATER_FACTS), field
 
 
 @then(parsers.parse('field "{name}" has unit {unit}, default {default} and required {required}'))
@@ -368,7 +401,9 @@ def _port_families(context: LifecycleContext) -> list[dict[str, Any]]:
 def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
     declared = Framework.get("pypsa").get_component_type(component_type).port_families
     assert declared
-    assert _port_families(lifecycle_context) == [family.model_dump() for family in declared]
+    assert _port_families(lifecycle_context) == [
+        family.model_dump(mode="json") for family in declared
+    ]
 
 
 @then(
@@ -379,9 +414,70 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
 )
 def _(lifecycle_context: LifecycleContext, direction: str, name: str, base: str) -> None:
     expected = {"name": name, "base": base, "input": direction == "input"}
-    assert expected in _port_families(lifecycle_context), _port_families(lifecycle_context)
+    families = [
+        {key: family[key] for key in expected} for family in _port_families(lifecycle_context)
+    ]
+    assert expected in families, families
 
 
 @then("the type has no port families")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _port_families(lifecycle_context) == []
+
+
+@then(parsers.parse('field "{name}" has references {references}'))
+def _(lifecycle_context: LifecycleContext, name: str, references: str) -> None:
+    field = _find_field(lifecycle_context, name)
+    assert field["references"] == json.loads(references), field
+
+
+@then(parsers.parse('port family "{name}" has references {references}'))
+def _(lifecycle_context: LifecycleContext, name: str, references: str) -> None:
+    families = {family["name"]: family for family in _port_families(lifecycle_context)}
+    assert families[name]["references"] == json.loads(references), families[name]
+
+
+def _list_referrers(context: LifecycleContext) -> list[str]:
+    return [
+        f"{referrer['component_type']}.{referrer['field']}"
+        for referrer in _response(context).json()["referenced_by"]
+    ]
+
+
+@then(parsers.re(r'the type is referenced by (?P<referrers>"[^"]+"(?:, "[^"]+")*)$'))
+def _(lifecycle_context: LifecycleContext, referrers: str) -> None:
+    listed = _list_referrers(lifecycle_context)
+    for referrer in re.findall(r'"([^"]+)"', referrers):
+        assert referrer in listed, listed
+
+
+@then(parsers.parse('the type is not referenced by "{referrer}"'))
+def _(lifecycle_context: LifecycleContext, referrer: str) -> None:
+    listed = _list_referrers(lifecycle_context)
+    assert listed
+    assert referrer not in listed, listed
+
+
+@then("the type is referenced by no field")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _response(lifecycle_context).json()["referenced_by"] == []
+
+
+@then("the type's referrers are in url token order, then in declared order")
+def _(lifecycle_context: LifecycleContext) -> None:
+    framework = Framework.get("pypsa")
+
+    def rank(referrer: str) -> tuple[str, int]:
+        component_type, field = referrer.split(".")
+        declared = framework.get_component_type(component_type)
+        names = [parameter_type.name for parameter_type in declared.parameter_types]
+        return declared.url_token, names.index(field)
+
+    listed = _list_referrers(lifecycle_context)
+    assert len(listed) > 1
+    assert listed == sorted(listed, key=rank)
+
+
+@then(parsers.re(r"the type's referrers are exactly (?P<referrers>\"[^\"]+\"(?:, \"[^\"]+\")*)$"))
+def _(lifecycle_context: LifecycleContext, referrers: str) -> None:
+    assert _list_referrers(lifecycle_context) == re.findall(r'"([^"]+)"', referrers)

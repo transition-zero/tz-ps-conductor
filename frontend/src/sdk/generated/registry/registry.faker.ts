@@ -54,6 +54,8 @@ import {
 } from '@faker-js/faker';
 
 import {
+  ReferenceKind,
+  ReferenceStrength,
   SeriesSupport,
   ValueType
 } from '../model';
@@ -61,6 +63,7 @@ import type {
   ComponentTypeDescription,
   ComponentTypeSummaryPage,
   CurveSupport,
+  FieldReference,
   Framework,
   FrameworkPage
 } from '../model';
@@ -74,5 +77,7 @@ export const getListFrameworkComponentTypesResponseMock = (overrideResponse: Par
 
 export const getGetFrameworkComponentTypeResponseCurveSupportMock = (overrideResponse: Partial<CurveSupport> = {}): CurveSupport => ({...{x: faker.string.alpha({length: {min: 10, max: 20}}), scaled_by: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), one_sign: faker.datatype.boolean()}, ...overrideResponse});
 
-export const getGetFrameworkComponentTypeResponseMock = (overrideResponse: Partial<Extract<ComponentTypeDescription, object>> = {}): ComponentTypeDescription => ({component_type: faker.string.alpha({length: {min: 10, max: 20}}), url_token: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), fields: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), display_name: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), value_type: faker.helpers.arrayElement(Object.values(ValueType)), unit: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), default: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,]), required: faker.helpers.arrayElement([faker.datatype.boolean(), null]), series_support: faker.helpers.arrayElement(Object.values(SeriesSupport)), is_output: faker.datatype.boolean(), curve: faker.helpers.arrayElement([{...getGetFrameworkComponentTypeResponseCurveSupportMock()},null,]), references: null})), port_families: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), base: faker.string.alpha({length: {min: 10, max: 20}}), input: faker.datatype.boolean()})), ...overrideResponse})
+export const getGetFrameworkComponentTypeResponseFieldReferenceMock = (overrideResponse: Partial<FieldReference> = {}): FieldReference => ({...{kind: faker.helpers.arrayElement(Object.values(ReferenceKind)), component_types: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), type_from_field: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), component_type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), strength: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(ReferenceStrength)),null,]), also_catalogue: faker.datatype.boolean()}, ...overrideResponse});
+
+export const getGetFrameworkComponentTypeResponseMock = (overrideResponse: Partial<Extract<ComponentTypeDescription, object>> = {}): ComponentTypeDescription => ({component_type: faker.string.alpha({length: {min: 10, max: 20}}), url_token: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), fields: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), display_name: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), value_type: faker.helpers.arrayElement(Object.values(ValueType)), unit: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), default: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,]), required: faker.helpers.arrayElement([faker.datatype.boolean(), null]), series_support: faker.helpers.arrayElement(Object.values(SeriesSupport)), is_output: faker.datatype.boolean(), curve: faker.helpers.arrayElement([{...getGetFrameworkComponentTypeResponseCurveSupportMock()},null,]), references: faker.helpers.arrayElement([{...getGetFrameworkComponentTypeResponseFieldReferenceMock()},null,])})), port_families: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), base: faker.string.alpha({length: {min: 10, max: 20}}), input: faker.datatype.boolean(), references: faker.helpers.arrayElement([{...getGetFrameworkComponentTypeResponseFieldReferenceMock()},null,])})), referenced_by: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.string.alpha({length: {min: 10, max: 20}}), field: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
 

@@ -14,6 +14,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     CurveSupport,
+    FieldReference,
     Framework,
     Job,
     JobStatus,
@@ -726,7 +727,7 @@ def get_framework_component_type(
     declared = ComponentTypeSpellings(found.component_types).get_component_type_by_url_token(
         component_type
     )
-    body = _build_component_type_description(declared)
+    body = _build_component_type_description(declared, found.component_types)
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 
@@ -740,7 +741,7 @@ def _build_component_type_summary(component_type: ComponentType) -> schemas.Comp
 
 
 def _build_component_type_description(
-    component_type: ComponentType,
+    component_type: ComponentType, declared: tuple[ComponentType, ...]
 ) -> schemas.ComponentTypeDescription:
     return schemas.ComponentTypeDescription(
         component_type=component_type.name,
@@ -748,10 +749,27 @@ def _build_component_type_description(
         description=component_type.description,
         fields=[_build_field_description(field) for field in component_type.parameter_types],
         port_families=[
-            schemas.PortFamily(name=family.name, base=family.base, input=family.input)
+            schemas.PortFamily(
+                name=family.name,
+                base=family.base,
+                input=family.input,
+                references=_build_field_reference(family.references),
+            )
             for family in component_type.port_families
         ],
+        referenced_by=_list_incoming_references(component_type, declared),
     )
+
+
+def _list_incoming_references(
+    target: ComponentType, declared: tuple[ComponentType, ...]
+) -> list[schemas.IncomingReference]:
+    return [
+        schemas.IncomingReference(component_type=referrer.name, field=field.name)
+        for referrer in sorted(declared, key=lambda component_type: component_type.url_token)
+        for field in referrer.parameter_types
+        if field.references is not None and target.name in field.references.component_types
+    ]
 
 
 def _build_field_description(parameter_type: ParameterType) -> schemas.FieldDescription:
@@ -766,7 +784,20 @@ def _build_field_description(parameter_type: ParameterType) -> schemas.FieldDesc
         series_support=parameter_type.series_support,
         is_output=parameter_type.is_output_field,
         curve=_build_curve_support(parameter_type.curve),
-        references=None,
+        references=_build_field_reference(parameter_type.references),
+    )
+
+
+def _build_field_reference(reference: FieldReference | None) -> schemas.FieldReference | None:
+    if reference is None:
+        return None
+    return schemas.FieldReference(
+        kind=reference.kind,
+        component_types=list(reference.component_types),
+        type_from_field=reference.type_from_field,
+        component_type=reference.component_type,
+        strength=reference.strength,
+        also_catalogue=reference.also_catalogue,
     )
 
 
