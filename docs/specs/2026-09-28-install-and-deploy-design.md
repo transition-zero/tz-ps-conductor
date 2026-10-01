@@ -319,13 +319,17 @@ unlabeled PR runs nothing and costs nothing.
 1. a Node stage runs `make -C frontend install` and `make -C frontend build`;
 2. a uv stage assembles the wheel exactly as the release does, with the version
    `0.0.0+pr<number>.<sha>`;
-3. a slim runtime stage installs that wheel and nothing else.
+3. a slim runtime stage installs that wheel and nothing else but `git`, without which a
+   config that leaves `warehouse_kind` unset falls back to the non-versioned warehouse
+   with only a warning.
 
 `deploy/config.json`, moved from `backend/deploy/`, sets host `0.0.0.0`, root `/data`
 and `warehouse_kind: non_versioned`, because git history is worthless on a disk that
 vanishes and the non-versioned adapter is the cheaper write. The entrypoint runs
 `tz-ps-composer seed` before `serve` when `TZ_PS_COMPOSER_SEED` is set, so a
-scale-to-zero restart, which wipes the disk, comes back seeded too.
+scale-to-zero restart, which wipes the disk, comes back seeded too. The image logs to
+the console alone (`"file": null`), where Cloud Run collects it; a log file under `/data`
+would vanish with the disk.
 
 **On `labeled` or `synchronize` with the label present:**
 

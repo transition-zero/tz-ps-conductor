@@ -38,7 +38,7 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
 file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
 Individual environment variables do not override it; the Docker image ships its own
-(`deploy/config.json`). Each top-level key belongs to one package, which owns its schema
+(the repository's `deploy/config.json`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
@@ -189,17 +189,22 @@ uv run uvicorn tz_ps_http.app:app --host 0.0.0.0 --port 8080
 
 ### Run it in Docker
 
-Build and run from this `backend/` directory (the workspace root):
+The image is the whole app, built from the `Dockerfile` at the repository root, not
+from this directory:
 
 ```bash
-docker build -t tz-ps-http .
-docker run --rm -p 8080:8080 tz-ps-http
+cd ..
+docker build -t tz-ps-composer .
+docker run --rm -p 8080:8080 -e TZ_PS_COMPOSER_SEED=1 tz-ps-composer
 ```
 
-The image installs the HTTP adapter plus the PyPSA solver and its runtime, so a
-submitted run is solved for real. It ships its own config at `deploy/config.json`;
-to change the bind address, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at
-it (`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`).
+It builds the frontend, assembles the release wheel as `make release` does (versioned
+`0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs that wheel
+alone, so a submitted run is solved for real. `TZ_PS_COMPOSER_SEED` set to anything
+non-empty runs `tz-ps-composer seed` before `serve`. It ships its own config at
+`deploy/config.json`: storage under `/data`, non-versioned, and logs to the console
+only. To change it, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
+(`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`).
 
 ### Try it
 

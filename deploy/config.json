@@ -1,0 +1,5 @@
+{
+  "storage": {"kind": "local", "root_path": "/data", "warehouse_kind": "NON_VERSIONED"},
+  "http_server": {"host": "0.0.0.0", "port": 8080},
+  "logging": {"console_level": "INFO", "file": null}
+}

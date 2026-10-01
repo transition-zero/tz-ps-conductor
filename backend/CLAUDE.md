@@ -16,7 +16,6 @@ backend/
   tests/                  # pytest suite; shared fixtures live in tests/conftest.py
   ci_scripts/             # dev/CI scripts (e.g. maintainability_report.py)
   scripts/                # developer entry points (serve.sh)
-  deploy/, Dockerfile     # deployed config.json and the container build
 ```
 
 A member library keeps its own `src/` and `tests/` under `libs/<name>/`, so a
@@ -299,7 +298,9 @@ repeated here.
   `tz-ps-composer serve` lays its flags over the document. The two `__main__`s pass it,
   so `uvicorn tz_ps_http.app:app` never allows a cross-origin caller.
 - **`logging`:** with no `file`, the log goes to `<root>/logs/tz-ps-composer.log` at
-  INFO, resolved in the composition root, and `"file": null` turns it off.
+  INFO, resolved in the composition root, and `"file": null` turns it off. The image's
+  `deploy/config.json` sets `"file": null` and `console_level` INFO, so a container logs
+  to its console alone.
 - **Nothing below the composition root reads config.** The root reads it and hands
   values down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
   `SolverDependencies`.
