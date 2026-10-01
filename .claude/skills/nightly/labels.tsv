@@ -19,3 +19,4 @@ needs owner review	d93f0b	The PR steward fixed this Dependabot PR; the Dependabo
 decided-by-bot	c5def5	The PR body records a Minor decision the PR steward made
 steward:promote	5319e7	Set by the PR steward: a workflow marks this draft ready, then removes the label
 epic:approved	0e8a16	The epic's owner approved it: /epic approve may create its sub-issues
+preview	0052cc	While a PR carries this, preview.yml keeps a private Cloud Run preview of it

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -245,3 +247,250 @@ def test_nothing_is_deployed_while_the_api_variable_is_unset() -> None:
     for name in deployers:
         assert _compact(jobs[name].get("if")) == "${{vars.PAGES_API_BASE_URL!=''}}"
     assert summaries, "no step says in the job summary why the site was not deployed"
+
+
+_PREVIEW_EVENTS = {"labeled", "synchronize", "ready_for_review", "unlabeled", "closed"}
+_PREVIEW_LABEL_GATE = (
+    "${{github.event.label.name=='preview'"
+    "||(github.event.action!='labeled'&&github.event.action!='unlabeled'"
+    "&&contains(github.event.pull_request.labels.*.name,'preview'))}}"
+)
+_DRAFT_GUARD = (
+    "github.event_name!='pull_request'||!github.event.pull_request.draft"
+    "||github.event.pull_request.base.ref=='main'"
+)
+_STICKY_COMMENT = "marocchino/sticky-pull-request-comment"
+_PREVIEW_VARIABLES = {
+    "GCP_PROJECT_ID",
+    "GCP_REGION",
+    "GCP_WORKLOAD_IDENTITY_PROVIDER",
+    "GCP_SERVICE_ACCOUNT",
+    "PREVIEW_PUBLIC",
+}
+
+
+def _preview_jobs() -> dict[str, Any]:
+    jobs: dict[str, Any] = _load("preview.yml")["jobs"]
+    return jobs
+
+
+def _preview_plan_job(jobs: dict[str, Any]) -> str:
+    return _job_running(jobs, "ci_scripts/preview_plan.py")
+
+
+def _step_index(job: dict[str, Any], text: str) -> int:
+    found = [
+        i
+        for i, step in enumerate(job["steps"])
+        if text in str(step.get("run", "")) or text in str(step.get("uses", ""))
+    ]
+    assert len(found) == 1, f"expected one step with {text!r}, found {len(found)}"
+    return found[0]
+
+
+def _run_line(job: dict[str, Any], command: str) -> str:
+    lines = [line for line in _runs(job).splitlines() if command in line]
+    assert len(lines) == 1, f"expected one line running {command!r}, found {lines}"
+    index = _runs(job).splitlines().index(lines[0])
+    joined = []
+    for line in _runs(job).splitlines()[index:]:
+        joined.append(line.rstrip("\\").strip())
+        if not line.rstrip().endswith("\\"):
+            break
+    return " ".join(joined)
+
+
+def test_a_preview_runs_only_on_the_pr_events_it_plans() -> None:
+    triggers = _triggers(_load("preview.yml"))
+
+    assert set(triggers) == {"pull_request"}
+    assert set(triggers["pull_request"]["types"]) == _PREVIEW_EVENTS
+    assert "branches" not in triggers["pull_request"]
+
+
+def test_a_pr_without_the_preview_label_runs_no_job() -> None:
+    jobs = _preview_jobs()
+    plan = _preview_plan_job(jobs)
+
+    assert _compact(jobs[plan].get("if")) == _PREVIEW_LABEL_GATE
+    for name in jobs.keys() - {plan}:
+        assert plan in _ancestors(jobs, name)
+
+
+def test_the_plan_reads_the_event_the_pr_head_and_every_repository_variable() -> None:
+    jobs = _preview_jobs()
+    job = jobs[_preview_plan_job(jobs)]
+    env = job["steps"][_step_index(job, "ci_scripts/preview_plan.py")]["env"]
+
+    assert _compact(env["EVENT"]) == "${{github.event.action}}"
+    assert _compact(env["SHA"]) == "${{github.event.pull_request.head.sha}}"
+    assert _compact(env["PR"]) == "${{github.event.pull_request.number}}"
+    for variable in _PREVIEW_VARIABLES:
+        assert _compact(env[variable]) == f"${{{{vars.{variable}}}}}"
+
+
+@pytest.mark.parametrize("action", ["deploy", "teardown"])
+def test_nothing_reaches_google_cloud_until_every_variable_is_set(action: str) -> None:
+    jobs = _preview_jobs()
+    plan = _preview_plan_job(jobs)
+    acting = [name for name, job in jobs.items() if "gcloud " in _runs(job)]
+    summaries = [
+        step
+        for step in jobs[plan]["steps"]
+        if "GITHUB_STEP_SUMMARY" in str(step.get("run", ""))
+        and _compact(step.get("if")) == "${{steps.plan.outputs.configured!='true'}}"
+    ]
+
+    assert acting
+    for name in acting:
+        assert f"needs.{plan}.outputs.configured=='true'" in _compact(jobs[name].get("if"))
+    assert summaries, "no step says in the job summary why no preview was touched"
+    assert any(
+        f"needs.{plan}.outputs.action=='{action}'" in _compact(jobs[name].get("if"))
+        for name in acting
+    )
+
+
+def test_a_draft_onto_a_feature_branch_is_not_deployed_but_is_still_torn_down() -> None:
+    jobs = _preview_jobs()
+    deploy = _job_running(jobs, "gcloud run deploy")
+    teardown = _job_running(jobs, "gcloud run services delete")
+
+    assert _DRAFT_GUARD in _compact(jobs[deploy]["if"])
+    assert "draft" not in _compact(jobs[teardown]["if"])
+
+
+@pytest.mark.parametrize("command", ["gcloud run deploy", "gcloud run services delete"])
+def test_google_credentials_come_only_from_workload_identity_federation(command: str) -> None:
+    jobs = _preview_jobs()
+    job = jobs[_job_running(jobs, command)]
+    auth = _steps_using(job, "google-github-actions/auth")
+
+    assert job["permissions"]["id-token"] == "write"
+    assert len(auth) == 1
+    assert set(auth[0]["with"]) == {"workload_identity_provider", "service_account"}
+    assert (
+        _compact(auth[0]["with"]["workload_identity_provider"])
+        == "${{vars.GCP_WORKLOAD_IDENTITY_PROVIDER}}"
+    )
+    assert _compact(auth[0]["with"]["service_account"]) == "${{vars.GCP_SERVICE_ACCOUNT}}"
+
+
+def test_the_image_is_built_before_the_job_holds_google_credentials() -> None:
+    jobs = _preview_jobs()
+    job = jobs[_job_running(jobs, "docker build")]
+
+    assert _step_index(job, "docker build") < _step_index(job, "google-github-actions/auth")
+
+
+def test_the_pr_head_is_built_from_the_root_with_its_pr_version_and_pushed_with_both_tags() -> None:
+    jobs = _preview_jobs()
+    plan = _preview_plan_job(jobs)
+    job = jobs[_job_running(jobs, "docker build")]
+    build = _run_line(job, "docker build")
+    env = job["steps"][_step_index(job, "docker build")]["env"]
+    checkout = _steps_using(job, "actions/checkout")
+
+    assert _compact(checkout[0]["with"]["ref"]) == "${{github.event.pull_request.head.sha}}"
+    assert '--build-arg VERSION="$VERSION"' in build
+    assert '-t "$IMAGE:$PR_TAG"' in build
+    assert '-t "$IMAGE:$SHA_TAG"' in build
+    assert build.endswith(" .")
+    for key, output in {
+        "VERSION": "version",
+        "IMAGE": "image",
+        "PR_TAG": "pr_tag",
+        "SHA_TAG": "sha_tag",
+    }.items():
+        assert _compact(env[key]) == f"${{{{needs.{plan}.outputs.{output}}}}}"
+    assert 'docker push --all-tags "$IMAGE"' in _runs(job)
+
+
+def test_the_service_runs_one_seeded_2gib_instance_at_most_with_cpu_outside_requests() -> None:
+    jobs = _preview_jobs()
+    deploy = _run_line(jobs[_job_running(jobs, "gcloud run deploy")], "gcloud run deploy")
+
+    for flag in [
+        'gcloud run deploy "$SERVICE"',
+        '--image "$IMAGE:$SHA_TAG"',
+        '--service-account "$RUNTIME_SERVICE_ACCOUNT"',
+        "--max-instances 1",
+        "--min-instances 0",
+        "--memory 2Gi",
+        "--no-cpu-throttling",
+        "--set-env-vars TZ_PS_COMPOSER_SEED=1",
+    ]:
+        assert flag in deploy
+
+
+def test_a_preview_is_private_unless_the_plan_opted_into_public_access() -> None:
+    jobs = _preview_jobs()
+    plan = _preview_plan_job(jobs)
+    job = jobs[_job_running(jobs, "gcloud run deploy")]
+    deploy = _run_line(job, "gcloud run deploy")
+    env = job["steps"][_step_index(job, "gcloud run deploy")]["env"]
+
+    assert '"$ACCESS_FLAG"' in deploy
+    assert _compact(env["ACCESS_FLAG"]) == f"${{{{needs.{plan}.outputs.access_flag}}}}"
+    for name, other in jobs.items():
+        assert "--allow-unauthenticated" not in _runs(other), name
+        assert "add-iam-policy-binding" not in _runs(other), name
+
+
+def test_one_sticky_comment_is_posted_on_deploy_and_deleted_on_teardown() -> None:
+    jobs = _preview_jobs()
+    deploy = _steps_using(jobs[_job_running(jobs, "gcloud run deploy")], _STICKY_COMMENT)
+    teardown = _steps_using(jobs[_job_running(jobs, "gcloud run services delete")], _STICKY_COMMENT)
+
+    assert len(deploy) == 1
+    assert len(teardown) == 1
+    assert deploy[0]["with"]["header"] == teardown[0]["with"]["header"] == "preview"
+    assert "delete" not in deploy[0]["with"]
+    assert teardown[0]["with"]["delete"] is True
+
+
+def test_the_comment_names_the_url_and_the_sha_the_preview_was_built_from() -> None:
+    jobs = _preview_jobs()
+    job = jobs[_job_running(jobs, "gcloud run deploy")]
+    message = _compact(_steps_using(job, _STICKY_COMMENT)[0]["with"]["message"])
+
+    assert "${{steps.deploy.outputs.url}}" in message
+    assert "${{github.event.pull_request.head.sha}}" in message
+
+
+def test_a_teardown_deletes_the_service_and_every_image_of_the_pr() -> None:
+    jobs = _preview_jobs()
+    job = jobs[_job_running(jobs, "gcloud run services delete")]
+
+    assert 'gcloud run services delete "$SERVICE"' in _run_line(job, "gcloud run services delete")
+    assert 'gcloud artifacts packages delete "$PACKAGE"' in _run_line(
+        job, "gcloud artifacts packages delete"
+    )
+
+
+def test_the_previews_of_one_pr_run_one_at_a_time_and_none_is_cancelled() -> None:
+    concurrency = _load("preview.yml")["concurrency"]
+
+    assert "github.event.pull_request.number" in concurrency["group"]
+    assert concurrency["cancel-in-progress"] is False
+
+
+def test_every_event_the_preview_runs_on_is_one_the_plan_accepts() -> None:
+    script = Path(__file__).parents[1] / "ci_scripts" / "preview_plan.py"
+    types = _triggers(_load("preview.yml"))["pull_request"]["types"]
+
+    for event in types:
+        completed = subprocess.run(
+            [sys.executable, str(script), "--event", event, "--pr", "1", "--sha", "a" * 40],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stderr
+
+
+def test_a_label_added_to_a_closed_pr_deploys_nothing() -> None:
+    jobs = _preview_jobs()
+    deploy = _job_running(jobs, "gcloud run deploy")
+
+    assert "github.event.pull_request.state=='open'" in _compact(jobs[deploy]["if"])

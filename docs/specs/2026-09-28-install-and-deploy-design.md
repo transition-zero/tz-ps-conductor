@@ -310,8 +310,28 @@ uv tool install ./tz_ps_composer-X.Y.Z+nightly.YYYYMMDD-py3-none-any.whl
 
 A preview exists for a pull request while it carries the `preview` label.
 `.github/workflows/preview.yml` triggers on `pull_request` with types `labeled`,
-`synchronize`, `unlabeled` and `closed`; every job's `if` checks the label, so an
-unlabeled PR runs nothing and costs nothing.
+`synchronize`, `ready_for_review`, `unlabeled` and `closed`. Its first job, `plan`, runs
+only when the event concerns the label: `labeled` or `unlabeled` with the label
+`preview`, or another type on a PR that carries it. Every other job needs `plan`, so an
+unlabeled PR runs nothing and costs nothing. `plan` runs
+`backend/ci_scripts/preview_plan.py`, which maps the event to `deploy`
+(`labeled`, `synchronize`, `ready_for_review`) or `teardown` (`unlabeled`, `closed`) and
+derives every name below from the PR number and the head commit.
+
+**A preview is private.** The service requires authentication: it has no `allUsers`
+invoker. A person with `roles/run.invoker` on the project opens it through a local
+proxy, `gcloud run services proxy tz-ps-composer-pr-<number> --project PROJECT --region
+REGION --port 8080`, and then browses `http://localhost:8080/`. The SPA and the API share
+that one origin, so nothing else is needed. Public access is one opt-in: the repository
+variable `PREVIEW_PUBLIC` set to exactly `true` deploys with `--allow-unauthenticated`.
+This departs from Ruling 4's "reachable by anyone with the link". It follows the
+owner's later direction on #345 and #458 (2026-10-01) that nothing is exposed without
+authentication, and it waits for the owner's review.
+
+**Dormant until set up.** The workflow reads four repository variables:
+`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER` and
+`GCP_SERVICE_ACCOUNT`. While any is unset, `plan` names the missing ones in its job
+summary and succeeds, and no job reaches Google Cloud.
 
 **The image.** A multi-stage `Dockerfile` at the repository root replaces
 `backend/Dockerfile`:
@@ -339,24 +359,60 @@ seeded too. Another config, such as the non-versioned warehouse, is a whole docu
 and its API; `api` runs `tz-ps-http` for the API alone, under the same `/api` paths. The
 entrypoint checks the value before it seeds, so a mistyped mode changes nothing.
 
-**On `labeled` or `synchronize` with the label present:**
+**On `labeled`, `synchronize` or `ready_for_review`,** for an open PR that is not a
+draft onto a feature branch (the `deploy` job carries the repository's draft guard):
 
-1. build the image and push it to Artifact Registry tagged `pr-<number>` and the
-   commit SHA, authenticating through Workload Identity Federation, so GitHub holds no
-   service-account key;
-2. deploy a Cloud Run service `tz-ps-composer-pr-<number>` from it: maximum one
+1. build the image from the PR's head commit at the repository root, with
+   `--build-arg VERSION=0.0.0+pr<number>.<short sha>`. The build runs before the job
+   authenticates, so no credentials file is in the build context;
+2. authenticate through Workload Identity Federation, so GitHub holds no
+   service-account key, and push the image to
+   `REGION-docker.pkg.dev/PROJECT/tz-ps-composer/tz-ps-composer-pr-<number>`, tagged
+   `pr-<number>` and the head commit's SHA. Each PR has its own image name, so a
+   teardown deletes every image the PR pushed, including those of earlier commits;
+3. deploy the Cloud Run service `tz-ps-composer-pr-<number>` from the SHA tag, running
+   as the service account `tz-ps-composer-preview`, which holds no role: maximum one
    instance because the job store and the DBOS database are SQLite, minimum zero,
-   unauthenticated access, 2 GiB memory, `TZ_PS_COMPOSER_SEED=1`;
-3. post or update one sticky comment on the PR with the URL and the SHA it was built
-   from.
+   2 GiB memory, `TZ_PS_COMPOSER_SEED=1`, and `--no-cpu-throttling`, which is
+   instance-based billing. A solve runs in-process after its `POST` returns, and
+   request-based billing throttles the CPU outside requests (#458, R7). The instance
+   still scales to zero when idle;
+4. post or update one sticky comment on the PR (`marocchino/sticky-pull-request-comment`,
+   header `preview`) with the URL, the SHA it was built from, and the proxy command.
 
-**On `unlabeled` or `closed`:** delete the service, delete the PR's images from the
-registry, and delete the sticky comment.
+**On `unlabeled` or `closed`:** delete the service, delete the PR's image package from
+the registry, and delete the sticky comment. The `teardown` job carries no draft guard,
+so a PR closed as a draft still loses its preview. A service or package that does not
+exist is skipped.
 
-One-off setup in Google Cloud, recorded in the workflow's header: an Artifact Registry
-repository, a Workload Identity pool and provider trusting this repository, and a
-service account with Cloud Run admin and registry writer roles. The project id and
-region are workflow variables, not secrets.
+Runs for one PR queue one behind the other, and none is cancelled, so a teardown never
+races a deploy.
+
+**One-off setup in Google Cloud**, recorded command by command in the workflow's header.
+PROJECT is the project id, PROJECT_NUMBER its number, REGION the region, and OWNER the
+Google account that opens previews:
+
+1. Enable `run`, `artifactregistry`, `iamcredentials` and `sts` on the project.
+2. Create the Docker repository `tz-ps-composer` in Artifact Registry, in REGION.
+3. Create the Workload Identity pool `github` and its OIDC provider `tz-ps-composer`
+   for `https://token.actions.githubusercontent.com`, mapping `attribute.repository` and
+   accepting only `assertion.repository == 'transition-zero/tz-ps-composer'`.
+4. Create two service accounts: `tz-ps-composer-deployer`, which the workflow
+   impersonates, and `tz-ps-composer-preview`, which the service runs as and which
+   holds no role.
+5. Grant the deployer:
+   - `roles/iam.workloadIdentityUser` on itself, to the pool's principal set for this
+     repository;
+   - `roles/run.admin` on the project;
+   - `roles/artifactregistry.repoAdmin` on the `tz-ps-composer` repository. Writer is
+     not enough, because a teardown deletes images;
+   - `roles/iam.serviceAccountUser` on `tz-ps-composer-preview`.
+6. Grant OWNER `roles/run.invoker` on the project, so the proxy can reach each preview.
+7. Set the four repository variables with `gh variable set`. Leave `PREVIEW_PUBLIC`
+   unset.
+
+The `preview` label is in `.claude/skills/nightly/labels.tsv`; `labels.sh ensure`, which
+the nightly and the PR steward run, creates it.
 
 ## A live release
 
@@ -445,8 +501,13 @@ Pages calling the backend cross-origin. Which one, and where the backend runs, i
   `deploy-pages` follows a published release, never a nightly, builds under
   `/tz-ps-composer/` with `404.html`, and deploys nothing while `PAGES_API_BASE_URL`
   is unset. The deploy itself is exercised by a dispatch once it is on `main`.
-- **The preview:** the first PR to carry the label. The frontend stack open now is the
-  candidate.
+- **The preview:** `backend/tests/test_preview_plan.py` runs the plan script over events,
+  PR numbers, SHAs and unset variables, and `test_release_workflow.py` pins
+  `preview.yml`'s structure: the label gate, nothing reaching Google Cloud while
+  unconfigured, the draft guard on `deploy` only, credentials only through Workload
+  Identity Federation and only after the build, the deploy flags, private unless the
+  plan opted in, one sticky comment posted and deleted, and the teardown. The live
+  behaviour is exercised by the first PR to carry the label once the setup is done.
 
 ## The work, in order
 
@@ -473,6 +534,10 @@ can follow any of them.
 ## What this leaves to a later part
 
 - Hosting the live release, and the authentication it needs first.
+- Opening a private preview in a browser without `gcloud`: IAP on the Cloud Run
+  service (`gcloud run deploy --iap`, no load balancer), with
+  `roles/iap.httpsResourceAccessor` for the people who may sign in. It needs the
+  project in an organisation and the IAP service agent granted `roles/run.invoker`.
 - Publishing to PyPI: one more step after the smoke test, once the package may be open
   source.
 - A `config` subcommand that prints the effective document and paths.
