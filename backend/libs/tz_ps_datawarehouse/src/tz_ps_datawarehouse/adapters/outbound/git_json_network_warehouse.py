@@ -101,7 +101,7 @@ from tz_ps_datawarehouse.warehouse import (
 
 logger = logging.getLogger(__name__)
 
-_Answer = TypeVar("_Answer")
+_WriteResult = TypeVar("_WriteResult")
 
 _STATUS = "status"
 """The stored document's own status field, which every network document holds."""
@@ -528,7 +528,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return 1
         return _git.read_commit_metadata(self._root, parent_sha).version_number + 1
 
-    def _write_after_any_pending_rename(self, write: Callable[[], _Answer]) -> _Answer:
+    def _write_after_any_pending_rename(self, write: Callable[[], _WriteResult]) -> _WriteResult:
         while True:
             try:
                 return write()
