@@ -204,15 +204,15 @@ def update_project(
     "/projects/{project}",
     operation_id="delete_project",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=schemas.build_problem_responses(404, 409, 503),
+    responses=schemas.build_problem_responses(404, 409, 422, 503),
     tags=["projects"],
     description=(
-        "Delete a project. Refused while it still holds networks; delete each with "
-        "DELETE /projects/{project}/networks/{name} first."
+        "Delete a project. Without cascade=true, refused while it still holds networks; "
+        "delete each with DELETE /projects/{project}/networks/{name} first."
     ),
 )
-def delete_project(project: ProjectSegment, projects: ProjectsDep) -> None:
-    projects.get(project).delete()
+def delete_project(project: ProjectSegment, projects: ProjectsDep, cascade: bool = False) -> None:
+    projects.get_project(project).delete(cascade=cascade)
 
 
 def _build_project_resource(record: ProjectRecord) -> schemas.Project:

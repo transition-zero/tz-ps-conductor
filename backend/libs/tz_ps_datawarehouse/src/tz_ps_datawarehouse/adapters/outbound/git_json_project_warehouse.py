@@ -68,9 +68,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         by the time this is reached, so the network count read below is current.
 
         One difference: a project whose networks git still holds is kept, with a
-        warning, rather than deleted. ``ProjectHasNetworksError`` is the rule both
-        adapters' ``delete()`` enforce, so a NON_VERSIONED delete cannot have
-        produced this state - the record was removed some other way, and honouring
+        warning, rather than deleted. Both adapters' ``delete()`` refuse a project
+        holding networks or delete the networks first, so a NON_VERSIONED delete cannot
+        have produced this state - the record was removed some other way, and honouring
         it would leave those networks under a project that no longer exists, which
         ``NetworkWarehouse.add`` itself refuses to create.
         """
@@ -131,7 +131,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             # lost the record, and leaving it lost puts *that* backend in the state
             # this branch exists to avoid - a network under a project that is not
             # there. A NON_VERSIONED delete cannot reach here on its own, since it
-            # refuses a project holding networks, so the record went some other way
+            # removes a project's networks before the project, so the record went some other way
             # and publishing it back is what makes the two agree again.
             logger.warning(
                 "project %r was deleted where NON_VERSIONED reads it, but git still holds "

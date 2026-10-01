@@ -666,9 +666,21 @@ paths:
       operationId: delete_project
       summary: Delete a project.
       description: |
-        Refused while the project still holds networks. Delete each first with
-        `DELETE /projects/{project}/networks/{name}` (`delete_network`). Does not
-        cascade.
+        Cascades only when asked. Without `cascade=true`, refused while the project
+        still holds networks; delete each first with
+        `DELETE /projects/{project}/networks/{name}` (`delete_network`).
+
+        With `cascade=true`, deletes every network of the project and then the
+        project. Runs that solved those networks keep their records, and their
+        results answer 409 `results-expired`. A file-backed warehouse deletes the
+        networks one at a time, so a cascade that fails part way can leave some of
+        them deleted; sending it again finishes the job.
+      parameters:
+        - name: cascade
+          in: query
+          required: false
+          schema: {type: boolean, default: false}
+          description: Delete the project's networks with it.
       responses:
         '204':
           description: Deleted.
@@ -679,9 +691,14 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The project still holds networks (`project-has-networks`), which
-            `delete_network` removes, or is the reserved unassigned project
+            The project still holds networks and `cascade` is not true
+            (`project-has-networks`), or is the reserved unassigned project
             (`reserved-project`), which is refused first.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The `cascade` parameter is not a boolean.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -72,6 +72,7 @@ export * from './componentTypesResponse.ts';
 export * from './componentTypesResponseComponentTypesItem.ts';
 export * from './componentTypeUrlSegment.ts';
 export * from './componentUpdate.ts';
+export * from './deleteProjectParams.ts';
 export * from './error.ts';
 export * from './errorErrorsItem.ts';
 export * from './extendedFloat.ts';
