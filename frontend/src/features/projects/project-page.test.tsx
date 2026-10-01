@@ -139,7 +139,204 @@ test("clearing the description saves an empty one, and an unchanged one saves no
 	expect(sent).toEqual([{ description: "" }]);
 });
 
-test("<No Project> has no description editor", async () => {
+async function rename(from: string, to: string) {
+	await userEvent.click(
+		await screen.findByRole("button", { name: `Edit name: ${from}` }),
+	);
+	await userEvent.clear(screen.getByRole("textbox", { name: "Name" }));
+	await userEvent.keyboard(`${to}{Enter}`);
+}
+
+test("a rename lands on the new name, and the explorer and listing follow", async () => {
+	// Arrange
+	const before = project("Iberia 2035", { description: "Hourly ES+PT" });
+	const after = project("Iberia 2040", { description: "Hourly ES+PT" });
+	let renamed = false;
+	let sent: unknown;
+	server.use(
+		getListProjectsMockHandler(() =>
+			projectPage([project("_unassigned"), renamed ? after : before]),
+		),
+		getGetProjectMockHandler(before),
+		getListNetworksMockHandler(networkPage([])),
+		getUpdateProjectMockHandler(async ({ request }) => {
+			sent = await request.json();
+			renamed = true;
+			return after;
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+
+	// Act
+	await rename("Iberia 2035", " Iberia 2040 ");
+
+	// Assert
+	expect(
+		await screen.findByText("Renamed Iberia 2035 to Iberia 2040."),
+	).toBeInTheDocument();
+	expect(sent).toEqual({ name: "Iberia 2040" });
+	expect(router.state.location.pathname).toBe("/projects/Iberia 2040");
+	expect(router.history.length).toBe(1);
+	expect(
+		screen.getByRole("heading", { level: 1, name: "Iberia 2040" }),
+	).toBeInTheDocument();
+	const explorer = within(screen.getByRole("navigation", { name: "Projects" }));
+	expect(
+		await explorer.findByRole("link", { name: "Iberia 2040" }),
+	).toBeInTheDocument();
+	expect(
+		explorer.queryByRole("link", { name: "Iberia 2035" }),
+	).not.toBeInTheDocument();
+	await userEvent.click(screen.getByRole("link", { name: "Projects" }));
+	expect(
+		await screen.findByTestId(gridTestId.rowNode("Iberia 2040")),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByTestId(gridTestId.rowNode("Iberia 2035")),
+	).not.toBeInTheDocument();
+});
+
+test("a name the API refuses as taken toasts why and restores the title", async () => {
+	// Arrange
+	projectWith("Iberia 2035", []);
+	server.use(
+		http.patch("*/projects/:project", () =>
+			problemResponse(
+				409,
+				"project-exists",
+				"A project named Iberia 2040 already exists.",
+			),
+		),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+
+	// Act
+	await rename("Iberia 2035", "Iberia 2040");
+
+	// Assert
+	expect(
+		await screen.findByText("A project named Iberia 2040 already exists."),
+	).toBeInTheDocument();
+	expect(
+		await screen.findByRole("button", { name: "Edit name: Iberia 2035" }),
+	).toHaveTextContent("Iberia 2035");
+	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
+});
+
+test("a rename that changes only the case is sent", async () => {
+	// Arrange
+	projectWith("acme", []);
+	let sent: unknown;
+	server.use(
+		getUpdateProjectMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return project("Acme");
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/acme",
+	});
+
+	// Act
+	await rename("acme", "Acme");
+
+	// Assert
+	expect(await screen.findByText("Renamed acme to Acme.")).toBeInTheDocument();
+	expect(sent).toEqual({ name: "Acme" });
+	expect(router.state.location.pathname).toBe("/projects/Acme");
+});
+
+test("another listed project's name is refused in any case, before it is sent", async () => {
+	// Arrange
+	const record = project("Iberia 2035");
+	let sent = false;
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), record, project("Sandbox")]),
+		),
+		getGetProjectMockHandler(record),
+		getListNetworksMockHandler(networkPage([])),
+		getUpdateProjectMockHandler(() => {
+			sent = true;
+			return record;
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await rename("Iberia 2035", "SANDBOX");
+
+	// Assert
+	expect(
+		await screen.findByText("A project named Sandbox already exists."),
+	).toBeInTheDocument();
+	expect(
+		screen.getByRole("button", { name: "Edit name: Iberia 2035" }),
+	).toHaveTextContent("Iberia 2035");
+	expect(sent).toBe(false);
+});
+
+test("the reserved name is refused before it is sent", async () => {
+	// Arrange
+	projectWith("Iberia 2035", []);
+	let sent = false;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			sent = true;
+			return project("Iberia 2035");
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await rename("Iberia 2035", "_unassigned");
+
+	// Assert
+	expect(await screen.findByText("This name is reserved.")).toBeInTheDocument();
+	expect(
+		screen.getByRole("button", { name: "Edit name: Iberia 2035" }),
+	).toHaveTextContent("Iberia 2035");
+	expect(sent).toBe(false);
+});
+
+test("the title holds the new name, disabled, while the rename is in flight", async () => {
+	// Arrange
+	projectWith("Iberia 2035", []);
+	let answer: () => void = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(async () => {
+			await answered;
+			return project("Iberia 2040");
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+
+	// Act
+	await rename("Iberia 2035", "Iberia 2040");
+
+	// Assert
+	expect(
+		screen.getByRole("button", { name: "Edit name: Iberia 2040" }),
+	).toBeDisabled();
+	answer();
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/Iberia 2040"),
+	);
+	expect(
+		await screen.findByRole("button", { name: "Edit name: Iberia 2040" }),
+	).toBeEnabled();
+});
+
+test("<No Project> has no name or description editor", async () => {
 	// Arrange
 	server.use(
 		getGetProjectMockHandler(project("_unassigned")),
@@ -153,6 +350,9 @@ test("<No Project> has no description editor", async () => {
 	expect(
 		await screen.findByRole("heading", { name: "<No Project>" }),
 	).toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: /^Edit name/ }),
+	).not.toBeInTheDocument();
 	expect(
 		screen.queryByRole("button", { name: /^Edit description/ }),
 	).not.toBeInTheDocument();
