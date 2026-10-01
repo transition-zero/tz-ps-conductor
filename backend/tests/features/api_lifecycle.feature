@@ -381,6 +381,12 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 404
     And the problem is a "network-not-found"
 
+  Scenario: Deleting a network of a project that does not exist is refused
+    Given a running API against an empty warehouse
+    When network "baseline" of "ghost" is deleted
+    Then the API answers 404
+    And the problem is a "project-not-found"
+
   Scenario Outline: A project emptied of its networks deletes on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     When project "acme" is created

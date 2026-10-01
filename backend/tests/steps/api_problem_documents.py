@@ -44,6 +44,7 @@ from tests.steps.api_client import (
     patch,
     poll_until_terminal,
     post,
+    put,
     store_dispatch_network,
 )
 from tz_ps_composer import get_runner, get_warehouse
@@ -324,8 +325,7 @@ def _no_such_route(client: TestClient) -> Response:
 
 
 def _wrong_method(client: TestClient) -> Response:
-    response: Response = client.put(f"/api/projects/{PROJECT}/networks/{NETWORK}", json={})
-    return response
+    return put(client, network_url(PROJECT, NETWORK), {})
 
 
 def _storage_refusing_its_lock_file(client: TestClient) -> Response:
