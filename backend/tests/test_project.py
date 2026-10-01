@@ -297,7 +297,7 @@ class TestSaveNetwork:
 class TestASaveGuardedOnTheVersionItRead:
     def test_a_save_naming_a_displaced_version_raises(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         held = _network(name="baseline")
         read = project.save_network(held, title="v1").version_id
         displacing = project.get_network("baseline")
@@ -310,7 +310,7 @@ class TestASaveGuardedOnTheVersionItRead:
 
     def test_a_network_saved_at_the_current_version_lands(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         network = _network(name="baseline")
         read = project.save_network(network, title="v1").version_id
 
@@ -322,7 +322,7 @@ class TestASaveGuardedOnTheVersionItRead:
 
     def test_a_network_saved_at_a_displaced_version_raises(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         held = _network(name="baseline")
         read = project.save_network(held, title="v1").version_id
         project.get_network("baseline").save(title="displacing")
@@ -673,7 +673,7 @@ class TestWriteSeries:
 
     def test_a_change_naming_a_displaced_version_raises(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         networks = get_warehouse().networks
         read = networks.add(_build_load_network(), "create network").version_id
         project.write_series(
@@ -691,7 +691,7 @@ class TestWriteSeries:
 
     def test_a_change_naming_the_current_version_lands(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         read = get_warehouse().networks.add(_build_load_network(), "create network").version_id
 
         # Act

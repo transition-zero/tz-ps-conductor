@@ -288,7 +288,7 @@ def get_network(
     projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.Network:
-    record = projects.get_project(project).get_network_record(name, version_id=version)
+    record = projects.get(project).get_network_record(name, version_id=version)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)
 
@@ -388,7 +388,7 @@ def _write_the_version(
     request: Request,
     if_match: VersionId | None,
 ) -> VersionInfo:
-    holder = projects.get_project(project)
+    holder = projects.get(project)
     with _validate_if_match(if_match):
         return holder.write_series(
             name,
