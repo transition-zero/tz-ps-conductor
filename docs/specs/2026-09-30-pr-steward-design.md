@@ -43,8 +43,9 @@ reported without stopping the ones after it. The exception is step 1: a failed l
 the run.
 
 1. **Lock.** Read the pinned tracker issue. If a `pr-steward:working` marker younger than
-   55 minutes is there, end the run. Otherwise, post the marker. A run that dies holding
-   the lock blocks no later run: its marker expires before the next hourly run starts.
+   55 minutes is there, end the run. Otherwise, take the marker, by editing the released
+   one back to `working` or posting it the first time. A run that dies holding the lock
+   blocks no later run: its marker expires before the next hourly run starts.
 2. **Dependabot**, only when you are the Dependabot owner.
    - Green CI and no `needs owner review`: approve, whatever the version bump, unless the
      owner's approval is already on the head commit. Step 3 merges it. After Dependabot
@@ -63,9 +64,10 @@ the run.
      when it cannot read them, the PR does not merge.
    - It has `coderabbit done`. A Dependabot PR needs no CodeRabbit review.
 
-   Merges go through `PUT …/pulls/<n>/merge-async` (squash, `direct_merge`, with the head
-   sha pinned), because GitHub refuses the ordinary merge for a stacked PR. GitHub then
-   restacks the rungs above. A `202` only queues the merge, so the run reads the PR until
+   Merges go through the GitHub tool `merge_pull_request` (squash). It cannot pin the
+   head, so the run re-reads the PR and runs the merge check again just before it. GitHub
+   can refuse that merge for the bottom rung of a stack; the run then leaves it to you.
+   GitHub restacks the rungs above a merge, so the run reads the PR until
    it shows `merged`, for up to 2 minutes, before it counts the merge or goes on to the
    rungs above. A merge that has not happened by then is reported.
 4. **Findings.** This covers every `PR Ready` owner PR whose CodeRabbit review has arrived
@@ -107,7 +109,8 @@ the run.
    notice, and `needs owner` after three. The oldest goes first. A stacked draft
    goes only once its parent has `coderabbit done`.
 8. **Report.** Replace the tracker's status comment with what this run did, what each open
-   PR waits for and on whom, and anything refused. Then remove the marker.
+   PR waits for and on whom, and anything refused. Then release the marker by editing it
+   to `pr-steward:released`.
 
 ## Rules that do not bend
 
@@ -147,9 +150,13 @@ The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
 
 ## Cloud constraints (as found for nightly)
 
-- GraphQL answers 403, so the run uses `gh api` REST only:
-  - review threads via `…/pulls/<n>/ccr/review_threads`;
-  - resolve via `…/ccr/comments/<id>/resolve`.
+- GraphQL answers 403 from the shell, so the run reads with `gh api` REST only, review
+  threads included (`…/pulls/<n>/ccr/review_threads`).
+- The session's permission check refuses a GitHub write from the shell, and no allow list
+  can be set on the routine. Every write goes through the session's GitHub tools
+  (`mcp__github__*`), which it does not ask about. No tool deletes a comment or re-requests
+  a reviewer, so the lock is released by an edit and a reviewer is asked by a mention. A
+  `git push` is still a shell write; a refused one is reported.
 - `gh` is installed pinned and checksum-verified by the nightly setup script, which the
   skill reuses, and so is TruffleHog.
 - There is no Windows. The run proves a fix with the Linux suite, and CI proves Windows.
@@ -164,7 +171,7 @@ The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
    tracker. It writes only what setup needs: it creates the tracker if it is missing,
    ensures the labels exist (`labels.sh ensure`), and posts one `### Preflight` comment.
    It takes no lock. `/pr-steward dry-run` reads everything and writes only its lock
-   marker (posted, then deleted) and the status comment it would have posted.
+   marker (taken, then released) and the status comment it would have posted.
 3. The helper scripts get shell tests against recorded API replies, each proven by
    breaking the script:
    - the promote order for stacks;

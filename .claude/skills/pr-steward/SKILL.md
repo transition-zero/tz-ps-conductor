@@ -47,12 +47,17 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 
 ## GitHub from the cloud
 
-GitHub's GraphQL API answers 403 in a cloud session, and most `gh pr …` and `gh issue …`
-subcommands use it. Use `gh api` with REST paths only. `R` is
-`repos/transition-zero/tz-ps-composer`, and `ME` is `gh api user --jq .login`, read once
-in Setup.
+**Reads use `gh api`; writes use the session's GitHub tools, never `gh api` or `gh`.**
+The session's permission check refuses a write made from the shell, and does not ask
+the GitHub tools. The tools are the `mcp__github__*` tools the cloud session provides;
+if they are deferred, load them with ToolSearch first.
 
-| To | Call |
+GitHub's GraphQL API answers 403 from the shell in a cloud session, and most `gh pr …`
+and `gh issue …` subcommands use it, so reads use `gh api` with REST paths only. `R` is
+`repos/transition-zero/tz-ps-composer`, and `ME` is `gh api user --jq .login`, read once
+in Setup. The scripts read their input from the shell, which is why reads stay there.
+
+| To read | Call |
 | --- | --- |
 | List open PRs | `gh api --paginate "$R/pulls?state=open&per_page=100"` |
 | Read one PR (has `mergeable_state`) | `gh api "$R/pulls/<n>"` |
@@ -60,27 +65,34 @@ in Setup.
 | Issue comments on a PR | `gh api --paginate "$R/issues/<n>/comments?per_page=100"` |
 | Checks | `gh api "$R/commits/<sha>/check-runs?per_page=100" --jq .check_runs` |
 | A failed job's log | `gh api "$R/actions/jobs/<check run id>/logs"` |
-| Re-run a job once | `gh api -X POST "$R/actions/jobs/<check run id>/rerun"` |
 | Review threads | `gh api "$R/pulls/<n>/ccr/review_threads"` |
-| Resolve a bot's thread | `gh api -X POST "$R/pulls/<n>/ccr/comments/<comment id>/resolve"` |
-| Reply in a thread | `gh api -X POST "$R/pulls/<n>/comments/<root comment id>/replies" -f body=...` |
-| Comment on a PR or issue | `gh api "$R/issues/<n>/comments" -F body=@<file>` |
-| Edit or delete a comment | `gh api -X PATCH "$R/issues/comments/<id>" -F body=@<file>` · `gh api -X DELETE "$R/issues/comments/<id>"` |
-| Add or remove a label | `gh api -X POST "$R/issues/<n>/labels" -f "labels[]=<name>"` · `gh api -X DELETE "$R/issues/<n>/labels/<name>"` (URL-encode spaces as `%20`) |
-| Approve | `gh api -X POST "$R/pulls/<n>/reviews" -f event=APPROVE -f body=...` |
-| Request a reviewer again | `gh api -X POST "$R/pulls/<n>/requested_reviewers" -f "reviewers[]=<login>"` |
-| Merge | `gh api -X PUT "$R/pulls/<n>/merge-async" -f merge_method=squash -f merge_action=direct_merge -f sha=<head sha>` |
 | Recently closed PRs | `gh api "$R/pulls?state=closed&sort=updated&direction=desc&per_page=20"` |
 
-The ordinary merge endpoint refuses a PR that is part of a stack, so every merge goes
-through `merge-async`. GitHub then rebases and retargets the rungs above it itself.
+| To write | GitHub tool |
+| --- | --- |
+| Comment on a PR or issue | `add_issue_comment` |
+| Edit a comment (the lock, the status) | `update_issue_comment` |
+| Add or remove a label | `issue_write`, with the PR's **whole** label list: it replaces the labels, so read them first and send them all back with the one change |
+| Reply in a thread | `add_reply_to_pull_request_comment` |
+| Resolve a bot's thread | `resolve_review_thread` |
+| Approve | `pull_request_review_write`, event `APPROVE` |
+| Re-run a job once | `actions_run_trigger` |
+| Merge | `merge_pull_request`, method `squash` |
+
+- **No tool deletes a comment.** The lock is released by editing its marker (step 1).
+- **No tool re-requests a reviewer.** Mention the reviewer in a comment instead.
+- **A merge cannot pin the head.** Read the PR again and re-run `merge-ready.sh` on what
+  you read immediately before calling `merge_pull_request`, and merge only on `ready`.
+- **A pushed fix** is `git push --force-with-lease`, a shell write. If it is refused,
+  that is a refused write like any other.
 
 REST cannot mark a draft ready. The run adds the `steward:promote` label instead, and the
 `pr-steward-promote.yml` workflow marks the draft ready and removes the label.
 
 **A write that is refused** (by GitHub or by the session's permission check) is not
 retried or worked around another way. The run reports it under "Problems", skips the rest
-of that PR, and carries on with the next one.
+of that PR, and carries on with the next one. A write the GitHub tools cannot make is not
+moved to `gh api`: it is reported the same way.
 
 Every GitHub comment the run posts starts with `<!-- pr-steward -->` and ends with:
 
@@ -118,10 +130,12 @@ Read the tracker's comments into a file. Then:
 - `bash .claude/skills/pr-steward/lock.sh state "$now" < comments.json` →
   - `held` means another run is working: end the run now, writing nothing.
   - `free` means carry on.
-- Delete each id printed by `lock.sh stale "$now"`. Those are markers left by runs that
-  died.
-- Post the marker: a comment whose first line is exactly `<!-- pr-steward:working -->`
-  and whose second line is the run time. Keep its id: step 8 deletes it.
+- Release each id printed by `lock.sh stale "$now"`, markers left by runs that died: edit
+  its first line to `<!-- pr-steward:released -->`.
+- Take the marker. Its body is two lines: exactly `<!-- pr-steward:working -->`, then the
+  run time. If `lock.sh reuse` prints an id, edit that comment to this body; otherwise
+  post it as a new comment. Keep its id: step 8 releases it. Editing one comment, rather
+  than posting one a run, keeps the tracker to one lock comment.
 
 ### 2. Dependabot
 
@@ -153,11 +167,12 @@ and pipe it to `bash .claude/skills/pr-steward/merge-ready.sh`.
 - GitHub computes `mergeable_state` lazily and answers `unknown` on a first read: while it
   is `unknown`, wait 5 seconds and read the PR again, up to three times, before piping it.
 
-On `ready`, merge it with the `merge-async` call, pinning `sha` to the head you read. A
-`202` means only that GitHub queued the merge. Read `gh api "$R/pulls/<n>"` every 10
-seconds until `merged` is `true`, for up to 2 minutes. Only then count it as merged and
-go on to the rungs above it. If it has not merged by then, report it under "Problems" and
-go on to the next candidate. Print nothing else about a merge; the status comment lists
+On `ready`, read the PR and build the input again, and merge only if it is still
+`ready`, with `merge_pull_request`. Then read `gh api "$R/pulls/<n>"` every 10 seconds
+until `merged` is `true`, for up to 2 minutes. Only then count it as merged and go on to
+the rungs above it. If it has not merged by then, or the merge is refused (GitHub can
+refuse the ordinary merge for the bottom rung of a stack), report it under "Problems"
+for the owner to merge, and go on to the next candidate. Print nothing else about a merge; the status comment lists
 merges.
 
 After each merge, wait about 30 seconds and re-list the open PRs before the next
@@ -206,7 +221,8 @@ person other than `ME` that has no reply from `ME` after it:
 
 - **A small, local ask** (a nit, a rename, one added test, a change inside one function):
   implement it in that PR's push, as part of step 4's cap. Reply naming the commit. After
-  pushing for a changes-requested review, request that reviewer again.
+  pushing for a changes-requested review, mention that reviewer in the reply, asking them
+  to look again.
 - **A larger ask, or a question about intent:** reply with a short proposal, change no
   code, and add `needs owner`.
 - **Never resolve a person's thread.** The person resolves it.
@@ -265,8 +281,9 @@ Skip this step if a step 4 push happened in this run, so one run does one thing 
 
 ### 8. Report
 
-Replace the tracker's status comment, or post it the first time. It is the comment whose
-first line is `<!-- pr-steward:status -->`. Then delete this run's marker.
+Replace the tracker's status comment by editing it, or post it the first time. It is the
+comment whose first line is `<!-- pr-steward:status -->`. Then release this run's marker,
+editing its first line to `<!-- pr-steward:released -->`.
 
 ```markdown
 <!-- pr-steward:status -->
@@ -314,7 +331,8 @@ waiting for.
 
 ## Modes
 
-- **`preflight`:** run Setup, read one PR's `ccr/review_threads` and print the keys of one
+- **`preflight`:** run Setup, list the GitHub tools the session has and call `get_me`,
+  naming any tool in the write table that is missing, read one PR's `ccr/review_threads` and print the keys of one
   thread in the response, so the owner can check how step 3 counts unresolved threads, and
   run each script on live data. Post one comment headed `### Preflight · <YYYY-MM-DD>`
   listing what each check found, and stop. No lock is taken.
@@ -341,5 +359,6 @@ waiting for.
 - **Never add a dependency.** Report it instead (the Decisions rule in the root
   `CLAUDE.md`).
 - **Never delete a branch, close a PR or an issue, or resolve a person's review thread.**
+- **Never make a GitHub write with `gh api` or `gh`.** Writes go through the GitHub tools.
 - **Every push carries a lease** on the head the run read.
 - **Any rewrite first keeps a `backup/` branch.**
