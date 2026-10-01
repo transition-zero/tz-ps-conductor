@@ -128,7 +128,7 @@ def _read_results(solved_generators: SolvedGenerators, **kwargs: object) -> Netw
 
 def _build_in_memory_generators() -> Network:
     network = Network(name="hand", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-    network.add_component_by_name("Bus", "b0")
+    network.add_component("Bus", "b0")
     return network
 
 
@@ -198,7 +198,7 @@ def test_a_series_attribute_in_a_frame(solved_generators: SolvedGenerators) -> N
 
 def test_a_network_never_solved_gives_a_frame_of_its_inputs() -> None:
     network = _build_in_memory_generators()
-    network.add_component_by_name("Generator", "gas", bus="b0", p_nom=100.0)
+    network.add_component("Generator", "gas", bus="b0", p_nom=100.0)
 
     frame = network.build_frame("Generator")
 
@@ -222,7 +222,7 @@ def test_a_results_network_on_an_unregistered_framework_gives_a_frame(
 
 def test_a_component_holding_no_attributes_keeps_its_row() -> None:
     network = _build_in_memory_generators()
-    network.add_component_by_name("Bus", "b1", v_nom=400.0)
+    network.add_component("Bus", "b1", v_nom=400.0)
 
     frame = network.build_frame("Bus")
 
@@ -232,10 +232,8 @@ def test_a_component_holding_no_attributes_keeps_its_row() -> None:
 
 def test_a_curve_sits_in_its_cell() -> None:
     network = _build_in_memory_generators()
-    network.add_component_by_name("Generator", "gas", bus="b0", p_nom=100.0)
-    network.add_component_by_name(
-        "Generator", "wind", bus="b0", capital_cost={0.0: 0.0, 500.0: 400.0}
-    )
+    network.add_component("Generator", "gas", bus="b0", p_nom=100.0)
+    network.add_component("Generator", "wind", bus="b0", capital_cost={0.0: 0.0, 500.0: 400.0})
 
     frame = network.build_frame("Generator")
 
@@ -246,7 +244,7 @@ def test_a_curve_sits_in_its_cell() -> None:
 def test_an_unmapped_value_appears_as_a_column() -> None:
     network = _build_in_memory_generators()
     network.add_component(Generator(name="gas", bus="b0", unmapped={"planning_zone": "north"}))
-    network.add_component_by_name("Generator", "wind", bus="b0")
+    network.add_component("Generator", "wind", bus="b0")
 
     frame = network.build_frame("Generator")
 
@@ -345,7 +343,7 @@ def test_an_edit_drops_the_objective_and_the_outputs(
 ) -> None:
     results = _read_results(solved_generators)
 
-    results.add_component_by_name("Bus", "b1")
+    results.add_component("Bus", "b1")
 
     with pytest.raises(NetworkNotSolvedError):
         _ = results.objective

@@ -43,7 +43,8 @@ def _add_component(
 ) -> None:
     assert context.network is not None
     try:
-        context.attached = context.network.add_component_by_name(component_type, name, **attributes)
+        context.network.add_component(component_type, name, **attributes)
+        context.attached = context.network.find_component(component_type, name)
     except Exception as refusal:  # noqa: BLE001 - the refusal is what a scenario asserts
         context.refusal = refusal
 
@@ -52,7 +53,7 @@ def _add_component(
 def _(multi_port_context: MultiPortContext, first: str, second: str, third: str) -> None:
     network = Network(name="sector-coupling", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     for bus in (first, second, third):
-        network.add_component_by_name("Bus", bus)
+        network.add_component("Bus", bus)
     multi_port_context.network = network
     multi_port_context.buses = (first, second, third)
 

@@ -61,7 +61,8 @@ def _expected_curve(points: str) -> tuple[tuple[float, ...], tuple[float, ...]]:
 def _attach(context: CurveContext, component_type: str, name: str, **attributes: Any) -> None:
     assert context.network is not None
     try:
-        context.attached = context.network.add_component_by_name(component_type, name, **attributes)
+        context.network.add_component(component_type, name, **attributes)
+        context.attached = context.network.find_component(component_type, name)
     except Exception as refusal:  # noqa: BLE001 - the refusal is what a scenario asserts
         context.refusal = refusal
 
@@ -69,8 +70,8 @@ def _attach(context: CurveContext, component_type: str, name: str, **attributes:
 @given(parsers.parse('a PyPSA network with buses "{first}" and "{second}"'))
 def _(curve_context: CurveContext, first: str, second: str) -> None:
     network = Network(name="curves", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-    network.add_component_by_name("Bus", first)
-    network.add_component_by_name("Bus", second)
+    network.add_component("Bus", first)
+    network.add_component("Bus", second)
     curve_context.network = network
     curve_context.buses = (first, second)
 

@@ -105,6 +105,13 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 201
     And the created body names its type "Bus"
 
+  Scenario: Creating a component answers the component it created
+    Given a running API against an empty warehouse
+    And network "baseline" of project "acme" holds bus "zone_1"
+    When a generator "gas" on bus "zone_1" with a p_nom of 100 is created in "acme"/"baseline"
+    Then the API answers 201
+    And the body names "gas" with component_type "Generator", bus "zone_1" and p_nom 100
+
   Scenario: A body naming a different type is refused, naming the type the path meant
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline"

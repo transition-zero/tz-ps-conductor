@@ -147,16 +147,16 @@ def solved_generators() -> SolvedGenerators:
         network = Network(name="baseline", framework=framework)
         if framework == "pypsa":
             network.timesteps = ["t0", "t1"]
-            network.add_component_by_name("Bus", "b0")
-            network.add_component_by_name(
+            network.add_component("Bus", "b0")
+            network.add_component(
                 "Generator", "gas", bus="b0", p_nom=100.0, marginal_cost=50.0, p_max_pu=0.9
             )
-            network.add_component_by_name(
+            network.add_component(
                 "Generator", "wind", bus="b0", p_nom_extendable=True, p_max_pu=[0.3, 0.7]
             )
             outputs = {"gas": 100.0, "wind": 150.0}
         else:
-            network.add_component_by_name("Generator", "gas", p_nom=100.0)
+            network.add_component("Generator", "gas", p_nom=100.0)
             outputs = {"gas": 150.0}
         project = Project.create("acme")
         info = project.save_network(network, title="v1")

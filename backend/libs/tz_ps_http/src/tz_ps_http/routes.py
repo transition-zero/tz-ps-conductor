@@ -414,7 +414,9 @@ def create_component(
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = spellings.get_component_type_by_url_token(component_type)
     _validate_component_type_matches(declared, body.component_type)
-    component = network.add_component_by_name(declared.name, body.name, **body.attributes)
+    network.add_component(declared.name, body.name, **body.attributes)
+    component = network.find_component(declared.name, body.name)
+    assert component is not None  # added on the line above
     network.save(
         title=f"add {component_type} {body.name}", description=_build_request_note(request)
     )

@@ -24,6 +24,7 @@ class _ForeignComponent(ComponentModel):
 class TypedAccessContext:
     network: Network | None = None
     handed_back: ComponentModel | None = None
+    returned: Network | None = None
     stored_before: ComponentModel | None = None
     by_class: list[ComponentModel] = field(default_factory=list)
     by_type_name: list[ComponentModel] = field(default_factory=list)
@@ -125,7 +126,7 @@ def when_the_bus_is_attached(typed_access_context: TypedAccessContext, name: str
     bus = Bus(name=name, v_nom=380)
     typed_access_context.stored_before = bus
     try:
-        typed_access_context.handed_back = network.add_component(bus)
+        typed_access_context.returned = network.add_component(bus)
     except DuplicateComponentError as error:
         typed_access_context.errors.append(error)
 
@@ -158,7 +159,7 @@ def when_the_bus_is_detached_if_present(
 def when_the_bus_is_replaced(typed_access_context: TypedAccessContext) -> None:
     network = _network_of(typed_access_context)
     typed_access_context.stored_before = network.find_component("Bus", _BUS)
-    typed_access_context.handed_back = network.add_or_replace_component(
+    typed_access_context.returned = network.add_or_replace_component(
         Bus(name=_BUS, v_nom=_REPLACEMENT_V_NOM)
     )
 
@@ -227,11 +228,9 @@ def then_both_forms_answer_empty(typed_access_context: TypedAccessContext) -> No
     assert typed_access_context.answers == [None, []]
 
 
-@then("the call hands back the component it was given")
-def then_the_call_hands_back_what_it_was_given(
-    typed_access_context: TypedAccessContext,
-) -> None:
-    assert typed_access_context.handed_back is typed_access_context.stored_before
+@then("the call returns the network")
+def then_the_call_returns_the_network(typed_access_context: TypedAccessContext) -> None:
+    assert typed_access_context.returned is _network_of(typed_access_context)
 
 
 @then("the call hands back the stored component")
@@ -265,5 +264,5 @@ def then_the_detach_answers_nothing(typed_access_context: TypedAccessContext) ->
 
 @then("the displaced component is a plain model")
 def then_the_displaced_component_is_plain(typed_access_context: TypedAccessContext) -> None:
-    displaced = typed_access_context.handed_back
+    displaced = typed_access_context.stored_before
     assert displaced is not None and not isinstance(displaced, Bus)

@@ -145,12 +145,14 @@ def test_a_named_framework_builds_typed_components_without_an_import() -> None:
 
         _assert_no_framework_imported()
         network = Network(name="n", framework="pypsa")
-        wind = network.add_component_by_name("Generator", "wind", bus="b0", p_nom=100.0)
+        wind = network.add_component("Generator", "wind", bus="b0", p_nom=100.0).find_component(
+            "Generator", "wind"
+        )
         assert type(wind).__name__ == "Generator", type(wind)
         assert type(wind).__module__.startswith("tz_ps_pypsa"), type(wind).__module__
         assert wind.p_nom == 100.0
         try:
-            network.add_component_by_name("Generator", "gust", bus="b0", p_nom="not a number")
+            network.add_component("Generator", "gust", bus="b0", p_nom="not a number")
         except InvalidComponentAttributesError as refused:
             assert "p_nom" in str(refused), refused
         else:
@@ -337,7 +339,9 @@ def test_a_plugin_that_fails_to_load_is_logged_and_skipped(tmp_path: Path) -> No
         from tz_ps_composer import Network
 
         network = Network(name="n", framework="pypsa")
-        wind = network.add_component_by_name("Generator", "wind", bus="b0", p_nom=100.0)
+        wind = network.add_component("Generator", "wind", bus="b0", p_nom=100.0).find_component(
+            "Generator", "wind"
+        )
         assert type(wind).__name__ == "Generator", type(wind)
         assert type(wind).__module__.startswith("tz_ps_pypsa"), type(wind).__module__
         """,
@@ -370,11 +374,13 @@ def test_the_composer_works_with_no_framework_installed(tmp_path: Path) -> None:
 
         network = Network(name="n", framework="pypsa")
         assert network.has_registered_framework is False
-        wind = network.add_component_by_name("Generator", "wind", p_nom=100.0)
+        wind = network.add_component("Generator", "wind", p_nom=100.0).find_component(
+            "Generator", "wind"
+        )
         assert type(wind) is ComponentModel, type(wind)
         assert wind.component_type == "Generator"
         assert wind.metadata["p_nom"] == 100.0
-        Network(name="m", framework="pypsa").add_component_by_name("Bus", "zone_1")
+        Network(name="m", framework="pypsa").add_component("Bus", "zone_1")
         """,
         config=_logging_to(log_file),
     )
@@ -402,7 +408,9 @@ def test_a_framework_registered_by_hand_sits_beside_the_discovered_ones(tmp_path
             assert network.has_registered_framework is True, network.name
         assert by_hand.framework is hand
         assert after.framework is late
-        wind = on_pypsa.add_component_by_name("Generator", "wind", bus="b0", p_nom=100.0)
+        wind = on_pypsa.add_component("Generator", "wind", bus="b0", p_nom=100.0).find_component(
+            "Generator", "wind"
+        )
         assert type(wind).__name__ == "Generator", type(wind)
         """,
         config=_logging_to(log_file),
@@ -504,11 +512,11 @@ def test_an_unknown_framework_name_answers_as_it_does_today() -> None:
             assert "not registered" in str(refused), refused
         else:
             raise AssertionError("an unknown framework resolved")
-        bus = network.add_component_by_name("Bus", "zone_1", v_nom=110.0)
+        bus = network.add_component("Bus", "zone_1", v_nom=110.0).find_component("Bus", "zone_1")
         assert type(bus) is ComponentModel, type(bus)
         assert bus.metadata["v_nom"] == 110.0
         try:
-            network.add_component_by_name("Bus", "zone_2", tags=["a", "b"])
+            network.add_component("Bus", "zone_2", tags=["a", "b"])
         except InvalidComponentAttributesError as refused:
             assert "Invalid component attributes" in str(refused), refused
         else:

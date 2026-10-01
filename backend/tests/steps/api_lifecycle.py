@@ -890,6 +890,48 @@ def _(lifecycle_context: LifecycleContext, name: str, declared: str) -> None:
     )
 
 
+@given(parsers.parse('network "{network}" of project "{project}" holds bus "{bus}"'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str, bus: str) -> None:
+    client = _client(lifecycle_context)
+    create_project(client, project)
+    create_network(client, project, network)
+    post(
+        client,
+        f"{network_url(project, network)}/components/buses",
+        {"component_type": "Bus", "name": bus},
+    )
+
+
+@when(
+    parsers.parse(
+        'a generator "{name}" on bus "{bus}" with a p_nom of {p_nom:d} '
+        'is created in "{project}"/"{network}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, name: str, bus: str, p_nom: int, project: str, network: str
+) -> None:
+    lifecycle_context.response = post(
+        _client(lifecycle_context),
+        f"{network_url(project, network)}/components/generators",
+        {"component_type": "Generator", "name": name, "bus": bus, "p_nom": p_nom},
+    )
+
+
+@then(
+    parsers.parse(
+        'the body names "{name}" with component_type "{component_type}", '
+        'bus "{bus}" and p_nom {p_nom:d}'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, name: str, component_type: str, bus: str, p_nom: int
+) -> None:
+    body = _body(lifecycle_context)
+    assert (body["name"], body["component_type"]) == (name, component_type)
+    assert (body["bus"], body["p_nom"]) == (bus, p_nom)
+
+
 @then(parsers.parse('the created body names its type "{name}"'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     assert _body(lifecycle_context)["component_type"] == name

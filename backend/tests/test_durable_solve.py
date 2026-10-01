@@ -68,9 +68,9 @@ def dispatch_model() -> NetworkModel:
     """A bare model, not a ``Network``: the durable path is driven through the Runner
     rather than through Network's ambient one."""
     network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="example-1")
-    network.add_component_by_name("Bus", "zone_1")
-    network.add_component_by_name("Load", "load_1", bus="zone_1", p_set=500)
-    network.add_component_by_name("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
+    network.add_component("Bus", "zone_1")
+    network.add_component("Load", "load_1", bus="zone_1", p_set=500)
+    network.add_component("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
     return NetworkModel.model_validate(network.model_dump())
 
 

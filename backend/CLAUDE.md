@@ -544,7 +544,10 @@ repeated here.
   `remove_component_if_present` treat it as absent. The class is validated against the
   network's framework, so an undeclared type raises `ValueError`. Every variant names
   its first parameter `component_type`; where arity differs they are separate methods
-  (`NetworkModel.find_component(key)`, `find_component_of_class(component_class, name)`).
+  (`NetworkModel.find_component(key)`, `find_component_of_class(component_class, name)`),
+  except `add_component`, `add_or_replace_component`, `remove_component` and
+  `remove_component_if_present`. Each of those is one method with two overloads, taking
+  `(component_type, name, /)` or a built component, and the model form refuses any keyword.
   The class is not constrained at type-check time, because no package may import both
   `Network` and a framework.
 
