@@ -3,10 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 _WORKFLOWS = Path(__file__).parents[2] / ".github" / "workflows"
 _BUILD_WHEEL = "./.github/workflows/build-wheel.yml"
+_PUBLISHING_WORKFLOWS = ["release.yml", "nightly-release.yml"]
 
 
 def _load(name: str) -> dict[str, Any]:
@@ -42,8 +44,14 @@ def _compact(expression: object) -> str:
 
 def _publishing_jobs(jobs: dict[str, Any]) -> list[str]:
     publishing = [name for name, job in jobs.items() if "gh release" in _runs(job)]
-    assert publishing, "no job in release.yml runs `gh release`"
+    assert publishing, "no job runs `gh release`"
     return publishing
+
+
+def _job_running(jobs: dict[str, Any], command: str) -> str:
+    named = [name for name, job in jobs.items() if command in _runs(job)]
+    assert len(named) == 1, f"expected one job running {command!r}, found {named}"
+    return named[0]
 
 
 def test_a_release_is_dispatched_with_a_bump_and_an_opt_in_dry_run() -> None:
@@ -55,13 +63,16 @@ def test_a_release_is_dispatched_with_a_bump_and_an_opt_in_dry_run() -> None:
     assert inputs["dry_run"]["default"] is False
 
 
-def test_nothing_is_released_unless_the_wheel_built_and_passed_the_smoke_test() -> None:
-    jobs = _load("release.yml")["jobs"]
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_nothing_is_released_unless_the_wheel_built_and_passed_the_smoke_test(
+    workflow: str,
+) -> None:
+    jobs = _load(workflow)["jobs"]
     builders = {name for name, job in jobs.items() if job.get("uses") == _BUILD_WHEEL}
     build = _load("build-wheel.yml")["jobs"]["build"]["steps"]
     order = [str(step.get("run", "")) for step in build]
 
-    assert builders, "release.yml does not call build-wheel.yml"
+    assert builders, f"{workflow} does not call build-wheel.yml"
     for name in _publishing_jobs(jobs):
         assert builders <= _ancestors(jobs, name)
     assert any("make -C backend release " in run for run in order)
@@ -69,15 +80,17 @@ def test_nothing_is_released_unless_the_wheel_built_and_passed_the_smoke_test() 
     assert any("release-smoke" in run for run in order[release + 1 :])
 
 
-def test_a_dry_run_releases_nothing() -> None:
-    jobs = _load("release.yml")["jobs"]
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_a_dry_run_releases_nothing(workflow: str) -> None:
+    jobs = _load(workflow)["jobs"]
 
     for name in _publishing_jobs(jobs):
         assert "!inputs.dry_run" in _compact(jobs[name].get("if"))
 
 
-def test_a_real_release_is_refused_off_main() -> None:
-    jobs = _load("release.yml")["jobs"]
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_a_real_release_is_refused_off_main(workflow: str) -> None:
+    jobs = _load(workflow)["jobs"]
     guarded = {
         name
         for name, job in jobs.items()
@@ -86,7 +99,7 @@ def test_a_real_release_is_refused_off_main() -> None:
         and _compact(step.get("if")) == "${{!inputs.dry_run&&github.ref!='refs/heads/main'}}"
     }
 
-    assert guarded, "no step in release.yml refuses a real release off main"
+    assert guarded, f"no step in {workflow} refuses a real release off main"
     for name in _publishing_jobs(jobs):
         assert guarded <= _ancestors(jobs, name)
 
@@ -96,3 +109,55 @@ def test_the_built_wheel_and_sdist_are_kept_as_a_workflow_artifact() -> None:
     uploads = [step for step in steps if str(step.get("uses", "")).startswith("actions/upload-")]
 
     assert [step["with"]["path"] for step in uploads] == ["backend/build/release/dist/"]
+
+
+def test_a_nightly_runs_at_three_utc_and_on_dispatch_with_an_opt_in_dry_run() -> None:
+    triggers = _triggers(_load("nightly-release.yml"))
+    inputs = triggers["workflow_dispatch"]["inputs"]
+
+    assert triggers["schedule"] == [{"cron": "0 3 * * *"}]
+    assert list(inputs) == ["dry_run"]
+    assert inputs["dry_run"]["type"] == "boolean"
+    assert inputs["dry_run"]["default"] is False
+
+
+def test_the_nightly_is_built_with_the_planned_version() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    plan = _job_running(jobs, "ci_scripts/nightly_release.py")
+    builders = [job for job in jobs.values() if job.get("uses") == _BUILD_WHEEL]
+
+    assert "next_version.py --bump none" in _runs(jobs[plan])
+    assert [_compact(job["with"]["version"]) for job in builders] == [
+        f"${{{{needs.{plan}.outputs.version}}}}"
+    ]
+
+
+def test_a_head_the_newest_nightly_already_holds_builds_and_publishes_nothing() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    plan = _job_running(jobs, "ci_scripts/nightly_release.py")
+    builders = [name for name, job in jobs.items() if job.get("uses") == _BUILD_WHEEL]
+
+    for name in builders + _publishing_jobs(jobs):
+        assert f"needs.{plan}.outputs.skip!='true'" in _compact(jobs[name].get("if"))
+
+
+def test_a_nightly_is_published_as_a_pre_release_once_its_assets_are_attached() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    runs = _runs(jobs[_job_running(jobs, "gh release create")])
+    create = next(line for line in runs.splitlines() if "gh release create" in line)
+
+    assert "--prerelease" in create
+    assert "--draft" in create
+    assert "dist/*" in create
+    assert runs.index("gh release edit") > runs.index("gh release create")
+    assert "--draft=false" in runs
+
+
+def test_older_nightlies_are_pruned_with_their_tags_only_after_tonights_is_published() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    publish = _job_running(jobs, "gh release create")
+    prune = _job_running(jobs, "gh release delete")
+    delete = next(line for line in _runs(jobs[prune]).splitlines() if "gh release delete" in line)
+
+    assert publish in _ancestors(jobs, prune)
+    assert "--cleanup-tag" in delete

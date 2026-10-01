@@ -48,3 +48,11 @@ def test_nightly_tags_alone_still_give_the_first_release() -> None:
 
 def test_a_tag_that_is_not_a_version_is_ignored() -> None:
     assert _next_version("patch", ["v1.2.3", "vnext", "v2", "1.5.0"]) == "1.2.4"
+
+
+def test_no_bump_answers_the_newest_release_itself() -> None:
+    assert _next_version("none", ["v1.0.0", "v1.10.2", "v1.9.0"]) == "1.10.2"
+
+
+def test_no_bump_answers_0_0_0_before_the_first_release() -> None:
+    assert _next_version("none", ["v0.0.0-nightly.20261001", "vnext"]) == "0.0.0"

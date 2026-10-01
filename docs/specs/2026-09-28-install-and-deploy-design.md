@@ -263,6 +263,48 @@ a virtualenv works too. A private repository's asset URL
 token, and the API's asset endpoint needs an `Accept` header no installer sends, so
 `uv tool install <URL>` waits for a public home: PyPI, or a public repository.
 
+### Nightly releases
+
+`.github/workflows/nightly-release.yml` runs on a schedule at 03:00 UTC, after the
+nightly routine, and on `workflow_dispatch` with one input, `dry_run`, off by default. A
+run that is not a dry run refuses to start from any other branch than `main`. It builds
+with the same `build-wheel.yml` as a release, so the build and smoke test exist once.
+
+1. **Plan.** The newest release comes from `next_version.py --bump none`, which prints
+   the newest plain `vX.Y.Z` itself, or `0.0.0` before the first release.
+   `backend/ci_scripts/nightly_release.py` then reads the remote's tags with the commit
+   each points at, and prints the plan:
+   - the version `X.Y.Z+nightly.YYYYMMDD` and the tag `vX.Y.Z-nightly.YYYYMMDD`, from
+     the UTC date. PEP 440 has no nightly segment, so the wheel takes a local version
+     and the tag a pre-release suffix. The wheel sorts after `X.Y.Z`, and pip never picks
+     it over a release unless asked;
+   - `skip`, when the newest nightly (by date) already points at the commit the run is
+     on, so a night when `main` has not moved builds, publishes and prunes nothing;
+   - `prune`, the nightlies beyond the newest 7, counting tonight's. Only a tag of the
+     nightly form can be named, so a plain `vX.Y.Z` is never touched.
+
+   A second nightly for a date that already has one, at another commit, fails the plan.
+   That happens only on a dispatch after `main` moved the same day.
+2. **Build and smoke-test** with `build-wheel.yml` and the planned version, as a release
+   does. The artifact is `tz-ps-composer-X.Y.Z+nightly.YYYYMMDD`.
+3. **Publish.** `gh release create vX.Y.Z-nightly.YYYYMMDD --draft --prerelease` with
+   the wheel and sdist, then the draft is published, as a release is. A pre-release is
+   never the repository's latest release, so `gh release download` with no tag still
+   answers the newest `vX.Y.Z`.
+4. **Prune.** Once tonight's is published, each nightly in `prune` is deleted with
+   `gh release delete --cleanup-tag`, which removes its tag too.
+
+With `dry_run`, the workflow stops after step 2. A dry run plans against the commit it
+was dispatched from, so a dispatch from a branch builds unless that commit already holds
+the newest nightly.
+
+A nightly installs like a release, from its tag:
+
+```bash
+gh release download vX.Y.Z-nightly.YYYYMMDD --repo transition-zero/tz-ps-composer --pattern '*.whl'
+uv tool install ./tz_ps_composer-X.Y.Z+nightly.YYYYMMDD-py3-none-any.whl
+```
+
 ## Previews on Cloud Run
 
 A preview exists for a pull request while it carries the `preview` label.
@@ -357,6 +399,11 @@ Those three land in this epic; the hosting does not.
 - **The release workflow:** `backend/tests/test_next_version.py` runs the version script
   over sets of tags, and `backend/tests/test_release_workflow.py` pins that nothing is
   released before the build and smoke test pass, nor on a dry run, nor off `main`.
+- **The nightly:** `backend/tests/test_nightly_release.py` runs the plan script over sets
+  of tags (the version, the skip, keeping exactly 7, never pruning a release), and
+  `test_release_workflow.py` pins the same release guarantees for
+  `nightly-release.yml`, plus the skip, the pre-release and pruning only after
+  publishing.
 - **The preview:** the first PR to carry the label. The frontend stack open now is the
   candidate.
 

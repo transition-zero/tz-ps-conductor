@@ -1,0 +1,99 @@
+"""Plan tonight's nightly pre-release from the remote's tags, as ``key=value`` lines.
+
+    git ls-remote --tags origin 'refs/tags/v*' \\
+        | python ci_scripts/nightly_release.py --base 0.1.0 --head "$GITHUB_SHA" --date 20261001
+
+Only a ``vX.Y.Z-nightly.YYYYMMDD`` tag is a nightly, so ``prune`` never names a release.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+KEEP = 7
+
+_NIGHTLY_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})")
+_PEELED = "^{}"
+
+
+@dataclass(frozen=True)
+class NightlyPlan:
+    skip: bool
+    version: str
+    tag: str
+    prune: list[str]
+
+
+class SameDateNightlyError(Exception):
+    pass
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--base", required=True, help="the newest release, X.Y.Z")
+    parser.add_argument("--head", required=True, help="the commit tonight's nightly is built from")
+    parser.add_argument("--date", required=True, type=_parse_date, help="YYYYMMDD, in UTC")
+    args = parser.parse_args(argv)
+    try:
+        plan = build_nightly_plan(_parse_ls_remote(sys.stdin), args.base, args.head, args.date)
+    except SameDateNightlyError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    print(f"skip={str(plan.skip).lower()}")
+    print(f"version={plan.version}")
+    print(f"tag={plan.tag}")
+    print(f"prune={' '.join(plan.prune)}")
+    return 0
+
+
+def build_nightly_plan(
+    commits_by_tag: dict[str, str], base: str, head: str, date: str
+) -> NightlyPlan:
+    nightlies = sorted(
+        (tag for tag in commits_by_tag if _NIGHTLY_TAG.fullmatch(tag)), key=_nightly_order
+    )
+    version, tag = f"{base}+nightly.{date}", f"v{base}-nightly.{date}"
+    if nightlies and commits_by_tag[nightlies[-1]] == head:
+        return NightlyPlan(skip=True, version=version, tag=tag, prune=[])
+    _validate_no_nightly_on(date, nightlies)
+    kept_after_tonight = KEEP - 1
+    prune = nightlies[: max(len(nightlies) - kept_after_tonight, 0)]
+    return NightlyPlan(skip=False, version=version, tag=tag, prune=prune)
+
+
+def _validate_no_nightly_on(date: str, nightlies: Iterable[str]) -> None:
+    for tag in nightlies:
+        if _nightly_order(tag)[0] == date:
+            raise SameDateNightlyError(f"{tag} already holds the nightly for {date}")
+
+
+def _nightly_order(tag: str) -> tuple[str, tuple[int, int, int]]:
+    match = _NIGHTLY_TAG.fullmatch(tag)
+    assert match is not None
+    major, minor, patch, date = match.groups()
+    return date, (int(major), int(minor), int(patch))
+
+
+def _parse_ls_remote(lines: Iterable[str]) -> dict[str, str]:
+    commits_by_tag: dict[str, str] = {}
+    for line in lines:
+        commit, _, ref = line.strip().partition("\t")
+        tag = ref.removeprefix("refs/tags/")
+        if tag.endswith(_PEELED):
+            commits_by_tag[tag.removesuffix(_PEELED)] = commit
+        else:
+            commits_by_tag.setdefault(tag, commit)
+    return commits_by_tag
+
+
+def _parse_date(text: str) -> str:
+    return datetime.strptime(text, "%Y%m%d").strftime("%Y%m%d")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
