@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any, TypeAlias, TypeGuard
 
-from tz_ps_models.parameter import _finite_or_sentinel
 from tz_ps_models.types import ExtendedFloat
 
 # bool must come before float: in Python bool is a subclass of int, and Pydantic
@@ -32,6 +32,28 @@ def is_curve_value(value: Any) -> TypeGuard[Mapping[Any, Any]]:
     return isinstance(value, Mapping)
 
 
+def normalise_extended_float(value: Any) -> Any:
+    """Map a non-finite real number to its ExtendedFloat sentinel string.
+
+    Recognises any value ``float()`` accepts (a Python ``float``, a NumPy scalar,
+    or a coercible string like ``"inf"``/``"nan"``), because non-finite values
+    left as ``float`` ``NaN``/``inf`` break round-trip equality and serialise to
+    ``null``. Finite values and non-numeric inputs are returned unchanged (so a
+    finite scalar keeps its original type and a bad value still fails validation).
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return value
+    if math.isnan(number):
+        return "NaN"
+    if number == math.inf:
+        return "Infinity"
+    if number == -math.inf:
+        return "-Infinity"
+    return value
+
+
 def normalise_curve(
     value: Mapping[Any, Any], attribute: str
 ) -> tuple[tuple[float, ...], tuple[ExtendedFloat, ...]]:
@@ -51,7 +73,7 @@ def normalise_curve(
     paired = sorted(zip(x_values, (y for _, y in items), strict=True), key=lambda pair: pair[0])
     return (
         tuple(x for x, _ in paired),
-        tuple(_finite_or_sentinel(y) for _, y in paired),
+        tuple(normalise_extended_float(y) for _, y in paired),
     )
 
 
@@ -102,4 +124,4 @@ def _parse_x_coordinate(x: Any) -> float:
 
 
 def normalise_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
-    return tuple(_finite_or_sentinel(item) for item in value)
+    return tuple(normalise_extended_float(item) for item in value)

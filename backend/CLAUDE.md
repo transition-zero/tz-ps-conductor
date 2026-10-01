@@ -139,6 +139,9 @@ repeated here.
   because nothing reaches the SQLite job store unless a deployment asks for it. The
   series codec runs on every warehouse write, so `duckdb` sits in `dependencies`; behind
   an extra it made Protocol methods raise `ModuleNotFoundError` on the bare distribution.
+  The same rule puts `pandas` in `tz-ps-composer-backend`'s `dependencies`:
+  `Network.build_frame` answers a `DataFrame`, and every shipped install already carries
+  pandas through a framework extra.
 - **One distribution holds one object store backend, and names it.**
   `tz_ps_local_objectstore` holds `LocalObjectStore` and re-exports it; an S3 or GCS
   adapter arrives as `tz_ps_s3_objectstore` or `tz_ps_gcs_objectstore`, not as an extra,

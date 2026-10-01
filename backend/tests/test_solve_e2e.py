@@ -71,3 +71,18 @@ def test_awaited_solve_suspends_until_the_outcome_is_recorded(dispatch_network: 
 
     assert job.get_status() is JobStatus.SUCCEEDED, job.find_outcome()
     _assert_gen_1_dispatches_500(job.get_result())
+
+
+def test_a_solve_reads_back_as_a_frame_and_an_objective(dispatch_network: Network) -> None:
+    job = dispatch_network.solve()
+    _wait_until(lambda: job.find_outcome() is not None)
+    assert job.get_status() is JobStatus.SUCCEEDED, job.find_outcome()
+
+    results = dispatch_network.get_results()
+    frame = results.build_frame("Generator")
+
+    assert list(frame.index) == ["gen_1"]
+    assert frame.loc["gen_1", "p_nom"] == 2000
+    assert frame.loc["gen_1", "marginal_cost"] == 10
+    # 500 MW at a marginal cost of 10.
+    assert results.objective == pytest.approx(5000.0)

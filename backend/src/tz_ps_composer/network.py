@@ -7,14 +7,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, cast, overload
 
 from pydantic import JsonValue, ValidationError
 from tz_ps_models import (
+    OBJECTIVE,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    ExtendedFloat,
     Framework,
     NetworkModel,
     NetworkRef,
@@ -24,6 +26,7 @@ from tz_ps_models import (
     VersionInfo,
     get_series_fields,
 )
+from tz_ps_models.parameter import ValueKind
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.dependencies import get_file_loader, get_runner
@@ -36,6 +39,8 @@ from tz_ps_composer.errors import (
 )
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from tz_ps_composer.project import Project, ProjectFactory
 
 
@@ -46,6 +51,23 @@ def _build_attribute_path(location: tuple[int | str, ...], component_type: str) 
     if parts[:1] == [component_type]:
         parts = parts[1:]
     return ".".join(parts)
+
+
+def _build_row(component: ComponentModel) -> dict[str, object]:
+    # unmapped first: a component built by hand can carry an unmapped name that is also
+    # declared, and the declared value is the one the framework reads. A parameter is
+    # never also in metadata, because writing it clears the field.
+    row: dict[str, object] = {**component.unmapped, **component.metadata}
+    row.update({p.attribute: _build_cell(p) for p in component.parameters})
+    return row
+
+
+def _build_cell(parameter: Parameter) -> object:
+    if parameter.value_kind is ValueKind.CONSTANT:
+        return parameter.values[0]
+    if parameter.value_kind is ValueKind.CURVE:
+        return dict(zip(parameter.x_values, parameter.values, strict=True))
+    return parameter.values
 
 
 def _get_results_of_the_held_version(project: Project, name: str, info: VersionInfo) -> Network:
@@ -208,6 +230,40 @@ class Network:
         if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
             return True
         return project.has_results(self.name, parent_version_id=info.version_id)
+
+    @property
+    def objective(self) -> ExtendedFloat:
+        """The objective the solve recorded, as an ExtendedFloat: ``"NaN"`` when a
+        succeeded solve recorded none. Raises NetworkNotSolvedError unless the status
+        is SUCCEEDED."""
+        if self._model.status is not NetworkStatus.SUCCEEDED:
+            if self._version_info is None:
+                raise NetworkNotSolvedError(
+                    self.project_name,
+                    self.name,
+                    "unsaved",
+                    remedy="This network has never been saved, so nothing has solved it.",
+                )
+            raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
+        value = self._model.metadata.get(OBJECTIVE, "NaN")
+        if isinstance(value, str):
+            return cast(ExtendedFloat, value)
+        return float(value)
+
+    def build_frame(self, component_type: str | type[ComponentModel]) -> pd.DataFrame:
+        """One row per component of the type, indexed by name, with a column per
+        attribute any of them holds. A new table: editing it changes nothing here."""
+        # Imported here so a server process that never builds a frame does not load pandas.
+        import pandas as pd
+
+        # list_components takes any string without checking it, so a misspelt type
+        # would otherwise answer an empty frame.
+        if isinstance(component_type, str):
+            self._model.validate_component_type(component_type)
+        rows = {c.name: _build_row(c) for c in self._model.list_components(component_type)}
+        # Not from_dict(orient="index"): it takes the index from the rows' contents, so a
+        # component holding no attributes would lose its row.
+        return pd.DataFrame(list(rows.values()), index=list(rows))
 
     def load_current_network(self) -> Network:
         """This network at its current version, as a new object.

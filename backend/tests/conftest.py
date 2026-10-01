@@ -116,6 +116,88 @@ def solved_project() -> "Project":
     return project
 
 
+SolvedGenerators = Callable[..., "Project"]
+
+
+@pytest.fixture
+def solved_generators() -> SolvedGenerators:
+    """Write project "acme" with network "baseline": a hand-saved version, then a
+    SUCCEEDED version run-1 authored off it, whose generators carry p_nom_opt outputs.
+
+    On "pypsa": generator "gas" (p_nom 100, marginal_cost 50, p_max_pu 0.9) and "wind"
+    (p_nom_extendable, p_max_pu as a series), with p_nom_opt 100 and 150. On any other
+    framework, one generic generator "gas" with p_nom 100. Its solve reports p_nom_opt
+    150, which the warehouse drops when the framework is not registered, because only a
+    registered framework names its outputs.
+    """
+    from tz_ps_datawarehouse import SolveResult
+    from tz_ps_models import ObjectKey, RunAttempt
+    from tz_ps_ports import NetworkHandover
+    from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+    from tz_ps_testing.series_parquet import write_series_parquet
+
+    from tz_ps_composer.dependencies import get_warehouse
+    from tz_ps_composer.network import Network
+    from tz_ps_composer.project import Project
+
+    def write(
+        framework: str = "pypsa",
+        metadata: dict[str, object] | None = None,
+    ) -> Project:
+        network = Network(name="baseline", framework=framework)
+        if framework == "pypsa":
+            network.timesteps = ["t0", "t1"]
+            network.add_component_by_name("Bus", "b0")
+            network.add_component_by_name(
+                "Generator", "gas", bus="b0", p_nom=100.0, marginal_cost=50.0, p_max_pu=0.9
+            )
+            network.add_component_by_name(
+                "Generator", "wind", bus="b0", p_nom_extendable=True, p_max_pu=[0.3, 0.7]
+            )
+            outputs = {"gas": 100.0, "wind": 150.0}
+        else:
+            network.add_component_by_name("Generator", "gas", p_nom=100.0)
+            outputs = {"gas": 150.0}
+        project = Project.create("acme")
+        info = project.save_network(network, title="v1")
+
+        handover = NetworkHandover(
+            InMemoryObjectStore(),
+            topology=ObjectKey("solved/topology.json"),
+            series=ObjectKey("solved/series.parquet"),
+        )
+        # The warehouse keeps only the parameters the topology's framework names as
+        # outputs, so the topology must name it, as a solver's does.
+        topology = {
+            "framework_name": framework,
+            "status": "succeeded",
+            "metadata": {"objective": 1500.0, "solve_time": 0.25} if metadata is None else metadata,
+            "timesteps": [],
+            "parameters": [
+                {
+                    "component_type": "Generator",
+                    "component_name": name,
+                    "attribute": "p_nom_opt",
+                    "value_kind": "constant",
+                    "values": [value],
+                }
+                for name, value in outputs.items()
+            ],
+        }
+        with handover.open_topology_for_write() as stream:
+            stream.write(json.dumps(topology).encode("utf-8"))
+        write_series_parquet(handover.series, {})
+        get_warehouse().networks.update(
+            network.model.network_key,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1"), handover),
+            "results of run-1",
+            parent_version_id=info.version_id,
+        )
+        return project
+
+    return write
+
+
 @pytest.fixture
 def twice_solved_project() -> TwiceSolvedNetwork:
     """A project whose network is solved, saved again, then solved a second time:
