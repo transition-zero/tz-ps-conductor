@@ -58,15 +58,43 @@ import type {
 } from 'msw';
 
 import type {
-  ComponentTypesResponse
+  ComponentTypesResponse,
+  Framework,
+  FrameworkPage
 } from '../model';
 
 import {
-  getListComponentTypesResponseMock
+  getGetFrameworkResponseMock,
+  getListComponentTypesResponseMock,
+  getListFrameworksResponseMock
 } from './registry.faker.ts';
 
-export { getListComponentTypesResponseMock } from './registry.faker.ts';
+export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListComponentTypesResponseMock } from './registry.faker.ts';
 
+
+export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
+  return http.get('*/frameworks', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListFrameworksResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getGetFrameworkMockHandler = (overrideResponse?: Framework | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<Framework> | Framework), options?: RequestHandlerOptions) => {
+  return http.get('*/frameworks/:framework', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetFrameworkResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 
 export const getListComponentTypesMockHandler = (overrideResponse?: ComponentTypesResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ComponentTypesResponse> | ComponentTypesResponse), options?: RequestHandlerOptions) => {
   return http.get('*/component-types', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
@@ -80,5 +108,7 @@ export const getListComponentTypesMockHandler = (overrideResponse?: ComponentTyp
   }, options)
 }
 export const getRegistryMock = () => [
+  getListFrameworksMockHandler(),
+  getGetFrameworkMockHandler(),
   getListComponentTypesMockHandler()
 ]

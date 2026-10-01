@@ -134,6 +134,22 @@ components:
         the accepted set at runtime via
         GET /component-types. Tokens admitted by the schema but not
         enabled in a deployment are rejected with 422.
+    FrameworkName:
+      name: framework
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        A framework's registered name, matched ignoring case and surrounding
+        spaces. The body names it in its declared spelling.
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      schema: {type: string}
+      description: >-
+        The ETag a previous response carried. While it is still current the
+        answer is 304 with no body. Compared weakly, so a `W/` form matches.
     RunId:
       name: id
       in: path
@@ -442,6 +458,36 @@ components:
               component_type:
                 type: string
                 description: The singular value a request body carries, e.g. `Link`.
+
+    Framework:
+      type: object
+      required: [name, version, revision, component_type_count]
+      properties:
+        name:
+          type: string
+          description: The framework's declared spelling, e.g. `PyPSA`.
+        version:
+          type: [string, 'null']
+          description: >-
+            The version of the framework this deployment describes, e.g.
+            `1.3.0`, or null for a framework that declares none.
+        revision:
+          type: string
+          description: >-
+            Opaque, and changes whenever anything this framework describes does.
+            The ETag of the framework's own response is this value, quoted.
+        component_type_count:
+          type: integer
+          minimum: 0
+          description: How many component types the framework defines.
+
+    FrameworkPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Framework'}
 
     RunNetwork:
       type: object
@@ -1209,6 +1255,72 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks:
+    get:
+      tags: [registry]
+      operationId: list_frameworks
+      summary: List the frameworks this deployment has installed.
+      description: |
+        By name. Installing or upgrading a framework is a redeploy, so the
+        listing changes only then; revalidate with `If-None-Match`.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every installed framework.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: Changes whenever any listed framework's revision does.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FrameworkPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+
+  /frameworks/{framework}:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: get_framework
+      summary: Read one installed framework.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The framework.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Framework'}
+        '304':
+          description: The framework named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '422':
+          description: >-
+            This deployment has installed no framework of that name
+            (`/problems/unknown-framework`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

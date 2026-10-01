@@ -18,6 +18,13 @@ class PyPSAFramework(Framework):
     def component_types(self) -> tuple[ComponentType, ...]:
         return component_types
 
+    @property
+    def version(self) -> str:
+        # Imported here, as import_network imports statics: the registry pulls in pandas.
+        from tz_ps_pypsa.registry import read_registry_version
+
+        return read_registry_version()
+
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         component_type = data.get("component_type")
         if isinstance(component_type, ComponentType):

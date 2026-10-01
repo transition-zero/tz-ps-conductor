@@ -1,3 +1,5 @@
+import type { Framework } from "#/sdk/generated/model/framework";
+import type { FrameworkPage } from "#/sdk/generated/model/frameworkPage";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkPage } from "#/sdk/generated/model/networkPage";
 import type { Project } from "#/sdk/generated/model/project";
@@ -44,5 +46,22 @@ export function network(
 }
 
 export function networkPage(items: Network[]): NetworkPage {
+	return { items };
+}
+
+export function framework(
+	name: string,
+	overrides: Partial<Framework> = {},
+): Framework {
+	return {
+		name,
+		version: "1.3.0",
+		revision: `sha256:${name.toLowerCase()}`,
+		component_type_count: 15,
+		...overrides,
+	};
+}
+
+export function frameworkPage(items: Framework[]): FrameworkPage {
 	return { items };
 }

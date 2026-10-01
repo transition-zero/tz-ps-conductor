@@ -54,9 +54,15 @@ import {
 } from '@faker-js/faker';
 
 import type {
-  ComponentTypesResponse
+  ComponentTypesResponse,
+  Framework,
+  FrameworkPage
 } from '../model';
 
+
+export const getListFrameworksResponseMock = (overrideResponse: Partial<Extract<FrameworkPage, object>> = {}): FrameworkPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), version: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), revision: faker.string.alpha({length: {min: 10, max: 20}}), component_type_count: faker.number.int({min: 0})})), ...overrideResponse})
+
+export const getGetFrameworkResponseMock = (overrideResponse: Partial<Extract<Framework, object>> = {}): Framework => ({name: faker.string.alpha({length: {min: 10, max: 20}}), version: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), revision: faker.string.alpha({length: {min: 10, max: 20}}), component_type_count: faker.number.int({min: 0}), ...overrideResponse})
 
 export const getListComponentTypesResponseMock = (overrideResponse: Partial<Extract<ComponentTypesResponse, object>> = {}): ComponentTypesResponse => ({registry_revision: faker.string.alpha({length: {min: 10, max: 20}}), component_types: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({url_token: faker.string.alpha({length: {min: 10, max: 20}}), component_type: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
 

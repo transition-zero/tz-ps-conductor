@@ -14,6 +14,7 @@ import {
 	getListNetworksQueryOptions,
 	useCreateNetwork,
 } from "#/sdk/generated/networks/networks";
+import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -30,16 +31,20 @@ import {
 	FieldLabel,
 } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/ui/components/select";
 
 type NetworkField = "name" | "framework";
 
 const FIELDS: readonly NetworkField[] = ["name", "framework"];
 
-// No route lists the registered frameworks; PyPSA is the one the API ships.
-const DEFAULT_FRAMEWORK = "PyPSA";
-
 function frameworkProblem(framework: string): string | undefined {
-	return framework.trim().length === 0 ? "Enter a framework" : undefined;
+	return framework === "" ? "Choose a framework" : undefined;
 }
 
 export interface NewNetworkDialogProps {
@@ -112,8 +117,13 @@ function NewNetworkForm({
 	const suggestion = nextNewName("New network", names);
 	const [defaultName] = useState(suggestion);
 
+	const installed = useQuery(getListFrameworksQueryOptions());
+	const frameworks =
+		installed.data?.items.map((framework) => framework.name) ?? [];
+	const onlyFramework = frameworks.length === 1 ? frameworks[0] : undefined;
+
 	const form = useForm({
-		defaultValues: { name: defaultName, framework: DEFAULT_FRAMEWORK },
+		defaultValues: { name: defaultName, framework: onlyFramework ?? "" },
 		onSubmit: async ({ value }) => {
 			setRefusal({ fields: {} });
 			onSubmittingChange(true);
@@ -124,7 +134,7 @@ function NewNetworkForm({
 						project,
 						data: {
 							name: value.name.trim(),
-							framework: value.framework.trim(),
+							framework: value.framework,
 						},
 					});
 				} catch (error) {
@@ -151,6 +161,15 @@ function NewNetworkForm({
 			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
 		}
 	}, [form, suggestion]);
+
+	useEffect(() => {
+		if (
+			onlyFramework !== undefined &&
+			!form.getFieldMeta("framework")?.isDirty
+		) {
+			form.setFieldValue("framework", onlyFramework, { dontUpdateMeta: true });
+		}
+	}, [form, onlyFramework]);
 
 	const clearRefusal = (field: NetworkField) =>
 		setRefusal((current) => ({
@@ -229,19 +248,31 @@ function NewNetworkForm({
 								<FieldLabel htmlFor="new-network-framework">
 									Framework
 								</FieldLabel>
-								<Input
-									id="new-network-framework"
-									value={field.state.value}
-									onBlur={field.handleBlur}
-									onChange={(event) => {
+								<Select
+									value={field.state.value === "" ? null : field.state.value}
+									onValueChange={(next) => {
 										clearRefusal("framework");
-										field.handleChange(event.target.value);
+										field.handleChange(next ?? "");
 									}}
-									aria-invalid={message !== undefined}
-								/>
+								>
+									<SelectTrigger
+										id="new-network-framework"
+										className="w-full"
+										onBlur={field.handleBlur}
+										aria-invalid={message !== undefined}
+									>
+										<SelectValue placeholder="Select a framework" />
+									</SelectTrigger>
+									<SelectContent>
+										{frameworks.map((framework) => (
+											<SelectItem key={framework} value={framework}>
+												{framework}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
 								<FieldMessage
 									error={message}
-									value={field.state.value}
 									description="The framework the network is modelled in."
 								/>
 							</Field>
