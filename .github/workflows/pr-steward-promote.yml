@@ -7,9 +7,10 @@ on:
   pull_request:
     types: [labeled]
 
+# markPullRequestReadyForReview refuses this token without contents: write.
 permissions:
   pull-requests: write
-  contents: read
+  contents: write
 
 jobs:
   promote:
