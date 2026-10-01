@@ -50,6 +50,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { FieldDescription } from './fieldDescription.ts';
+import type { PortFamily } from './portFamily.ts';
 
 export interface ComponentTypeDescription {
   /** The singular name a component body carries, e.g. `Generator`. */
@@ -59,4 +60,6 @@ export interface ComponentTypeDescription {
   description: string;
   /** In the order the framework declares them. */
   fields: FieldDescription[];
+  /** The families of fields the type grows one numbered member of per port beyond the base, e.g. `bus2` on a Link. Empty for a type with fixed ports. */
+  port_families: PortFamily[];
 }

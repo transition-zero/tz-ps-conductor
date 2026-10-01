@@ -11,8 +11,8 @@ from __future__ import annotations
 from typing import Annotated, Any, TypeAlias
 
 from pydantic import Field, TypeAdapter
-from tz_ps_models import ComponentModel, ComponentType
-from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
+from tz_ps_models import ComponentModel, ComponentType, PortFamily
+from tz_ps_models.parameter import CurveSupport, ParameterType, SeriesSupport, ValueType
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models.bus import Bus
@@ -611,6 +611,7 @@ component_types = (
                 unit="currency/MWh",
                 default=0.0,
                 required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom"),
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -673,6 +674,7 @@ component_types = (
                 unit="currency/MW",
                 default=0,
                 required=False,
+                curve=CurveSupport(x="p_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -733,6 +735,7 @@ component_types = (
                 unit="per unit",
                 default=1,
                 required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
             ),
             ParameterType(
                 name="committable",
@@ -1452,6 +1455,7 @@ component_types = (
                 unit="currency/MVA",
                 default=0,
                 required=False,
+                curve=CurveSupport(x="s_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -1912,6 +1916,13 @@ component_types = (
         url_token="links",
         description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
+        port_families=(
+            PortFamily(name="bus", base="bus1", input=True),
+            PortFamily(name="delay", base="delay", input=True),
+            PortFamily(name="cyclic_delay", base="cyclic_delay", input=True),
+            PortFamily(name="efficiency", base="efficiency", input=True),
+            PortFamily(name="p", base="p1", input=False),
+        ),
         parameter_types=(
             ParameterType(
                 name="bus0",
@@ -1974,6 +1985,7 @@ component_types = (
                 unit="per unit",
                 default=1,
                 required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
             ),
             ParameterType(
                 name="active",
@@ -2149,6 +2161,7 @@ component_types = (
                 unit="currency/MW",
                 default=0,
                 required=False,
+                curve=CurveSupport(x="p_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -2209,6 +2222,7 @@ component_types = (
                 unit="currency/MWh",
                 default=0.0,
                 required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom"),
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -2824,6 +2838,13 @@ component_types = (
         url_token="processes",
         description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
+        port_families=(
+            PortFamily(name="bus", base="bus1", input=True),
+            PortFamily(name="delay", base="delay1", input=True),
+            PortFamily(name="cyclic_delay", base="cyclic_delay1", input=True),
+            PortFamily(name="rate", base="rate1", input=True),
+            PortFamily(name="p", base="p1", input=False),
+        ),
         parameter_types=(
             ParameterType(
                 name="bus0",
@@ -2885,6 +2906,7 @@ component_types = (
                 unit="per unit",
                 default=-1,
                 required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
             ),
             ParameterType(
                 name="rate1",
@@ -2904,6 +2926,7 @@ component_types = (
                 unit="per unit",
                 default=1,
                 required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
             ),
             ParameterType(
                 name="active",
@@ -3081,6 +3104,7 @@ component_types = (
                 unit="currency/MW",
                 default=0,
                 required=False,
+                curve=CurveSupport(x="p_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -3143,6 +3167,7 @@ component_types = (
                 unit="currency/MWh",
                 default=0.0,
                 required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom"),
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -4073,6 +4098,7 @@ component_types = (
                 unit="currency/MWh",
                 default=0,
                 required=False,
+                curve=CurveSupport(x="p_dispatch_pu", scaled_by="p_nom"),
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -4119,6 +4145,7 @@ component_types = (
                 unit="currency/MW",
                 default=0,
                 required=False,
+                curve=CurveSupport(x="p_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -4750,6 +4777,7 @@ component_types = (
                 unit="currency/MWh",
                 default=0,
                 required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="e_nom"),
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -4795,6 +4823,7 @@ component_types = (
                 unit="currency/MWh",
                 default=0,
                 required=False,
+                curve=CurveSupport(x="e_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -5212,6 +5241,7 @@ component_types = (
                 unit="currency/MVA",
                 default=0,
                 required=False,
+                curve=CurveSupport(x="s_nom"),
             ),
             ParameterType(
                 name="overnight_cost",

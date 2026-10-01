@@ -518,8 +518,9 @@ repeated here.
   declares nothing at all: a multi-port component grows an attribute per network
   instance, so `efficiency2` is capable exactly when `efficiency` is and no
   `ParameterType` reaches it. The cost is that a misspelt attribute is stored rather than
-  refused; refusing one needs the registry to carry the port-expansion rule for inputs,
-  as `expanded_output_pattern` carries it for outputs.
+  refused; refusing one needs `ComponentType` to carry the port numbers for inputs, as
+  `expanded_output_pattern` does for outputs. `port_families` names each family and its
+  base, not the numbers a port may take.
 - **A component cannot reach its framework.** `get_series_fields` and
   `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional `capable` set so a caller that already resolved
@@ -530,7 +531,9 @@ repeated here.
   slot with a constant. `find_value` answers `None` for one. Which attributes accept a
   curve comes from the registry's `curves` block, never the type token (`capital_cost`
   takes a curve while typed `float`), read through `curve_fields` / `can_hold_curve`,
-  which a multi-port model overrides. `validate_values` skips a curve: `SeriesSupport.NONE`
+  which a multi-port model overrides. `ParameterType.curve` describes the same capability
+  for a client, with the axis `x` its breakpoints measure; no write path reads it.
+  `validate_values` skips a curve: `SeriesSupport.NONE`
   resolves to `CONSTANT`, which would refuse every curve. See
   `docs/specs/2026-09-11-piecewise-curves-design.md`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**
@@ -598,6 +601,11 @@ repeated here.
     `ComponentType.expanded_output_pattern`, generated from families marked
     `input: false`, is what `is_output_attribute` adds; without it the solver computes
     the flow and the API drops it.
+  - **`ComponentType.port_families` describes every family, input and output,** as
+    `{name, base, input}`, for a client to read: a member such as `bus2` is described
+    as its base `bus1` is. It is generated from the same `port_expansion` block as
+    `expanded_output_pattern`, which nothing derives from it, because it alone holds
+    the port number pattern.
   - **A refused port attribute reports under its own name.** The generated
     `_raise_attribute_errors` helper raises through
     `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute

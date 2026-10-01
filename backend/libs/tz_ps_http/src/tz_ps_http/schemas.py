@@ -285,6 +285,12 @@ class ComponentTypeSummaryPage(BaseModel):
     items: list[ComponentTypeSummary]
 
 
+class CurveSupport(BaseModel):
+    x: str
+    scaled_by: str | None
+    one_sign: bool
+
+
 class FieldDescription(BaseModel):
     name: str
     display_name: str
@@ -295,8 +301,14 @@ class FieldDescription(BaseModel):
     required: bool | None
     series_support: SeriesSupport
     is_output: bool
-    curve: None
+    curve: CurveSupport | None
     references: None
+
+
+class PortFamily(BaseModel):
+    name: str
+    base: str
+    input: bool
 
 
 class ComponentTypeDescription(BaseModel):
@@ -304,6 +316,7 @@ class ComponentTypeDescription(BaseModel):
     url_token: str
     description: str
     fields: list[FieldDescription]
+    port_families: list[PortFamily]
 
 
 class Run(BaseModel):

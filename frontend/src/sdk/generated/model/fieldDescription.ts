@@ -49,6 +49,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { CurveSupport } from './curveSupport.ts';
 import type { SeriesSupport } from './seriesSupport.ts';
 import type { ValueType } from './valueType.ts';
 
@@ -76,11 +77,8 @@ export interface FieldDescription {
   series_support: SeriesSupport;
   /** Whether a solve writes the field, rather than a client. */
   is_output: boolean;
-  /**
-     * Reserved for the curve the field can hold. Null.
-     * @nullable
-     */
-  curve: null;
+  /** The piecewise curve the field can hold in place of a value, or null where it holds none. */
+  curve: CurveSupport | null;
   /**
      * Reserved for the component type the field refers to. Null.
      * @nullable
