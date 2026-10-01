@@ -5,6 +5,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any, TypeAlias, TypeGuard
 
+from tz_ps_models.errors import BreakpointOrderError
 from tz_ps_models.types import ExtendedFloat
 
 # bool must come before float: in Python bool is a subclass of int, and Pydantic
@@ -127,3 +128,27 @@ def _parse_x_coordinate(x: Any) -> float:
 
 def normalise_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
     return tuple(normalise_extended_float(item) for item in value)
+
+
+def validate_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
+    """Read a written curve's keys as written, before pydantic coerces them.
+
+    A declared curve field is typed ``Mapping[float, float]``, and pydantic gets
+    to it first: it collapses two keys naming one breakpoint, and its own
+    string-to-float coercion is looser than the grammar the contract publishes.
+    Both are invisible downstream once that has happened.
+    """
+    unreadable = [key for key in curve if not is_breakpoint(key)]
+    if unreadable:
+        raise ValueError(
+            f"{attribute!r} is a curve whose x coordinates are not all numbers: {unreadable}."
+        )
+    seen: dict[float, Any] = {}
+    for key in curve:
+        x = float(key)
+        if x in seen:
+            raise BreakpointOrderError(
+                f"{attribute!r} is a curve whose x coordinate {x} is written twice, "
+                f"as {seen[x]!r} and {key!r}."
+            )
+        seen[x] = key
