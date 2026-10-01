@@ -128,10 +128,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
         A file it cannot read is `CorruptRecordError`, naming the path, because the git
         adapter answers that for the same file (`_git._migrate_project_file`) and a
-        record kind's two backends must not disagree about it. Wider than the network
-        record's rule, where a body the model refuses stays a `ValidationError` and
-        only a parse failure is corrupt: a JSON syntax error, a malformed envelope and a
-        refused field are one failure here, since no caller needs to tell them apart.
+        record kind's two backends must not disagree about it. A JSON syntax error, a
+        malformed envelope and a refused field are one failure here, as they are for a
+        network record, since no caller needs to tell them apart.
         `OSError` joins them because a file that cannot be opened, or whose mtime cannot
         be read, is as unreadable as one that does not parse.
 
