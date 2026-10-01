@@ -459,10 +459,9 @@ class TestSeriesCapability:
         assert p.series_support is SeriesSupport.REQUIRED  # `p` is a per-timestep series
         assert "p" not in generator.series_fields  # ... but never imported
 
-    # Drift between the committed models and the registry (regeneration produces
-    # no diff) is gated by `make models-check`, which formats with ruff — not
-    # duplicated here to keep this member suite free of a ruff/subprocess
-    # dependency.
+    # Drift between the committed models and the registry is checked by
+    # backend/tests/test_generate_pydantic_models.py, not here, to keep this
+    # member suite free of a ruff/subprocess dependency.
 
 
 class TestACurveOnAGeneratedModel:
@@ -513,7 +512,7 @@ class TestACurveOnAGeneratedModel:
 
     def test_an_expanded_port_takes_a_curve_when_its_base_does(self) -> None:
         # efficiency2 is grown per network instance, so no fixed set lists it.
-        link = Link(  # type: ignore[call-arg]
+        link = Link(
             name="three_port",
             bus0="a",
             bus1="b",
@@ -679,7 +678,7 @@ class TestACurveOnAnExpandedPort:
     it has to keep pydantic's own bookkeeping consistent."""
 
     def _link(self) -> Link:
-        return Link(  # type: ignore[call-arg]
+        return Link(
             name="l",
             bus0="a",
             bus1="b",
@@ -731,9 +730,7 @@ class TestAMappingThatIsNotACurve:
         # An expanded port has no annotation to coerce the keys, so this is the
         # path where a raw float() conversion message could reach a caller.
         with pytest.raises(ValidationError, match="efficiency2"):
-            Link(  # type: ignore[call-arg]
-                name="x", bus0="a", bus1="b", bus2="c", efficiency2={"a": 0.0, "b": 0.6}
-            )
+            Link(name="x", bus0="a", bus1="b", bus2="c", efficiency2={"a": 0.0, "b": 0.6})
 
 
 class TestTheWireBodyRoundTripsACurve:
@@ -801,7 +798,7 @@ class TestTheOrderOfAWrittenCurve:
     def test_a_repeated_breakpoint_is_still_refused(self) -> None:
         # Sorting cannot make two points at one x into a line.
         with pytest.raises(ValidationError, match="written twice"):
-            Link(  # type: ignore[call-arg]
+            Link(
                 name="l",
                 bus0="a",
                 bus1="b",

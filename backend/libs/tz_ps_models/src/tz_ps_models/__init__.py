@@ -36,7 +36,7 @@ from tz_ps_models.network import (
     list_output_parameters,
 )
 from tz_ps_models.object_key import ObjectKey
-from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueType
+from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind, ValueType
 from tz_ps_models.project import (
     UNASSIGNED_PROJECT_TOKEN,
     ProjectAlias,
@@ -90,6 +90,7 @@ __all__ = [
     "Parameter",
     "ParameterType",
     "SeriesSupport",
+    "ValueKind",
     "ValueType",
     "VersionId",
     "VersionInfo",

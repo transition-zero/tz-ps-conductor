@@ -584,6 +584,15 @@ repeated here.
     `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute
     carrying `loc`, so `invalid-component-attributes` names `body.bus02` and two strays
     are fixed in one round trip.
+  - **mypy sees a multi-port model through a generated constructor stub.** The
+    generator writes an `__init__` under `if TYPE_CHECKING:` naming every declared
+    field, then `**kwargs: Any`, so `Link(..., bus2="c")` type-checks with no ignore.
+    **Keep it under `TYPE_CHECKING`:** a real `__init__` makes pydantic treat the class
+    as having a custom constructor. The cost: on Link and Process, mypy accepts a
+    misspelt keyword, and only the runtime validator refuses it. A base field of
+    `ComponentModel` reaches the stub through `_INHERITED_FIELD_ANNOTATIONS`, and
+    generation fails until a new one is named there. See
+    `docs/specs/2026-09-29-typed-expanded-ports-design.md`.
 
 ### Storage: shape of the contracts
 
