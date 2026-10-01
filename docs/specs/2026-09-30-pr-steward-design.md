@@ -160,8 +160,9 @@ The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
 - `gh` is installed pinned and checksum-verified by the nightly setup script, which the
   skill reuses, and so is TruffleHog.
 - There is no Windows. The run proves a fix with the Linux suite, and CI proves Windows.
-- An issue cannot be pinned through REST. If the tracker is missing, the run creates it and
-  asks you to pin it.
+- An issue cannot be pinned through REST, but its events say whether it is pinned. Each
+  run that finds the tracker unpinned asks you to pin it, in its status or preflight
+  comment.
 
 ## Testing and rollout
 
