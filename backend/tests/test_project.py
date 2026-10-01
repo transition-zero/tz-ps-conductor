@@ -410,7 +410,7 @@ class TestDelete:
 
     def test_a_project_emptied_of_its_networks_deletes(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
         project.delete_network("baseline")
 
@@ -419,13 +419,13 @@ class TestDelete:
 
         # Assert
         with pytest.raises(ProjectNotFoundError):
-            Project.get_project("acme")
+            Project.get("acme")
 
 
 class TestDeleteNetwork:
     def test_a_deleted_network_is_gone(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
         project.save_network(_network(name="other"), title="v1")
 
@@ -439,7 +439,7 @@ class TestDeleteNetwork:
 
     def test_a_name_nothing_is_filed_under_raises(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
 
         # Act / Assert
         with pytest.raises(NetworkNotFoundError):

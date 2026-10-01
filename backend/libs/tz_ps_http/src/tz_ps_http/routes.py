@@ -282,7 +282,7 @@ def get_network(
     ),
 )
 def delete_network(project: ProjectSegment, name: str, projects: ProjectsDep) -> None:
-    projects.get_project(project).delete_network(name)
+    projects.get(project).delete_network(name)
 
 
 JSON_MEDIA_TYPE = "application/json"
