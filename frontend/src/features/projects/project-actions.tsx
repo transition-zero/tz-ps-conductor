@@ -13,11 +13,10 @@ import {
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
 import { DeleteProjectDialog } from "./delete-project-dialog";
-import { plural } from "./plural";
 import { projectLabel } from "./reserved-project";
 
 // `networkCount` is undefined while the networks are loading or could not be
-// listed; delete waits for a count of zero rather than risk the API's refusal.
+// listed; the dialog needs the count to know whether to ask for a cascade.
 export function DeleteProjectItem({
 	project,
 	networkCount,
@@ -27,7 +26,7 @@ export function DeleteProjectItem({
 	networkCount: number | undefined;
 	onSelect: () => void;
 }) {
-	if (networkCount === 0) {
+	if (networkCount !== undefined) {
 		return (
 			<DropdownMenuItem variant="destructive" onClick={onSelect}>
 				Delete project
@@ -40,17 +39,7 @@ export function DeleteProjectItem({
 				<DropdownMenuItem disabled>Delete project</DropdownMenuItem>
 			</TooltipTrigger>
 			<TooltipContent side="left" className="max-w-64">
-				{networkCount === undefined ? (
-					<>
-						Delete is available once {projectLabel(project)}'s networks are
-						listed.
-					</>
-				) : (
-					<>
-						{projectLabel(project)} holds {plural(networkCount, "network")}.
-						Delete {networkCount === 1 ? "it" : "them"} first.
-					</>
-				)}
+				Delete is available once {projectLabel(project)}'s networks are listed.
 			</TooltipContent>
 		</Tooltip>
 	);
