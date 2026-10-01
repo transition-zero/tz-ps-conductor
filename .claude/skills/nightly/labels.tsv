@@ -9,7 +9,13 @@ size:M	fef2c0	One to two days, or one PR across two packages
 size:L	f9d0c4	Several days, or a stack of PRs
 size:XL	e99695	Too big to start; split it first
 agent:build	1d76db	Opt in: the nightly run builds this issue, whatever its size
-hold	bfbfbf	Paused by the owner: the nightly run neither builds nor pushes it
+hold	bfbfbf	Paused by a person: the nightly run neither builds nor pushes it
 nightly:generated	bfd4f2	Opened by the nightly run
 nightly:paused	000000	On the Nightly triage issue: the next run does nothing
-review-fix-running	fbca04	A run is working on this PR; others keep off
+PR Ready	0e8a16	Its author checked this draft: their PR steward may mark it ready and have it reviewed
+coderabbit done	0e8a16	CodeRabbit reviewed it once, its findings are answered, and reviews are paused
+needs owner	d93f0b	A design choice or a larger ask waits for the PR's author; their PR steward skips it until answered
+needs owner review	d93f0b	The PR steward fixed this Dependabot PR; the Dependabot owner removes this label to let it merge
+decided-by-bot	c5def5	The PR body records a Minor decision the PR steward made
+steward:promote	5319e7	Set by the PR steward: a workflow marks this draft ready, then removes the label
+epic:approved	0e8a16	The epic's owner approved it: /epic approve may create its sub-issues

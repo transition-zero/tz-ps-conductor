@@ -11,6 +11,7 @@ import tz_ps_pypsa
 from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
     ReservedProjectError,
@@ -320,6 +321,72 @@ class TestUpdateDescription:
         assert project.record.project.description == "2035 pathways"
 
 
+class TestRename:
+    def test_it_answers_to_the_new_name_and_keeps_its_description_and_created_at(self) -> None:
+        # Arrange
+        project = Project.create("acme", description="2030 pathways")
+        created_at = project.created_at
+        time.sleep(1.1)  # git dates a commit to the whole second
+
+        # Act
+        project.rename("zenith")
+
+        # Assert
+        assert project.name == "zenith"
+        assert project.record.project.name == "zenith"
+        assert project.description == "2030 pathways"
+        assert project.created_at == created_at
+        assert project.updated_at > created_at
+        assert Project.get("zenith").description == "2030 pathways"
+
+    def test_the_old_name_is_gone(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+
+        # Act
+        project.rename("zenith")
+
+        # Assert
+        with pytest.raises(ProjectNotFoundError):
+            Project.get("acme")
+
+    def test_its_networks_are_read_under_the_new_name(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        project.save_network(_network(name="baseline"), title="v1")
+
+        # Act
+        project.rename("zenith")
+
+        # Assert
+        assert project.get_network("baseline").project_name == "zenith"
+        assert [record.key for record in project.list_network_records()] == [
+            NetworkKey(project="zenith", name="baseline")
+        ]
+
+    def test_a_description_is_written_with_the_name(self) -> None:
+        # Arrange
+        project = Project.create("acme", description="2030 pathways")
+
+        # Act
+        project.rename("zenith", description="2035 pathways")
+
+        # Assert
+        assert project.description == "2035 pathways"
+        assert Project.get("zenith").description == "2035 pathways"
+
+    def test_a_taken_name_raises_and_moves_nothing(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        Project.create("zenith")
+
+        # Act / Assert
+        with pytest.raises(ProjectAlreadyExistsError):
+            project.rename("zenith")
+        assert project.name == "acme"
+        assert Project.get("acme").name == "acme"
+
+
 class TestDelete:
     def test_a_deleted_project_is_gone(self) -> None:
         # Arrange
@@ -402,6 +469,14 @@ class TestTheReservedProject:
         # Act / Assert
         with pytest.raises(ReservedProjectError):
             project.update_description("mine now")
+
+    def test_it_refuses_a_rename(self) -> None:
+        # Arrange
+        project = Project.get("")
+
+        # Act / Assert
+        with pytest.raises(ReservedProjectError):
+            project.rename("mine now")
 
     def test_it_refuses_deletion(self) -> None:
         # Arrange

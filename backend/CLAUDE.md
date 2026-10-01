@@ -256,8 +256,8 @@ repeated here.
   and is read once per process. Individual environment variables never override it; a
   deployment ships its own file. `scripts/serve.sh` sets the variable to a
   workspace-local `root_path` when it is unset, so parallel checkouts do not share a
-  warehouse; setting it yourself turns that off. `tz-ps-composer serve` sets it for
-  one run when given `--root` or `--port`, laying the flags over
+  warehouse; setting it yourself turns that off. `tz-ps-composer serve` and `seed` set
+  it for one run when given `--root` or `--port`, laying the flags over
   `~/tz-ps-composer/config.json` when that file exists and using them alone when it
   does not, and refuses the flags when the variable is already set.
 - **`telemetry`:** `enabled` defaults to `false`, and `enabled` with no `endpoint` is
@@ -719,9 +719,11 @@ repeated here.
   is the version id** that every run's `output_version_id` holds. The old directories
   stay, holding their lock files, because Windows cannot rename a directory with a
   handle open inside it. An intent in `projects/_renames/` is written first and cleared
-  last, and every step is safe to repeat. Construction finishes a pending intent, and so
-  does **a `create`, `update`, `rename` or `delete` naming either side of it, and a network
-  `add` into either side**, since another process may have stopped mid-rename. See `docs/specs/2026-09-28-rename-project-design.md`.
+  last, and every step is safe to repeat. **`renamed_at` is taken once every network
+  lock is held**: a read takes its network's lock, so no run reads the old name after it.
+  Construction finishes a pending intent, and so does **a `create`, `update`, `rename` or
+  `delete` naming either side of it, and a network `add` into either side**, since another
+  process may have stopped mid-rename. See `docs/specs/2026-09-28-rename-project-design.md`.
 - **One unreadable warehouse record fails the whole read,** unlike a job row. A
   **network** separates the cases: a parse failure (bad JSON, bytes, a missing key, a
   malformed timestamp or series name) is `CorruptRecordError`
@@ -778,20 +780,28 @@ commit graph.
   `Rename project` commit that rewrites only the document and reuses the parent's other
   tree entries by sha, so no parquet is extracted. Under the JSON lock order it writes an
   intent ref, moves the mirror with `_json_rename`'s steps, then one `update-ref --stdin`
-  moves every ref, rewrites the alias ref and deletes the intent. **Construction finishes
-  a pending intent before the forward scan** (`before_the_scan`), or the scan imports the
-  half-moved mirror as new records. The JSON steps rerun only while their own alias or
-  intent says they did not finish, so a project NON_VERSIONED made under the old name
-  since is not swept in. Writes finish a pending intent as on JSON, and construction
-  imports aliases found only in `projects/_aliases.json`. **A network save checks for the
-  intent again under its network lock**, since a rename stopped before its ref transaction
-  leaves the old refs beside a moved mirror: `_write_version` raises
-  `_PendingRenameError`, and `_write_after_any_pending_rename` finishes the rename above
-  every lock and starts the write again; `add` checks under its project lock the same way.
-  Never finish one under a network lock. **A roll-forward discards an intent whose old
-  project NON_VERSIONED changed since:** neither side's mirror record is there, but the
-  old one has a publish marker, so the scans carry that newer edit into git. The mirror
-  root's presence is read before `hold_both_projects`, whose locks create it.
+  moves every ref and rewrites the alias ref. **The alias is then restamped, still under
+  the locks**: a git read takes no lock, so a run can read the old name until the
+  transaction commits. The rename records the restamp time in the intent (`restamped_at`),
+  then restamps the mirror's copy and then git's, deleting the intent ref with git's
+  restamp, so a stop after the record is rolled forward to that same time. **A
+  roll-forward never stamps with its own time**: the locks were released when the rename
+  stopped, so NON_VERSIONED may have made a project under the old name, whose runs a later
+  stamp would send to the new name. A rename finished from before its ref transaction, or
+  from before the record, keeps the first stamp. **Construction finishes a pending intent
+  before the forward scan** (`before_the_scan`), or the scan imports the half-moved mirror
+  as new records. The JSON steps rerun only while their own alias or intent says they did
+  not finish, so a project NON_VERSIONED made under the old name since is not swept in.
+  Writes finish a pending intent as on JSON, and construction imports aliases found only
+  in `projects/_aliases.json`. **A network save checks for the intent again under its
+  network lock**, since a rename stopped before its ref transaction leaves the old refs
+  beside a moved mirror: `_write_version` raises `_PendingRenameError`, and
+  `_write_after_any_pending_rename` finishes the rename above every lock and restarts the
+  write; `add` checks under its project lock the same way. Never finish one under a
+  network lock. **A roll-forward discards an intent whose old project NON_VERSIONED
+  changed since:** neither side's mirror record is there, but the old one has a publish
+  marker, so the scans carry that newer edit into git. The mirror root's presence is read
+  before `hold_both_projects`, whose locks create it.
 - **A save whose network went while it waited is `NetworkNotFoundError`**, as on JSON.
 
 #### The JSON mirror

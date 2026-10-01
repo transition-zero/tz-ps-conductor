@@ -63,6 +63,7 @@ logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
 
+
 _VERSION_NUMBER_TRAILER = "Version-Number"
 _AUTHORING_RUN_TRAILER = "Authoring-Run"
 """Absent on a version a person saved, which is what None means."""
@@ -167,18 +168,8 @@ def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
 
 
 def find_ref_sha(root: Path, ref: str) -> str | None:
-    """The SHA `ref` points at, or None if it doesn't exist - a missing
-    ref is a normal outcome, so this bypasses _run_git()'s
-    raise-on-nonzero-exit behaviour, like _find_config_value(). Still logs at
-    DEBUG around the subprocess call like every other git invocation in
-    this module."""
-    args = ["rev-parse", "--verify", "--quiet", ref]
-    logger.debug("running git %s (cwd=%s)", " ".join(args), root)
-    result = subprocess.run(["git", *args], cwd=root, capture_output=True)
-    logger.debug("git %s exited %d", args[0], result.returncode)
-    if result.returncode != 0:
-        return None
-    return result.stdout.decode("utf-8").strip()
+    output = _run_git(["rev-parse", "--verify", "--quiet", ref], cwd=root, on_error_raise=False)
+    return output.decode("utf-8").strip() or None
 
 
 class RefUpdate(NamedTuple):

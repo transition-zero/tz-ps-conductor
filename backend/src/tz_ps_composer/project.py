@@ -98,6 +98,12 @@ class Project:
             ProjectModel(name=self.name, description=text)
         )
 
+    def rename(self, new: str, *, description: str | None = None) -> None:
+        """``description=None`` keeps the description. Raises ProjectNotFoundError if the
+        project is gone, ProjectAlreadyExistsError if ``new`` is taken, and
+        ReservedProjectError for the reserved unassigned project."""
+        self._record = self._warehouse.projects.rename(self.name, new, description=description)
+
     def delete(self) -> None:
         """Raises ProjectHasNetworksError if any networks are still filed under it, and
         ReservedProjectError for the reserved unassigned project."""

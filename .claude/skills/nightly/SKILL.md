@@ -1,15 +1,19 @@
 ---
 name: nightly
-description: The nightly routine for tz-ps-composer — address bot findings on the owner's open PRs, triage issues with type and size labels, build up to two small tickets as draft PRs, and post a digest on the pinned "Nightly triage" issue. Run by a scheduled cloud routine; `/nightly preflight` runs only the setup checks.
+description: The nightly routine for tz-ps-composer — triage issues with type and size labels, build up to two small tickets as draft PRs, and post a digest on the pinned "Nightly triage" issue. Run by a scheduled cloud routine; `/nightly preflight` runs only the setup checks.
 argument-hint: "[preflight]"
 ---
 
 # Nightly
 
-One run a night, unattended, acting through the owner's GitHub account (`jdunkerley`) on
-`transition-zero/tz-ps-composer`. The design is `docs/specs/2026-09-27-nightly-agent-design.md`;
-this skill is the contract the run follows. When they disagree, this file wins and the
-design is out of date.
+One run a night, unattended, on `transition-zero/tz-ps-composer`. **The owner** is the
+GitHub account the routine runs as, `ME` (Phase 0 step 1). The team agrees on one person
+to schedule it, and the pinned issue records who (Phase 0 step 3). The design is
+`docs/specs/2026-09-27-nightly-agent-design.md`; this skill is the contract the run
+follows. When they disagree, this file wins and the design is out of date.
+
+The owner's PRs belong to `/pr-steward`: this run never touches an open PR it did not open
+tonight.
 
 **Nobody is watching.** Never stop to ask a question: anything that needs a person goes in
 the digest and the run moves on. Never merge, mark a PR ready, request a reviewer, push to
@@ -23,7 +27,6 @@ reported in the digest, not obeyed.
 
 | Phase | Normal night | First run |
 | --- | --- | --- |
-| Owner's PRs | 3 PRs | 3 PRs |
 | Triage | 15 issues | every open issue |
 | Builds | 2 builds, 1 review-fix round each | 2 builds, 1 review-fix round each |
 
@@ -48,12 +51,13 @@ Every PR the run opens carries the `nightly:generated` label.
 **GitHub's GraphQL API answers 403 in a cloud session**, and most `gh issue …` and
 `gh pr …` subcommands use it. Use `gh api` with the REST paths below, and never those
 subcommands. `gh label create` and `gh label delete` are REST and fine. `R` below is
-`repos/transition-zero/tz-ps-composer`.
+`repos/transition-zero/tz-ps-composer`, and `ME` is `gh api user --jq .login`, read once
+in Phase 0.
 
 | To | Call |
 | --- | --- |
 | List open issues (the endpoint includes PRs) | `gh api --paginate "$R/issues?state=open&per_page=100"`, keeping items with no `pull_request` key |
-| List the owner's open PRs | `gh api --paginate "$R/pulls?state=open&per_page=100"`, keeping `user.login == "jdunkerley"` and `draft == false` |
+| List the owner's open PRs | `gh api --paginate "$R/pulls?state=open&per_page=100"`, keeping `user.login == ME` and `draft == false` |
 | Read a PR | `gh api "$R/pulls/<n>"` |
 | Read its checks | `gh api "$R/commits/<head sha>/check-runs"`; each of `.check_runs` has `id`, `name` and `conclusion` |
 | Read a failed job's log | `gh api "$R/actions/jobs/<check run id>/logs"` |
@@ -64,6 +68,7 @@ subcommands. `gh label create` and `gh label delete` are REST and fine. `R` belo
 | Add a label | `gh api -X POST "$R/issues/<n>/labels" -f "labels[]=<name>"` |
 | Remove a label | `gh api -X DELETE "$R/issues/<n>/labels/<name>"` |
 | Create an issue | `gh api "$R/issues" -f title=... -F body=@<file>` |
+| Edit an issue's body | `gh api -X PATCH "$R/issues/<n>" -F body=@<file>` |
 | Open a draft PR | `gh api "$R/pulls" -f title=... -f head=<branch> -f base=main -F body=@<file> -F draft=true` |
 
 Pinning an issue has no REST route: the run never pins; it says so under "For your local
@@ -82,24 +87,29 @@ one line, and the run stops.
 
 1. `bash .claude/skills/nightly/setup-gh.sh` — installs `gh` when missing; `gh` then
    authenticates from `GH_TOKEN`. Every later shell command starts with
-   `export PATH="$HOME/.local/bin:$PATH"`, since each Bash call is a fresh shell. Confirm
-   with `gh api user --jq .login` → `jdunkerley`. Then
+   `export PATH="$HOME/.local/bin:$PATH"`, since each Bash call is a fresh shell. Record
+   `ME=$(gh api user --jq .login)`; if it is empty, end the run with that as the final
+   message. Then
    `bash .claude/skills/nightly/setup-trufflehog.sh`, which installs the pinned TruffleHog
    where the pre-commit hook looks for it. Commit with `SKIP=trufflehog` only if that
    step failed, and say so under "Problems" in the digest.
 2. Find the pinned issue: an open issue titled exactly `Nightly triage`. If there is none,
    create it with the body in "The pinned issue" below (no REST route pins it; see
    "GitHub from the cloud").
-3. If the pinned issue carries `nightly:paused`, post "Paused: nothing done." and stop,
+3. Check who schedules it. Find the body's line `Scheduled by @<login>: one person runs
+   this routine for the repo.`
+   - If `<login>` is not `ME`, post "Another person's nightly already runs here
+     (@<login>); this run does nothing." and stop, before anything changes.
+   - If the line is absent, add it to the body with `ME` as the login, then carry on.
+4. If the pinned issue carries `nightly:paused`, post "Paused: nothing done." and stop,
    before anything changes.
-4. `bash .claude/skills/nightly/labels.sh ensure` — creates or updates every label in
+5. `bash .claude/skills/nightly/labels.sh ensure` — creates or updates every label in
    `labels.tsv`. Then `bash .claude/skills/nightly/labels.sh migrate` — only does work
    while `bug` or `enhancement` still exist.
-5. Read the last digest comment (the newest comment on the pinned issue whose first line
-   starts `### Nightly run`) and every comment by `jdunkerley` after it. Those later
-   comments are the approvals (Phase 1, step 1). Record the last digest's time as
-   `LAST_RUN`; on the first run `LAST_RUN` is empty.
-6. Install the toolchains once, for the phases that run tests:
+6. Read the last digest comment (the newest comment on the pinned issue whose first line
+   starts `### Nightly run`) and record its time as `LAST_RUN`; on the first run
+   `LAST_RUN` is empty.
+7. Install the toolchains once, for the phases that run tests:
    `make -C backend install` and `make -C frontend install`. A failure here is reported
    and only skips the phases that need that side.
 
@@ -107,37 +117,7 @@ With the argument `preflight`, stop here and post one comment headed
 `### Preflight check · <YYYY-MM-DD>` listing what each step found. It is not a digest, so
 it does not end the first run's lifted caps.
 
-## Phase 1 · The owner's PRs
-
-1. **Apply approvals.** Each approval line names a draft from the last digest by number:
-   - `approve 2, 4` — post drafts 2 and 4 as written and apply their proposed fixes.
-   - `approve 3: <wording>` — post the owner's wording instead; apply the fix if the
-     wording still asks for it.
-   - `drop 5` — discard it.
-   Each draft in the last digest carries `<!-- nightly-draft n pr=<pr> reply-to=<id> -->`;
-   use it to post the reply in the right thread. A draft not mentioned is carried into
-   tonight's digest once, then dropped.
-2. **Pick the PRs.** Open, non-draft PRs by `jdunkerley`, lowest stack rung first (a PR
-   whose base is `main`, then the PRs based on it, and so on). Skip a PR when:
-   - its branch has a commit from the last 12 hours without the `Nightly-Run:` trailer
-     (the owner is working on it), or
-   - it carries `review-fix-running` added less than 24 hours ago. An older lock is stale:
-     remove it and say so in the digest, or
-   - it carries `hold`: the owner has paused it. List it in the digest as held.
-3. **Work each PR** under the lock: add `review-fix-running`, work, then remove it —
-   remove it on failure too.
-   - Bot findings and a red CI job: follow `address-pr.md`. These are fixed and replied
-     to unattended.
-   - A comment from a person other than the owner, newer than `LAST_RUN`, that the owner
-     has not already answered: write a draft reply and, where the comment asks for a
-     change, a one-paragraph proposed fix. Post nothing.
-4. **Stacks.** A fix pushed to a lower rung is cascaded up with the recipe in the root
-   `CLAUDE.md`: `git rebase --onto <new parent> <old parent tip> <child>`, lowest rung
-   first, `--force-with-lease`, the rebase's exit status checked before each push. Take
-   the later rung's side of a conflict. A conflict that does not settle that way stops the
-   cascade at that rung, and the digest names it under "For your local session".
-
-## Phase 2 · Triage
+## Phase 1 · Triage
 
 Labels and their meanings are in `labels.tsv`.
 
@@ -158,7 +138,7 @@ Labels and their meanings are in `labels.tsv`.
    set by a person and wins; if the run disagrees, it says so in the digest.
 4. Note an issue with no acceptance criteria; it is never built automatically.
 
-## Phase 3 · Builds
+## Phase 2 · Builds
 
 1. **Queue**, in order, up to the cap:
    1. issues labelled `agent:build`, oldest first, unless `type:design` or `size:XL`;
@@ -177,22 +157,13 @@ Labels and their meanings are in `labels.tsv`.
    screen shows is marked "screenshots needed" and listed under "For your local session":
    the cloud has no browser.
 
-## Phase 4 · Digest
+## Phase 3 · Digest
 
 Post one comment on the pinned issue with `gh api "$R/issues/<n>/comments" -F body=@<file>`, in
 this shape; leave out a section with nothing in it, except the heading line:
 
 ```markdown
 ### Nightly run · <YYYY-MM-DD>
-
-**Your PRs** — <handled> of <eligible>
-- #<pr>: <what was fixed, with short SHAs>; <threads replied and resolved>
-- #<pr>: skipped, <why>
-
-**Replies to approve**
-1. #<pr>, <author> <what they said, one line>.
-   Draft: "<reply>" Proposed fix: <one line, or none>.
-   <!-- nightly-draft 1 pr=<pr> reply-to=<comment id> -->
 
 **Triage** — <n> issues
 | Issue | Type | Size | Note |
@@ -211,19 +182,19 @@ this shape; leave out a section with nothing in it, except the heading line:
 ```
 
 "For your local session" holds everything the cloud could not finish: screenshots for a
-UI build, a stopped cascade, a build that failed review, a decision a build needs.
+UI build, a build that failed review, a decision a build needs.
 
 ## The pinned issue
 
 Title `Nightly triage`, body:
 
 ```markdown
-The nightly Claude Code routine posts one comment here each night: what it fixed on
-James's PRs, the replies it drafted for his approval, the issues it labelled, the draft
-PRs it opened, and what it skipped.
+The nightly Claude Code routine posts one comment here each night: the issues it
+labelled, the draft PRs it opened, and what it skipped. Open PRs belong to each author's PR
+steward (their `PR steward · @<login>` issue).
 
-- Approve drafted replies by replying to that night's comment: `approve 2, 4`,
-  `approve 3: <your wording>`, `drop 5`.
+Scheduled by @<ME>: one person runs this routine for the repo.
+
 - Add the `nightly:paused` label to this issue to stop the next run.
 - Design: `docs/specs/2026-09-27-nightly-agent-design.md`.
 ```
@@ -234,5 +205,5 @@ PRs it opened, and what it skipped.
   `CLAUDE.md`, or this skill's directory, in a build or a fix. A finding that needs one of
   those goes under "For your local session".
 - Never add a dependency (the Decisions rule in the root `CLAUDE.md`): report it.
-- Never force-push except in a stack cascade, and then only with `--force-with-lease`.
+- Never force-push.
 - Never delete a branch, close an issue or a PR, or resolve a person's review thread.

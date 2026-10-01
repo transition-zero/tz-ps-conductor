@@ -80,7 +80,11 @@ RunStore never sees the warehouse.
 **The shape.** One list per warehouse. Each entry is
 `ProjectAlias(old_name, new_name, renamed_at)`, where `renamed_at` is a full-precision UTC
 timestamp written by the rename. It is not the commit date, which git holds only to the
-whole second.
+whole second. It is taken once no read can reach the old name, and before the rename's
+locks let a new project take it, so every run that read the old name was created before
+it and every run of a later project under that name after it. JSON takes it once every
+network lock is held, since a JSON read takes its network's lock. A git read takes no
+lock, so git restamps the alias right after its ref transaction, still under the locks.
 
 - Git: the ref `refs/tz-ps-warehouse/project-aliases` points at a JSON blob holding the
   list. The rename rewrites it in its ref transaction, guarded on the old sha.
@@ -183,6 +187,8 @@ mtime restored** (`os.utime(path, ns=…)`), so the version id and every
 - **The current name.** A no-op for the name. With a description, it is today's
   description update. With the name alone, or with the description it already holds, it
   answers 200 with the current record and writes nothing.
+- **The stored description alone.** A PATCH whose description is the one already stored
+  writes nothing, and `updated_at` stays the same, matching the same-name case.
 - **The response.** 200 with the `Project` body under its new name. On a rename,
   `Content-Location: /projects/{new}` is set, built with `_build_path` (`routes.py:545-548`).
   RFC 9110 has `Content-Location` identify the representation's resource, while
@@ -352,11 +358,20 @@ one.
   2. rename the mirror records with the JSON routine above;
   3. run one transaction that creates every new `current`, `versions/*` and `mirror` ref
      (expected `UNBORN`), deletes every old one (expected their old values), rewrites the
-     alias ref (expected its old sha) and deletes the intent ref. The new mirror markers
+     alias ref (expected its old sha). The new mirror markers
      go in the same transaction, so no marker names a ref the rename has not moved. Each
      network's marker keeps its mtime, which the move preserves. The project's marker
      takes the mtime of the mirror write, and a roll-forward that did not write the mirror
-     file uses an mtime of 0, so the scan compares the content.
+     file uses an mtime of 0, so the scan compares the content;
+  4. record the restamp time in the intent ref, then restamp the alias with it, the
+     mirror's copy first, then git's in a transaction that also deletes the intent ref.
+     The intent outlives step 3, so a rename that stops before git's restamp is rolled
+     forward to it: the old `current` gone, the new one present and git's alias still
+     unrestamped mean only the restamp is left. The roll-forward writes the recorded
+     time, never its own, since the locks were released meanwhile and NON_VERSIONED may
+     have made a project under the old name. With no time recorded, and for a rename
+     finished from before step 3, it keeps the first stamp, deleting the intent ref in
+     step 3's transaction.
 
   A rename that stops before step 3 leaves the old refs beside a moved mirror. A network
   save that then finds the old project's intent ref under its network lock releases the
@@ -433,9 +448,8 @@ one.
 ## What this leaves to a later part
 
 - A Playwright rename journey, under #335.
-- A run that reads the old name after `renamed_at` is taken has a later `created_at`, so
-  the walk skips the rename and its publish writes no version. The part that stamps a
-  rename once the old name can no longer be read closes this.
+- A git rename that stops before recording its restamp keeps its first stamp, so a run
+  that read the old name during that rename writes no version.
 - A run queued before a rename and executed after it fails with "no longer stored": the
   worker's solve reads the network under the recorded name, with no alias lookup.
 - A tombstone alias when a renamed project is deleted, if a reused name ever needs a

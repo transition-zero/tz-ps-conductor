@@ -34,7 +34,8 @@ _ALIASES = TypeAdapter(list[ProjectAlias])
 
 class RenameIntent(BaseModel):
     """Carries the caller's ``description`` so a rolled-forward rename writes it; None
-    keeps the project's own."""
+    keeps the project's own. ``restamped_at`` is the git alias's final stamp, recorded
+    once its ref transaction commits, so a rolled-forward restamp writes the same one."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -42,6 +43,15 @@ class RenameIntent(BaseModel):
     new: str
     renamed_at: datetime
     description: str | None = None
+    restamped_at: datetime | None = None
+
+    def build_alias(self) -> ProjectAlias:
+        return ProjectAlias(old_name=self.old, new_name=self.new, renamed_at=self.renamed_at)
+
+    def build_restamped_alias(self) -> ProjectAlias:
+        if self.restamped_at is None:
+            raise RuntimeError(f"the rename of project {self.old!r} recorded no restamp")
+        return ProjectAlias(old_name=self.old, new_name=self.new, renamed_at=self.restamped_at)
 
 
 @contextmanager
@@ -139,11 +149,20 @@ def read_aliases(root: Path) -> list[ProjectAlias]:
 
 def add_alias(root: Path, intent: RenameIntent) -> None:
     """Call under ``hold_every_network_and_the_aliases``."""
-    alias = ProjectAlias(old_name=intent.old, new_name=intent.new, renamed_at=intent.renamed_at)
+    alias = intent.build_alias()
     aliases = read_aliases(root)
     if alias in aliases:
         return
+    _write_aliases(root, [*aliases, alias])
+
+
+def replace_alias(root: Path, written: ProjectAlias, replacement: ProjectAlias) -> None:
+    """Call holding the alias lock."""
+    _write_aliases(root, [replacement if each == written else each for each in read_aliases(root)])
+
+
+def _write_aliases(root: Path, aliases: list[ProjectAlias]) -> None:
     write_atomically(
         build_project_aliases_path(root),
-        _ALIASES.dump_json([*aliases, alias], indent=2).decode("utf-8") + "\n",
+        _ALIASES.dump_json(aliases, indent=2).decode("utf-8") + "\n",
     )

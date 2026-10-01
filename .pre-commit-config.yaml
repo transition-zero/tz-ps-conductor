@@ -35,6 +35,28 @@ repos:
         files: ^\.github/workflows/.*\.ya?ml$
         pass_filenames: false
 
+  # --- Skill scripts (pr-steward, stack, epic) ---------------------------
+  - repo: local
+    hooks:
+      - id: pr-steward-tests
+        name: pr-steward script tests
+        entry: bash .claude/skills/pr-steward/tests/run.sh
+        language: system
+        files: ^\.claude/skills/pr-steward/
+        pass_filenames: false
+      - id: stack-tests
+        name: stack script tests
+        entry: bash .claude/skills/stack/tests/run.sh
+        language: system
+        files: ^\.claude/skills/stack/
+        pass_filenames: false
+      - id: epic-tests
+        name: epic script tests
+        entry: bash .claude/skills/epic/tests/run.sh
+        language: system
+        files: ^\.claude/skills/epic/
+        pass_filenames: false
+
   # --- Secret scanning (repo-wide) ----------------------------------------
   # Runs locally BEFORE the commit is created, so a detected secret never
   # enters git history and thus never reaches GitHub. The wrapper installs the

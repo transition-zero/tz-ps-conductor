@@ -116,9 +116,18 @@ class ProjectCreate(BaseModel):
 
 
 class ProjectUpdate(BaseModel):
+    """A field left out keeps its stored value, and so does an explicit null."""
+
     model_config = ConfigDict(extra="forbid")
 
-    description: str
+    name: ProjectName | None = None
+    description: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_a_change_is_named(self) -> ProjectUpdate:
+        if self.name is None and self.description is None:
+            raise ValueError("the body names neither a name nor a description")
+        return self
 
 
 class Project(BaseModel):

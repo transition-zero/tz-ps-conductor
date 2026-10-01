@@ -37,6 +37,7 @@ from tests.steps.api_client import (
     add_components,
     add_dispatch_components,
     build_client,
+    build_client_on,
     components_url,
     create_network,
     create_project,
@@ -44,6 +45,7 @@ from tests.steps.api_client import (
     get,
     network_url,
     networks_url,
+    patch,
     poll_until_terminal,
     post,
     store_dispatch_network,
@@ -191,9 +193,17 @@ def _refusing(reason: FailureReason) -> SolvedResult:
 
 @given("a running API against an empty warehouse")
 def _(lifecycle_context: LifecycleContext) -> None:
-    client = build_client(lifecycle_context.stack)
-    client.event_hooks = {"response": [lambda response: _record(lifecycle_context, response)]}
-    lifecycle_context.client = client
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
+@given(parsers.parse("a running API against an empty {backend} warehouse"))
+def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, backend))
+
+
+def _start(context: LifecycleContext, client: TestClient) -> None:
+    client.event_hooks = {"response": [lambda response: _record(context, response)]}
+    context.client = client
 
 
 def _record(context: LifecycleContext, response: Response) -> None:
@@ -285,21 +295,57 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
 
 @when(parsers.parse('project "{name}" is described as "{description}"'))
 def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(
-        f"/api/projects/{name}", json={"description": description}
+    lifecycle_context.response = patch(
+        _client(lifecycle_context), f"/api/projects/{name}", {"description": description}
     )
 
 
 @when(parsers.parse('project "{name}" is described as "{description}" under the name "{other}"'))
 def _(lifecycle_context: LifecycleContext, name: str, description: str, other: str) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(
-        f"/api/projects/{name}", json={"name": other, "description": description}
+    lifecycle_context.response = patch(
+        _client(lifecycle_context),
+        f"/api/projects/{name}",
+        {"name": other, "description": description},
     )
+
+
+@when(parsers.parse('project "{name}" is described as "{description}" with a null name'))
+def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
+    lifecycle_context.response = patch(
+        _client(lifecycle_context),
+        f"/api/projects/{name}",
+        {"name": None, "description": description},
+    )
+
+
+@when(parsers.parse('project "{name}" is renamed to "{new}"'))
+def _(lifecycle_context: LifecycleContext, name: str, new: str) -> None:
+    lifecycle_context.response = patch(
+        _client(lifecycle_context), f"/api/projects/{name}", {"name": new}
+    )
+
+
+@then(parsers.parse('the Content-Location header reads "{location}"'))
+def _(lifecycle_context: LifecycleContext, location: str) -> None:
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.headers.get("Content-Location") == location
+
+
+@then("the response carries no Content-Location")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None
+    assert "Content-Location" not in lifecycle_context.response.headers
+
+
+@then("the response carries no ETag")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None
+    assert "ETag" not in lifecycle_context.response.headers
 
 
 @when(parsers.parse('project "{name}" is changed with an empty body'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(f"/api/projects/{name}", json={})
+    lifecycle_context.response = patch(_client(lifecycle_context), f"/api/projects/{name}", {})
 
 
 @when(parsers.parse('project "{name}" is deleted'))

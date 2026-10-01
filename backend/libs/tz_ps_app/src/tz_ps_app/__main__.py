@@ -15,6 +15,7 @@ from tz_ps_http.config import HttpServerConfig
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
+from tz_ps_app.seed import SAMPLE_PROJECT, seed
 from tz_ps_composer import InvalidConfigError, get_config
 from tz_ps_composer.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
@@ -44,6 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
     serve_parser.add_argument("--port", type=int, help="the port for this run")
     serve_parser.add_argument("--no-open", action="store_true", help="do not open a browser")
     serve_parser.set_defaults(run=serve)
+
+    seed_parser = commands.add_parser("seed", help="create a sample project to explore")
+    seed_parser.add_argument("--root", type=Path, help="the storage root for this run")
+    seed_parser.set_defaults(run=run_seed)
     return parser
 
 
@@ -104,6 +109,14 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     server.run()
     if not server.started:
         sys.exit(STARTUP_FAILURE)
+
+
+def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    configure_run(parser, root=args.root)
+    if seed():
+        print(f"Created the {SAMPLE_PROJECT!r} project")
+    else:
+        print(f"The {SAMPLE_PROJECT!r} project already exists; left it as it is")
 
 
 def build_url(host: str, port: int) -> str:
