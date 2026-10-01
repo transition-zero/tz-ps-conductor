@@ -64,6 +64,7 @@ _object_store: ObjectStore | None = None
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
 _frameworks_discovered = False
+_frameworks_discovering = False
 
 
 def get_file_loader(framework_name: str) -> FileLoader:
@@ -120,29 +121,40 @@ def discover_frameworks() -> None:
     A framework that fails to load is logged and skipped rather than stopping
     the process: one broken plugin should not take the others with it.
     """
-    global _frameworks_discovered
+    global _frameworks_discovered, _frameworks_discovering
     with _lock:
-        if _frameworks_discovered:
+        # _lock is re-entrant, so a plugin reading the registry while it loads reaches
+        # here on the same thread before _frameworks_discovered is set. Setting that
+        # flag early instead would stop a failed entry_points() call being retried.
+        if _frameworks_discovered or _frameworks_discovering:
             return
-        found = list(importlib.metadata.entry_points(group=FRAMEWORK_ENTRY_POINT_GROUP))
-        for entry_point in found:
-            try:
-                Framework.register(entry_point.load()())
-            except Exception:
-                logger.exception("skipping framework plugin %r", entry_point.name)
-        if not found:
-            # A plugin that fails to load is logged by the except above. One that
-            # was never installed reaches neither, and the symptom is the same: no
-            # component types, so nothing declares a value kind and that check stops.
-            logger.warning(
-                "no framework packages found under %r: stored networks will load with "
-                "every component degraded to a generic one and no value kind checked, "
-                "and any series written afterwards will be refused as not "
-                "series-capable. Install a framework package; the 'pypsa' extra "
-                "installs the default one.",
-                FRAMEWORK_ENTRY_POINT_GROUP,
-            )
-        _frameworks_discovered = True
+        _frameworks_discovering = True
+        try:
+            _register_installed_frameworks()
+            _frameworks_discovered = True
+        finally:
+            _frameworks_discovering = False
+
+
+def _register_installed_frameworks() -> None:
+    found = list(importlib.metadata.entry_points(group=FRAMEWORK_ENTRY_POINT_GROUP))
+    for entry_point in found:
+        try:
+            Framework.register(entry_point.load()())
+        except Exception:
+            logger.exception("skipping framework plugin %r", entry_point.name)
+    if not found:
+        # A plugin that fails to load is logged by the except above. One that
+        # was never installed reaches neither, and the symptom is the same: no
+        # component types, so nothing declares a value kind and that check stops.
+        logger.warning(
+            "no framework packages found under %r: stored networks will load with "
+            "every component degraded to a generic one and no value kind checked, "
+            "and any series written afterwards will be refused as not "
+            "series-capable. Install a framework package; the 'pypsa' extra "
+            "installs the default one.",
+            FRAMEWORK_ENTRY_POINT_GROUP,
+        )
 
 
 def get_config(config_type: type[ConfigType]) -> ConfigType:
@@ -151,6 +163,23 @@ def get_config(config_type: type[ConfigType]) -> ConfigType:
         return config_type.model_validate(entry)
     except ValidationError as exc:
         raise InvalidConfigError(f"invalid {config_type.key!r} config: {exc}") from exc
+
+
+def _discover_on_first_lookup() -> None:
+    if _frameworks_discovered:
+        return
+    # Logging first, as get_runner does: a framework that fails to load is reported by
+    # discover_frameworks, and would otherwise go to bare stderr. A bad config must not
+    # fail a registry read, and would fail it on every read after, because nothing is
+    # discovered; get_runner and get_warehouse still raise it.
+    try:
+        configure_logging(get_config(LoggingConfig))
+    except (InvalidConfigError, OSError) as exc:
+        logger.warning("discovering frameworks without the configured logging: %s", exc)
+    discover_frameworks()
+
+
+Framework.set_discovery(_discover_on_first_lookup)
 
 
 def get_runner() -> Runner:
@@ -317,7 +346,7 @@ def _parse(raw: str) -> object:
 def _read_json_file(path: Path, raw: str) -> object:
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise InvalidConfigError(
             f"{ENV_VAR} is neither valid JSON nor a readable file path: {raw!r}"
         ) from exc
