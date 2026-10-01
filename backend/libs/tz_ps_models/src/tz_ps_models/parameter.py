@@ -103,6 +103,41 @@ class CurveSupport(BaseModel):
     one_sign: bool = Field(default=False, description="Whether the curve may not cross zero")
 
 
+class ReferenceKind(StrEnum):
+    COMPONENT = "component"
+    ATTRIBUTE = "attribute"
+
+
+class ReferenceStrength(StrEnum):
+    """What the framework does with a reference whose target is absent.
+
+    ``REQUIRED``: a solve fails. ``ADVISORY``: the framework only warns.
+    """
+
+    REQUIRED = "required"
+    ADVISORY = "advisory"
+
+
+class FieldReference(BaseModel):
+    """What a string field's value names. Nothing on write enforces it.
+
+    A ``COMPONENT`` reference names a component of one of ``component_types``, or,
+    where ``type_from_field`` is set, of the type that other field of the same
+    component holds. An ``ATTRIBUTE`` reference names an attribute of
+    ``component_type``. ``also_catalogue``: the value may instead name an entry of
+    the framework's shipped catalogue of standard types.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: ReferenceKind
+    component_types: tuple[str, ...] = ()
+    type_from_field: str | None = None
+    component_type: str | None = None
+    strength: ReferenceStrength | None = None
+    also_catalogue: bool = False
+
+
 class ParameterType(NamedModel):
     """A named parameter of a component type within a Framework.
 
@@ -152,6 +187,10 @@ class ParameterType(NamedModel):
 
     curve: CurveSupport | None = Field(
         default=None, description="The curve the field can hold, or None where it holds none"
+    )
+
+    references: FieldReference | None = Field(
+        default=None, description="What the field's value names, or None where it names nothing"
     )
 
 

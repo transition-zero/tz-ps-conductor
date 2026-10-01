@@ -49,6 +49,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { FieldReference } from './fieldReference.ts';
 
 export interface PortFamily {
   /** The prefix each member carries, e.g. `bus`. */
@@ -57,4 +58,6 @@ export interface PortFamily {
   base: string;
   /** Whether a client writes the members. False for a solved flow such as `p2`. */
   input: boolean;
+  /** What each member's value names, e.g. a Bus for `bus2`, or null where it names nothing. */
+  references: FieldReference | null;
 }

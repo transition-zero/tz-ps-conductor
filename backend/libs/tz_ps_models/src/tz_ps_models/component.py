@@ -17,6 +17,7 @@ from pydantic import (
 
 from tz_ps_models.errors import AttributeCollisionError, BreakpointOrderError
 from tz_ps_models.parameter import (
+    FieldReference,
     Parameter,
     ParameterType,
     SeriesSupport,
@@ -773,6 +774,7 @@ class PortFamily(BaseModel):
     name: str
     base: str
     input: bool
+    references: FieldReference | None = None
 
 
 class ComponentType(NamedModel):

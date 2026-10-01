@@ -50,6 +50,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { CurveSupport } from './curveSupport.ts';
+import type { FieldReference } from './fieldReference.ts';
 import type { SeriesSupport } from './seriesSupport.ts';
 import type { ValueType } from './valueType.ts';
 
@@ -79,9 +80,6 @@ export interface FieldDescription {
   is_output: boolean;
   /** The piecewise curve the field can hold in place of a value, or null where it holds none. */
   curve: CurveSupport | null;
-  /**
-     * Reserved for the component type the field refers to. Null.
-     * @nullable
-     */
-  references: null;
+  /** What the field's value names, or null where it names nothing. The value is the target's `name`. */
+  references: FieldReference | null;
 }

@@ -18,6 +18,8 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     NetworkRef,
     NetworkStatus,
+    ReferenceKind,
+    ReferenceStrength,
     SeriesSupport,
     ValueType,
     validate_addressable_name,
@@ -291,6 +293,15 @@ class CurveSupport(BaseModel):
     one_sign: bool
 
 
+class FieldReference(BaseModel):
+    kind: ReferenceKind
+    component_types: list[str]
+    type_from_field: str | None
+    component_type: str | None
+    strength: ReferenceStrength | None
+    also_catalogue: bool
+
+
 class FieldDescription(BaseModel):
     name: str
     display_name: str
@@ -302,13 +313,19 @@ class FieldDescription(BaseModel):
     series_support: SeriesSupport
     is_output: bool
     curve: CurveSupport | None
-    references: None
+    references: FieldReference | None
 
 
 class PortFamily(BaseModel):
     name: str
     base: str
     input: bool
+    references: FieldReference | None
+
+
+class IncomingReference(BaseModel):
+    component_type: str
+    field: str
 
 
 class ComponentTypeDescription(BaseModel):
@@ -317,6 +334,7 @@ class ComponentTypeDescription(BaseModel):
     description: str
     fields: list[FieldDescription]
     port_families: list[PortFamily]
+    referenced_by: list[IncomingReference]
 
 
 class Run(BaseModel):
