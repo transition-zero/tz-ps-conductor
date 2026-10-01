@@ -77,7 +77,31 @@ Feature: Describing the installed frameworks over HTTP
     Then the API answers 200
     And the body describes "Generator" at url token "generators"
     And its fields are the Generator's parameter types, in declared order
-    And no field carries a unit, default, requirement, curve or reference yet
+    And no field's description carries its unit
+    And no field carries a curve or reference yet
+
+  # Required means a write must set the field: PyPSA's required `model` has a default
+  # it fills itself, so a write may omit it. Units of `n/a` and `nan` mean none.
+  Scenario Outline: A field carries its unit, its default and whether a write must set it
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And field "<field>" has unit <unit>, default <default> and required <required>
+
+    Examples:
+      | url_token    | field               | unit | default    | required |
+      | generators   | p_nom               | "MW" | 0          | false    |
+      | generators   | p_nom_max           | "MW" | "Infinity" | false    |
+      | generators   | bus                 | null | null       | true     |
+      | transformers | model               | null | "t"        | false    |
+      | carriers     | max_relative_growth | null | 0          | false    |
+
+  Scenario: A field whose framework states no unit, default or requirement carries nulls
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Bus" at "buses" with a field "v_nom"
+    When component type "buses" of framework "stub-fw" is read
+    Then the API answers 200
+    And field "v_nom" has unit null, default null and required null
 
   Scenario Outline: A component type the framework does not declare is refused
     Given a running API against an empty warehouse

@@ -218,3 +218,8 @@ def parse_default(raw: str) -> object:
         return float(text)
     except ValueError:
         return text
+
+
+def parse_unit(raw: str) -> str | None:
+    text = raw.strip()
+    return None if text in {"", "n/a", "nan"} else text

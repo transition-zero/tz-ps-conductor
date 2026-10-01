@@ -33,7 +33,7 @@ from tz_ps_models.errors import (
     ValueKindError,
 )
 from tz_ps_models.types import ExtendedFloat, NamedModel
-from tz_ps_models.values import normalise_extended_float
+from tz_ps_models.values import MetadataValue, normalise_extended_float
 
 if TYPE_CHECKING:
     from tz_ps_models.framework import Framework
@@ -119,6 +119,21 @@ class ParameterType(NamedModel):
     description: str = Field(default_factory=str, description="Description of the parameter type")
 
     is_output_field: bool = Field(description="Is the field the result of solving the model")
+
+    unit: str | None = Field(default=None, description="The unit, or None where none is stated")
+
+    default: MetadataValue | None = Field(
+        default=None,
+        description=(
+            "The value the framework uses when a component sets none, non-finite as the "
+            "ExtendedFloat strings. Nothing resolves or stores it as a component's value."
+        ),
+    )
+
+    required: bool | None = Field(
+        default=None,
+        description="Whether a write must set it, or None where the framework does not say",
+    )
 
 
 class Parameter(BaseModel):

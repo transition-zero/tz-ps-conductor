@@ -505,8 +505,9 @@ repeated here.
   all three, called explicitly and by save and solve — not when a parameter is attached,
   because a component cannot see the network's timesteps.
 - **No framework default is resolved or stored.** A component holding nothing, or a
-  non-numeric value, for an attribute reads as `None`. `ParameterType` carries no
-  default field; add one with the code that reads it.
+  non-numeric value, for an attribute reads as `None`. `ParameterType.default`
+  describes what the framework fills, for a client to show; nothing resolves it into
+  a component or stores it.
 - **A framework declares series capability with one three-valued `SeriesSupport`.**
   `NONE` refuses a series, `REQUIRED` accepts nothing else, `OPTIONAL` permits either —
   no opinion for `validate_values` to contradict, so `find_declared_kind` answers `None`.

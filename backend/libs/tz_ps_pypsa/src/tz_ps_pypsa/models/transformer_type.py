@@ -25,47 +25,47 @@ class TransformerType(ComponentModel):
     component_type: Literal["TransformerType"] = "TransformerType"
     f_nom: float | None = Field(
         default=None,
-        description="Nominal frequency [Hz]",
+        description="Nominal frequency",
         json_schema_extra={"registry_default": 50.0},
     )
     s_nom: float | None = Field(
         default=None,
-        description="Rated apparent power [MVA]",
+        description="Rated apparent power",
         json_schema_extra={"registry_default": 0.0},
     )
     v_nom_0: float | None = Field(
         default=None,
-        description="Nominal voltage on high voltage side [kV]",
+        description="Nominal voltage on high voltage side",
         json_schema_extra={"registry_default": 0.0},
     )
     v_nom_1: float | None = Field(
         default=None,
-        description="Nominal voltage on low voltage side [kV]",
+        description="Nominal voltage on low voltage side",
         json_schema_extra={"registry_default": 0.0},
     )
     vsc: float | None = Field(
         default=None,
-        description="Short circuit voltage [Percent]",
+        description="Short circuit voltage",
         json_schema_extra={"registry_default": 0.0},
     )
     vscr: float | None = Field(
         default=None,
-        description="Real part of short circuit voltage [Percent]",
+        description="Real part of short circuit voltage",
         json_schema_extra={"registry_default": 0.0},
     )
     pfe: float | None = Field(
         default=None,
-        description="No load (open circuit) iron losses [kW]",
+        description="No load (open circuit) iron losses",
         json_schema_extra={"registry_default": 0.0},
     )
     i0: float | None = Field(
         default=None,
-        description="No load (open circuit) current [Percent]",
+        description="No load (open circuit) current",
         json_schema_extra={"registry_default": 0.0},
     )
     phase_shift: float | None = Field(
         default=None,
-        description="Phase shift angle [Degrees]",
+        description="Phase shift angle",
         json_schema_extra={"registry_default": 0.0},
     )
     tap_side: int | None = Field(
@@ -97,7 +97,7 @@ class TransformerType(ComponentModel):
     )
     tap_step: float | None = Field(
         default=None,
-        description="Tap step size in percentage of voltage change [Percent]",
+        description="Tap step size in percentage of voltage change",
         json_schema_extra={"registry_default": 0.0},
     )
     references: str | None = Field(

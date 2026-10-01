@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -163,7 +164,7 @@ def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkRead
 
 
 _TYPE_READ = r'(?P<read>the component type list|component type "[^"]+")'
-_LATER_FACTS = ("unit", "default", "required", "curve", "references")
+_LATER_FACTS = ("curve", "references")
 
 
 def _build_type_url(read: str, framework: str) -> str:
@@ -297,6 +298,9 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
             "display_name": parameter_type.display_name,
             "description": parameter_type.description,
             "value_type": parameter_type.value_type.value,
+            "unit": parameter_type.unit,
+            "default": parameter_type.default,
+            "required": parameter_type.required,
             "series_support": parameter_type.series_support.value,
             "is_output": parameter_type.is_output_field,
         }
@@ -304,12 +308,30 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
     ]
 
 
-@then("no field carries a unit, default, requirement, curve or reference yet")
+@then("no field's description carries its unit")
+def _(lifecycle_context: LifecycleContext) -> None:
+    fields = [field for field in _response(lifecycle_context).json()["fields"] if field["unit"]]
+    assert fields
+    for field in fields:
+        assert f"[{field['unit']}]" not in field["description"], field
+
+
+@then("no field carries a curve or reference yet")
 def _(lifecycle_context: LifecycleContext) -> None:
     fields = _response(lifecycle_context).json()["fields"]
     assert fields
     for field in fields:
         assert {key: field[key] for key in _LATER_FACTS} == dict.fromkeys(_LATER_FACTS), field
+
+
+@then(parsers.parse('field "{name}" has unit {unit}, default {default} and required {required}'))
+def _(
+    lifecycle_context: LifecycleContext, name: str, unit: str, default: str, required: str
+) -> None:
+    fields = {field["name"]: field for field in _response(lifecycle_context).json()["fields"]}
+    described = [fields[name][key] for key in ("unit", "default", "required")]
+    # Compared as JSON text because 0 == False in Python.
+    assert json.dumps(described) == f"[{unit}, {default}, {required}]", fields[name]
 
 
 @then(parsers.parse('the ETag is framework "{framework}"\'s revision, quoted'))
