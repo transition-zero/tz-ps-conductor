@@ -134,7 +134,7 @@ def _can_hold_series(base_model: NetworkModel, component_type: str, attribute: s
     attribute depends on the instance, which is why ``can_hold_series`` is a hook on
     the component at all.
     """
-    for component in base_model.list_components_of_type(component_type):
+    for component in base_model.list_components(component_type):
         return bool(type(component).can_hold_series(attribute))
     return False
 

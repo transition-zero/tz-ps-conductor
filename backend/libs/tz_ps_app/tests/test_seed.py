@@ -44,7 +44,7 @@ def test_seeding_twice_leaves_one_project_with_one_network(
     assert "already exists" in capsys.readouterr().out
     names = [project.name for project in Project.list_projects() if not project.is_reserved]
     assert names == [SAMPLE_PROJECT]
-    records = Project.get_project(SAMPLE_PROJECT).list_network_records()
+    records = Project.get(SAMPLE_PROJECT).list_network_records()
     assert [record.key.name for record in records] == [SAMPLE_NETWORK]
 
 
@@ -68,7 +68,7 @@ def test_a_failed_network_save_leaves_no_sample_project_so_a_retry_installs_both
         assert SAMPLE_PROJECT not in [project.name for project in Project.list_projects()]
 
     _seed_afresh(monkeypatch, root)
-    records = Project.get_project(SAMPLE_PROJECT).list_network_records()
+    records = Project.get(SAMPLE_PROJECT).list_network_records()
     assert [record.key.name for record in records] == [SAMPLE_NETWORK]
 
 
@@ -78,7 +78,7 @@ def test_a_failed_network_save_leaves_an_existing_empty_sample_project_as_it_was
     # Arrange
     monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
-    before = Project.create_project(SAMPLE_PROJECT, "a project of my own").record
+    before = Project.create(SAMPLE_PROJECT, "a project of my own").record
     monkeypatch.setattr(Project, "save_network", _refuse_to_save)
     clear_dependencies()
 
@@ -86,14 +86,14 @@ def test_a_failed_network_save_leaves_an_existing_empty_sample_project_as_it_was
     main(["seed"])
 
     # Assert
-    project = Project.get_project(SAMPLE_PROJECT)
+    project = Project.get(SAMPLE_PROJECT)
     assert project.record == before
     assert project.list_network_records() == []
 
 
 @pytest.mark.usefixtures("seeded_root")
 def test_the_sample_network_validates() -> None:
-    network = Project.get_project(SAMPLE_PROJECT).get_network(SAMPLE_NETWORK)
+    network = Project.get(SAMPLE_PROJECT).get_network(SAMPLE_NETWORK)
 
     network.model.validate_values()
 
@@ -104,7 +104,7 @@ def test_the_sample_network_solves_to_its_known_objective(
 ) -> None:
     solvers = SolverRegistry(SolverDependencies(InMemoryObjectStore()))
     solvers.discover()
-    network = Project.get_project(SAMPLE_PROJECT).get_network(SAMPLE_NETWORK)
+    network = Project.get(SAMPLE_PROJECT).get_network(SAMPLE_NETWORK)
 
     run = network.solve(runner=build_durable_runner(solvers))
     run.runner.build_attempt_completion(run.run_id).future.result(timeout=_TIMEOUT_SECONDS)

@@ -38,22 +38,22 @@ def _network(name: str = "baseline", project: str = "") -> Network:
 
 class TestCreate:
     def test_create_persists_and_is_gettable(self) -> None:
-        Project.create_project("acme", description="Acme's networks")
-        assert Project.get_project("acme").description == "Acme's networks"
+        Project.create("acme", description="Acme's networks")
+        assert Project.get("acme").description == "Acme's networks"
 
     def test_create_returns_a_project(self) -> None:
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         assert project.name == "acme"
 
 
 class TestGet:
     def test_get_unknown_raises(self) -> None:
         with pytest.raises(ProjectNotFoundError):
-            Project.get_project("ghost")
+            Project.get("ghost")
 
     def test_the_record_is_the_one_the_record_listing_holds(self) -> None:
         # Arrange
-        Project.create_project("acme", description="Acme's networks")
+        Project.create("acme", description="Acme's networks")
         factory = Project.build_default_factory()
         (listed,) = [
             record for record in factory.list_project_records() if record.project.name == "acme"
@@ -77,17 +77,17 @@ class TestGet:
 class TestListNetworks:
     def test_empty_project_has_no_networks(self) -> None:
         # Arrange
-        Project.create_project("acme")
+        Project.create("acme")
 
         # Act
-        records = Project.get_project("acme").list_network_records()
+        records = Project.get("acme").list_network_records()
 
         # Assert
         assert records == []
 
     def test_lists_saved_networks(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="Initial version")
 
         # Act
@@ -98,7 +98,7 @@ class TestListNetworks:
 
     def test_an_empty_project_lists_and_iterates_no_networks(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
 
         # Act
         listed = project.list_networks()
@@ -110,7 +110,7 @@ class TestListNetworks:
 
     def test_saved_networks_come_back_as_the_networks_saved(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         baseline = _network(name="baseline")
         variant = _network(name="variant")
         baseline_info = project.save_network(baseline, title="v1")
@@ -130,7 +130,7 @@ class TestListNetworks:
 
     def test_iterating_yields_the_networks_the_listing_answers(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
         project.save_network(_network(name="variant"), title="v1")
         listed = sorted(project.list_networks(), key=lambda network: network.name)
@@ -149,9 +149,7 @@ class TestListNetworks:
     ) -> None:
         # Arrange
         elsewhere = build_warehouse(StorageConfig(root_path=str(tmp_path / "elsewhere")))
-        project = Project.build_factory(elsewhere, get_series_staging_space()).create_project(
-            "acme"
-        )
+        project = Project.build_factory(elsewhere, get_series_staging_space()).create("acme")
         project.save_network(_network(name="baseline"), title="v1")
         (listed,) = project.list_networks()
 
@@ -166,7 +164,7 @@ class TestListNetworks:
 
     def test_a_network_saved_twice_lists_at_its_second_version(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         network = _network(name="baseline")
         project.save_network(network, title="v1")
         second = project.save_network(network, title="v2")
@@ -180,7 +178,7 @@ class TestListNetworks:
 
 class TestGetNetwork:
     def test_loads_the_latest_version_and_stamps_the_version_id(self) -> None:
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         network = _network(name="baseline")
         info = project.save_network(network, title="v1")
         loaded = project.get_network("baseline")
@@ -189,13 +187,13 @@ class TestGetNetwork:
         assert loaded.project_name == "acme"
 
     def test_loads_a_specific_version(self) -> None:
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         info = project.save_network(_network(name="baseline"), title="v1")
         loaded = project.get_network("baseline", version_id=info.version_id)
         assert loaded.version == info.version_id
 
     def test_a_loaded_network_can_be_saved_again_as_an_update(self) -> None:
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
         loaded = project.get_network("baseline")
         second_info = project.save_network(loaded, title="v2")
@@ -203,7 +201,7 @@ class TestGetNetwork:
 
     def test_a_name_nothing_is_filed_under_raises(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
 
         # Act / Assert
         with pytest.raises(NetworkNotFoundError):
@@ -213,7 +211,7 @@ class TestGetNetwork:
 class TestGetNetworkRecord:
     def test_a_named_version_is_read_with_the_record_creation_time(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         network = _network(name="baseline")
         first = project.save_network(network, title="v1")
         time.sleep(1.1)  # git dates a commit to the whole second
@@ -230,34 +228,34 @@ class TestGetNetworkRecord:
 
 class TestSaveNetwork:
     def test_first_save_creates_the_network(self) -> None:
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         network = _network(name="baseline")
         info = project.save_network(network, title="Initial version")
         assert info.version_number == 1
         assert network.version == info.version_id
 
     def test_second_save_updates_the_existing_network(self) -> None:
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         network = _network(name="baseline")
         project.save_network(network, title="v1")
         info = project.save_network(network, title="v2")
         assert info.version_number == 2
 
     def test_saving_a_network_with_no_project_set_stamps_it(self) -> None:
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         network = _network(name="baseline", project="")
         project.save_network(network, title="v1")
         assert network.project_name == "acme"
 
     def test_saving_a_network_belonging_to_a_different_project_raises(self) -> None:
-        Project.create_project("acme")
-        other = Project.create_project("other")
+        Project.create("acme")
+        other = Project.create("other")
         network = _network(name="baseline", project="acme")
         with pytest.raises(ProjectMismatchError, match="not 'other'"):
             other.save_network(network, title="v1")
 
     def test_saving_a_duplicate_new_network_raises(self) -> None:
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
         with pytest.raises(NetworkAlreadyExistsError):
             project.save_network(_network(name="baseline"), title="v1 again")
@@ -267,7 +265,7 @@ class TestSaveNetwork:
         # warehouse (it decides where to file the network), but if that
         # call fails the stamp should be reverted - the caller's Network
         # shouldn't be left mutated by a save that didn't happen.
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
 
         duplicate = _network(name="baseline", project="")
@@ -278,7 +276,7 @@ class TestSaveNetwork:
     def test_a_failed_save_leaves_an_explicit_project_name_untouched(self) -> None:
         # When the network already names this project explicitly (nothing
         # to stamp), a failed save must not touch project_name at all.
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
 
         duplicate = _network(name="baseline", project="acme")
@@ -290,7 +288,7 @@ class TestSaveNetwork:
 class TestStamps:
     def test_a_new_project_reports_equal_stamps(self) -> None:
         # Act
-        project = Project.create_project("acme")
+        project = Project.create("acme")
 
         # Assert
         assert project.created_at == project.updated_at
@@ -299,7 +297,7 @@ class TestStamps:
 class TestUpdateDescription:
     def test_it_changes_the_description_and_keeps_created_at(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         created_at = project.created_at
         time.sleep(1.1)  # git dates a commit to the whole second
 
@@ -310,11 +308,11 @@ class TestUpdateDescription:
         assert project.description == "2035 pathways"
         assert project.created_at == created_at
         assert project.updated_at > created_at
-        assert Project.get_project("acme").description == "2035 pathways"
+        assert Project.get("acme").description == "2035 pathways"
 
     def test_the_record_carries_the_new_description(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
 
         # Act
         project.update_description("2035 pathways")
@@ -326,7 +324,7 @@ class TestUpdateDescription:
 class TestRename:
     def test_it_answers_to_the_new_name_and_keeps_its_description_and_created_at(self) -> None:
         # Arrange
-        project = Project.create_project("acme", description="2030 pathways")
+        project = Project.create("acme", description="2030 pathways")
         created_at = project.created_at
         time.sleep(1.1)  # git dates a commit to the whole second
 
@@ -339,22 +337,22 @@ class TestRename:
         assert project.description == "2030 pathways"
         assert project.created_at == created_at
         assert project.updated_at > created_at
-        assert Project.get_project("zenith").description == "2030 pathways"
+        assert Project.get("zenith").description == "2030 pathways"
 
     def test_the_old_name_is_gone(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
 
         # Act
         project.rename("zenith")
 
         # Assert
         with pytest.raises(ProjectNotFoundError):
-            Project.get_project("acme")
+            Project.get("acme")
 
     def test_its_networks_are_read_under_the_new_name(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
 
         # Act
@@ -368,42 +366,42 @@ class TestRename:
 
     def test_a_description_is_written_with_the_name(self) -> None:
         # Arrange
-        project = Project.create_project("acme", description="2030 pathways")
+        project = Project.create("acme", description="2030 pathways")
 
         # Act
         project.rename("zenith", description="2035 pathways")
 
         # Assert
         assert project.description == "2035 pathways"
-        assert Project.get_project("zenith").description == "2035 pathways"
+        assert Project.get("zenith").description == "2035 pathways"
 
     def test_a_taken_name_raises_and_moves_nothing(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
-        Project.create_project("zenith")
+        project = Project.create("acme")
+        Project.create("zenith")
 
         # Act / Assert
         with pytest.raises(ProjectAlreadyExistsError):
             project.rename("zenith")
         assert project.name == "acme"
-        assert Project.get_project("acme").name == "acme"
+        assert Project.get("acme").name == "acme"
 
 
 class TestDelete:
     def test_a_deleted_project_is_gone(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
 
         # Act
         project.delete()
 
         # Assert
         with pytest.raises(ProjectNotFoundError):
-            Project.get_project("acme")
+            Project.get("acme")
 
     def test_a_project_holding_networks_refuses_it(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
 
         # Act / Assert
@@ -414,8 +412,8 @@ class TestDelete:
 class TestList:
     def test_it_answers_every_project_as_a_project_after_the_reserved_one(self) -> None:
         # Arrange
-        Project.create_project("zeta")
-        Project.create_project("alpha")
+        Project.create("zeta")
+        Project.create("alpha")
 
         # Act
         found = Project.build_default_factory().list_projects()
@@ -426,7 +424,7 @@ class TestList:
 
     def test_a_listed_project_can_be_described(self) -> None:
         # Arrange
-        Project.create_project("acme")
+        Project.create("acme")
         (listed,) = [
             project
             for project in Project.build_default_factory().list_projects()
@@ -437,12 +435,12 @@ class TestList:
         listed.update_description("2035 pathways")
 
         # Assert
-        assert Project.get_project("acme").description == "2035 pathways"
+        assert Project.get("acme").description == "2035 pathways"
 
     def test_it_returns_every_project_by_name_after_the_reserved_one(self) -> None:
         # Arrange
-        zeta = Project.create_project("zeta")
-        alpha = Project.create_project("alpha")
+        zeta = Project.create("zeta")
+        alpha = Project.create("alpha")
 
         # Act
         found = Project.build_default_factory().list_project_records()
@@ -454,7 +452,7 @@ class TestList:
 
     def test_the_classmethod_lists_over_the_shared_warehouse(self) -> None:
         # Arrange
-        Project.create_project("acme")
+        Project.create("acme")
 
         # Act
         found = Project.list_projects()
@@ -466,7 +464,7 @@ class TestList:
 class TestTheReservedProject:
     def test_it_refuses_a_description(self) -> None:
         # Arrange
-        project = Project.get_project("")
+        project = Project.get("")
 
         # Act / Assert
         with pytest.raises(ReservedProjectError):
@@ -474,7 +472,7 @@ class TestTheReservedProject:
 
     def test_it_refuses_a_rename(self) -> None:
         # Arrange
-        project = Project.get_project("")
+        project = Project.get("")
 
         # Act / Assert
         with pytest.raises(ReservedProjectError):
@@ -482,7 +480,7 @@ class TestTheReservedProject:
 
     def test_it_refuses_deletion(self) -> None:
         # Arrange
-        project = Project.get_project("")
+        project = Project.get("")
 
         # Act / Assert
         with pytest.raises(ReservedProjectError):
@@ -490,14 +488,14 @@ class TestTheReservedProject:
 
     def test_it_is_reserved(self) -> None:
         # Act
-        project = Project.get_project("")
+        project = Project.get("")
 
         # Assert
         assert project.is_reserved
 
     def test_a_created_project_is_not_reserved(self) -> None:
         # Act
-        project = Project.create_project("acme")
+        project = Project.create("acme")
 
         # Assert
         assert not project.is_reserved
@@ -533,7 +531,7 @@ class TestWriteSeries:
         # Arrange
         store = _RecordingObjectStore()
         staging_space = SeriesStagingSpace(store, DuckdbLimits.build_default(tmp_path))
-        project = Project.build_factory(get_warehouse(), staging_space).create_project("acme")
+        project = Project.build_factory(get_warehouse(), staging_space).create("acme")
         get_warehouse().networks.add(_build_load_network(), "create network")
 
         # Act

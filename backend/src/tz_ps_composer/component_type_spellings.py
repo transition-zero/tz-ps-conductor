@@ -54,7 +54,7 @@ class ComponentTypeSpellings:
 
         Matched the way the data model matches it, which is lowercased. A network can
         hold a component stored as ``bus`` against a framework declaring ``Bus`` - an
-        importer chooses the casing - and ``list_components_of_type`` finds it, so reading
+        importer chooses the casing - and ``list_components`` finds it, so reading
         it back must find it too rather than refuse a component the same request just listed.
         """
         wanted = _normalise_type_name(type_name)

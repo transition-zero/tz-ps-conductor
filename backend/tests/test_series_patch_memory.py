@@ -114,7 +114,7 @@ def _iterate_chunks(path: Path) -> Iterator[bytes]:
 
 
 def _change_the_series(name: str, body: Path) -> None:
-    Project.get_project(_PROJECT).write_series(name, _iterate_chunks(body), title="update series")
+    Project.get(_PROJECT).write_series(name, _iterate_chunks(body), title="update series")
 
 
 def _measure_the_change(name: str, body: Path) -> int:

@@ -115,8 +115,8 @@ def when_the_bus_is_looked_up(
 @when("the buses are listed by both forms")
 def when_the_buses_are_listed(typed_access_context: TypedAccessContext) -> None:
     network = _network_of(typed_access_context)
-    typed_access_context.by_class = list(network.list_components_of_type(Bus))
-    typed_access_context.by_type_name = list(network.list_components_of_type("Bus"))
+    typed_access_context.by_class = list(network.list_components(Bus))
+    typed_access_context.by_type_name = list(network.list_components("Bus"))
 
 
 @when(parsers.parse('bus "{name}" is attached'))
@@ -168,7 +168,7 @@ def when_a_foreign_class_is_looked_up(typed_access_context: TypedAccessContext) 
     network = _network_of(typed_access_context)
     for lookup in (
         lambda: network.find_component(_ForeignComponent, "t1"),
-        lambda: network.list_components_of_type(_ForeignComponent),
+        lambda: network.list_components(_ForeignComponent),
     ):
         try:
             typed_access_context.answers.append(lookup())

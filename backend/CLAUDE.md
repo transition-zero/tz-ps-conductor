@@ -232,7 +232,7 @@ repeated here.
   and `stop_telemetry()` so far.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
-  lifespan, or a public entry point such as `Project.create_project`/`get_project` and
+  lifespan, or a public entry point such as `Project.create`/`get` and
   `Network.solve`. A caller with its own instance goes through a factory holding it —
   `Project.build_factory(warehouse, staging_space)`, which a `Network` read through it
   keeps. Everything deeper takes what it needs as
@@ -516,7 +516,7 @@ repeated here.
   `JobStatus` or the HTTP `RunStatus`. A network stored before the field reads back as
   `NOT_RUN`.
 - **Looking a component up by its class:** `network.find_component(Bus, "b1")` and
-  `network.list_components_of_type(Bus)` overload the string forms and return the
+  `network.list_components(Bus)` overload the string forms and return the
   concrete class. They match on `isinstance`, so a component stored as a plain
   `ComponentModel` is invisible to them, and `remove_component` /
   `remove_component_if_present` treat it as absent. The class is validated against the
@@ -1004,11 +1004,11 @@ lost.
 - **`Project` owns the by-name method; `Network` offers the self-named call over it.**
   `Network.save` delegates to `Project.save_network`, `_save_before_solving` to
   `save_network_version`, and `get_results`/`has_results`/`list_versions`/
-  `get_current_network` follow.
+  `load_current_network` follow.
 - **A `Network` answers for the version it holds:** `get_results` answers the solve
   that ran against it, or the version itself when a solve wrote it. `list_versions` is
   unscoped. A `Network` carries the `VersionInfo` it was read at, and a stale one is
-  refreshed by rebinding — `get_current_network` answers a new object, so a read never
+  refreshed by rebinding — `load_current_network` answers a new object, so a read never
   drops unsaved edits.
 - **`get_results` takes no status and no version.** `SUCCEEDED` is the question, and the
   only arguments narrow the search: `run_id` and `parent_version_id` on `Project`,
@@ -1347,7 +1347,7 @@ rule above**.
 On `tz_ps_composer`'s Python API, the plain name answers the object a caller acts on, and
 the name that carries `_record` answers the stored value without building the object's
 model. `list_projects()` answers `Project`s and `list_project_records()` answers
-`ProjectRecord`s; `get_project(name)` and `get_project_record(name)` are the same pair. A
+`ProjectRecord`s; `get(name)` and `get_project_record(name)` are the same pair. A
 record is frozen, so it can be displayed, sorted, compared and serialised.
 
 The web service reads the `_record` form, and so does any caller that serves a listing. A

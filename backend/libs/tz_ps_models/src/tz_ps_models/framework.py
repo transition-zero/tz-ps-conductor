@@ -151,7 +151,7 @@ class Framework(Protocol):
         """Both names are normalised before they are compared.
 
         A classmethod rather than an instance method, so it works without a registered
-        Framework to call it on: NetworkModel.list_components_of_type checks a
+        Framework to call it on: NetworkModel.list_components checks a
         ComponentType against a framework_name string that may name no registered
         framework.
         """

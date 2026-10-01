@@ -398,7 +398,7 @@ A successful solve now advances `current` when it wins the race for the tip, so 
 network's `version_id` moves without anyone editing it. That is the second reason for
 the precondition, and the first one a user will actually meet: a client holding a
 version from before a run finished is stale through no fault of its own. On the Python
-side the answer to a conflict is `Network.get_current_network`, which rebinds rather than
+side the answer to a conflict is `Network.load_current_network`, which rebinds rather than
 mutating; over HTTP it is a re-`GET`.
 
 ### What the generated client can reach

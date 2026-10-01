@@ -18,7 +18,7 @@ def seed() -> bool:
     if any(project.name == SAMPLE_PROJECT for project in Project.list_projects()):
         return False
     network = build_sample_network()
-    project = Project.create_project(SAMPLE_PROJECT, _SAMPLE_DESCRIPTION)
+    project = Project.create(SAMPLE_PROJECT, _SAMPLE_DESCRIPTION)
     try:
         project.save_network(network, title="Seed the sample network")
     except Exception:

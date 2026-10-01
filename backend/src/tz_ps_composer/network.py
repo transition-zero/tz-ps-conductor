@@ -209,7 +209,7 @@ class Network:
             return True
         return project.has_results(self.name, parent_version_id=info.version_id)
 
-    def get_current_network(self) -> Network:
+    def load_current_network(self) -> Network:
         """This network at its current version, as a new object.
 
         A rebind rather than a reload: unsaved edits on the object in hand are not
@@ -254,7 +254,7 @@ class Network:
 
         # imports Network at module level, so importing Project here (rather
         # than at the top of this file) avoids a circular import.
-        return (self._projects or Project.build_default_factory()).get_project(self.project_name)
+        return (self._projects or Project.build_default_factory()).get(self.project_name)
 
     @project.setter
     def project(self, project: Project) -> None:
@@ -370,20 +370,18 @@ class Network:
         return self._model.find_component(ComponentKey(component_type=component_type, name=name))
 
     @overload
-    def list_components_of_type(
-        self, component_type: str | ComponentType
-    ) -> list[ComponentModel]: ...
+    def list_components(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
 
     @overload
-    def list_components_of_type(
+    def list_components(
         self, component_type: type[ComponentModelType]
     ) -> list[ComponentModelType]: ...
 
-    def list_components_of_type(
+    def list_components(
         self, component_type: str | ComponentType | type[ComponentModel]
     ) -> list[Any]:
         """All components of one type, in insertion order."""
-        return self._model.list_components_of_type(component_type)
+        return self._model.list_components(component_type)
 
     def set_parameter(self, component: ComponentModel, parameter: Parameter) -> None:
         """Attach a parameter to a component of this network.
@@ -498,7 +496,7 @@ class Network:
         """Detach an attached component if present, or return None (the typed route).
 
         Present means the same key holds an instance of the component's own
-        class, matching what ``find_component`` and ``list_components_of_type``
+        class, matching what ``find_component`` and ``list_components``
         report; one stored as a different class is absent here too. A component
         already attached (e.g. via the ``components`` setter, which bypasses type
         validation) is
@@ -572,11 +570,7 @@ class Network:
 
         projects = self._projects or Project.build_default_factory()
         name = self.project_name or UNFILED_PROJECT
-        project = (
-            projects.get_project(name)
-            if projects.has_project(name)
-            else projects.create_project(name)
-        )
+        project = projects.get(name) if projects.has_project(name) else projects.create(name)
         project.save_network_version(self, title="save before solving")
 
     def _build_network_ref(self) -> NetworkRef:

@@ -1,4 +1,4 @@
-"""``Project.create_project``/``get_project``/``list_projects`` use the shared warehouse
+"""``Project.create``/``get``/``list_projects`` use the shared warehouse
 and staging space. A caller with its own goes through
 ``Project.build_factory(warehouse, staging_space)``."""
 
@@ -39,7 +39,7 @@ class Project:
     _warehouse: Warehouse
 
     def __init__(self, record: ProjectRecord, projects: ProjectFactory) -> None:
-        """Internal - use Project.create_project(), Project.get_project() or
+        """Internal - use Project.create(), Project.get() or
         Project.list_projects()."""
         self._record = record
         self._projects = projects
@@ -56,12 +56,12 @@ class Project:
         return ProjectFactory(get_warehouse(), get_series_staging_space())
 
     @classmethod
-    def create_project(cls, name: str, description: str = "") -> Project:
-        return cls.build_default_factory().create_project(name, description)
+    def create(cls, name: str, description: str = "") -> Project:
+        return cls.build_default_factory().create(name, description)
 
     @classmethod
-    def get_project(cls, name: str) -> Project:
-        return cls.build_default_factory().get_project(name)
+    def get(cls, name: str) -> Project:
+        return cls.build_default_factory().get(name)
 
     @classmethod
     def list_projects(cls) -> list[Project]:
@@ -347,11 +347,11 @@ class ProjectFactory:
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)
 
-    def create_project(self, name: str, description: str = "") -> Project:
+    def create(self, name: str, description: str = "") -> Project:
         record = self.warehouse.projects.create(ProjectModel(name=name, description=description))
         return Project(record, self)
 
-    def get_project(self, name: str) -> Project:
+    def get(self, name: str) -> Project:
         return Project(self.warehouse.projects.get(name), self)
 
     def get_project_record(self, name: str) -> ProjectRecord:

@@ -438,7 +438,7 @@ def then_timesteps_is_now(series_context: SeriesContext) -> None:
 @then("the network has no Generator components")
 def then_no_generator_components(series_context: SeriesContext) -> None:
     assert series_context.network is not None
-    assert series_context.network.list_components_of_type("Generator") == []
+    assert series_context.network.list_components("Generator") == []
 
 
 @then(parsers.parse('"{name}" carries the {attribute} series'))

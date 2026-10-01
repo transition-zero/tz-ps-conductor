@@ -739,16 +739,14 @@ class NetworkModel(NamedModel):
         return removed
 
     @overload
-    def list_components_of_type(
-        self, component_type: str | ComponentType
-    ) -> list[ComponentModel]: ...
+    def list_components(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
 
     @overload
-    def list_components_of_type(
+    def list_components(
         self, component_type: type[ComponentModelType]
     ) -> list[ComponentModelType]: ...
 
-    def list_components_of_type(
+    def list_components(
         self, component_type: str | ComponentType | type[ComponentModel]
     ) -> list[Any]:
         """All components of one type, in insertion order.

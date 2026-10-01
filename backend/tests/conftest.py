@@ -97,7 +97,7 @@ def solved_project() -> "Project":
     from tz_ps_composer.network import Network
     from tz_ps_composer.project import Project
 
-    project = Project.create_project("acme")
+    project = Project.create("acme")
     info = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
 
     solved = NetworkModel(
@@ -133,7 +133,7 @@ def twice_solved_project() -> TwiceSolvedNetwork:
     from tz_ps_composer.network import Network
     from tz_ps_composer.project import Project
 
-    project = Project.create_project("acme")
+    project = Project.create("acme")
     v1 = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
 
     solved_once = NetworkModel(

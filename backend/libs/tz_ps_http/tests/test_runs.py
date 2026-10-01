@@ -92,7 +92,7 @@ def noop_runner(run_store: DurableRunStore, warehouse: Warehouse, tmp_path: Path
 
 
 def _store_network(warehouse: Warehouse, project: str = _PROJECT, name: str = _NETWORK) -> str:
-    owner = Project.build_factory(warehouse, get_series_staging_space()).create_project(project)
+    owner = Project.build_factory(warehouse, get_series_staging_space()).create(project)
     network = Network(name=name, framework=_FRAMEWORK)
     return str(owner.save_network(network, title="v1").version_id)
 
@@ -173,7 +173,7 @@ def test_submitting_for_an_unknown_network_is_404(
     make_client: MakeClient, warehouse: Warehouse, solving_runner: Runner
 ) -> None:
     client = make_client(solving_runner)
-    Project.build_factory(warehouse, get_series_staging_space()).create_project(_PROJECT)
+    Project.build_factory(warehouse, get_series_staging_space()).create(_PROJECT)
 
     response = client.post(f"/api/projects/{_PROJECT}/networks/absent/runs")
 
@@ -432,7 +432,7 @@ def test_an_idempotency_key_reused_for_another_network_is_409(
 ) -> None:
     client = make_client(solving_runner)
     _store_network(warehouse)
-    owner = Project.build_factory(warehouse, get_series_staging_space()).get_project(_PROJECT)
+    owner = Project.build_factory(warehouse, get_series_staging_space()).get(_PROJECT)
     owner.save_network(Network(name="expansion", framework=_FRAMEWORK), title="v1")
 
     _submit_with_key(client, "retry-me")

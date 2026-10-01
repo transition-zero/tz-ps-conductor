@@ -116,7 +116,7 @@ router = APIRouter()
 def create_project(
     body: schemas.ProjectCreate, response: Response, projects: ProjectsDep
 ) -> schemas.Project:
-    project = projects.create_project(body.name, body.description)
+    project = projects.create(body.name, body.description)
     response.headers["Location"] = _build_path("projects", serialize_project_name(project.name))
     return _build_project_resource(project.record)
 
@@ -174,7 +174,7 @@ def update_project(
     response: Response,
     projects: ProjectsDep,
 ) -> schemas.Project:
-    found = projects.get_project(project)
+    found = projects.get(project)
     found.rename(body.name or found.name, description=body.description)
     if found.name != project:
         response.headers["Content-Location"] = _build_path(
@@ -192,7 +192,7 @@ def update_project(
     description="Delete a project. Refused while it still holds networks.",
 )
 def delete_project(project: ProjectSegment, projects: ProjectsDep) -> None:
-    projects.get_project(project).delete()
+    projects.get(project).delete()
 
 
 def _build_project_resource(record: ProjectRecord) -> schemas.Project:
@@ -225,7 +225,7 @@ def create_network(
 ) -> schemas.Network:
     # An unregistered framework's component types could not be validated.
     Framework.validate_framework_name(body.framework)
-    owner = projects.get_project(project)
+    owner = projects.get(project)
     network = Network(name=body.name, framework=body.framework)
     network.timesteps = body.timesteps
     owner.save_network(network, title="create network", description=_build_request_note(request))
@@ -244,7 +244,7 @@ def create_network(
     description="List the project's networks, newest first.",
 )
 def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.NetworkPage:
-    records = projects.get_project(project).list_network_records()
+    records = projects.get(project).list_network_records()
     # By key first, so the newest-first sort below leaves ties in a defined order: git
     # dates a commit to the second, and two networks created together would otherwise
     # come back in whichever order the refs happened to be read.
@@ -263,7 +263,7 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
 def get_network(
     project: ProjectSegment, name: str, projects: ProjectsDep, version: VersionQuery = None
 ) -> schemas.Network:
-    holder = projects.get_project(project)
+    holder = projects.get(project)
     return _build_network_resource(holder.get_network_record(name, version_id=version))
 
 
@@ -337,7 +337,7 @@ async def _read_next(chunks: AsyncIterator[bytes]) -> bytes | None:
 def _write_the_version(
     projects: ProjectFactory, project: str, name: str, body: Iterator[bytes], request: Request
 ) -> VersionInfo:
-    holder = projects.get_project(project)
+    holder = projects.get(project)
     return holder.write_series(
         name,
         body,
@@ -358,7 +358,7 @@ def _write_the_version(
 def list_network_versions(
     project: ProjectSegment, name: str, projects: ProjectsDep
 ) -> schemas.NetworkVersionPage:
-    history = projects.get_project(project).list_versions(name)
+    history = projects.get(project).list_versions(name)
     return schemas.NetworkVersionPage(
         items=[_build_version_resource(version) for version in history]
     )
@@ -440,7 +440,7 @@ def list_components(
 ) -> schemas.ComponentPage:
     network = _get_network(project, name, projects, version)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    components = network.list_components_of_type(
+    components = network.list_components(
         spellings.get_component_type_by_url_token(component_type).name
     )
     return schemas.ComponentPage(
@@ -486,7 +486,7 @@ def get_network_results(
     """With no ``version`` this reports the most recently solved version, which is the
     current one when nothing was saved after the solve.
     """
-    holder = projects.get_project(project)
+    holder = projects.get(project)
     if version is None:
         network = holder.get_results(name)
     else:
@@ -654,7 +654,7 @@ def _build_failure_reason(outcome: Outcome) -> str:
 def _get_network(
     project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
 ) -> Network:
-    return projects.get_project(project).get_network(name, version_id=version_id)
+    return projects.get(project).get_network(name, version_id=version_id)
 
 
 def _build_request_note(request: Request) -> str:
