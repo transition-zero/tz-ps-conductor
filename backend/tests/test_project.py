@@ -472,7 +472,7 @@ class TestDelete:
         self,
     ) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
 
         # Act
@@ -484,7 +484,7 @@ class TestDelete:
 
     def test_with_cascade_its_networks_go_with_it(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         project.save_network(_network(name="baseline"), title="v1")
         project.save_network(_network(name="peak"), title="v1")
 
@@ -493,8 +493,8 @@ class TestDelete:
 
         # Assert
         with pytest.raises(ProjectNotFoundError):
-            Project.get_project("acme")
-        assert Project.create_project("acme").list_network_records() == []
+            Project.get("acme")
+        assert Project.create("acme").list_network_records() == []
 
 
 class TestDeleteNetwork:

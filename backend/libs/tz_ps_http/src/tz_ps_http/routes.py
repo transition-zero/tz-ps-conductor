@@ -212,7 +212,7 @@ def update_project(
     ),
 )
 def delete_project(project: ProjectSegment, projects: ProjectsDep, cascade: bool = False) -> None:
-    projects.get_project(project).delete(cascade=cascade)
+    projects.get(project).delete(cascade=cascade)
 
 
 def _build_project_resource(record: ProjectRecord) -> schemas.Project:
