@@ -660,6 +660,79 @@ class TestProjectDelete:
             project_warehouse.delete("acme")
 
 
+class TestAProjectDeletedWithItsNetworks:
+    @pytest.fixture()
+    def held(
+        self,
+        tmp_path: Path,
+        project_warehouse: GitJsonProjectWarehouse,
+        warehouse: GitJsonNetworkWarehouse,
+    ) -> list[tuple[str, str]]:
+        """Every ref before the delete, with another project's network beside acme's two."""
+        project_warehouse.create(_project())
+        project_warehouse.create(_project("other"))
+        warehouse.add(_network(), "v1")
+        warehouse.update(KEY, _solved(), "v2")
+        warehouse.add(_network(name="peak"), "v1")
+        warehouse.add(_network("other"), "v1")
+        return _git.list_refs(tmp_path, f"{_git.REF_ROOT}/")
+
+    def test_every_ref_goes_in_one_transaction(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        project_warehouse: GitJsonProjectWarehouse,
+        held: list[tuple[str, str]],
+    ) -> None:
+        # Arrange
+        transactions: list[list[str]] = []
+        real_delete_refs = _git.delete_refs
+
+        def recording(root: Path, refs: list[str]) -> None:
+            transactions.append(refs)
+            real_delete_refs(root, refs)
+
+        monkeypatch.setattr(_git, "delete_refs", recording)
+
+        # Act
+        project_warehouse.delete("acme", cascade=True)
+
+        # Assert
+        left = {ref for ref, _ in _git.list_refs(tmp_path, f"{_git.REF_ROOT}/")}
+        assert len(transactions) == 1
+        assert sorted(transactions[0]) == sorted(ref for ref, _ in held if ref not in left)
+        acme = _build_segments(KEY)[0]
+        assert [ref for ref in left if f"/{acme}/" in ref] == []
+
+    @pytest.mark.usefixtures("held")
+    def test_the_mirror_holds_none_of_them(
+        self, tmp_path: Path, project_warehouse: GitJsonProjectWarehouse
+    ) -> None:
+        # Act
+        project_warehouse.delete("acme", cascade=True)
+
+        # Assert
+        assert not build_project_record_path(tmp_path, "acme").exists()
+        for name in ("baseline", "peak"):
+            assert not build_network_record_path(tmp_path, "acme", name).exists()
+        assert build_network_record_path(tmp_path, "other", "baseline").exists()
+
+    @pytest.mark.usefixtures("held")
+    def test_a_later_construction_brings_none_of_them_back(
+        self, tmp_path: Path, project_warehouse: GitJsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        project_warehouse.delete("acme", cascade=True)
+
+        # Act
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        projects = GitJsonProjectWarehouse(tmp_path, networks)
+
+        # Assert
+        assert [record.project.name for record in projects.list()] == ["", "other"]
+        assert networks.list() == [NetworkKey(project="other", name="baseline")]
+
+
 class TestProjectExists:
     def test_unassigned_project_always_exists(
         self, project_warehouse: GitJsonProjectWarehouse
@@ -832,6 +905,15 @@ class TestTheAttemptRefGoesWithTheVersion:
         warehouse = self._authored(tmp_path, build_solved_handover)
 
         warehouse.delete(_network().network_key)
+
+        assert self._attempt_refs(tmp_path) == []
+
+    def test_deleting_the_project_with_its_networks_takes_it(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        warehouse = self._authored(tmp_path, build_solved_handover)
+
+        GitJsonProjectWarehouse(tmp_path, warehouse).delete("acme", cascade=True)
 
         assert self._attempt_refs(tmp_path) == []
 

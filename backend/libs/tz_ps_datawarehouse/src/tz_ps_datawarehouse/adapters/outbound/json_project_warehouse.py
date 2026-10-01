@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,6 +30,7 @@ from tz_ps_datawarehouse.adapters.outbound._project_networks import (
 )
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
@@ -246,7 +247,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
             except (ValidationError, ValueError, KeyError, TypeError, OSError) as unreadable:
                 raise_logged(logger, CorruptRecordError(path), unreadable)
 
-    def delete(self, name: str) -> None:
+    def delete(self, name: str, *, cascade: bool = False) -> None:
         if name == "":
             raise_logged(logger, ReservedProjectError(name))
         self._finish_every_pending_rename(name)
@@ -254,8 +255,12 @@ class JsonProjectWarehouse(ProjectWarehouse):
         # them, or they deadlock.
         with self._hold_existing_record(name) as path:
             remaining = self._networks.list(name)
-            if remaining:
+            if remaining and not cascade:
                 raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
+            for key in remaining:
+                # A network delete takes no project lock, so one can go after the listing.
+                with suppress(NetworkNotFoundError):
+                    self._networks.delete(key)
             path.unlink()
         logger.info("deleted project %r", name)
 
