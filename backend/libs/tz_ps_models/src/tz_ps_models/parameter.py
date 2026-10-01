@@ -88,6 +88,21 @@ class ValueType(StrEnum):
     STRING = "string"
 
 
+class CurveSupport(BaseModel):
+    """What a piecewise curve on a field varies against.
+
+    ``x`` is the quantity a breakpoint measures, which is not always the capacity
+    in ``scaled_by``: a Store's marginal cost varies against ``p_pu`` and is scaled
+    by ``e_nom``. ``scaled_by`` is None where ``x`` is not per unit.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    x: str
+    scaled_by: str | None = None
+    one_sign: bool = Field(default=False, description="Whether the curve may not cross zero")
+
+
 class ParameterType(NamedModel):
     """A named parameter of a component type within a Framework.
 
@@ -133,6 +148,10 @@ class ParameterType(NamedModel):
     required: bool | None = Field(
         default=None,
         description="Whether a write must set it, or None where the framework does not say",
+    )
+
+    curve: CurveSupport | None = Field(
+        default=None, description="The curve the field can hold, or None where it holds none"
     )
 
 

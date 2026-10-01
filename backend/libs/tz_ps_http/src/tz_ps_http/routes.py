@@ -13,6 +13,7 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     ComponentModel,
     ComponentType,
+    CurveSupport,
     Framework,
     Job,
     JobStatus,
@@ -746,6 +747,10 @@ def _build_component_type_description(
         url_token=component_type.url_token,
         description=component_type.description,
         fields=[_build_field_description(field) for field in component_type.parameter_types],
+        port_families=[
+            schemas.PortFamily(name=family.name, base=family.base, input=family.input)
+            for family in component_type.port_families
+        ],
     )
 
 
@@ -760,9 +765,15 @@ def _build_field_description(parameter_type: ParameterType) -> schemas.FieldDesc
         required=parameter_type.required,
         series_support=parameter_type.series_support,
         is_output=parameter_type.is_output_field,
-        curve=None,
+        curve=_build_curve_support(parameter_type.curve),
         references=None,
     )
+
+
+def _build_curve_support(curve: CurveSupport | None) -> schemas.CurveSupport | None:
+    if curve is None:
+        return None
+    return schemas.CurveSupport(x=curve.x, scaled_by=curve.scaled_by, one_sign=curve.one_sign)
 
 
 def _validate_component_type_matches(declared: ComponentType, discriminator: str) -> None:

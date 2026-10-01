@@ -482,7 +482,7 @@ components:
 
     ComponentTypeDescription:
       type: object
-      required: [component_type, url_token, description, fields]
+      required: [component_type, url_token, description, fields, port_families]
       properties:
         component_type:
           type: string
@@ -495,6 +495,49 @@ components:
           type: array
           description: In the order the framework declares them.
           items: {$ref: '#/components/schemas/FieldDescription'}
+        port_families:
+          type: array
+          description: >-
+            The families of fields the type grows one numbered member of per
+            port beyond the base, e.g. `bus2` on a Link. Empty for a type with
+            fixed ports.
+          items: {$ref: '#/components/schemas/PortFamily'}
+
+    PortFamily:
+      type: object
+      required: [name, base, input]
+      properties:
+        name:
+          type: string
+          description: The prefix each member carries, e.g. `bus`.
+        base:
+          type: string
+          description: >-
+            The declared field the members expand from, e.g. `bus1`. A member
+            follows the base's facts, so `bus2` is described as `bus1` is.
+        input:
+          type: boolean
+          description: >-
+            Whether a client writes the members. False for a solved flow such
+            as `p2`.
+
+    CurveSupport:
+      type: object
+      required: [x, scaled_by, one_sign]
+      properties:
+        x:
+          type: string
+          description: >-
+            The quantity a breakpoint measures, e.g. `p_pu` for output as a
+            fraction of capacity, or `p_nom` for capacity.
+        scaled_by:
+          type: [string, 'null']
+          description: >-
+            The capacity that scales a per-unit `x`, e.g. `p_nom`, or null
+            where `x` is not per unit.
+        one_sign:
+          type: boolean
+          description: Whether the curve's values may not cross zero.
 
     ValueType:
       type: string
@@ -547,8 +590,12 @@ components:
           type: boolean
           description: Whether a solve writes the field, rather than a client.
         curve:
-          type: 'null'
-          description: Reserved for the curve the field can hold. Null.
+          oneOf:
+            - $ref: '#/components/schemas/CurveSupport'
+            - type: 'null'
+          description: >-
+            The piecewise curve the field can hold in place of a value, or
+            null where it holds none.
         references:
           type: 'null'
           description: Reserved for the component type the field refers to. Null.

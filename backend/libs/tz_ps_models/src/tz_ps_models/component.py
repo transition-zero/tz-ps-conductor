@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
 
 from pydantic import (
+    BaseModel,
     ConfigDict,
     Field,
     PrivateAttr,
@@ -760,6 +761,20 @@ class ComponentModel(NamedModel):
             extra[attribute] = value
 
 
+class PortFamily(BaseModel):
+    """Fields a multi-port type grows one numbered member of per port beyond ``base``.
+
+    Link's ``bus`` family grows ``bus2``, ``bus3`` from ``bus1``. An output family
+    (``input`` false) is a solved flow, matched by ``expanded_output_pattern``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    base: str
+    input: bool
+
+
 class ComponentType(NamedModel):
     """a type of component within a Framework"""
 
@@ -795,6 +810,10 @@ class ComponentType(NamedModel):
     expands a multi-port flow, so a three-port link reports ``p2`` and a four-port one
     ``p3``, and no fixed list of parameter types reaches either.
     """
+
+    port_families: tuple[PortFamily, ...] = Field(
+        default=(), description="The families of fields that grow one member per port"
+    )
 
     def is_output_attribute(self, attribute: str) -> bool:
         declared = any(

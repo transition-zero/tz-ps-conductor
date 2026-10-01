@@ -78,7 +78,7 @@ Feature: Describing the installed frameworks over HTTP
     And the body describes "Generator" at url token "generators"
     And its fields are the Generator's parameter types, in declared order
     And no field's description carries its unit
-    And no field carries a curve or reference yet
+    And no field carries a reference yet
 
   # Required means a write must set the field: PyPSA's required `model` has a default
   # it fills itself, so a write may omit it. Units of `n/a` and `nan` mean none.
@@ -96,12 +96,54 @@ Feature: Describing the installed frameworks over HTTP
       | transformers | model               | null | "t"        | false    |
       | carriers     | max_relative_growth | null | 0          | false    |
 
-  Scenario: A field whose framework states no unit, default or requirement carries nulls
+  Scenario: A field whose framework states no unit, default, requirement or curve carries nulls
     Given a running API against an empty warehouse
     And a stub framework "stub-fw" declaring a "Bus" at "buses" with a field "v_nom"
     When component type "buses" of framework "stub-fw" is read
     Then the API answers 200
     And field "v_nom" has unit null, default null and required null
+    And field "v_nom" has curve null
+    And the type has no port families
+
+  # A curve's x is the quantity its breakpoints measure, which is not always the capacity
+  # that scales it: a Store's marginal cost varies against p_pu but is scaled by e_nom.
+  Scenario Outline: A field that can hold a curve says what the curve varies against
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And field "<field>" has curve <curve>
+
+    Examples:
+      | url_token     | field         | curve                                                           |
+      | generators    | marginal_cost | {"x": "p_pu", "scaled_by": "p_nom", "one_sign": false}          |
+      | generators    | capital_cost  | {"x": "p_nom", "scaled_by": null, "one_sign": false}            |
+      | generators    | efficiency    | {"x": "p_pu", "scaled_by": "p_nom", "one_sign": true}           |
+      | generators    | p_max_pu      | null                                                            |
+      | storage_units | marginal_cost | {"x": "p_dispatch_pu", "scaled_by": "p_nom", "one_sign": false} |
+      | stores        | marginal_cost | {"x": "p_pu", "scaled_by": "e_nom", "one_sign": false}          |
+      | processes     | rate1         | {"x": "p_pu", "scaled_by": "p_nom", "one_sign": true}           |
+      | processes     | rate0         | {"x": "p_pu", "scaled_by": "p_nom", "one_sign": true}           |
+
+  # A family grows a numbered field per port beyond its base: bus2, bus3 on a Link.
+  Scenario Outline: A multi-port type lists the port families its fields grow from
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And the type's port families are the <component_type>'s
+    And it has the <direction> port family "<family>" based on "<base>"
+
+    Examples:
+      | url_token | component_type | direction | family     | base       |
+      | links     | Link           | input     | bus        | bus1       |
+      | links     | Link           | input     | efficiency | efficiency |
+      | links     | Link           | output    | p          | p1         |
+      | processes | Process        | input     | rate       | rate1      |
+
+  Scenario: A type whose fields grow no ports lists no port families
+    Given a running API against an empty warehouse
+    When component type "generators" of framework "pypsa" is read
+    Then the API answers 200
+    And the type has no port families
 
   Scenario Outline: A component type the framework does not declare is refused
     Given a running API against an empty warehouse
