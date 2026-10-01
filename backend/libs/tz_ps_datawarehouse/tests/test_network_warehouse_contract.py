@@ -673,6 +673,85 @@ class TestAdd:
             networks.add(_network(), "again")
 
 
+class TestDelete:
+    def test_the_network_is_gone(self, stored: NetworkWarehouse) -> None:
+        # Act
+        stored.delete(KEY)
+
+        # Assert
+        assert not stored.exists(KEY)
+        assert stored.list(KEY.project) == []
+        with pytest.raises(NetworkNotFoundError):
+            stored.get_record(KEY)
+
+    def test_a_version_named_before_the_delete_is_gone_too(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        version_id = stored.get_record(KEY).version.version_id
+
+        # Act
+        stored.delete(KEY)
+
+        # Assert
+        with pytest.raises(NetworkNotFoundError):
+            stored.get_version(KEY, version_id=version_id)
+
+    def test_an_unknown_network_is_refused(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act / Assert
+        with pytest.raises(NetworkNotFoundError):
+            networks.delete(KEY)
+
+    def test_a_second_delete_is_refused(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.delete(KEY)
+
+        # Act / Assert
+        with pytest.raises(NetworkNotFoundError):
+            stored.delete(KEY)
+
+    def test_the_other_networks_of_the_project_are_kept(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        other = NetworkKey(project=KEY.project, name="other")
+        stored.add(
+            NetworkModel(project_name=other.project, name=other.name, framework_name="pypsa"),
+            "create network",
+        )
+
+        # Act
+        stored.delete(KEY)
+
+        # Assert
+        assert stored.list(KEY.project) == [other]
+
+    def test_the_name_starts_a_new_history(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.update(KEY, _network(), "a second version")
+        stored.delete(KEY)
+
+        # Act
+        info = stored.add(_network(), "create network")
+
+        # Assert
+        assert info.version_number == 1
+        assert [version.version_id for version in stored.list_versions(KEY)] == [info.version_id]
+
+    def test_the_emptied_project_can_be_deleted(
+        self, stored: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        stored.delete(KEY)
+
+        # Act
+        projects.delete(KEY.project)
+
+        # Assert
+        assert not projects.exists(KEY.project)
+
+
 class TestListVersionsFilters:
     @pytest.fixture()
     def solved_once(self, stored: NetworkWarehouse) -> NetworkWarehouse:

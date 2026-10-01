@@ -29,7 +29,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeVar
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -100,6 +100,8 @@ from tz_ps_datawarehouse.warehouse import (
 )
 
 logger = logging.getLogger(__name__)
+
+_WriteResult = TypeVar("_WriteResult")
 
 _STATUS = "status"
 """The stored document's own status field, which every network document holds."""
@@ -526,7 +528,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return 1
         return _git.read_commit_metadata(self._root, parent_sha).version_number + 1
 
-    def _write_after_any_pending_rename(self, write: Callable[[], VersionInfo]) -> VersionInfo:
+    def _write_after_any_pending_rename(self, write: Callable[[], _WriteResult]) -> _WriteResult:
         while True:
             try:
                 return write()
@@ -1004,6 +1006,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def delete(self, key: NetworkKey) -> None:
+        self._write_after_any_pending_rename(lambda: self._delete_unless_a_rename_is_pending(key))
+        logger.info("deleted network %r (project %r)", key.name, key.project)
+
+    def _delete_unless_a_rename_is_pending(self, key: NetworkKey) -> None:
         # Held across the whole of this, the same lock a write holds across its own
         # ref move and mirror publish: without it, a write racing an in-flight
         # delete could move current between this reading which refs to remove and
@@ -1012,6 +1018,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         # write down with it.
         project, name = _build_segments(key)
         with self._mirror.hold(key):
+            # Before the refs are read: a rename stopped before its ref transaction still
+            # holds them under the old name, and its roll-forward expects every one.
+            if self._is_a_rename_pending(key.project):
+                raise _PendingRenameError(key.project)
             current_ref = GitJsonNetworkWarehouse.build_network_current_ref(project, name)
             if _git.find_ref_sha(self._root, current_ref) is None:
                 raise_logged(logger, NetworkNotFoundError(key))
@@ -1032,7 +1042,6 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     *self._list_attempt_refs_naming({sha for _, sha in version_refs}),
                 ],
             )
-        logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def _list_attempt_refs_naming(self, shas: set[str]) -> list[str]:
         """An attempt ref outliving the version it names would answer a replayed publish

@@ -105,9 +105,15 @@ class Project:
         self._record = self._warehouse.projects.rename(self.name, new, description=description)
 
     def delete(self) -> None:
-        """Raises ProjectHasNetworksError if any networks are still filed under it, and
-        ReservedProjectError for the reserved unassigned project."""
+        """Raises ProjectHasNetworksError if any networks are still filed under it
+        (``delete_network`` removes one), and ReservedProjectError for the reserved
+        unassigned project."""
         self._warehouse.projects.delete(self.name)
+
+    def delete_network(self, name: str) -> None:
+        """Deletes every version. Runs that solved it keep their records, and their
+        results are no longer readable."""
+        self._warehouse.networks.delete(NetworkKey(project=self.name, name=name))
 
     def get_network_record(
         self, name: str, *, version_id: VersionId | None = None

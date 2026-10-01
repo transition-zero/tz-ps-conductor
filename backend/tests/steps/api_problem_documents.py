@@ -38,13 +38,13 @@ from tests.steps.api_client import (
     components_url,
     create_network,
     create_project,
-    delete,
     get,
     network_url,
     networks_url,
     patch,
     poll_until_terminal,
     post,
+    put,
     store_dispatch_network,
 )
 from tz_ps_composer import get_runner, get_warehouse
@@ -325,7 +325,7 @@ def _no_such_route(client: TestClient) -> Response:
 
 
 def _wrong_method(client: TestClient) -> Response:
-    return delete(client, f"/api/projects/{PROJECT}/networks/{NETWORK}")
+    return put(client, network_url(PROJECT, NETWORK), {})
 
 
 def _storage_refusing_its_lock_file(client: TestClient) -> Response:

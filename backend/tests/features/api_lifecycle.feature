@@ -356,6 +356,72 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 409
     And the problem is a "project-has-networks"
 
+  Scenario Outline: A deleted network is gone on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And network "baseline" of "acme" is deleted
+    Then the API answers 204
+    When network "baseline" of "acme" is fetched
+    Then the API answers 404
+    And the problem is a "network-not-found"
+    When the networks of "acme" are listed
+    Then the API answers 200
+    And the listing names no network
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  Scenario: Deleting a network that does not exist is refused
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "ghost" of "acme" is deleted
+    Then the API answers 404
+    And the problem is a "network-not-found"
+
+  Scenario: Deleting a network of a project that does not exist is refused
+    Given a running API against an empty warehouse
+    When network "baseline" of "ghost" is deleted
+    Then the API answers 404
+    And the problem is a "project-not-found"
+
+  Scenario Outline: A project emptied of its networks deletes on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And project "acme" is deleted
+    Then the API answers 409
+    When network "baseline" of "acme" is deleted
+    Then the API answers 204
+    When project "acme" is deleted
+    Then the API answers 204
+    When project "acme" is fetched
+    Then the API answers 404
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  Scenario Outline: A deleted network's run answers that its results expired on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When network "baseline" of "acme" is deleted
+    Then the API answers 204
+    When the run's results are read
+    Then the API answers 409
+    And the problem is a "results-expired"
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
   Scenario: Describing a project that does not exist is refused
     Given a running API against an empty warehouse
     When project "ghost" is described as "2030 pathways"

@@ -539,7 +539,85 @@ export function useGetNetworkSuspense<TData = Awaited<ReturnType<typeof getNetwo
 
 
 
-export const getUpdateNetworkSeriesUrl = (project: string,
+export const getDeleteNetworkUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}`
+}
+
+/**
+ * Deletes the network and every version of it. The name can then be used for a
+ * new network. Runs that solved it are kept: `GET /runs/{id}` still reports
+ * them, and `GET /runs/{id}/results` answers 409 `results-expired`.
+ * @summary Delete a network.
+ */
+export const deleteNetwork = async (project: string,
+    name: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteNetworkUrl(project,name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteNetworkMutationKey = () => ['deleteNetwork'] as const;
+
+export const getDeleteNetworkMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteNetwork>>, TError,DeleteNetworkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteNetwork>>, TError,DeleteNetworkMutationVariables, TContext> => {
+
+const mutationKey = getDeleteNetworkMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteNetwork>>, DeleteNetworkMutationVariables> = (props) => {
+          const {project,name} = props ?? {};
+
+          return  deleteNetwork(project,name,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteNetworkMutationResult = NonNullable<Awaited<ReturnType<typeof deleteNetwork>>>
+
+    export type DeleteNetworkMutationError = ErrorType<Error>
+    export type DeleteNetworkMutationVariables = {project: string;name: string}
+
+    /**
+ * @summary Delete a network.
+ */
+export const useDeleteNetwork = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteNetwork>>, TError,DeleteNetworkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteNetwork>>,
+        TError,
+        DeleteNetworkMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteNetworkMutationOptions(options), queryClient);
+    }
+    export const getUpdateNetworkSeriesUrl = (project: string,
     name: string,) => {
 
 

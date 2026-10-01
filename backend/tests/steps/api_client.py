@@ -140,6 +140,11 @@ def patch(client: TestClient, url: str, body: Mapping[str, Any]) -> Response:
     return response
 
 
+def put(client: TestClient, url: str, body: Mapping[str, Any]) -> Response:
+    response: Response = client.put(url, json=body)
+    return response
+
+
 def delete(client: TestClient, url: str) -> Response:
     response: Response = client.delete(url)
     return response

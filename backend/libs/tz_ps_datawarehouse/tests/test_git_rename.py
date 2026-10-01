@@ -381,6 +381,17 @@ class TestAWriteMeetingAPendingRename:
         titles = {each.title for each in git.networks.list_versions(RENAMED)}
         assert titles.isdisjoint(_IMPORT_TITLES)
 
+    def test_deleting_a_network_of_the_old_name_finds_it_gone(
+        self, tmp_path: Path, interrupted: Pair
+    ) -> None:
+        # Act
+        with pytest.raises(NetworkNotFoundError):
+            interrupted.networks.delete(KEY)
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+        assert _read_series(_git_pair(tmp_path).networks, RENAMED) == _long_values()
+
     def test_renaming_the_target_onward_carries_every_network(
         self, tmp_path: Path, interrupted: Pair
     ) -> None:
