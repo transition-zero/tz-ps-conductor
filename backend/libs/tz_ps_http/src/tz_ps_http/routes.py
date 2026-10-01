@@ -315,7 +315,7 @@ def update_network(
     projects: ProjectsDep,
     if_match: IfMatch = None,
 ) -> schemas.Network:
-    holder = projects.get_project(project)
+    holder = projects.get(project)
     if holder.get_network_record(name).description != body.description:
         network = holder.get_network(name)
         network.description = body.description

@@ -553,7 +553,7 @@ class TestDescription:
 
     def test_round_trips_through_save_and_get(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         network = Network(name="baseline", framework="acme-fw")
         network.project_name = "acme"
         network.description = "2030 pathways"
@@ -567,7 +567,7 @@ class TestDescription:
 
     def test_a_change_is_saved_as_a_new_version(self) -> None:
         # Arrange
-        project = Project.create_project("acme")
+        project = Project.create("acme")
         network = Network(name="baseline", framework="acme-fw")
         network.project_name = "acme"
         network.save(title="v1")
