@@ -125,7 +125,8 @@ export function ProjectPage({ project }: { project: string }) {
 			throw error;
 		}
 		// The old name's queries go only after leaving: the still-mounted page would
-		// refetch them and throw to the not-found state.
+		// refetch them and throw to the not-found state. No test pins this order: under
+		// jsdom the page leaves before it re-renders, so the tests pass either way.
 		queryClient.setQueryData(getGetProjectQueryKey(renamed.name), renamed);
 		await queryClient.invalidateQueries({
 			queryKey: getListProjectsQueryKey(),
