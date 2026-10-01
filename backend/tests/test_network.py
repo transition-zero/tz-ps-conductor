@@ -13,11 +13,12 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
+from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NetworkStatus
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
-from tz_ps_composer.errors import InvalidComponentAttributesError
+from tz_ps_composer.errors import ComponentNotFoundError, InvalidComponentAttributesError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -36,7 +37,7 @@ def _example_1() -> Network:
 
 
 class TestAdd:
-    def test_returns_the_typed_instance(self) -> None:
+    def test_the_stored_component_is_the_typed_instance(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         generator = n.add_component("Generator", "gen_1", bus="zone_1", p_nom=2000).find_component(
             "Generator", "gen_1"
@@ -317,18 +318,18 @@ class TestUnregisteredFramework:
 
 
 class TestAddOrReplace:
-    def test_add_or_replace_new_component_returns_none(self) -> None:
+    def test_add_or_replace_a_new_component_returns_the_network(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         assert n.add_or_replace_component("Bus", "zone_1") is n
         assert n.find_component("Bus", "zone_1") is not None
 
-    def test_add_or_replace_existing_returns_old_component(self) -> None:
+    def test_add_or_replace_an_existing_component_stores_the_new_one(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         first = n.add_component("Bus", "zone_1").find_component("Bus", "zone_1")
         assert n.add_or_replace_component("Bus", "zone_1") is n
         assert n.find_component("Bus", "zone_1") is not first
 
-    def test_add_or_replace_component_new_returns_none(self) -> None:
+    def test_add_or_replace_component_new_returns_the_network(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         bus = Bus(name="zone_1")
         assert n.add_or_replace_component(bus) is n
@@ -370,6 +371,20 @@ class TestRemoveIfPresent:
         widget = ComponentModel(component_type="Widget", name="w1")
         with pytest.raises(ValueError, match="Invalid component type Widget"):
             n.remove_component_if_present(widget)
+
+    def test_a_string_type_that_is_undeclared_is_a_lookup_miss(self) -> None:
+        n = _example_1()
+        assert n.remove_component_if_present("Widget", "w1") is None
+        with pytest.raises(ComponentNotFoundError) as raised:
+            n.remove_component("Widget", "w1")
+        assert type(raised.value) is ComponentNotFoundError
+
+    def test_component_attached_via_setter_is_removable_by_type_and_name(self) -> None:
+        n = _example_1()
+        widget = ComponentModel(component_type="Widget", name="w1")
+        n.components = [*n.components, widget]  # setter bypasses type validation
+        assert n.remove_component("Widget", "w1") is widget
+        assert n.find_component("Widget", "w1") is None
 
     def test_component_attached_via_setter_is_still_removable(self) -> None:
         """
@@ -706,3 +721,14 @@ def test_a_badly_typed_port_is_named_in_the_attribute_failure(port: str) -> None
 
 def test_no_by_name_component_method_remains() -> None:
     assert [name for name in dir(Network) if name.endswith("_by_name") or "_by_name_" in name] == []
+
+
+def test_every_member_of_not_attributes_is_a_field_of_the_component_model() -> None:
+    assert set(NOT_ATTRIBUTES) <= set(ComponentModel.model_fields)
+
+
+def test_a_private_looking_keyword_is_an_invalid_attribute_not_a_type_error() -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+
+    with pytest.raises(InvalidComponentAttributesError):
+        network.add_component("Bus", "a", _x=1)

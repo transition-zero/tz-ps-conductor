@@ -81,7 +81,7 @@ def building_given_a_network_holding_a_bus_with_v_nom(
     building_context.network = network
 
 
-@when(parsers.parse("{call} runs"))
+@when(parsers.re(r"(?P<call>(?:net\.)?\w+\(.*\)|net\.timesteps = .+) runs$"))
 def building_when_the_call_runs(building_context: BuildingContext, call: str) -> None:
     network = _network_of(building_context)
     source = call if call.startswith("net.") else f"net.{call}"
@@ -96,9 +96,9 @@ def building_when_the_call_runs(building_context: BuildingContext, call: str) ->
         try:
             code = compile(source, "<step>", "eval")
         except SyntaxError:
-            exec(compile(source, "<step>", "exec"), namespace)  # noqa: S102
+            exec(compile(source, "<step>", "exec"), namespace)  # noqa: S102 - text from the feature file
         else:
-            building_context.result = eval(code, namespace)  # noqa: S307
+            building_context.result = eval(code, namespace)  # noqa: S307 - text from the feature file
     except Exception as error:  # noqa: BLE001 - the refusal is what a scenario asserts
         building_context.errors.append(error)
 
@@ -122,13 +122,18 @@ def building_then_the_call_handed_back_the_bus(
     assert building_context.result is building_context.held
 
 
+@then("the call answers nothing")
 @then("the call answers None")
 def building_then_the_call_answers_none(building_context: BuildingContext) -> None:
     assert building_context.errors == []
     assert building_context.result is None
 
 
-@then(parsers.re(r"the call raises (?P<error_name>\w+)(?: naming \"(?P<subject>[^\"]+)\")?$"))
+@then(
+    parsers.re(
+        r"the call raises (?P<error_name>\w+)(?: naming \"(?P<subject>[^\"]+)\")?(?:, not \w+)?$"
+    )
+)
 def building_then_the_call_raises(
     building_context: BuildingContext, error_name: str, subject: str | None
 ) -> None:
@@ -136,7 +141,7 @@ def building_then_the_call_raises(
     error = building_context.errors[0]
     assert type(error) is _ERRORS[error_name]
     if subject is not None:
-        assert repr(subject) in str(error) or subject in str(error)
+        assert subject in str(error)
 
 
 @then(parsers.re(r'network "(?P<name>[^"]+)" has the timesteps (?P<labels>.+)'))

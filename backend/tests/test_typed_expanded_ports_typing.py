@@ -40,7 +40,7 @@ def test_a_three_port_link_added_to_a_network_keeps_its_class() -> None:
     found: Link | None = network.find_component(Link, "l3")
 
     assert found is not None and found.name == "l3"
-    assert found is not None and found.serialize_write_body()["bus2"] == "c"
+    assert found.serialize_write_body()["bus2"] == "c"
 
 
 def test_a_high_or_skipped_port_number_type_checks() -> None:

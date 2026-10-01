@@ -26,7 +26,7 @@ from tz_ps_models import (
     VersionInfo,
     get_series_fields,
 )
-from tz_ps_models.component import _NOT_ATTRIBUTES
+from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import ValueKind
 from tz_ps_runner import Runner, SolveRun
 
@@ -469,13 +469,10 @@ class Network:
     def add_component(
         self, first: str | ComponentModel, name: str | None = None, /, **attributes: object
     ) -> Network:
-        """Attach a component, given a type and a name with its attributes or a built model.
-
-        The type, the name and the attributes are validated by the framework. Raises
-        ``DuplicateComponentError`` if the network already holds the component, and
-        ``TypeError`` if a model comes with a name or attributes.
+        """Raises ``DuplicateComponentError`` if the network already holds the component,
+        and ``TypeError`` if a model comes with a name or attributes.
         """
-        component = self._component_from(first, name, attributes)
+        component = self._build_component_from_arguments(first, name, attributes)
         self._validate_component_type(component.component_type)
         existing = self._model.find_component(
             ComponentKey(component_type=component.component_type, name=component.name)
@@ -498,13 +495,12 @@ class Network:
     def add_or_replace_component(
         self, first: str | ComponentModel, name: str | None = None, /, **attributes: object
     ) -> Network:
-        """Attach a component, replacing any the network holds under that type and name."""
-        component = self._component_from(first, name, attributes)
+        component = self._build_component_from_arguments(first, name, attributes)
         self._validate_component_type(component.component_type)
         self._model.add_or_replace(component)
         return self
 
-    def _component_from(
+    def _build_component_from_arguments(
         self, first: str | ComponentModel, name: str | None, attributes: dict[str, object]
     ) -> ComponentModel:
         if isinstance(first, ComponentModel):
@@ -515,7 +511,7 @@ class Network:
             raise TypeError("a component type needs a name")
         # Positional-only parameters do not reserve their names, so a repeated one
         # would otherwise arrive here as an attribute and build a different component.
-        reserved = [key for key in _NOT_ATTRIBUTES if key in attributes]
+        reserved = [key for key in NOT_ATTRIBUTES if key in attributes]
         if reserved:
             raise TypeError(f"{', '.join(reserved)} cannot be given as an attribute")
         return self._build_component(first, name, attributes)
@@ -529,17 +525,15 @@ class Network:
     def remove_component(
         self, first: str | ComponentModel, name: str | None = None, /
     ) -> ComponentModel:
-        """Detach and return a component, given a type and a name or a held model.
-
-        Raises ``ComponentNotFoundError`` when the network does not hold it. No
+        """Raises ``ComponentNotFoundError`` when the network does not hold it. No
         cross-reference cleanup: a removed bus may still be named by lines or
         generators.
         """
-        result = self._detach(first, name)
+        result = self._remove_if_present(first, name)
         if result is None:
-            component_type, component_name = self._key_of(first, name)
+            key = self._build_component_key(first, name)
             raise ComponentNotFoundError(
-                f"no component {component_name!r} of type {component_type!r}"
+                f"no component {key.name!r} of type {key.component_type!r}"
             )
         return result
 
@@ -556,37 +550,38 @@ class Network:
     def remove_component_if_present(
         self, first: str | ComponentModel, name: str | None = None, /
     ) -> ComponentModel | None:
-        """Detach and return a component if the network holds it, or return None.
-
-        A model is present only when the same key holds an instance of its own class,
+        """A model is present only when the same key holds an instance of its own class,
         matching what ``find_component`` and ``list_components`` report; one stored as
-        a different class is absent here too. An absent component whose type the
-        framework does not declare raises ``ValueError``, to tell "invalid type" from
-        "not found".
+        a different class is absent here too. An absent model whose type the framework
+        does not declare raises ``ValueError``, to tell "invalid type" from "not
+        found". A type given as a string is a lookup key, so an undeclared one answers
+        None.
         """
-        return self._detach(first, name)
+        return self._remove_if_present(first, name)
 
-    def _detach(self, first: str | ComponentModel, name: str | None) -> ComponentModel | None:
-        component_type, component_name = self._key_of(first, name)
-        key = ComponentKey(component_type=component_type, name=component_name)
+    def _remove_if_present(
+        self, first: str | ComponentModel, name: str | None
+    ) -> ComponentModel | None:
+        key = self._build_component_key(first, name)
         stored = self._model.find_component(key)
         if stored is None or (
             isinstance(first, ComponentModel) and not isinstance(stored, type(first))
         ):
-            self._validate_component_type(component_type)
+            if isinstance(first, ComponentModel):
+                self._validate_component_type(key.component_type)
             return None
         self._model.remove_if_present(key)
         return stored
 
     @staticmethod
-    def _key_of(first: str | ComponentModel, name: str | None) -> tuple[str, str]:
+    def _build_component_key(first: str | ComponentModel, name: str | None) -> ComponentKey:
         if isinstance(first, ComponentModel):
             if name is not None:
                 raise TypeError("a built component takes no name")
-            return first.component_type, first.name
+            return ComponentKey(component_type=first.component_type, name=first.name)
         if name is None:
             raise TypeError("a component type needs a name")
-        return first, name
+        return ComponentKey(component_type=first, name=name)
 
     # -- timesteps -----------------------------------------------------------
 
@@ -608,10 +603,7 @@ class Network:
         self._model.timesteps = timesteps  # type: ignore[assignment]
 
     def set_timesteps(self, index: Iterable[object]) -> Network:
-        """Set the timesteps as the ``timesteps`` setter does, and return the network.
-
-        Takes any iterable of labels, such as a pandas ``DatetimeIndex``.
-        """
+        """Takes any iterable of labels, such as a pandas ``DatetimeIndex``."""
         self.timesteps = tuple(index)
         return self
 

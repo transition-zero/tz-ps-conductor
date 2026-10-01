@@ -416,7 +416,7 @@ def create_component(
     _validate_component_type_matches(declared, body.component_type)
     network.add_component(declared.name, body.name, **body.attributes)
     component = network.find_component(declared.name, body.name)
-    assert component is not None  # added on the line above
+    assert component is not None
     network.save(
         title=f"add {component_type} {body.name}", description=_build_request_note(request)
     )

@@ -116,3 +116,10 @@ Feature: Building a network with one name per component operation
       | add_component            | component_type | "Generator" |
       | add_or_replace_component | name           | "b"         |
       | add_component            | unmapped       | {"x": 1}    |
+
+  Scenario: A removal by type and name answers as it did for an undeclared type
+    Given an empty PyPSA network "n"
+    When remove_component_if_present("Widget", "w") runs
+    Then the call answers nothing
+    When remove_component("Widget", "w") runs
+    Then the call raises ComponentNotFoundError, not UnknownComponentTypeError

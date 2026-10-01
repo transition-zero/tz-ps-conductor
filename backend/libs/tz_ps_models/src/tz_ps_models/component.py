@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 # Declared fields that are not component attributes: two identify the component,
 # and `unmapped` holds a mapping rather than one attribute's value.
-_NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
+NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 
 
 def _validate_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
@@ -322,7 +322,7 @@ class ComponentModel(NamedModel):
         # `unmapped` is a mapping and is not an attribute, hence the exclusion.
         extra = self.__pydantic_extra__ or {}
         held = [(name, getattr(self, name, None)) for name in type(self).curve_fields]
-        candidates = [*held, *((k, v) for k, v in extra.items() if k not in _NOT_ATTRIBUTES)]
+        candidates = [*held, *((k, v) for k, v in extra.items() if k not in NOT_ATTRIBUTES)]
         return [(name, v) for name, v in candidates if is_curve_value(v)]
 
     @model_validator(mode="after")
@@ -354,7 +354,7 @@ class ComponentModel(NamedModel):
         # of attribute to scalar, and nesting a dict inside it would break every
         # consumer that reads a value straight out of it.
         model_fields = {
-            f: getattr(self, f) for f in self.model_fields_set if f not in _NOT_ATTRIBUTES
+            f: getattr(self, f) for f in self.model_fields_set if f not in NOT_ATTRIBUTES
         }
         dict_or_none = self.model_extra
         meta = {} if dict_or_none is None else dict_or_none
@@ -425,7 +425,7 @@ class ComponentModel(NamedModel):
             # Construction is the third write path. Two spellings given together
             # would both be stored, and the component saves and then cannot be
             # loaded, so they are refused here rather than on the way back.
-            named = [k for k, _ in items if k not in _NOT_ATTRIBUTES]
+            named = [k for k, _ in items if k not in NOT_ATTRIBUTES]
             lowered = sorted(k.lower() for k in named)
             repeated = {k for k in lowered if lowered.count(k) > 1}
             if repeated:
@@ -434,7 +434,7 @@ class ComponentModel(NamedModel):
                     f"differing only by case, so the two would each hold half the data."
                 )
         for k, v in items:
-            if k in _NOT_ATTRIBUTES or v is None:
+            if k in NOT_ATTRIBUTES or v is None:
                 continue
             if is_curve_value(v):
                 if not cls.can_hold_curve(k):
@@ -612,7 +612,7 @@ class ComponentModel(NamedModel):
             *(self.__pydantic_extra__ or {}),
             *self._explicit_parameters,
         )
-        return [name for name in dict.fromkeys(held) if name not in _NOT_ATTRIBUTES]
+        return [name for name in dict.fromkeys(held) if name not in NOT_ATTRIBUTES]
 
     def remove_parameter(self, attribute: str) -> Parameter | None:
         """Remove and return a parameter, or None if there is none.
@@ -733,7 +733,7 @@ class ComponentModel(NamedModel):
     def _is_an_attribute_name(name: str) -> bool:
         """A private attribute and the identity fields are not component
         attributes, and a private one holds a mapping of its own."""
-        return not name.startswith("_") and name not in _NOT_ATTRIBUTES
+        return not name.startswith("_") and name not in NOT_ATTRIBUTES
 
     def _write_field(self, attribute: str, value: Any) -> None:
         # Write straight into storage, bypassing the __setattr__ capability guard

@@ -169,3 +169,43 @@ def test_the_sdk_import_scan_finds_an_sdk_import(tmp_path: Path) -> None:
         "opentelemetry.sdk.trace",
         "opentelemetry.exporter.otlp",
     ]
+
+
+def _find_private_imports(source: Path) -> list[str]:
+    found: list[str] = []
+    for path in sorted(source.rglob("*.py")):
+        owner = path.relative_to(source).parts[0]
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.ImportFrom) and node.level == 0 and node.module):
+                continue
+            package = node.module.split(".")[0]
+            if not package.startswith("tz_ps_") or package == owner:
+                continue
+            found.extend(
+                f"{path}:{node.lineno}: {alias.name} from {node.module}"
+                for alias in node.names
+                if alias.name.startswith("_") and not alias.name.startswith("__")
+            )
+    return found
+
+
+def test_no_package_imports_another_packages_private_name() -> None:
+    sources = [_PYPROJECT.parent / "src", *sorted((_PYPROJECT.parent / "libs").glob("*/src"))]
+
+    assert [hit for source in sources for hit in _find_private_imports(source)] == []
+
+
+def test_the_private_import_scan_finds_a_private_import(tmp_path: Path) -> None:
+    package = tmp_path / "tz_ps_one"
+    package.mkdir()
+    (package / "module.py").write_text(
+        "from tz_ps_two.thing import _hidden, shown, __version__\n"
+        "from tz_ps_one.other import _own\n"
+        "from tz_ps_two import _also_hidden as renamed\n",
+        encoding="utf-8",
+    )
+
+    assert [hit.split(": ", 1)[1] for hit in _find_private_imports(tmp_path)] == [
+        "_hidden from tz_ps_two.thing",
+        "_also_hidden from tz_ps_two",
+    ]

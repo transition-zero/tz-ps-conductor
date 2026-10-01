@@ -32,10 +32,12 @@ def build_sample_network() -> Network:
     """Frameworks must be discovered first; `Project.list_projects` does that."""
     network = Network(name=SAMPLE_NETWORK, framework=FRAMEWORK_NAME)
     network.timesteps = ("t0", "t1", "t2")
-    network.add_component("Bus", "bus").add_component("Load", "demand", bus="bus", p_set=95.0)
-    network.add_component("Generator", "cheap", bus="bus", p_nom=100.0, marginal_cost=10.0)
-    network.add_component("Generator", "backup", bus="bus", p_nom=100.0, marginal_cost=100.0)
+    network.add_component("Bus", "bus").add_component(
+        "Load", "demand", bus="bus", p_set=95.0
+    ).add_component("Generator", "cheap", bus="bus", p_nom=100.0, marginal_cost=10.0).add_component(
+        "Generator", "backup", bus="bus", p_nom=100.0, marginal_cost=100.0
+    )
     cheap = network.find_component("Generator", "cheap")
-    assert cheap is not None  # added above
+    assert cheap is not None
     network.set_parameter(cheap, Parameter(attribute="p_max_pu", values=(0.9, 0.5, 0.2)))
     return network
