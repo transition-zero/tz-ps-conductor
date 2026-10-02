@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_models import ComponentType
+from tz_ps_models import ComponentType, ExpandedReference
 from tz_ps_pypsa.models import component_types
 
 
@@ -36,11 +36,12 @@ class TestAnExpandedReference:
         assert _type("Link").find_referenced_type(attribute) is None
 
     def test_a_single_port_type_declares_no_expanded_reference(self) -> None:
-        assert _type("Generator").expanded_reference_pattern is None
+        assert _type("Generator").expanded_reference is None
         assert _type("Generator").find_referenced_type("bus2") is None
 
     def test_a_multi_port_type_declares_the_pattern_and_its_target(self) -> None:
         link = _type("Link")
 
-        assert link.expanded_reference_pattern == r"^bus(?:[2-9]|[1-9]\d+)$"
-        assert link.expanded_referenced_type == "Bus"
+        assert link.expanded_reference == ExpandedReference(
+            pattern=r"^bus(?:[2-9]|[1-9]\d+)$", referenced_type="Bus"
+        )

@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
 
 from pydantic import (
+    BaseModel,
     ConfigDict,
     Field,
     PrivateAttr,
     ValidationError,
     ValidationInfo,
     field_serializer,
+    field_validator,
     model_validator,
 )
 
@@ -747,6 +750,31 @@ class ComponentModel(NamedModel):
             extra[attribute] = value
 
 
+class ExpandedReference(BaseModel):
+    """A pattern for attribute names that each name a component of one type."""
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern: str
+    referenced_type: str
+
+    @field_validator("pattern")
+    @classmethod
+    def _pattern_compiles(cls, pattern: str) -> str:
+        try:
+            re.compile(pattern)
+        except re.error as error:
+            raise ValueError(f"pattern {pattern!r} is not a regular expression: {error}") from error
+        return pattern
+
+    @cached_property
+    def _compiled(self) -> re.Pattern[str]:
+        return re.compile(self.pattern)
+
+    def find_referenced_type(self, attribute: str) -> str | None:
+        return self.referenced_type if self._compiled.match(attribute) else None
+
+
 class ComponentType(NamedModel):
     """a type of component within a Framework"""
 
@@ -783,30 +811,30 @@ class ComponentType(NamedModel):
     ``p3``, and no fixed list of parameter types reaches either.
     """
 
-    expanded_reference_pattern: str | None = Field(
+    expanded_reference: ExpandedReference | None = Field(
         default=None,
-        description="Regex matching attributes that name a component beyond those "
-        "parameter_types declares",
+        description="The references this type holds beyond those parameter_types declares",
     )
-    expanded_referenced_type: str | None = Field(
-        default=None,
-        description="The component type an attribute matching expanded_reference_pattern names",
-    )
-    """Both are None where every reference this type holds is a declared ParameterType.
+    """None where every reference this type holds is a declared ParameterType.
 
     PyPSA expands the bus ports of a multi-port component, so a three-port link holds
     ``bus2`` and no fixed list of parameter types reaches it.
     """
 
+    @cached_property
+    def _referenced_type_by_declared_attribute(self) -> dict[str, str | None]:
+        return {
+            parameter_type.name: parameter_type.referenced_type
+            for parameter_type in self.parameter_types
+        }
+
     def find_referenced_type(self, attribute: str) -> str | None:
-        for parameter_type in self.parameter_types:
-            if parameter_type.name == attribute:
-                return parameter_type.referenced_type
-        if self.expanded_reference_pattern is None:
+        declared = self._referenced_type_by_declared_attribute
+        if attribute in declared:
+            return declared[attribute]
+        if self.expanded_reference is None:
             return None
-        if re.compile(self.expanded_reference_pattern).match(attribute) is None:
-            return None
-        return self.expanded_referenced_type
+        return self.expanded_reference.find_referenced_type(attribute)
 
     def is_output_attribute(self, attribute: str) -> bool:
         declared = any(

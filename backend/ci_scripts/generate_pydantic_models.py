@@ -660,8 +660,10 @@ def _component_type_literal(
         lines.append(f"    expanded_output_pattern={pattern!r},")
     reference = _expanded_reference(expansion)
     if reference is not None:
-        lines.append(f"    expanded_reference_pattern={reference[0]!r},")
-        lines.append(f"    expanded_referenced_type={reference[1]!r},")
+        lines.append("    expanded_reference=ExpandedReference(")
+        lines.append(f"        pattern={reference[0]!r},")
+        lines.append(f"        referenced_type={reference[1]!r},")
+        lines.append("    ),")
     if parameter_types:
         lines.append("    parameter_types=(")
         for literal in parameter_types:
@@ -687,7 +689,12 @@ def _init_module(
         "from typing import Annotated, Any, TypeAlias",
         "",
         "from pydantic import Field, TypeAdapter",
-        "from tz_ps_models import ComponentModel, ComponentType",
+        "from tz_ps_models import ComponentModel, ComponentType"
+        + (
+            ", ExpandedReference"
+            if any(_expanded_reference(e) for e in expansions.values())
+            else ""
+        ),
         "from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType",
         "",
         "from tz_ps_pypsa._constants import FRAMEWORK_NAME",
