@@ -16,6 +16,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     Framework,
+    Inconsistency,
     InvalidNetworkValuesError,
 )
 
@@ -63,6 +64,7 @@ __all__ = [
     "Framework",
     "ComposerError",
     "DuplicateComponentError",
+    "Inconsistency",
     "InvalidComponentAttributesError",
     "InvalidConfigError",
     "InvalidNetworkValuesError",
