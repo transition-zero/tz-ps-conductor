@@ -521,7 +521,7 @@ repeated here.
   field. The keyword form of `add_component`, `add_or_replace_component` and the
   handle's `set` refuse a mapping with `ValueShapeError` naming `set_curve`. A curve
   shares the explicit-parameter slot with a constant. `find_value` answers `None` for
-  one; `find_curve` reads it. Which attributes accept a
+  one; `ComponentHandle.find_curve` reads it. Which attributes accept a
   curve comes from the registry's `curves` block, never the type token (`capital_cost`
   takes a curve while typed `float`), read through `curve_fields` / `can_hold_curve`,
   which a multi-port model overrides. `validate_values` skips a curve: `SeriesSupport.NONE`

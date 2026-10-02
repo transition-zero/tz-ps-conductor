@@ -5,11 +5,15 @@ that returns the annotated type.
 
 from __future__ import annotations
 
+from typing import assert_type
+
 import tz_ps_pypsa
 from tz_ps_models import ComponentModel
 from tz_ps_models.values import CurvePoints
 from tz_ps_pypsa.models import Bus, Generator
 
+from tz_ps_composer import ComponentHandle
+from tz_ps_composer.errors import AttributeFailure
 from tz_ps_composer.network import Network
 
 
@@ -49,7 +53,21 @@ def test_a_handle_reached_by_class_is_typed_by_it() -> None:
     network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.add_component("Generator", "wind", bus="a")
 
-    by_class: Generator = network.get_component_handle(Generator, "wind").component
-    by_name: ComponentModel = network.get_component_handle("Generator", "wind").component
+    assert_type(network.get_component_handle(Generator, "wind").component, Generator)
+    assert_type(network.get_component_handle("Generator", "wind").component, ComponentModel)
 
-    assert by_class is by_name
+
+def _tweak(handle: ComponentHandle[ComponentModel]) -> ComponentModel:
+    return handle.component
+
+
+def test_a_handle_of_a_subclass_is_accepted_as_a_handle_of_the_base() -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.add_component("Generator", "wind", bus="a")
+    handle: ComponentHandle[Generator] = network.get_component_handle(Generator, "wind")
+
+    assert _tweak(handle) is handle.component
+
+
+def test_attribute_failure_is_still_exported_by_the_composer_errors_module() -> None:
+    assert AttributeFailure("p_nom", "refused").attribute == "p_nom"
