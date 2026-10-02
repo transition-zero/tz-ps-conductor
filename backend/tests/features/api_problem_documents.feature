@@ -137,6 +137,20 @@ Feature: Every API error is an RFC 9457 problem document
       | a curve on an attribute that takes none | p_max_pu     | {"0": 0.0, "1": 1.0}               |
       | a breakpoint written twice              | capital_cost | {"0": 0.0, "0.0": 9.0, "500": 4.0} |
 
+  # A reference that resolves late is legal in the Python API, so the check runs at the
+  # save. A client therefore adds a bus before the components on it.
+  Scenario: A reference to a component that does not exist is refused
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "wind" on bus "ghost" is created
+    Then the failure is 422
+    And the failure is served as application/problem+json
+    And the failure type reads "/problems/invalid-network-values"
+    And the failure lists "Generator.wind.bus" as the field that failed
+    And the failure message for "Generator.wind.bus" names "ghost"
+    And the failure detail gives 1 problem
+    And the network still has its earlier number of versions
+
   # `unmapped` holds what a framework declares nothing about, and an import fills it.
   # A client that could send it would store unvalidated data under a name nothing
   # declares - the same thing the 422 for an undeclared attribute refuses, reached by

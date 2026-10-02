@@ -222,7 +222,7 @@ class TestDeclaredValueKinds:
         validation done when the parameter was written.
         """
         from tz_ps_models import NetworkModel
-        from tz_ps_models.errors import ValueKindError
+        from tz_ps_models.errors import InvalidNetworkValuesError
 
         wire = {
             "name": "n",
@@ -242,7 +242,7 @@ class TestDeclaredValueKinds:
             ],
         }
 
-        with pytest.raises(ValueKindError, match="p_nom"):
+        with pytest.raises(InvalidNetworkValuesError, match="p_nom"):
             NetworkModel.model_validate(wire).validate_values()
 
     def test_a_constant_on_a_series_only_output_is_refused_on_restore(self) -> None:
@@ -250,7 +250,7 @@ class TestDeclaredValueKinds:
         # set does not stand between a caller and this payload. Only the declared
         # kind refuses it.
         from tz_ps_models import NetworkModel
-        from tz_ps_models.errors import ValueKindError
+        from tz_ps_models.errors import InvalidNetworkValuesError
 
         wire = {
             "name": "n",
@@ -270,7 +270,7 @@ class TestDeclaredValueKinds:
             ],
         }
 
-        with pytest.raises(ValueKindError, match="'p'"):
+        with pytest.raises(InvalidNetworkValuesError, match="'p'"):
             NetworkModel.model_validate(wire).validate_values()
 
     def test_a_static_value_is_accepted_where_pypsa_permits_either(self) -> None:

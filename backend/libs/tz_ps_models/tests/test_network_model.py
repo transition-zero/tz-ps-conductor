@@ -9,7 +9,11 @@ from typing import Any, Literal
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
-from tz_ps_models.errors import MalformedParameterError, UnknownFrameworkError
+from tz_ps_models.errors import (
+    InvalidNetworkValuesError,
+    MalformedParameterError,
+    UnknownFrameworkError,
+)
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
 from tz_ps_models.network import (
@@ -1265,7 +1269,7 @@ class _SeriesComponent(ComponentModel):
 def test_a_series_must_hold_one_value_per_timestep(
     framework: Framework, count: int, valid: bool
 ) -> None:
-    from tz_ps_models.errors import ValueCountError
+    from tz_ps_models.errors import InvalidNetworkValuesError
 
     network = _network(timesteps=("2025", "2030", "2035"))
     component = _SeriesComponent(name="g1", component_type="bus")
@@ -1275,17 +1279,59 @@ def test_a_series_must_hold_one_value_per_timestep(
     if valid:
         network.validate_values()
         return
-    with pytest.raises(ValueCountError) as raised:
+    with pytest.raises(InvalidNetworkValuesError) as raised:
         network.validate_values()
     message = str(raised.value)
     assert "g1" in message and "p_max_pu" in message
     assert str(count) in message and "3" in message
 
 
+@pytest.mark.parametrize(
+    ("timesteps", "count", "expected"),
+    [
+        (
+            ("2025", "2030", "2035"),
+            1,
+            "holds 1 value for 'p_max_pu', but the network has 3 timesteps",
+        ),
+        (("2025",), 2, "holds 2 values for 'p_max_pu', but the network has 1 timestep"),
+    ],
+)
+def test_a_count_of_one_is_worded_in_the_singular(
+    framework: Framework, timesteps: tuple[str, ...], count: int, expected: str
+) -> None:
+    network = _network(timesteps=timesteps)
+    component = _SeriesComponent(name="g1", component_type="bus")
+    component.p_max_pu = tuple(0.5 for _ in range(count))
+    network.add_or_replace(component)
+
+    with pytest.raises(InvalidNetworkValuesError) as raised:
+        network.validate_values()
+
+    assert expected in raised.value.inconsistencies[0].message
+
+
+def test_every_problem_is_collected_before_the_error_is_raised(framework: Framework) -> None:
+    network = _network(timesteps=("2025", "2030", "2035"))
+    for name, count in (("g1", 2), ("g2", 5)):
+        component = _SeriesComponent(name=name, component_type="bus")
+        component.p_max_pu = tuple(0.5 for _ in range(count))
+        network.add_or_replace(component)
+
+    with pytest.raises(InvalidNetworkValuesError) as raised:
+        network.validate_values()
+
+    assert [i.identifier for i in raised.value.inconsistencies] == [
+        "bus.g1.p_max_pu",
+        "bus.g2.p_max_pu",
+    ]
+    assert raised.value.summary == "the network holds 2 problems"
+
+
 def test_validation_is_explicit_so_a_network_can_be_built_in_any_order(
     framework: Framework,
 ) -> None:
-    from tz_ps_models.errors import ValueCountError
+    from tz_ps_models.errors import InvalidNetworkValuesError
 
     network = _network()
     component = _SeriesComponent(name="g1", component_type="bus")
@@ -1294,7 +1340,7 @@ def test_validation_is_explicit_so_a_network_can_be_built_in_any_order(
     # to know them, so requiring them first would force a build order.
     network.add_or_replace(component)
 
-    with pytest.raises(ValueCountError, match="3 values.*0 timesteps"):
+    with pytest.raises(InvalidNetworkValuesError, match="3 values.*0 timesteps"):
         network.validate_values()
 
     network.timesteps = ("2025", "2030", "2035")
@@ -1326,7 +1372,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
     # `SeriesSupport.REQUIRED` is what says that. `OPTIONAL` means either kind is
     # legal, which is no opinion to contradict.
     from tz_ps_models.component import ComponentType
-    from tz_ps_models.errors import ValueKindError
+    from tz_ps_models.errors import InvalidNetworkValuesError
     from tz_ps_models.parameter import ValueKind
 
     class _KindFramework(Framework):
@@ -1377,7 +1423,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
     )
     network.add_or_replace(component)
 
-    with pytest.raises(ValueKindError, match="varies"):
+    with pytest.raises(InvalidNetworkValuesError, match="varies"):
         network.validate_values()
 
 

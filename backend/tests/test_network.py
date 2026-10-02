@@ -589,15 +589,15 @@ class TestValidationOnSaveAndSolve:
         return network
 
     def test_saving_validates_first(self) -> None:
-        from tz_ps_models.errors import ValueCountError
+        from tz_ps_models.errors import InvalidNetworkValuesError
 
-        with pytest.raises(ValueCountError, match="2 values.*3 timesteps"):
+        with pytest.raises(InvalidNetworkValuesError, match="2 values.*3 timesteps"):
             self._misaligned().save(title="should not persist")
 
     def test_solving_validates_first(self) -> None:
-        from tz_ps_models.errors import ValueCountError
+        from tz_ps_models.errors import InvalidNetworkValuesError
 
-        with pytest.raises(ValueCountError, match="2 values.*3 timesteps"):
+        with pytest.raises(InvalidNetworkValuesError, match="2 values.*3 timesteps"):
             self._misaligned().solve()
 
 

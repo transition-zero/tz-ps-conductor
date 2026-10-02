@@ -7,6 +7,8 @@ from tz_ps_models.component import (
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
     AttributeFailure,
+    Inconsistency,
+    InvalidNetworkValuesError,
     InvalidObjectKeyError,
     MalformedParameterError,
     ModelsError,
@@ -80,6 +82,8 @@ __all__ = [
     "ComponentKey",
     "Config",
     "ComponentType",
+    "Inconsistency",
+    "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "MalformedParameterError",
     "ModelsError",

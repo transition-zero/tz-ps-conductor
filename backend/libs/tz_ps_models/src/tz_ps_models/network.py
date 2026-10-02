@@ -30,7 +30,11 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
-from tz_ps_models.errors import MalformedParameterError, ValueCountError, ValueKindError
+from tz_ps_models.errors import (
+    Inconsistency,
+    InvalidNetworkValuesError,
+    MalformedParameterError,
+)
 from tz_ps_models.framework import Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.run_result import OBJECTIVE
@@ -484,44 +488,102 @@ class NetworkModel(NamedModel):
     # -- parameters ---------------------------------------------------------
 
     def validate_values(self) -> None:
-        """Check every held parameter against what its framework declares.
+        """Check every held parameter and reference, and report every problem at once.
 
-        Three things: that a parameter's kind matches the framework's - a
-        constant on an attribute that varies loses the axis; that a constant
-        holds exactly one value; and that a series holds one per timestep.
+        A parameter's kind must match what its framework declares, so a constant on
+        an attribute that varies loses the axis. A constant holds exactly one value
+        and a series one per timestep. A curve has its own rules. A reference must
+        name a component the network holds.
+
+        A framework this host does not register declares no kinds and no references,
+        so only the counts are checked for a network loaded on one.
 
         Called explicitly, and by save and solve. Not called when a parameter is
         attached: a component does not know the network's timesteps, so
         validating there would force callers to set them before adding anything
         that carries values.
         """
+        found: list[Inconsistency] = []
         for key, component in self._components.items():
             for parameter in component.parameters:
-                if parameter.value_kind is ValueKind.CURVE:
-                    # Neither check below applies. A curve has no time axis to
-                    # count against, and ``SeriesSupport`` describes time rather
-                    # than curves, so its declared kind refuses every curve on a
-                    # static attribute. A curve has its own rule instead.
-                    self._validate_a_curve_can_be_solved(key, component, parameter)
-                    continue
-                declared = find_declared_kind(
-                    component.component_type, parameter.attribute, self.framework_name
+                found += self._find_parameter_inconsistencies(key, component, parameter)
+            found += self._find_reference_inconsistencies(key, component)
+        if found:
+            raise InvalidNetworkValuesError(found)
+
+    def _find_parameter_inconsistencies(
+        self, key: ComponentKey, component: ComponentModel, parameter: Parameter
+    ) -> list[Inconsistency]:
+        if parameter.value_kind is ValueKind.CURVE:
+            # Neither check below applies. A curve has no time axis to count
+            # against, and ``SeriesSupport`` describes time rather than curves, so
+            # its declared kind refuses every curve on a static attribute. A curve
+            # has its own rule instead.
+            return self._find_curve_inconsistencies(key, component, parameter)
+        found = [
+            problem
+            for problem in (
+                self._build_kind_inconsistency(key, component, parameter),
+                self._build_count_inconsistency(key, parameter),
+            )
+            if problem is not None
+        ]
+        return found
+
+    def _build_kind_inconsistency(
+        self, key: ComponentKey, component: ComponentModel, parameter: Parameter
+    ) -> Inconsistency | None:
+        declared = find_declared_kind(
+            component.component_type, parameter.attribute, self.framework_name
+        )
+        if declared is None or declared is parameter.value_kind:
+            return None
+        return Inconsistency(
+            key,
+            parameter.attribute,
+            f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as "
+            f"a {parameter.value_kind.value}, but this framework says it is a "
+            f"{declared.value}.",
+        )
+
+    def _build_count_inconsistency(
+        self, key: ComponentKey, parameter: Parameter
+    ) -> Inconsistency | None:
+        expected = 1 if parameter.value_kind is ValueKind.CONSTANT else len(self.timesteps)
+        if len(parameter.values) == expected:
+            return None
+        return Inconsistency(
+            key, parameter.attribute, self._describe_value_count(key, parameter, expected)
+        )
+
+    def _find_reference_inconsistencies(
+        self, key: ComponentKey, component: ComponentModel
+    ) -> list[Inconsistency]:
+        component_type = self.find_component_type(component.component_type)
+        if component_type is None:
+            return []
+        found = []
+        for attribute in component.list_attribute_names():
+            referenced = component_type.find_referenced_type(attribute)
+            name = getattr(component, attribute, None)
+            if referenced is None or not isinstance(name, str) or not name:
+                continue
+            if ComponentKey(name=name, component_type=referenced) in self._components:
+                continue
+            found.append(
+                Inconsistency(
+                    key,
+                    attribute,
+                    f"{key.component_type} {key.name!r} names {name!r} as its {attribute}, "
+                    f"but the network holds no {referenced} {name!r}.",
                 )
-                if declared is not None and declared is not parameter.value_kind:
-                    raise ValueKindError(
-                        f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as "
-                        f"a {parameter.value_kind.value}, but this framework says it is a "
-                        f"{declared.value}."
-                    )
-                expected = 1 if parameter.value_kind is ValueKind.CONSTANT else len(self.timesteps)
-                if len(parameter.values) == expected:
-                    continue
-                raise ValueCountError(self._describe_value_count(key, parameter, expected))
+            )
+        return found
 
     @staticmethod
-    def _validate_a_curve_can_be_solved(
+    def _find_curve_inconsistencies(
         key: ComponentKey, component: ComponentModel, parameter: Parameter
-    ) -> None:
+    ) -> list[Inconsistency]:
         """A curve has to describe the component's whole operating range, and one
         on a per-unit axis is scaled by a capacity when the solver builds its
         model, so that capacity must be fixed, positive and finite.
@@ -529,40 +591,66 @@ class NetworkModel(NamedModel):
         Checked here rather than left to the solver: save calls this, so without
         it a network stores and then cannot be solved.
         """
-        NetworkModel._validate_the_attribute_takes_a_curve(key, component, parameter)
-        NetworkModel._validate_a_curve_starts_at_zero(key, parameter)
+        not_capable = NetworkModel._build_not_curve_capable_inconsistency(key, component, parameter)
+        if not_capable is not None:
+            return [not_capable]
+        found = [NetworkModel._build_curve_start_inconsistency(key, parameter)]
         if type(component).has_one_sign_rule(parameter.attribute):
-            NetworkModel._validate_a_curve_keeps_one_sign(key, parameter)
+            found.append(NetworkModel._build_curve_sign_inconsistency(key, parameter))
         nominal = type(component).find_scaling_capacity(parameter.attribute)
-        if nominal is None:
-            return
-        NetworkModel._validate_a_curve_reaches_the_full_capacity(key, parameter, nominal)
+        if nominal is not None:
+            found += [
+                NetworkModel._build_curve_reach_inconsistency(key, parameter, nominal),
+                NetworkModel._build_curve_extendable_inconsistency(
+                    key, component, parameter, nominal
+                ),
+                NetworkModel._build_curve_capacity_inconsistency(
+                    key, component, parameter, nominal
+                ),
+            ]
+        return [problem for problem in found if problem is not None]
+
+    @staticmethod
+    def _build_curve_extendable_inconsistency(
+        key: ComponentKey, component: ComponentModel, parameter: Parameter, nominal: str
+    ) -> Inconsistency | None:
         # The flag is looked up rather than assumed: a framework that does not
         # name it this way simply has no flag to find. Both places it can be
         # held are read: as a constant parameter, which clears the field, and as
         # the field itself, which find_value cannot see because a bool is
         # not a number.
         flag = f"{nominal}_extendable"
-        if component.find_value(flag) or getattr(component, flag, False):
-            raise ValueKindError(
-                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
-                f"curve, which is scaled by {nominal!r}, so {nominal!r} must be fixed."
-            )
+        if not (component.find_value(flag) or getattr(component, flag, False)):
+            return None
+        return Inconsistency(
+            key,
+            parameter.attribute,
+            f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+            f"curve, which is scaled by {nominal!r}, so {nominal!r} must be fixed.",
+        )
+
+    @staticmethod
+    def _build_curve_capacity_inconsistency(
+        key: ComponentKey, component: ComponentModel, parameter: Parameter, nominal: str
+    ) -> Inconsistency | None:
         # The value in force, not the field: a constant lives in the explicit
         # parameter slot with its field cleared, so the field reads None for a
         # capacity that is there.
         capacity = component.find_value(nominal)
-        if not isinstance(capacity, (int, float)) or not math.isfinite(capacity) or capacity <= 0:
-            raise ValueKindError(
-                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
-                f"curve, which is scaled by {nominal!r}, so {nominal!r} must be a "
-                f"positive finite number; it is {capacity!r}."
-            )
+        if isinstance(capacity, (int, float)) and math.isfinite(capacity) and capacity > 0:
+            return None
+        return Inconsistency(
+            key,
+            parameter.attribute,
+            f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+            f"curve, which is scaled by {nominal!r}, so {nominal!r} must be a "
+            f"positive finite number; it is {capacity!r}.",
+        )
 
     @staticmethod
-    def _validate_the_attribute_takes_a_curve(
+    def _build_not_curve_capable_inconsistency(
         key: ComponentKey, component: ComponentModel, parameter: Parameter
-    ) -> None:
+    ) -> Inconsistency | None:
         """``set_parameter`` settles this when a curve is written, but the restore
         and import paths trust what was validated when the network was written and
         pass ``check_capability=False``. This is where a curve that arrived that
@@ -577,14 +665,19 @@ class NetworkModel(NamedModel):
         takes, so a stored network must still load through them.
         """
         holder = type(component)
-        if holder is not ComponentModel and not holder.can_hold_curve(parameter.attribute):
-            raise ValueKindError(
-                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
-                f"curve, but that attribute is not curve-capable for this component."
-            )
+        if holder is ComponentModel or holder.can_hold_curve(parameter.attribute):
+            return None
+        return Inconsistency(
+            key,
+            parameter.attribute,
+            f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+            f"curve, but that attribute is not curve-capable for this component.",
+        )
 
     @staticmethod
-    def _validate_a_curve_starts_at_zero(key: ComponentKey, parameter: Parameter) -> None:
+    def _build_curve_start_inconsistency(
+        key: ComponentKey, parameter: Parameter
+    ) -> Inconsistency | None:
         """Above zero, not away from zero. PyPSA's own test is ``> 0``, and this
         mirrors it.
 
@@ -598,15 +691,20 @@ class NetworkModel(NamedModel):
         PyPSA's message reads "curves must start at 0", which invites tightening
         this to ``!= 0``. Its code does not say that.
         """
-        if parameter.x_values and parameter.x_values[0] > 0:
-            raise ValueKindError(
-                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
-                f"curve that must start at 0; its first breakpoint is "
-                f"{parameter.x_values[0]}."
-            )
+        if not (parameter.x_values and parameter.x_values[0] > 0):
+            return None
+        return Inconsistency(
+            key,
+            parameter.attribute,
+            f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+            f"curve that must start at 0; its first breakpoint is "
+            f"{parameter.x_values[0]}.",
+        )
 
     @staticmethod
-    def _validate_a_curve_keeps_one_sign(key: ComponentKey, parameter: Parameter) -> None:
+    def _build_curve_sign_inconsistency(
+        key: ComponentKey, parameter: Parameter
+    ) -> Inconsistency | None:
         """A conversion curve turns an input into an output, so one crossing zero
         would run the component backwards partway along its own range. The
         framework has no formulation for that.
@@ -614,38 +712,46 @@ class NetworkModel(NamedModel):
         Zero itself sits on both sides, so a curve touching it crosses nothing.
         """
         numbers = [value for value in parameter.values if isinstance(value, (int, float))]
-        if any(value > 0 for value in numbers) and any(value < 0 for value in numbers):
-            raise ValueKindError(
-                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
-                f"curve whose values must all keep one sign; they are "
-                f"{list(parameter.values)}."
-            )
+        if not (any(value > 0 for value in numbers) and any(value < 0 for value in numbers)):
+            return None
+        return Inconsistency(
+            key,
+            parameter.attribute,
+            f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+            f"curve whose values must all keep one sign; they are "
+            f"{list(parameter.values)}.",
+        )
 
     @staticmethod
-    def _validate_a_curve_reaches_the_full_capacity(
+    def _build_curve_reach_inconsistency(
         key: ComponentKey, parameter: Parameter, nominal: str
-    ) -> None:
+    ) -> Inconsistency | None:
         """A per-unit axis runs from none of the capacity to all of it, so a
         curve stopping short caps the component below ``nominal`` without saying
         so. Running past 1 caps nothing, so only the short curve is refused.
         """
-        if parameter.x_values and parameter.x_values[-1] < 1:
-            raise ValueKindError(
-                f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
-                f"curve along a fraction of {nominal!r}, so its breakpoints must reach 1; "
-                f"the last is {parameter.x_values[-1]}."
-            )
+        if not (parameter.x_values and parameter.x_values[-1] < 1):
+            return None
+        return Inconsistency(
+            key,
+            parameter.attribute,
+            f"{key.component_type} {key.name!r} holds {parameter.attribute!r} as a "
+            f"curve along a fraction of {nominal!r}, so its breakpoints must reach 1; "
+            f"the last is {parameter.x_values[-1]}.",
+        )
 
     @staticmethod
     def _describe_value_count(key: ComponentKey, parameter: Parameter, expected: int) -> str:
+        held = f"{len(parameter.values)} value{'' if len(parameter.values) == 1 else 's'}"
         if parameter.value_kind is ValueKind.CONSTANT:
             return (
-                f"{key.component_type} {key.name!r} holds {len(parameter.values)} values for "
+                f"{key.component_type} {key.name!r} holds {held} for "
                 f"constant {parameter.attribute!r}, but a constant holds exactly one"
             )
         return (
-            f"{key.component_type} {key.name!r} holds {len(parameter.values)} values for "
-            f"{parameter.attribute!r}, but the network has {expected} timesteps"
+            f"{key.component_type} {key.name!r} holds {held} for "
+            f"{parameter.attribute!r}, but the network has "
+            f"{expected} timestep{'' if expected == 1 else 's'}"
         )
 
     def list_component_parameters(self, key: ComponentKey) -> list[Parameter]:

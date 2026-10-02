@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
+    InvalidNetworkValuesError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueCountError,
@@ -164,6 +165,18 @@ def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]} if errors else {}
 
 
+def _build_invalid_network_values_detail(exc: Exception) -> str:
+    return cast(InvalidNetworkValuesError, exc).summary
+
+
+def _build_inconsistencies(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(location=inconsistency.identifier, message=inconsistency.message)
+        for inconsistency in cast(InvalidNetworkValuesError, exc).inconsistencies
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 def _build_refused_series(exc: Exception) -> dict[str, Any]:
     """The location is the series' own identifier, because a series is not a body field
     with a path to name."""
@@ -267,6 +280,13 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, or a curve it cannot build a model from.
     # Reported per value, so both share one problem type.
+    InvalidNetworkValuesError: Problem(
+        422,
+        "invalid-network-values",
+        "Invalid network values",
+        _build_invalid_network_values_detail,
+        _build_inconsistencies,
+    ),
     ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
     ValueCountError: Problem(422, "invalid-network-values", "Invalid network values"),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),

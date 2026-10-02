@@ -1002,9 +1002,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            Name conflict, a referenced component does not exist, or another
-            request changed the network while this one was being written
-            (`/problems/version-conflict`). Read the network again and retry.
+            Name conflict, or another request changed the network while this
+            one was being written (`/problems/version-conflict`). Read the
+            network again and retry.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1016,10 +1016,13 @@ paths:
             has the wrong type, or a required attribute is missing.
             A well-formed body whose values the framework cannot build
             a model from is refused here too
-            (`/problems/invalid-network-values`). A piecewise curve must
-            not start above 0; one along a fraction of a capacity must
-            also reach 1, and that capacity must be a fixed positive
-            number.
+            (`/problems/invalid-network-values`), and so is a referenced
+            component that does not exist, such as a generator whose `bus`
+            names no bus of the network. Add a bus before the components on
+            it. The `errors` member lists each problem by location, such as
+            `Generator.wind.bus`. A piecewise curve must not start above 0;
+            one along a fraction of a capacity must also reach 1, and that
+            capacity must be a fixed positive number.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

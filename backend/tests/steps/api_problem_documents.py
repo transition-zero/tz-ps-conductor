@@ -522,6 +522,27 @@ def _(problem_context: ProblemContext, name: str, bus: str, attribute: str, valu
     )
 
 
+@when(parsers.parse('a generator "{name}" on bus "{bus}" is created'))
+def _(problem_context: ProblemContext, name: str, bus: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("generators"),
+        {"component_type": "Generator", "name": name, "bus": bus},
+    )
+
+
+@then(parsers.parse('the failure message for "{location}" names "{text}"'))
+def _(problem_context: ProblemContext, location: str, text: str) -> None:
+    (error,) = [e for e in _body(problem_context)["errors"] if e["location"] == location]
+    assert text in error["message"]
+
+
+@then(parsers.re(r"the failure detail gives (?P<count>\d+) problems?$"))
+def _(problem_context: ProblemContext, count: str) -> None:
+    noun = "problem" if count == "1" else "problems"
+    assert _body(problem_context)["detail"] == f"the network holds {count} {noun}"
+
+
 @then("the network still has its earlier number of versions")
 def _(problem_context: ProblemContext) -> None:
     assert _count_versions(_client(problem_context)) == problem_context.versions_before

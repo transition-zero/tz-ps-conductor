@@ -153,8 +153,12 @@ repeated here.
   skipping one that fails. **A framework installed but never discovered fails quietly:**
   creating a network against it is refused (422 `unknown-framework`), but one already
   stored loads with its series intact, every component degrades to a generic
-  `ComponentModel`, `validate_values` stops checking value kinds, and a later series
-  write is refused as not series-capable without naming the framework as the cause.
+  `ComponentModel`, `validate_values` stops checking value kinds and references, and a later
+  series write is refused as not series-capable without naming the framework as the cause.
+  **A host that only checks uploaded data reads them with `Network.parse_model`,** which
+  loads a network on a framework it does not register. `validate()` then checks only the
+  series lengths and constant counts. The host must install the framework package to check
+  kinds and references too.
 - **A network is strict when it is built or imported, and lenient when it is loaded.**
   `Network(name, framework)`, `net.framework_name = ...` and `net.framework = ...` raise
   `UnknownFrameworkError` for a framework nothing registers. A mistyped name then fails at
@@ -358,10 +362,12 @@ repeated here.
   `_PROBLEM_BY_ERROR`, never `ValueError` itself:** `ComposerError`, `ModelsError` and
   pydantic's `ValidationError` all descend from it.
 - **A body the models accept whose network the framework cannot build is 422
-  `invalid-network-values`.** `validate_values` runs at save, so a well-formed component
-  can still be refused: `ValueKindError`, `ValueCountError`, or a piecewise curve the
-  framework cannot build. All map to the one problem type; the cause is named per value
-  in `detail`.
+  `invalid-network-values`.** `Network.validate()` runs at save, so a well-formed component
+  can still be refused: a value kind or count the framework contradicts, a piecewise curve
+  it cannot build, or a reference to a component the network does not hold.
+  `InvalidNetworkValuesError` lists every problem. Its `detail` gives the count, and its
+  `errors` member has one entry per problem, located as `Generator.wind.bus`. A client
+  adds a bus before the components on it, because the check runs on every component write.
 - **A route documents its errors with `build_problem_responses(...)`,** which emits a
   `$ref` into `components/schemas`. FastAPI files a schema there only when a route names
   it as `model`, under the route's own media type, so `build_app` wraps `app.openapi()`
@@ -498,8 +504,12 @@ repeated here.
   component's own field as well as the parameter, so the stored document cannot carry both
   either.
 - **A series holds one value per timestep, a constant exactly one, and a parameter's
-  kind must match what its framework declares.** `NetworkModel.validate_values()` checks
-  all three, called explicitly and by save and solve. A parameter attached to a component
+  kind must match what its framework declares, and a reference must name a component the
+  network holds.** `NetworkModel.validate_values()` checks all four and raises one
+  `InvalidNetworkValuesError` listing every problem, so a modeller sees them in one run.
+  `Network.validate()` calls it, and so do save and solve, which no longer raise
+  `ValueKindError` or `ValueCountError`. A reference that does not resolve yet stays legal
+  at the add. An absent optional reference, `carrier` and `type` are not checked. A parameter attached to a component
   is not checked, because a component cannot see the network's timesteps. The keyword form
   of an add and `ComponentHandle.set` check a count at the call once the timesteps are
   known, and a pandas `Series` must be indexed by those timesteps in order.

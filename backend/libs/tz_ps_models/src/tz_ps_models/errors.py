@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from typing import NamedTuple
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from tz_ps_models.component import ComponentKey
 
 
 class ModelsError(ValueError): ...
@@ -45,6 +49,25 @@ class BreakpointOrderError(ValueShapeError):
     A ValueShapeError so that a refusal carrying ``failures`` is reported per
     attribute wherever the other shape refusals are.
     """
+
+
+class Inconsistency(NamedTuple):
+    component: ComponentKey
+    attribute: str
+    message: str
+
+    @property
+    def identifier(self) -> str:
+        return f"{self.component.component_type}.{self.component.name}.{self.attribute}"
+
+
+class InvalidNetworkValuesError(ModelsError):
+    def __init__(self, inconsistencies: Iterable[Inconsistency]) -> None:
+        self.inconsistencies = tuple(inconsistencies)
+        count = len(self.inconsistencies)
+        self.summary = f"the network holds {count} problem{'' if count == 1 else 's'}"
+        messages = "; ".join(inconsistency.message for inconsistency in self.inconsistencies)
+        super().__init__(f"{self.summary}: {messages}")
 
 
 class AttributeCollisionError(ModelsError): ...

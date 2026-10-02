@@ -162,6 +162,16 @@ class Network:
         """Dump this Network model into a dictionary."""
         return self._model.model_dump()
 
+    def validate(self) -> None:
+        """Raise InvalidNetworkValuesError listing every problem, or return if there is none.
+
+        Checks that each reference names a component the network holds, that each
+        series holds one value per timestep, and that each value's kind matches what
+        the framework declares. For a loaded network whose framework is not registered
+        it checks only the counts.
+        """
+        self._model.validate_values()
+
     def save(self, *, title: str, description: str = "") -> VersionInfo:
         """Save this network via its project.
 
@@ -169,10 +179,9 @@ class Network:
         persisted is updated at its currently-held version. Raises
         ProjectNotFoundError if self.project doesn't name an existing,
         created project. A network is validated before it is stored, so a
-        parameter whose kind contradicts the framework raises ValueKindError and
-        a wrong value count raises ValueCountError.
+        problem ``validate`` reports raises InvalidNetworkValuesError.
         """
-        self._model.validate_values()
+        self.validate()
         project = self.project
         return project.save_network(self, title=title, description=description)
 
@@ -693,10 +702,9 @@ class Network:
         JSON can. ``idempotency_key`` makes a retried submission return the first run
         instead of solving again; unlike a solve failure it does raise,
         IdempotencyConflictError, when the key was used for another request. It also
-        validates the network before anything is submitted, so a parameter whose
-        kind contradicts the framework raises ValueKindError and a wrong value
-        count raises ValueCountError."""
-        self._model.validate_values()
+        validates the network before anything is submitted, so a problem
+        ``validate`` reports raises InvalidNetworkValuesError."""
+        self.validate()
         if self.version is None or self._model.model_dump_json() != self._saved_document:
             self._save_before_solving()
         resolved = runner or get_runner()
