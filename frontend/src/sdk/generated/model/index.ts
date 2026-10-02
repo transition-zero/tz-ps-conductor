@@ -101,6 +101,7 @@ export * from './globalConstraintUnmapped.ts';
 export * from './globalConstraintUpdate.ts';
 export * from './globalConstraintUpdateComponentType.ts';
 export * from './idempotencyKeyParameter.ts';
+export * from './ifMatchParameter.ts';
 export * from './line.ts';
 export * from './lineCapitalCost.ts';
 export * from './lineComponentType.ts';

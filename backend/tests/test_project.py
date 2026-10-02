@@ -16,6 +16,7 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
     ReservedProjectError,
     StorageConfig,
+    VersionConflictError,
     build_warehouse,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -293,6 +294,44 @@ class TestSaveNetwork:
         with pytest.raises(NetworkAlreadyExistsError):
             project.save_network(duplicate, title="v1 again")
         assert duplicate.project_name == "acme"
+
+
+class TestASaveGuardedOnTheVersionItRead:
+    def test_a_save_naming_a_displaced_version_raises(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        held = _network(name="baseline")
+        read = project.save_network(held, title="v1").version_id
+        displacing = project.get_network("baseline")
+        displacing.save(title="displacing")
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            project.save_network(held, title="stale", expected_version_id=read)
+        assert project.get_network_record("baseline").version.version_id == displacing.version
+
+    def test_a_network_saved_at_the_current_version_lands(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        network = _network(name="baseline")
+        read = project.save_network(network, title="v1").version_id
+
+        # Act
+        info = network.save(title="guarded", expected_version_id=read)
+
+        # Assert
+        assert project.get_network_record("baseline").version.version_id == info.version_id
+
+    def test_a_network_saved_at_a_displaced_version_raises(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        held = _network(name="baseline")
+        read = project.save_network(held, title="v1").version_id
+        project.get_network("baseline").save(title="displacing")
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            held.save(title="stale", expected_version_id=read)
 
 
 class TestStamps:
@@ -633,3 +672,37 @@ class TestWriteSeries:
             ObjectKey("upload/a-request/series.json"),
             ObjectKey("upload/a-request/series.parquet"),
         ]
+
+    def test_a_change_naming_a_displaced_version_raises(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        networks = get_warehouse().networks
+        read = networks.add(_build_load_network(), "create network").version_id
+        project.write_series(
+            "baseline", {"loads": {"p_set": {"demand": [30.0, 20.0]}}}, title="displacing"
+        )
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            project.write_series(
+                "baseline",
+                {"loads": {"p_set": {"demand": [10.0, 10.0]}}},
+                title="stale",
+                expected_version_id=read,
+            )
+
+    def test_a_change_naming_the_current_version_lands(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        read = get_warehouse().networks.add(_build_load_network(), "create network").version_id
+
+        # Act
+        info = project.write_series(
+            "baseline",
+            {"loads": {"p_set": {"demand": [30.0, 20.0]}}},
+            title="guarded",
+            expected_version_id=read,
+        )
+
+        # Assert
+        assert project.get_network_record("baseline").version.version_id == info.version_id

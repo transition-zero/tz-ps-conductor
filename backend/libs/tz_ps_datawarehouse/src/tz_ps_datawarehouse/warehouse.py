@@ -73,6 +73,7 @@ def validate_update_arguments(
     content: NetworkModel | SolveResult | SeriesChange | None,
     status: NetworkStatus | None,
     parent_version_id: VersionId,
+    expected_version_id: VersionId | None = None,
 ) -> None:
     """The contract's own preconditions, so both adapters refuse the same calls.
 
@@ -86,6 +87,10 @@ def validate_update_arguments(
         raise ValueError("an update must carry content, a status, or both")
     if isinstance(content, SolveResult) and parent_version_id == VersionId.LATEST:
         raise ValueError("an authored version must name the parent_version_id its run read")
+    if isinstance(content, SolveResult) and expected_version_id is not None:
+        raise ValueError("an authored version takes no expected_version_id: it never conflicts")
+    if expected_version_id == VersionId.LATEST:
+        raise ValueError("an expected_version_id names a stored version, never the latest")
 
 
 def build_network_as_written(
@@ -272,6 +277,7 @@ class NetworkWarehouse(Protocol):
         status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
+        expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
@@ -311,6 +317,13 @@ class NetworkWarehouse(Protocol):
         Left at ``VersionId.LATEST`` it attaches to the current version, so the linear
         "append to the tip" behaviour holds unless a caller names a parent. A save that
         names an older parent still becomes the current version.
+
+        ``expected_version_id`` guards the tip, not the lineage: given, the write lands
+        only while that version is still the current one, and raises
+        VersionConflictError otherwise, whatever ``parent_version_id`` names. Both
+        adapters honour it, ``NON_VERSIONED`` included, and make the comparison and the
+        write one step. A ``SolveResult`` takes none, because a run's save never
+        conflicts, and ``VersionId.LATEST`` is refused, because no stored version has it.
 
         For a backend that keeps version genealogy, the write is guarded on what the
         record held when this call read it, so a caller never overwrites a version

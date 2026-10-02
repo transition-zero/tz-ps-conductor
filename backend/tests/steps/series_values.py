@@ -127,6 +127,12 @@ def series_then_the_error_names_no_timesteps(series_values_context: SeriesValues
     assert "timestep" not in str(error), str(error)
 
 
+@then("the series call's error does not mention the index")
+def series_then_the_error_names_no_index(series_values_context: SeriesValuesContext) -> None:
+    (error,) = series_values_context.errors
+    assert "index" not in str(error), str(error)
+
+
 @then(parsers.re(r"the refused series attributes are exactly (?P<names>.+)$"))
 def series_then_every_refusal_is_named(
     series_values_context: SeriesValuesContext, names: str

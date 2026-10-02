@@ -7,8 +7,10 @@ on, so neither drifts.
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
@@ -21,10 +23,11 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
     ProjectWarehouse,
     SolveResult,
+    VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.adapters.outbound import _series_codec
+from tz_ps_datawarehouse.adapters.outbound import _paths, _series_codec
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
@@ -443,6 +446,128 @@ class TestUpdateArgumentsMisuse:
                 "nothing at all",
                 parent_version_id=parent,
             )
+
+    def test_an_author_naming_an_expected_version_is_refused(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        parent = stored.get_version(KEY).version.version_id
+        with pytest.raises(ValueError, match="expected_version_id"):
+            stored.update(
+                KEY,
+                SolveResult(
+                    RunAttempt(run_id=RUN, attempt_id=ATTEMPT), build_solved_handover().handover
+                ),
+                "results",
+                parent_version_id=parent,
+                expected_version_id=parent,
+            )
+
+    def test_a_save_expecting_the_latest_sentinel_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        with pytest.raises(ValueError, match="expected_version_id"):
+            stored.update(KEY, _network(), "save", expected_version_id=VersionId.LATEST)
+
+
+_ONE_CLOCK_TICK_NS = 1_700_000_000_000_000_000
+
+
+@pytest.fixture()
+def one_clock_tick(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every record file lands with the same mtime, as writes inside one tick of a
+    coarse clock do."""
+    replace = _paths._replace_with_retries
+
+    def replace_within_one_tick(temporary_path: Path, path: Path) -> None:
+        replace(temporary_path, path)
+        os.utime(path, ns=(_ONE_CLOCK_TICK_NS, _ONE_CLOCK_TICK_NS))
+
+    monkeypatch.setattr(_paths, "_replace_with_retries", replace_within_one_tick)
+
+
+@pytest.mark.usefixtures("one_clock_tick")
+class TestAWriteGuardedOnTheVersionItRead:
+    """``expected_version_id`` guards the tip, and ``parent_version_id`` chooses the
+    lineage, so the two may differ."""
+
+    def test_two_writes_inside_one_clock_tick_name_two_versions(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        first = stored.update(KEY, _network(), "first").version_id
+
+        # Act
+        second = stored.update(KEY, _network(), "second").version_id
+
+        # Assert
+        assert second != first
+
+    def test_a_write_naming_a_displaced_version_is_refused(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        read = stored.get_record(KEY).version.version_id
+        displacing = stored.update(KEY, _network(), "displacing").version_id
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.update(KEY, _network(), "stale", expected_version_id=read)
+        assert stored.get_record(KEY).version.version_id == displacing
+
+    def test_a_write_naming_the_current_version_lands(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        read = stored.get_record(KEY).version.version_id
+
+        # Act
+        written = stored.update(KEY, _network(), "guarded", expected_version_id=read)
+
+        # Assert
+        assert stored.get_record(KEY).version.version_id == written.version_id
+        assert written.version_id != read
+
+    def test_a_write_naming_no_version_at_all_is_refused(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        current = stored.get_record(KEY).version.version_id
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.update(
+                KEY, _network(), "unknown", expected_version_id=VersionId("no-such-version")
+            )
+        assert stored.get_record(KEY).version.version_id == current
+
+    def test_a_mismatched_parent_lands_while_the_tip_is_the_one_expected(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        root = stored.get_record(KEY).version.version_id
+        tip = stored.update(KEY, _network(), "tip").version_id
+
+        # Act
+        written = stored.update(
+            KEY, _network(), "from the root", parent_version_id=root, expected_version_id=tip
+        )
+
+        # Assert
+        assert stored.get_record(KEY).version.version_id == written.version_id
+        assert written.parent_version_id == (root if keeps_every_version else None)
+
+    def test_a_mismatched_parent_is_refused_once_the_tip_has_moved(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        root = stored.get_record(KEY).version.version_id
+        expected = stored.update(KEY, _network(), "expected").version_id
+        moved = stored.update(KEY, _network(), "moved").version_id
+
+        # Act / Assert
+        with pytest.raises(VersionConflictError):
+            stored.update(
+                KEY,
+                _network(),
+                "from the root",
+                parent_version_id=root,
+                expected_version_id=expected,
+            )
+        assert stored.get_record(KEY).version.version_id == moved
 
 
 class TestStatusIsStored:

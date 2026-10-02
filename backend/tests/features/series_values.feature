@@ -28,6 +28,7 @@ Feature: A pandas Series as a time series, checked where it is set
       | add_component            | [0.1, 0.4]           | 2     | 2 values |
       | add_component            | (0.5,)               | 1     | 1 value  |
       | add_or_replace_component | [0.1, 0.4, 0.9, 0.2] | 4     | 4 values |
+      | add_component            | []                   | 0     | 0 values |
 
   Scenario: set with the wrong number of values is refused at the call
     Given a series network "n" with the timesteps "t0", "t1" and "t2"
@@ -55,8 +56,16 @@ Feature: A pandas Series as a time series, checked where it is set
     Given a series network "n" with no timesteps
     And the series network holds bus "a"
     When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=pd.Series([0.1, 0.4, 0.9])) runs
-    Then the series call is refused with ValueShapeError naming "p_max_pu"
+    Then the series call is refused with ValueShapeError naming "p_max_pu" and "timesteps set first"
     And the series network holds no generator "solar"
+
+  Scenario: set with a Series before the timesteps are known is refused
+    Given a series network "n" with no timesteps
+    And the series network holds bus "a"
+    And the series network holds generator "solar" with bus="a"
+    When the series call net.get_component_handle("Generator", "solar").set(p_max_pu=pd.Series([0.1, 0.4, 0.9])) runs
+    Then the series call is refused with ValueShapeError naming "p_max_pu" and "timesteps set first"
+    And the series network's generator "solar" has find_value("p_max_pu") answering None
 
   Scenario: A Series indexed by position is refused when the timesteps are labels
     Given a series network "n" with the timesteps "t0", "t1" and "t2"
@@ -118,7 +127,7 @@ Feature: A pandas Series as a time series, checked where it is set
     And the refused series attributes are exactly "p_max_pu" and "p_nom"
     And the series network holds no generator "solar"
 
-  Scenario Outline: A wrong-length list on an attribute that takes no series is refused for that, not for its count
+  Scenario Outline: A wrong-length list on an attribute that is undeclared or takes no series is refused for that, not for its count
     Given a series network "n" with the timesteps "t0", "t1" and "t2"
     And the series network holds bus "a"
     And the series network holds generator "solar" with bus="a"
@@ -131,3 +140,59 @@ Feature: A pandas Series as a time series, checked where it is set
       | net.add_component("Generator", "wind", bus="a", p_nom=[1.0, 2.0])             | InvalidComponentAttributesError | "p_nom"                              |
       | net.get_component_handle("Generator", "solar").set(p_nom=[1.0, 2.0])          | ValueShapeError                 | "p_nom" and "series-capable"         |
       | net.get_component_handle("Generator", "solar").set(nonsense=[1.0, 2.0])       | ValueShapeError                 | "nonsense" and "is not an attribute" |
+
+  Scenario: A refused value for a required attribute is reported as that refusal
+    Given a series network "n" with no timesteps
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "g", bus={0.0: 1.0}) runs
+    Then the series call is refused with ValueShapeError naming "bus" and "set_curve"
+    And the series network holds no generator "g"
+
+  Scenario Outline: A Series of the wrong length is refused as a wrong count
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    And the series network holds generator "solar" with bus="a"
+    When the series call <call> runs
+    Then the series call is refused with ValueCountError naming "p_max_pu" and "2 values for 3 timesteps"
+
+    Examples:
+      | call                                                                                              |
+      | net.add_component("Generator", "wind", bus="a", p_max_pu=pd.Series([0.1, 0.4], index=["t0", "t1"])) |
+      | net.get_component_handle("Generator", "solar").set(p_max_pu=pd.Series([0.1, 0.4], index=["t0", "t1"])) |
+
+  Scenario Outline: A Series whose index differs from the timesteps names the first label that differs
+    Given a series network "n" with the timesteps <timesteps>
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=<series>) runs
+    Then the series call is refused with ValueShapeError naming "p_max_pu" and "<fragment>"
+
+    Examples:
+      | timesteps                                    | series                                                                    | fragment                                                                                   |
+      | "2025-01-01 00:00:00", "2025-01-01 01:00:00" | pd.Series([0.1, 0.4], index=pd.date_range("2025-01-01", periods=2, freq="h")) | '2025-01-01T00:00:00' at position 0, where the network's timestep is '2025-01-01 00:00:00' |
+      | "t0", "t1", "t2"                             | pd.Series([0.1, 0.4, 0.9], index=["t0", "t2", "t1"])                      | 't2' at position 1, where the network's timestep is 't1'                                   |
+      | "t0", "t1", "t2"                             | pd.Series([0.1, 0.4, 0.9], index=["t0", "t1", "t1"])                      | 't1' at position 2, where the network's timestep is 't2'                                   |
+      | "t0", "t1", "t2"                             | pd.Series([0.1, 0.4, 0.9])                                                | '0' at position 0, where the network's timestep is 't0'                                    |
+
+  Scenario Outline: A Series on an attribute that is undeclared or takes no series is refused for that, not for its index
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    And the series network holds generator "solar" with bus="a"
+    When the series call <call> runs
+    Then the series call is refused with <error> naming <names>
+    And the series call's error does not mention the index
+
+    Examples:
+      | call                                                                                                            | error                           | names                                |
+      | net.add_component("Generator", "wind", bus="a", p_nom=pd.Series([1.0, 2.0, 3.0]))                               | InvalidComponentAttributesError | "p_nom"                              |
+      | net.add_component("Generator", "wind", bus=pd.Series(["a", "a", "a"]))                                          | InvalidComponentAttributesError | "bus"                                |
+      | net.add_component("Generator", "wind", bus="a", nonsense=pd.Series([1.0, 2.0, 3.0]))                            | InvalidComponentAttributesError | "nonsense"                           |
+      | net.get_component_handle("Generator", "solar").set(p_nom=pd.Series([1.0, 2.0, 3.0]))                            | ValueShapeError                 | "p_nom" and "series-capable"         |
+      | net.get_component_handle("Generator", "solar").set(p_nom=pd.Series([1.0, 2.0, 3.0], index=["t0", "t1", "t2"]))  | ValueShapeError                 | "p_nom" and "series-capable"         |
+      | net.get_component_handle("Generator", "solar").set(nonsense=pd.Series([1.0, 2.0, 3.0]))                         | ValueShapeError                 | "nonsense" and "is not an attribute" |
+
+  Scenario: A Series whose index labels are not timesteps is refused
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=pd.Series([0.1, 0.4, 0.9], index=pd.MultiIndex.from_tuples([("a", 1), ("a", 2), ("a", 3)]))) runs
+    Then the series call is refused with ValueShapeError naming "p_max_pu" and "not a timestep"
+    And the series network holds no generator "solar"

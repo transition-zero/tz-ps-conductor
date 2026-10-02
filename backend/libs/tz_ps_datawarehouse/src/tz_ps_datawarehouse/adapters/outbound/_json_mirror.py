@@ -86,8 +86,8 @@ class NetworkMirror:
         ``removed_series`` say where that version's numbers are, as `build_split_record`
         reads them.
 
-        Returns the mirror's resulting mtime (as `JsonNetworkWarehouse` derives its
-        own `version_id`), for the caller to record as this write's publish marker.
+        Returns the mirror's resulting mtime, for the caller to record as this write's
+        publish marker.
         """
         path = build_network_record_path(self._root, key.project, key.name)
         with record_lock(path):

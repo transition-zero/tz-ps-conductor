@@ -211,17 +211,17 @@ def normalise_timestep(item: Any) -> str:
     return str(item)
 
 
+class Accepted(NamedTuple):
+    value: object
+
+
 class Refusal(NamedTuple):
     failure: AttributeFailure
-    breakpoint_order: bool = False
     wrong_count: bool = False
 
 
 def is_indexed_series(value: object) -> bool:
-    """A pandas Series by its shape, so that this package imports no pandas.
-
-    A list and a tuple have a callable ``index`` method, so they are excluded first.
-    """
+    """A pandas Series by its shape, so that this package imports no pandas."""
     return (
         not isinstance(value, (list, tuple, Mapping, str, bytes))
         and _has_data_index(value)
@@ -233,13 +233,9 @@ def _has_data_index(value: object) -> bool:
     return hasattr(value, "index") and not callable(value.index)
 
 
-def normalise_written_value(
-    value: object,
-    component_type: str,
-    name: str,
-    attribute: str,
-    timesteps: tuple[str, ...],
-) -> object | Refusal:
+def build_written_value(
+    value: object, attribute: str, timesteps: tuple[str, ...]
+) -> Accepted | Refusal:
     """A value ready to assign, or the refusal that explains why it cannot be.
 
     A list or tuple is read by position and its count is checked once the timesteps
@@ -250,32 +246,46 @@ def normalise_written_value(
     if _has_data_index(value):
         if not is_indexed_series(value):
             return Refusal(AttributeFailure(attribute, "is not a one-dimensional series"))
-        return _normalise_indexed_series(value, attribute, timesteps)
+        return _build_indexed_series_value(value, attribute, timesteps)
     if is_series_value(value) and timesteps and len(value) != len(timesteps):
-        counts = f"{_count(len(value), 'value')} for {_count(len(timesteps), 'timestep')}"
-        return Refusal(AttributeFailure(attribute, f"has {counts}"), wrong_count=True)
-    return value
+        return _build_wrong_count_refusal(attribute, len(value), len(timesteps))
+    return Accepted(value)
 
 
-def _count(number: int, noun: str) -> str:
+def _build_wrong_count_refusal(attribute: str, value_count: int, timestep_count: int) -> Refusal:
+    counts = (
+        f"{_build_count_text(value_count, 'value')} "
+        f"for {_build_count_text(timestep_count, 'timestep')}"
+    )
+    return Refusal(AttributeFailure(attribute, f"has {counts}"), wrong_count=True)
+
+
+def _build_count_text(number: int, noun: str) -> str:
     return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
-def _normalise_indexed_series(
+def _build_indexed_series_value(
     series: Any, attribute: str, timesteps: tuple[str, ...]
-) -> tuple[Any, ...] | Refusal:
+) -> Accepted | Refusal:
     if not timesteps:
         return Refusal(
             AttributeFailure(
                 attribute, "is a Series, which needs the network's timesteps set first"
             )
         )
+    if len(series) != len(timesteps):
+        return _build_wrong_count_refusal(attribute, len(series), len(timesteps))
     try:
         labels = tuple(normalise_timestep(label) for label in series.index)
     except ValueError as error:
         return Refusal(AttributeFailure(attribute, f"has an index that is not a timestep: {error}"))
-    if labels != timesteps:
-        return Refusal(
-            AttributeFailure(attribute, "has an index that is not the network's timesteps in order")
-        )
-    return tuple(series)
+    for position, (label, timestep) in enumerate(zip(labels, timesteps, strict=True)):
+        if label != timestep:
+            return Refusal(
+                AttributeFailure(
+                    attribute,
+                    f"has an index label {label!r} at position {position}, "
+                    f"where the network's timestep is {timestep!r}",
+                )
+            )
+    return Accepted(tuple(series))

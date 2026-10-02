@@ -423,6 +423,17 @@ repeated here.
   removes that series, and nothing else does, so an omitted key never deletes. The body is
   keyed as a run's `outputs` are — url token, then attribute, then component name, then
   the series — so a client round-trips results into inputs with one data structure.
+- **A write takes an optional `If-Match`, and a network read or write answers an `ETag`.**
+  Both carry the network's `version_id` as one strong entity-tag, `"<version_id>"`; a
+  client takes it from the body's `version_id`, since the SDK cannot read headers. A route
+  takes `if_match: IfMatch = None`, passes it down as `expected_version_id`, and wraps the
+  write in `_validate_if_match(if_match)`, which turns the `VersionConflictError` of a
+  guarded write into `PreconditionFailedError` (412 `precondition-failed`). An unguarded
+  write that loses a race stays 409 `version-conflict`. `ENTITY_TAG_PATTERN` refuses a
+  weak tag, a list, `*` and a tag starting with `@` with 422. **The guard is the
+  warehouse's, never the route's:** `NetworkWarehouse.update(expected_version_id=...)`
+  compares under the same lock or ref transaction as the write. `DELETE` takes no
+  `If-Match`.
 - **`update_network_series` reads its body as bytes and never parses it.** FastAPI would
   make a Python float for each number, which is the cost this route exists to avoid, so
   the route hands the bytes to `Project.write_series` and DuckDB reads them. It is
@@ -540,7 +551,7 @@ repeated here.
   field. The keyword form of `add_component`, `add_or_replace_component` and the
   handle's `set` refuse a mapping with `ValueShapeError` naming `set_curve`. A curve
   shares the explicit-parameter slot with a constant. `find_value` answers `None` for
-  one; `find_curve` reads it. Which attributes accept a
+  one; `ComponentHandle.find_curve` reads it. Which attributes accept a
   curve comes from the registry's `curves` block, never the type token (`capital_cost`
   takes a curve while typed `float`), read through `curve_fields` / `can_hold_curve`,
   which a multi-port model overrides. `validate_values` skips a curve: `SeriesSupport.NONE`
@@ -710,12 +721,14 @@ repeated here.
 - **A `NON_VERSIONED` backend keeps one version and no genealogy.** It accepts
   a `SolveResult`, `parent_version_id`, `title` and `description` because the Protocol
   requires them, and stores none; its answer names no run and no parent, a replay
-  rewrites the one version, and `update()` is last-write-wins — a solve that raced an
-  edit overwrites it. A run version is authored onto whatever is stored when the publish
+  rewrites the one version, and `update()` is last-write-wins: a solve that raced an
+  edit overwrites it. A person's save that names an `expected_version_id` is checked
+  against the record's `version_id` under the record lock, and refused when another
+  write landed first. A run version is authored onto whatever is stored when the publish
   runs, so an edit made during the solve keeps its components, and results can land on
   inputs they do not answer for; only the git adapter pairs them correctly. Reading a
   JSON record back synthesizes a fixed `VersionInfo` (`version_number=1`, empty title
-  and description, no parent) with `version_id` derived from the file's mtime.
+  and description, no parent) with the record's `version_id`.
 - **Consequently `Network`-scoped results cannot be answered on `NON_VERSIONED`:**
   `network.get_results()` always raises `NetworkNotSolvedError` and `has_results()` is
   always False, even straight after a successful solve. Read by name —
@@ -738,6 +751,10 @@ repeated here.
   new numbers. **Do not write partitions in place:** `StoredSeries.write` clears its
   location first, so a failed document write would leave the old document reading the
   failed save's numbers.
+- **A JSON record's `version_id` is a token its write stored.** Each write stores a
+  fresh `uuid4().hex` under the record's `version_id` key, beside `network`, so two writes
+  inside one clock tick still differ. A record written before the token has none, and
+  its mtime in nanoseconds stands in until its next write.
 - **A version's own parquet stays on local disk.** `StoredSeries` keeps its
   `location: Path`; the object store is the wire between warehouse and solver, not where
   a version lives.
@@ -778,8 +795,10 @@ repeated here.
     locks, then the alias lock, and holds them all to the end. Anything that nests locks
     takes them in this order.
 - **A project rename moves records, never a directory.** Each partition directory moves
-  with `os.replace`, and each document is rewritten with its mtime put back: **the mtime
-  is the version id** that every run's `output_version_id` holds. The old directories
+  with `os.replace`, and each document is rewritten with its token and its mtime put
+  back. The version id that every run's `output_version_id` holds is the token, or the
+  mtime for a record written before it, and the git mirror's publish marker records the
+  mtime. The old directories
   stay, holding their lock files, because Windows cannot rename a directory with a
   handle open inside it. An intent in `projects/_renames/` is written first and cleared
   last, and every step is safe to repeat. **`renamed_at` is taken once every network

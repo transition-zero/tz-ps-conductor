@@ -859,9 +859,9 @@ def _every_ref_transaction_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_AB
 
 
 class TestVersionIdMatchesTheModelItWasReadWith:
-    """The JSON adapter only. version_id comes from the record file's own mtime,
-    read separately from the model - a caller must not see one write's model
-    paired with the next write's version_id.
+    """The JSON adapter only. version_id is read from the record file separately
+    from the model - a caller must not see one write's model paired with the next
+    write's version_id.
     """
 
     @pytest.fixture
@@ -942,8 +942,8 @@ class TestVersionIdMatchesTheModelItWasReadWith:
 
 @contextmanager
 def _every_version_info_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrite]:
-    """Stop the first reader inside _version_info, which derives a version_id from
-    the record's mtime - separately from the content read it must be paired with.
+    """Stop the first reader inside _version_info, which reads a version_id from
+    the record file - separately from the content read it must be paired with.
     Only the first call blocks, so the racing writer's own reads and writes proceed
     normally; released on the way out, so a failing assertion does not leave the
     reader waiting.

@@ -21,5 +21,6 @@ from tests.steps.series_values import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403
 from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
+from tests.steps.write_preconditions import *  # noqa: F401, F403
 
 scenarios("features")
