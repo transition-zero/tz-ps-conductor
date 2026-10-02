@@ -116,6 +116,15 @@ def test_get_unregistered_raises() -> None:
         Framework.get("missing")
 
 
+def test_get_lists_the_registered_names_for_an_unknown_name() -> None:
+    Framework.register(MockFramework("pypsa"))
+    Framework.register(MockFramework("osemosys"))
+    with pytest.raises(
+        UnknownFrameworkError, match=r"'pypssa' not registered; registered: pypsa, osemosys"
+    ):
+        Framework.get("pypssa")
+
+
 @pytest.mark.parametrize("name", ["", "   "])
 def test_get_a_blank_name_reads_as_unregistered(name: str) -> None:
     # Not a bare ValueError: a transport can map UnknownFrameworkError to a status, and

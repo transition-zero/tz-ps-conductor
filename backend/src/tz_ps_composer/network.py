@@ -1,5 +1,6 @@
 """A network is built or imported on a registered framework. One that is loaded may name
-a framework this process lacks, and its components are then built without validation.
+a framework this process lacks, and its components are then built as generic
+`ComponentModel`s, without the framework's checks.
 Solving needs a solver registered for the framework, a separate registry; solve()
 reports its absence as a failed job rather than raising.
 """
@@ -24,6 +25,7 @@ from tz_ps_models import (
     NetworkRef,
     NetworkStatus,
     Parameter,
+    UnknownFrameworkError,
     VersionId,
     VersionInfo,
     get_series_fields,
@@ -101,6 +103,13 @@ UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
 
 
+def _validate_registered_instance(framework: Framework) -> None:
+    if Framework.get(framework.name) is not framework:
+        raise UnknownFrameworkError(
+            f"framework {framework.name!r} is not the instance registered under that name"
+        )
+
+
 class Network:
     _model: NetworkModel
 
@@ -117,9 +126,13 @@ class Network:
     _projects: ProjectFactory | None
 
     def __new__(cls, name: str, framework: Framework | str) -> Network:
-        framework = framework if isinstance(framework, str) else framework.name
-        Framework.validate_framework_name(framework)
-        return cls._build_around(NetworkModel(name=name, framework_name=framework))
+        if isinstance(framework, str):
+            Framework.validate_framework_name(framework)
+            framework_name = framework
+        else:
+            _validate_registered_instance(framework)
+            framework_name = framework.name
+        return cls._build_around(NetworkModel(name=name, framework_name=framework_name))
 
     @classmethod
     def _build_around(cls, model: NetworkModel) -> Network:
@@ -138,7 +151,12 @@ class Network:
 
     @classmethod
     def import_network(cls, framework: Framework | str, network: Any) -> Network:
-        """Import a Network model via a framework."""
+        """Import a Network model via a framework.
+
+        A name must be registered. An instance is used as given, registered or not, so the
+        network's later edits build generic components and its `framework` raises
+        UnknownFrameworkError when the instance is not registered.
+        """
         framework = Framework.get(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network)
         return cls._build_around(inner_model)
@@ -151,6 +169,8 @@ class Network:
         import. Its name is used only to find the reader, because that is resolved by
         entry point rather than from the object.
         """
+        if isinstance(framework, str):
+            Framework.validate_framework_name(framework)
         name = framework if isinstance(framework, str) else framework.name
         return cls.import_network(framework, get_file_loader(name)(path))
 
@@ -368,6 +388,8 @@ class Network:
     @framework_name.setter
     def framework_name(self, framework_name: str) -> None:
         """Set the framework name."""
+        if not isinstance(framework_name, str):
+            raise TypeError(f"framework_name must be a str, not {type(framework_name)}")
         Framework.validate_framework_name(framework_name)
         self._model.framework_name = framework_name
 
@@ -381,7 +403,7 @@ class Network:
         """Set the framework via a Framework model."""
         # A non-Framework is left to the model's setter, which raises TypeError for it.
         if isinstance(framework, Framework):
-            Framework.validate_framework_name(framework.name)
+            _validate_registered_instance(framework)
         self._model.framework = framework
 
     @property

@@ -12,6 +12,7 @@ from tz_ps_models import (
     ComponentKey,
     Framework,
     NetworkKey,
+    NetworkModel,
     NetworkRef,
 )
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
@@ -82,15 +83,29 @@ def _settled(job: SolveRun) -> SolveRun:
     return job
 
 
-def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception(
+def test_solve_without_a_solver_is_a_failed_job_not_an_exception(
     build_durable_runner: BuildDurableRunner,
     register_stub_framework: Callable[[str], Framework],
 ) -> None:
-    # A framework with no solver wired, so this exercises resolution failure.
+    # A registered framework with no solver wired, so this exercises resolution failure.
     register_stub_framework("osemosys")
     runner = build_durable_runner(SolverRegistry(_dependencies()))
 
     job = _settled(Network(name="n", framework="osemosys").solve(runner=runner))
+
+    assert job.get_status() is JobStatus.FAILED
+    outcome = job.find_outcome()
+    assert outcome is not None
+    assert outcome.failure_reason is FailureReason.NO_SOLVER_FOUND
+
+
+def test_solve_of_a_network_loaded_on_an_unregistered_framework_is_a_failed_job(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    network = Network.parse_model(NetworkModel(name="n", framework_name="acme-fw"))
+    runner = build_durable_runner(SolverRegistry(_dependencies()))
+
+    job = _settled(network.solve(runner=runner))
 
     assert job.get_status() is JobStatus.FAILED
     outcome = job.find_outcome()

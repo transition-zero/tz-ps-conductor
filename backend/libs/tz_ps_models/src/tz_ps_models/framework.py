@@ -79,7 +79,10 @@ class Framework(Protocol):
         _discover_if_set()
         normalised_name = cls._find_normalised_name(framework_name)
         if normalised_name is None or normalised_name not in _frameworks:
-            raise UnknownFrameworkError(f"framework {framework_name!r} not registered")
+            registered = ", ".join(fw.name for fw in _frameworks.values()) or "none"
+            raise UnknownFrameworkError(
+                f"framework {framework_name!r} not registered; registered: {registered}"
+            )
         return _frameworks[normalised_name]
 
     @classmethod
