@@ -116,3 +116,35 @@ test("a row whose network someone else deleted counts as already deleted", async
 	);
 	expect(screen.queryByText("no network")).not.toBeInTheDocument();
 });
+
+test("confirming again while a delete is in flight sends no second request", async () => {
+	// Arrange
+	const state = iberiaWithBase();
+	let requests = 0;
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.delete("*/projects/:project/networks/:name", async () => {
+			requests += 1;
+			await held;
+			state.deleted = true;
+			return new Response(null, { status: 204 });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await deleteFromRow("iberia-base");
+	await waitFor(() => expect(requests).toBe(1));
+	await deleteFromRow("iberia-base");
+	release();
+
+	// Assert
+	expect(await screen.findByText("Deleted iberia-base.")).toBeInTheDocument();
+	expect(requests).toBe(1);
+	expect(
+		screen.queryByText("iberia-base was already deleted."),
+	).not.toBeInTheDocument();
+});

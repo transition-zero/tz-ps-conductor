@@ -65,6 +65,9 @@ export function DeleteNetworkDialog({
 
 	const confirm = async () => {
 		onOpenChange(false);
+		if (deleteNetwork.isPending) {
+			return;
+		}
 		let done = `Deleted ${name}.`;
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
