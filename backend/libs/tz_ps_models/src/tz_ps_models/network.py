@@ -496,7 +496,8 @@ class NetworkModel(NamedModel):
         name a component the network holds.
 
         A framework this host does not register declares no kinds and no references,
-        so only the counts are checked for a network loaded on one.
+        so a network loaded on one is checked for counts and for the curve rules
+        that need no framework.
 
         Called explicitly, and by save and solve. Not called when a parameter is
         attached: a component does not know the network's timesteps, so

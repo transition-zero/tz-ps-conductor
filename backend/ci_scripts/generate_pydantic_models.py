@@ -629,8 +629,6 @@ def _expanded_output_pattern(expansion: dict[str, Any] | None) -> str | None:
 
 
 def _expanded_reference(expansion: dict[str, Any] | None) -> tuple[str, str] | None:
-    """The regex for a type's per-instance reference attributes and the type they
-    name, or None where it has none."""
     if expansion is None:
         return None
     families = [family for family in expansion["families"] if family.get("references")]

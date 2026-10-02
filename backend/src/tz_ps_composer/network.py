@@ -168,7 +168,7 @@ class Network:
         Checks that each reference names a component the network holds, that each
         series holds one value per timestep, and that each value's kind matches what
         the framework declares. For a loaded network whose framework is not registered
-        it checks only the counts.
+        it checks the counts and the curve rules that need no framework.
         """
         self._model.validate_values()
 

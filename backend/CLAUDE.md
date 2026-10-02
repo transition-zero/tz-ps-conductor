@@ -156,9 +156,9 @@ repeated here.
   `ComponentModel`, `validate_values` stops checking value kinds and references, and a later
   series write is refused as not series-capable without naming the framework as the cause.
   **A host that only checks uploaded data reads them with `Network.parse_model`,** which
-  loads a network on a framework it does not register. `validate()` then checks only the
-  series lengths and constant counts. The host must install the framework package to check
-  kinds and references too.
+  loads a network on a framework it does not register. `validate()` then checks the series
+  lengths, the constant counts and the curve rules that need no framework. The host must
+  install the framework package to check kinds and references too.
 - **A network is strict when it is built or imported, and lenient when it is loaded.**
   `Network(name, framework)`, `net.framework_name = ...` and `net.framework = ...` raise
   `UnknownFrameworkError` for a framework nothing registers. A mistyped name then fails at
@@ -507,10 +507,11 @@ repeated here.
   kind must match what its framework declares, and a reference must name a component the
   network holds.** `NetworkModel.validate_values()` checks all four and raises one
   `InvalidNetworkValuesError` listing every problem, so a modeller sees them in one run.
-  `Network.validate()` calls it, and so do save and solve, which no longer raise
-  `ValueKindError` or `ValueCountError`. A reference that does not resolve yet stays legal
-  at the add. An absent optional reference, `carrier` and `type` are not checked. A parameter attached to a component
-  is not checked, because a component cannot see the network's timesteps. The keyword form
+  `Network.validate()` calls it, and so do save and solve, which raise
+  `InvalidNetworkValuesError`. A reference that does not resolve yet stays legal at the
+  add. The check skips an empty or absent reference, `carrier` and `type`. A parameter
+  attached to a component is not checked, because a component cannot see the network's
+  timesteps. The keyword form
   of an add and `ComponentHandle.set` check a count at the call once the timesteps are
   known, and a pandas `Series` must be indexed by those timesteps in order.
 - **No framework default is resolved or stored.** A component holding nothing, or a

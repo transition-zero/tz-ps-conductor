@@ -24,3 +24,9 @@ def _description(responses: dict[str, Any], status: str) -> str:
 def test_a_missing_reference_is_documented_as_422(responses: dict[str, Any]) -> None:
     assert "a referenced component that does not exist" in _description(responses, "422")
     assert "referenced component" not in _description(responses, "409")
+
+
+def test_the_network_values_problem_is_documented_as_carrying_errors() -> None:
+    document = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    errors = document["components"]["schemas"]["Error"]["properties"]["errors"]
+    assert "/problems/invalid-network-values" in errors["description"]

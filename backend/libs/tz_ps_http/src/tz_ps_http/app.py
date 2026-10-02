@@ -279,7 +279,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, or a curve it cannot build a model from.
-    # Reported per value, so both share one problem type.
+    # Reported per value, so all three share one problem type.
     InvalidNetworkValuesError: Problem(
         422,
         "invalid-network-values",

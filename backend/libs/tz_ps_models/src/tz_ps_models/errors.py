@@ -19,9 +19,9 @@ class UnknownFrameworkError(ModelsError): ...
 class ValueCountError(ModelsError):
     """A series has a different number of values from the network's timesteps.
 
-    ``NetworkModel.validate_values`` checks every series. A call that writes a value
-    through the keyword form of an add or ``ComponentHandle.set`` checks the count
-    itself once the timesteps are known. A constant needs no network to judge, so
+    The keyword form of an add and ``ComponentHandle.set`` raise it for a wrong count
+    once the timesteps are known. ``NetworkModel.validate_values`` reports a wrong
+    count as an ``Inconsistency`` instead. A constant needs no network to judge, so
     that case is checked at construction."""
 
 

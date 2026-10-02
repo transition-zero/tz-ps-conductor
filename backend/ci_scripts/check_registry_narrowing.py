@@ -273,10 +273,7 @@ def _curves_changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
 
 
 def _reference_declarations(raw: dict[str, Any]) -> dict[tuple[str, str], str]:
-    """Which attributes must name a component, and of which type.
-
-    An expanded port family is keyed by its name followed by `N`, as `busN`.
-    """
+    """An expanded port family is keyed by its name followed by `N`, as `busN`."""
     declared: dict[tuple[str, str], str] = {}
     for component, body in raw["components"].items():
         for row in body.get("references") or ():
