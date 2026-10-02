@@ -7,6 +7,7 @@ import {
 import { formatDate } from "#/lib/format-date";
 import type { Network } from "#/sdk/generated/model/network";
 import { Badge } from "#/ui/components/badge";
+import { Button } from "#/ui/components/button";
 import {
 	Empty,
 	EmptyContent,
@@ -14,6 +15,7 @@ import {
 	EmptyHeader,
 	EmptyTitle,
 } from "#/ui/components/empty";
+import { NetworkActions } from "./network-actions";
 import { NetworkStatus, statusLabel } from "./network-status";
 import { NetworkVersion } from "./network-version";
 import { NewNetworkButton } from "./new-network-dialog";
@@ -27,6 +29,22 @@ function NameCell({ data }: DataGridCellProps<Network>) {
 		>
 			{data.name}
 		</Link>
+	) : null;
+}
+
+function ActionsCell({ data }: DataGridCellProps<Network>) {
+	return data ? (
+		<NetworkActions
+			project={data.project}
+			name={data.name}
+			trigger={
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					aria-label={`${data.name} actions`}
+				/>
+			}
+		/>
 	) : null;
 }
 
@@ -73,6 +91,14 @@ const COLUMNS: DataGridColumn<Network>[] = [
 		cellClass: "text-muted-foreground",
 		numeric: true,
 		width: 140,
+	},
+	{
+		colId: "actions",
+		headerName: "",
+		cellRenderer: ActionsCell,
+		sortable: false,
+		filter: false,
+		width: 100,
 	},
 ];
 

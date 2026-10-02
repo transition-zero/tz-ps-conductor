@@ -136,6 +136,8 @@ export * from './linkUpdateEfficiency.ts';
 export * from './linkUpdateMarginalCost.ts';
 export * from './listAllComponentsParams.ts';
 export * from './listComponentsParams.ts';
+export * from './listNetworkVersionsParams.ts';
+export * from './listNetworkVersionsStatus.ts';
 export * from './listProjectsParams.ts';
 export * from './load.ts';
 export * from './loadComponentType.ts';

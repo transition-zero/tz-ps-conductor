@@ -81,7 +81,6 @@ from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     StoredNetwork,
     build_record,
     build_split_record,
-    parse_created_at,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -182,7 +181,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             payload = StoredNetwork.payload_in(path)
             try:
                 document = payload["network"]
-                created_at = parse_created_at(payload["created_at"])
+                created_at = datetime.fromisoformat(payload["created_at"])
                 return build_record(
                     document,
                     created_at=created_at,

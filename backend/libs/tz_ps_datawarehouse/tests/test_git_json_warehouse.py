@@ -308,6 +308,13 @@ class TestUpdate:
         assert v3.version_number == 2  # 1 + v1's version_number, not 1 + tip's
 
 
+# Git finds a ref whatever its case on macOS and Windows, and reads revision syntax.
+_RESPELLINGS = [
+    pytest.param(str.upper, id="upper-case"),
+    pytest.param(lambda version_id: f"{version_id}^0", id="revision-suffix"),
+]
+
+
 class TestGetVersion:
     def test_reports_the_current_version_by_default(
         self, warehouse: GitJsonNetworkWarehouse
@@ -331,6 +338,15 @@ class TestGetVersion:
         warehouse._create_the_first_version(_network(), title="v1")
         with pytest.raises(VersionNotFoundError):
             warehouse.get_version(_network().network_key, version_id=VersionId("nope"))
+
+    @pytest.mark.parametrize("respell", _RESPELLINGS)
+    def test_a_respelt_version_id_raises(
+        self, warehouse: GitJsonNetworkWarehouse, respell: Callable[[str], str]
+    ) -> None:
+        warehouse._create_the_first_version(_network(), title="v1")
+        v2 = warehouse.update(KEY, _network(), "v2")
+        with pytest.raises(VersionNotFoundError):
+            warehouse.get_version(KEY, version_id=VersionId(respell(str(v2.version_id))))
 
 
 class TestDiff:
@@ -428,6 +444,16 @@ class TestDeleteVersion:
         warehouse._create_the_first_version(_network(), title="v1")
         with pytest.raises(VersionNotFoundError):
             warehouse.delete_version(_network().network_key, VersionId("nope"))
+
+    @pytest.mark.parametrize("respell", _RESPELLINGS)
+    def test_a_respelt_version_id_raises(
+        self, warehouse: GitJsonNetworkWarehouse, respell: Callable[[str], str]
+    ) -> None:
+        warehouse._create_the_first_version(_network(), title="v1")
+        v2 = warehouse.update(KEY, _network(), "v2")
+        with pytest.raises(VersionNotFoundError):
+            warehouse.delete_version(KEY, VersionId(respell(str(v2.version_id))))
+        assert warehouse.get_version(KEY).version == v2
 
     def test_unknown_network_raises(self, warehouse: GitJsonNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
