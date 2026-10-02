@@ -1,5 +1,12 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useMemo } from "react";
+import {
+	DataGrid,
+	type DataGridCellProps,
+	type DataGridColumn,
+} from "#/lib/data-grid";
+import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import {
 	getGetFrameworkSuspenseQueryOptions,
 	getListFrameworkComponentTypesSuspenseQueryOptions,
@@ -11,15 +18,6 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "#/ui/components/table";
-
 export async function loadFrameworkPage(
 	queryClient: QueryClient,
 	framework: string,
@@ -40,6 +38,8 @@ export function FrameworkPage({ framework }: { framework: string }) {
 		getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 	);
 
+	const columns = useMemo(() => columnsFor(framework), [framework]);
+
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
 			<PageHeader>
@@ -53,36 +53,55 @@ export function FrameworkPage({ framework }: { framework: string }) {
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 			</PageHeader>
-			<Table aria-label="Component types">
-				<TableHeader>
-					<TableRow>
-						<TableHead>Type</TableHead>
-						<TableHead>Description</TableHead>
-						<TableHead className="text-end">Fields</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{types.items.map((type) => (
-						<TableRow key={type.url_token}>
-							<TableCell>
-								<Link
-									to="/frameworks/$framework/component-types/$type"
-									params={{ framework, type: type.url_token }}
-									className="font-medium hover:underline"
-								>
-									{type.component_type}
-								</Link>
-							</TableCell>
-							<TableCell className="whitespace-normal text-muted-foreground">
-								{type.description}
-							</TableCell>
-							<TableCell className="text-end tabular-nums">
-								{type.field_count}
-							</TableCell>
-						</TableRow>
-					))}
-				</TableBody>
-			</Table>
+			<DataGrid
+				columns={columns}
+				rows={types.items}
+				rowId={typeId}
+				filterPlaceholder="Filter component types…"
+				exportFileName={`${framework}-component-types.csv`}
+			/>
 		</div>
 	);
+}
+
+const typeId = (type: ComponentTypeSummary) => type.url_token;
+
+function columnsFor(framework: string): DataGridColumn<ComponentTypeSummary>[] {
+	return [
+		{
+			colId: "component_type",
+			headerName: "Type",
+			field: "component_type",
+			cellRenderer: ({ data }: DataGridCellProps<ComponentTypeSummary>) =>
+				data ? (
+					<Link
+						to="/frameworks/$framework/component-types/$type"
+						params={{ framework, type: data.url_token }}
+						className="font-medium hover:underline"
+					>
+						{data.component_type}
+					</Link>
+				) : null,
+			cellClass: "py-2 leading-5!",
+			width: 200,
+		},
+		{
+			colId: "description",
+			headerName: "Description",
+			field: "description",
+			wrapText: true,
+			autoHeight: true,
+			cellClass: "py-2 leading-5! text-muted-foreground",
+			sortable: false,
+			flex: 1,
+		},
+		{
+			colId: "field_count",
+			headerName: "Fields",
+			field: "field_count",
+			numeric: true,
+			cellClass: "py-2 leading-5!",
+			width: 110,
+		},
+	];
 }

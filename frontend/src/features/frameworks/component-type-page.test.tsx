@@ -1,16 +1,25 @@
 import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { captureDownloads } from "#/test/download";
 import {
 	componentTypeDescription,
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
 } from "#/test/fixtures";
-import { renderWithRouter, screen, within } from "#/test/render";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const PYPSA_TYPES = componentTypeSummaryPage([
@@ -32,8 +41,12 @@ const BUS_REFERENCE: FieldReference = {
 };
 
 function fieldRow(name: string) {
-	return screen.getByRole("row", { name: new RegExp(`^${name}\\b`) });
+	return within(screen.getByRole("region", { name: "Fields" })).getByTestId(
+		gridTestId.rowNode(name),
+	);
 }
+
+const downloads = captureDownloads();
 
 async function renderType(
 	urlToken: string,
@@ -47,6 +60,10 @@ async function renderType(
 		initialLocation: `/frameworks/PyPSA/component-types/${urlToken}`,
 	});
 	await screen.findByRole("heading", { name: description.component_type });
+	const firstRow = description.fields[0] ?? description.port_families[0];
+	if (firstRow !== undefined) {
+		await screen.findByTestId(gridTestId.rowNode(firstRow.name));
+	}
 }
 
 test("the Generator page shows each field's facts", async () => {
@@ -247,15 +264,15 @@ test("a type's port families show their base and what they name", async () => {
 	await renderType("links", link);
 
 	// Assert
-	const families = screen.getByRole("table", { name: "Port families" });
-	const bus = within(families).getByRole("row", { name: /^bus\b/ });
+	const families = screen.getByRole("region", { name: "Port families" });
+	const bus = within(families).getByTestId(gridTestId.rowNode("bus"));
 	expect(within(bus).getByText("bus1")).toBeInTheDocument();
 	expect(within(bus).getByText("Input")).toBeInTheDocument();
 	expect(within(bus).getByRole("link", { name: "Bus" })).toHaveAttribute(
 		"href",
 		"/frameworks/PyPSA/component-types/buses",
 	);
-	const p = within(families).getByRole("row", { name: /^p\b/ });
+	const p = within(families).getByTestId(gridTestId.rowNode("p"));
 	expect(within(p).getByText("Output")).toBeInTheDocument();
 });
 
@@ -270,5 +287,114 @@ test("the type page links back to its framework", async () => {
 	expect(screen.getByRole("link", { name: "PyPSA" })).toHaveAttribute(
 		"href",
 		"/frameworks/PyPSA",
+	);
+});
+
+const GENERATOR_FIELDS = [
+	field("p_nom", {
+		display_name: "Nominal power",
+		description:
+			"Nominal power for limits in optimization. Ignored if extendable is set to True, in which case the optimised capacity is used.",
+		unit: "MW",
+		default: 0,
+		required: false,
+	}),
+	field("p", { unit: "MW", is_output: true, series_support: "required" }),
+	field("bus", {
+		value_type: "string",
+		required: true,
+		references: BUS_REFERENCE,
+	}),
+];
+
+test("a field's description wraps and its row grows to fit", async () => {
+	// Act
+	await renderType(
+		"generators",
+		componentTypeDescription("Generator", "generators", {
+			fields: GENERATOR_FIELDS,
+		}),
+	);
+
+	// Assert
+	expect(
+		within(fieldRow("p_nom")).getByTestId(
+			gridTestId.cell("p_nom", "description"),
+		),
+	).toHaveClass("ag-cell-wrap-text", "ag-cell-auto-height");
+});
+
+test("the fields filter on their facts", async () => {
+	// Arrange
+	await renderType(
+		"generators",
+		componentTypeDescription("Generator", "generators", {
+			fields: GENERATOR_FIELDS,
+		}),
+	);
+
+	// Act
+	act(() => screen.getByRole("textbox", { name: "Filter fields…" }).focus());
+	await userEvent.keyboard("output");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.rowNode("p_nom")),
+		).not.toBeInTheDocument(),
+	);
+	expect(fieldRow("p")).toBeInTheDocument();
+});
+
+test("the fields sort by name", async () => {
+	// Arrange
+	await renderType(
+		"generators",
+		componentTypeDescription("Generator", "generators", {
+			fields: GENERATOR_FIELDS,
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		within(screen.getByTestId(gridTestId.headerCell("name"))).getByText(
+			"Field",
+		),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			["bus", "p", "p_nom"].map((name) =>
+				fieldRow(name).getAttribute("row-index"),
+			),
+		).toEqual(["0", "1", "2"]),
+	);
+});
+
+test("the fields export with their facts and references as text", async () => {
+	// Arrange
+	await renderType(
+		"generators",
+		componentTypeDescription("Generator", "generators", {
+			fields: GENERATOR_FIELDS,
+		}),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toBe("PyPSA-generators-fields.csv");
+	const lines = (await downloads[0]?.text)?.split(/\r?\n/);
+	expect(lines?.[0]).toBe(
+		'"Field","Display name","Description","Value","Unit","Default","Facts","References"',
+	);
+	expect(lines).toContain(
+		'"p","p","","float","MW","","Output, Series required",""',
+	);
+	expect(lines).toContain(
+		'"bus","bus","","string","","","Input, Required","Bus (required)"',
 	);
 });

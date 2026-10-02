@@ -85,3 +85,19 @@ function ReferenceTarget({
 		</>
 	);
 }
+
+export function referenceText(reference: FieldReference): string {
+	const target =
+		reference.kind === "attribute"
+			? `An attribute of ${reference.component_type ?? ""}`.trimEnd()
+			: reference.type_from_field !== null
+				? `A component of the type in ${reference.type_from_field}`
+				: reference.component_types.join(" or ");
+	return [
+		target,
+		reference.also_catalogue ? "or a standard type" : undefined,
+		reference.strength === null ? undefined : `(${reference.strength})`,
+	]
+		.filter((part) => part !== undefined)
+		.join(" ");
+}

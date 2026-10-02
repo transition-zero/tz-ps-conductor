@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
+import { captureDownloads } from "#/test/download";
 import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
 import { DataGrid, type DataGridColumn, gridEdition } from ".";
 import { gridTestId } from "./testing";
@@ -186,49 +187,7 @@ test("a grid sized to its rows grows with them instead of scrolling", async () =
 });
 
 describe("export", () => {
-	const createObjectURL = vi.fn((_blob: Blob) => "blob:export");
-	const original = {
-		createObjectURL: URL.createObjectURL,
-		revokeObjectURL: URL.revokeObjectURL,
-		appendChild: document.body.appendChild,
-	};
-	let downloadLink: HTMLAnchorElement | undefined;
-
-	beforeEach(() => {
-		// jsdom implements neither, and ag-grid downloads through both.
-		URL.createObjectURL = createObjectURL;
-		URL.revokeObjectURL = () => {};
-		// ag-grid clicks the download link with `view: window`, and jsdom refuses
-		// vitest's window as a view.
-		vi.stubGlobal(
-			"MouseEvent",
-			class extends MouseEvent {
-				constructor(type: string, init?: MouseEventInit) {
-					super(type, { ...init, view: null });
-				}
-			},
-		);
-		// Without preventDefault jsdom tries to navigate to the blob and logs that
-		// it cannot.
-		vi.spyOn(document.body, "appendChild").mockImplementation(
-			<T extends Node>(node: T): T => {
-				if (node instanceof HTMLAnchorElement) {
-					downloadLink = node;
-					node.addEventListener("click", (event) => event.preventDefault());
-				}
-				return original.appendChild.call(document.body, node) as T;
-			},
-		);
-	});
-
-	afterEach(() => {
-		URL.createObjectURL = original.createObjectURL;
-		URL.revokeObjectURL = original.revokeObjectURL;
-		vi.unstubAllGlobals();
-		vi.restoreAllMocks();
-		createObjectURL.mockClear();
-		downloadLink = undefined;
-	});
+	const downloads = captureDownloads();
 
 	test("downloads the rows the grid shows as CSV, in its order", async () => {
 		// Arrange
@@ -253,15 +212,13 @@ describe("export", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
 
 		// Assert
-		await waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
-		const blob = createObjectURL.mock.calls[0]?.[0];
-		const csv = await blob?.text();
-		expect(csv?.split(/\r?\n/)).toEqual([
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(downloads[0]?.fileName).toBe("plants.csv");
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
 			'"Name","Technology","Capacity"',
 			'"Alqueva","hydro","520"',
 			'"Tarifa","wind","90"',
 		]);
-		expect(downloadLink).toHaveAttribute("download", "plants.csv");
 	});
 
 	test("a grid with no file name offers no export", async () => {
