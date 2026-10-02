@@ -181,9 +181,7 @@ def list_network_record_paths(root: Path, project: str | None = None) -> list[Pa
 
 
 class MalformedSeriesNameError(ValueError):
-    """Its own type so a caller can catch a record naming an impossible partition
-    directory without also catching pydantic's ValidationError, which is a ValueError
-    too."""
+    """A stored document names a series directory that is not one path component."""
 
 
 def build_series_directory(record: Path, name: str = SERIES_DIRECTORY) -> Path:

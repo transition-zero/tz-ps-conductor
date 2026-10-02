@@ -82,6 +82,14 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: Name of the network within its project.
+    VersionId:
+      name: version_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        Opaque id of one version of the network, as `version_id` reports it on a
+        network or a version.
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -626,8 +634,9 @@ paths:
       operationId: delete_project
       summary: Delete a project.
       description: |
-        Refused while the project still holds networks; delete those first. Does
-        not cascade.
+        Refused while the project still holds networks. Delete each first with
+        `DELETE /projects/{project}/networks/{name}` (`delete_network`). Does not
+        cascade.
       responses:
         '204':
           description: Deleted.
@@ -638,8 +647,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The project still holds networks (`project-has-networks`), or is the
-            reserved unassigned project (`reserved-project`), which is refused first.
+            The project still holds networks (`project-has-networks`), which
+            `delete_network` removes, or is the reserved unassigned project
+            (`reserved-project`), which is refused first.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -762,6 +772,27 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+    delete:
+      tags: [networks]
+      operationId: delete_network
+      summary: Delete a network.
+      description: |
+        Deletes the network and every version of it. The name can then be used for a
+        new network. Runs that solved it are kept: `GET /runs/{id}` still reports
+        them, and `GET /runs/{id}/results` answers 409 `results-expired`.
+      responses:
+        '204':
+          description: Deleted.
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/series:
     parameters:
@@ -855,6 +886,42 @@ paths:
       tags: [networks]
       operationId: list_network_versions
       summary: List the network's versions, oldest first.
+      description: |
+        Narrowed by whichever filters are given, and the filters AND together.
+
+        `solved` is provenance and `status` is content: an unedited copy of a
+        solved version keeps `succeeded` and names no authoring run, and a failed
+        attempt authors a version with no results. A read that wants results
+        narrows on `status`.
+
+        A file-backed warehouse keeps one version and records no genealogy, so
+        on it `solved=true`, `run_id` and `parent_version_id` answer nothing,
+        while `status` still narrows and `solved=false` answers that version.
+      parameters:
+        - name: solved
+          in: query
+          required: false
+          schema: {type: boolean}
+          description: >-
+            True for the versions a run wrote, false for the versions a person
+            saved.
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [not_run, succeeded, failed, invalid, infeasible]
+          description: The versions whose solve made this of them.
+        - name: run_id
+          in: query
+          required: false
+          schema: {type: string}
+          description: The version that run authored.
+        - name: parent_version_id
+          in: query
+          required: false
+          schema: {type: string}
+          description: The versions derived from this one.
       responses:
         '200':
           description: The network's version history.
@@ -863,6 +930,79 @@ paths:
               schema: {$ref: '#/components/schemas/NetworkVersionPage'}
         '404':
           description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A filter is not valid, such as a status no version can carry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/versions/{version_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+      - $ref: '#/components/parameters/VersionId'
+    get:
+      tags: [networks]
+      operationId: get_network_version
+      summary: Get one version of the network.
+      responses:
+        '200':
+          description: The version.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: >-
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    delete:
+      tags: [networks]
+      operationId: delete_network_version
+      summary: Delete one version of the network.
+      description: |
+        Refused while the version is still needed. A run that authored the
+        deleted version keeps its record, and its results answer 409
+        `results-expired`.
+
+        A file-backed warehouse keeps one version, so it answers 409
+        `last-version` for that version.
+      responses:
+        '204':
+          description: Deleted.
+        '404':
+          description: >-
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            The version is the network's only one (`last-version`), which
+            `delete_network` removes instead; its current one
+            (`current-version`); or another version derives from it
+            (`version-has-derived-versions`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

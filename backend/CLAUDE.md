@@ -363,9 +363,8 @@ repeated here.
   carries the project, the network and the status that stands in place of results; its
   `remedy` is Python-only, so the problem detail reads `summary`.
 - **An unreadable warehouse record is `CorruptRecordError`**, mapped to 500
-  `stored-network-unreadable`. The git adapter turns pydantic's `ValidationError` from a
-  stored body into it; the JSON network adapter does not, so there that error reaches the
-  transport as an unmapped 500.
+  `stored-network-unreadable`. Both network adapters turn pydantic's `ValidationError`
+  from a stored body into it.
 
 ### HTTP resources
 
@@ -758,15 +757,11 @@ repeated here.
   Construction finishes a pending intent, and so does **a `create`, `update`, `rename` or
   `delete` naming either side of it, and a network `add` into either side**, since another
   process may have stopped mid-rename. See `docs/specs/2026-09-28-rename-project-design.md`.
-- **One unreadable warehouse record fails the whole read,** unlike a job row. A
-  **network** separates the cases: a parse failure (bad JSON, bytes, a missing key, a
-  malformed timestamp or series name) is `CorruptRecordError`
-  (`StoredNetwork.load`/`payload_in`), while a body the model refuses stays pydantic's
-  `ValidationError` in the JSON adapter and is `CorruptRecordError` in the git adapter.
-  A **project** cannot draw the line, since `ProjectModel.model_validate_json` reports
-  both as one exception, so both are `CorruptRecordError`. **Both backends of a record kind must answer alike for the same
-  file** (`_git._migrate_project_file` and `JsonProjectWarehouse._read`); the network
-  pair's split on a refused body is the known gap.
+- **One unreadable warehouse record fails the whole read,** unlike a job row. A file
+  that does not parse, and a body the model refuses, are both `CorruptRecordError`,
+  for both record kinds and both backends. **Both backends of a record kind must
+  answer alike for the same file** (`_git._migrate_project_file` and
+  `JsonProjectWarehouse._read`).
 
 ### Storage: the git adapter
 

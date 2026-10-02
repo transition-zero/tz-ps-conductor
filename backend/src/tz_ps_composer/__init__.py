@@ -1,6 +1,7 @@
 """TZ Power System Composer backend."""
 
 from tz_ps_datawarehouse import (
+    CurrentVersionCannotBeDeletedError,
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -60,6 +61,7 @@ __all__ = [
     "NetworkNotSolvedError",
     "ProjectMismatchError",
     "ComponentNotFoundError",
+    "CurrentVersionCannotBeDeletedError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
     "ProjectAlreadyExistsError",
