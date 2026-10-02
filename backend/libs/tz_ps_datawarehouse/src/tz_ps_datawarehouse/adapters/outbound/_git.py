@@ -168,6 +168,9 @@ def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
 
 
 def find_ref_sha(root: Path, ref: str) -> str | None:
+    # subprocess raises ValueError on an embedded NUL; no ref can contain one.
+    if "\x00" in ref:
+        return None
     output = _run_git(["rev-parse", "--verify", "--quiet", ref], cwd=root, on_error_raise=False)
     return output.decode("utf-8").strip() or None
 

@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { gridEdition } from "#/lib/data-grid";
 import { gridTestId } from "#/lib/data-grid/testing";
 import {
+	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
@@ -616,4 +617,66 @@ test("the status column filters by the status as it is shown", async () => {
 	expect(
 		screen.getByTestId(gridTestId.rowNode("iberia-base")),
 	).toBeInTheDocument();
+});
+
+test("deleting a project's last network enables its delete", async () => {
+	// Arrange
+	let networkDeleted = false;
+	let projectDeleted = false;
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		getGetProjectMockHandler(project("Sandbox")),
+		getListNetworksMockHandler(() =>
+			networkPage(networkDeleted ? [] : [network("Sandbox", "only")]),
+		),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getDeleteNetworkMockHandler(() => {
+			networkDeleted = true;
+		}),
+		getDeleteProjectMockHandler(() => {
+			projectDeleted = true;
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+	await openMenu(
+		await screen.findByRole("button", { name: "Project actions" }),
+	);
+	expect(
+		await screen.findByRole("menuitem", { name: "Delete project" }),
+	).toHaveAttribute("aria-disabled", "true");
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await openMenu(
+		within(screen.getByTestId(gridTestId.cell("only", "actions"))).getByRole(
+			"button",
+			{ name: "only actions" },
+		),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete network" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Delete",
+		}),
+	);
+	await screen.findByText("Deleted only.");
+	await openMenu(screen.getByRole("button", { name: "Project actions" }));
+	const item = await screen.findByRole("menuitem", { name: "Delete project" });
+	expect(item).not.toHaveAttribute("aria-disabled");
+	await userEvent.click(item);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Delete",
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Projects" }),
+	).toBeInTheDocument();
+	expect(projectDeleted).toBe(true);
 });

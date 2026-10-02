@@ -95,6 +95,33 @@ Feature: Every API error is an RFC 9457 problem document
       | a project change holding only a null  | git-backed  | 422    | validation-failed |
       | a project change holding only a null  | file-backed | 422    | validation-failed |
 
+  # A file-backed warehouse keeps one version, so the only refusal it can give is the
+  # last version.
+  Scenario Outline: A version delete refused for <case> is <status> <slug> on a <backend> warehouse
+    Given an API whose warehouse is <backend>
+    When the request that provokes <case> is sent
+    Then the failure is <status>
+    And the failure is served as application/problem+json
+    And the failure carries a type, title, status and detail
+    And the failure type reads "/problems/<slug>"
+    And the failure status in the body is <status>
+    And the failure instance is a urn:uuid
+
+    Examples:
+      | case                                  | backend     | status | slug                         |
+      | a delete of the only version          | git-backed  | 409    | last-version                 |
+      | a delete of the only version          | file-backed | 409    | last-version                 |
+      | a delete of the current version       | git-backed  | 409    | current-version              |
+      | a delete of a version others derive from | git-backed | 409  | version-has-derived-versions |
+
+  # The warehouse's message tells a Python caller to call update(), which a client over
+  # HTTP has no equivalent of.
+  Scenario: The current-version refusal names no Python call
+    Given an API whose warehouse is git-backed
+    When the request that provokes a delete of the current version is sent
+    Then the failure is 409
+    And the failure detail does not mention "update()"
+
   # These three are the responses FastAPI writes itself, which were plain
   # application/json with a bare detail before this feature existed.
   Scenario: A body that fails validation reports each field separately
