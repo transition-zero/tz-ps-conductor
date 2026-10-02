@@ -547,9 +547,9 @@ class TestACurveOnAGeneratedModel:
 
     @pytest.mark.parametrize("key", [" 5 ", "1_0", "\t2", "5\n"])
     def test_a_breakpoint_the_contract_does_not_publish_is_refused(self, key: str) -> None:
-        # A declared curve field is typed ``Mapping[float, float]``, and pydantic's
-        # own coercion is looser than the published key pattern: it reads
-        # surrounding whitespace, and reads "1_0" as 10.0.
+        # Pydantic keeps all-string keys as written, so the breakpoint guard is what
+        # holds them to the published key pattern. Pydantic's own float coercion would
+        # read surrounding whitespace, and read "1_0" as 10.0.
         spelling = json.dumps(key)
         written = json.loads(
             f'{{"name": "g", "bus": "b", "capital_cost": {{{spelling}: 0.0, "500": 1.0}}}}'
