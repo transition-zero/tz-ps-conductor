@@ -157,16 +157,21 @@ repeated here.
   write is refused as not series-capable without naming the framework as the cause.
 - **A network is strict when it is built or imported, and lenient when it is loaded.**
   `Network(name, framework)`, `net.framework_name = ...` and `net.framework = ...` raise
-  `UnknownFrameworkError` for a framework nothing registers. A mistyped name then fails at
-  that line. `import_network` and `load_network_file` resolve a name the same way. Given a
-  `Framework` instance, they use it as given, registered or not. `parse_model`,
-  `Project.get_network` and every warehouse read load a stored network on whatever
-  framework it names, with generic components. A saved network therefore stays readable on
-  a host without its framework. All of these build through the private
-  `Network._build_around(model)`, which does not check the framework. A test that needs a
-  name no framework package owns registers a stub with the `register_stub_framework`
-  fixture in `tests/conftest.py`. It reaches generic components by loading a network
-  through `parse_model`.
+  `UnknownFrameworkError` for a framework nothing registers. A `Framework` instance is
+  checked against the registry, so an instance that is not the registered one is refused
+  even when its name is registered. A mistyped name then fails at that line.
+  `import_network` and `load_network_file` refuse an unregistered name the same way. Given
+  a `Framework` instance, `import_network` uses it as given, registered or not. When it is
+  not registered, the network's later edits build generic components and its `framework`
+  raises `UnknownFrameworkError`. `parse_model`, `Project.get_network` and every warehouse
+  read load a stored network on whatever framework it names, without checking it. If the
+  framework is not registered, its components are generic `ComponentModel`s. A saved
+  network therefore stays readable on a host without its framework. `Network(...)` checks
+  the name, then calls the private `Network._build_around(model)`, which does no check.
+  `import_network` and `parse_model` call it directly, and `Project.get_network` uses
+  `parse_model`. A test that needs a name no framework package owns registers a stub with
+  the `register_stub_framework` fixture in `tests/conftest.py`. It reaches generic
+  components by loading a network through `parse_model`.
 - **Every registry read discovers first, through a setting the composer installs.**
   `tz_ps_models` sits below every framework and does not load entry points itself
   (`tests/test_framework_discovery.py` checks it), so `Framework.set_discovery` holds a

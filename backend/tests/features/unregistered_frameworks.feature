@@ -1,6 +1,6 @@
 # Bound to tests/steps/unregistered_frameworks.py and run by tests/test_features.py.
 
-Feature: A framework nothing registers fails where the network is built
+Feature: A framework nothing registers is refused when a network is built, and tolerated when one is loaded
 
   Scenario Outline: Building a network by hand on "<name>" is refused
     Given no framework named "<name>" is installed or registered
@@ -12,7 +12,7 @@ Feature: A framework nothing registers fails where the network is built
       | nosuch |
       | pypssa |
 
-  Scenario: Importing a file by an unregistered framework name is refused
+  Scenario: Importing a network object by an unregistered framework name is refused
     Given no framework named "nosuch" is installed or registered
     When Network.import_network("nosuch", a PyPSA network object) runs
     Then the call raises UnknownFrameworkError naming "nosuch"
