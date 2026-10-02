@@ -96,7 +96,8 @@ the run.
    - A failure that is also red on `main` is noted once on the tracker, not fixed on the PR.
    - A suspected flake is re-run once (`run_attempt` 1). A second failure is real.
    - A steward fix that stays red gets `needs owner`, not a second attempt.
-7. **Promote.** Promote only when CodeRabbit's hourly slot is free: no CodeRabbit review in
+7. **Promote.** A run that pushed fixes in step 4 still promotes, since that push went to a
+   paused PR. Promote only when CodeRabbit's hourly slot is free: no CodeRabbit review in
    the last 60 minutes, and no rate-limit notice naming a later time. The reviews read for
    this include PRs closed or merged in the last 90 minutes, and PRs merged in this run.
    If the slot opens within 15 minutes, the run waits for it and checks once more, since
