@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import tz_ps_pypsa
@@ -10,6 +10,7 @@ from tz_ps_datawarehouse import DurableRunStore
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
+    Framework,
     NetworkKey,
     NetworkRef,
 )
@@ -83,8 +84,10 @@ def _settled(job: SolveRun) -> SolveRun:
 
 def test_solve_on_unregistered_framework_is_a_failed_job_not_an_exception(
     build_durable_runner: BuildDurableRunner,
+    register_stub_framework: Callable[[str], Framework],
 ) -> None:
-    # No solver is wired for osemosys, so this exercises resolution failure.
+    # A framework with no solver wired, so this exercises resolution failure.
+    register_stub_framework("osemosys")
     runner = build_durable_runner(SolverRegistry(_dependencies()))
 
     job = _settled(Network(name="n", framework="osemosys").solve(runner=runner))

@@ -1,0 +1,269 @@
+from __future__ import annotations
+
+import ast
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import pypsa
+import pytest
+import tz_ps_models.framework as framework_registry
+import tz_ps_pypsa
+from pytest_bdd import given, parsers, then, when
+from tz_ps_models import ComponentModel, Framework
+from tz_ps_models.errors import UnknownFrameworkError
+from tz_ps_pypsa.models import Bus
+
+from tests.conftest import StubFramework
+from tz_ps_composer.network import Network
+from tz_ps_composer.project import Project
+
+RegisterStub = Callable[[str], Framework]
+Unregister = Callable[[str], None]
+
+
+@dataclass
+class UnregisteredFrameworksContext:
+    network: Network | None = None
+    document: dict[str, object] | None = None
+    framework: Framework | None = None
+    project: Project | None = None
+    returned: Network | None = None
+    error: Exception | None = None
+
+
+@pytest.fixture
+def unregistered_context() -> UnregisteredFrameworksContext:
+    return UnregisteredFrameworksContext()
+
+
+def _returned(context: UnregisteredFrameworksContext) -> Network:
+    assert context.error is None, repr(context.error)
+    assert context.returned is not None
+    return context.returned
+
+
+def _attempt(context: UnregisteredFrameworksContext, call: Callable[[], Network | None]) -> None:
+    try:
+        context.returned = call()
+    except UnknownFrameworkError as error:
+        context.error = error
+
+
+@given(parsers.parse('no framework named "{name}" is installed or registered'))
+def unregistered_given_no_framework(unregister_framework: Unregister, name: str) -> None:
+    unregister_framework(name)
+    assert not Framework.is_registered(name)
+
+
+@given("a process in which no framework is registered")
+def unregistered_given_empty_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(framework_registry, "_frameworks", {})
+
+
+@given("a PyPSAFramework instance the caller built")
+def unregistered_given_pypsa_instance(unregistered_context: UnregisteredFrameworksContext) -> None:
+    unregistered_context.framework = tz_ps_pypsa.PyPSAFramework()
+
+
+@given(
+    parsers.parse(
+        'a network document on framework "{framework}", holding bus "{bus}" '
+        "with a v_nom of {v_nom:f}"
+    )
+)
+def unregistered_given_document(
+    unregistered_context: UnregisteredFrameworksContext,
+    register_stub_framework: RegisterStub,
+    unregister_framework: Unregister,
+    framework: str,
+    bus: str,
+    v_nom: float,
+) -> None:
+    stub = register_stub_framework(framework)
+    network = Network(name="doc", framework=stub)
+    network.add_component("Bus", bus, v_nom=v_nom)
+    unregistered_context.document = network.model_dump()
+
+
+@given(
+    parsers.parse(
+        'project "{project}" holds network "{name}", saved on framework "{framework}" '
+        'with generator "{generator}" holding a p_max_pu of {values}'
+    )
+)
+def unregistered_given_saved_network(
+    unregistered_context: UnregisteredFrameworksContext,
+    register_stub_framework: RegisterStub,
+    project: str,
+    name: str,
+    framework: str,
+    generator: str,
+    values: str,
+) -> None:
+    stub = register_stub_framework(framework)
+    held = Project.create(project)
+    network = Network(name=name, framework=stub)
+    network.project_name = project
+    network.set_timesteps(["t0", "t1", "t2"])
+    network.add_component("Generator", generator, p_max_pu=ast.literal_eval(values))
+    network.save(title="legacy")
+    unregistered_context.project = held
+
+
+@given(parsers.parse('framework "{name}" has since been unregistered'))
+def unregistered_given_since_unregistered(unregister_framework: Unregister, name: str) -> None:
+    unregister_framework(name)
+    assert not Framework.is_registered(name)
+
+
+@given(parsers.parse('a network built with Network(name="n", framework="{framework}")'))
+def unregistered_given_network(
+    unregistered_context: UnregisteredFrameworksContext, framework: str
+) -> None:
+    unregistered_context.network = Network(name="n", framework=framework)
+
+
+@given(parsers.parse('a Framework instance named "{name}" that is not registered'))
+def unregistered_given_instance(
+    unregistered_context: UnregisteredFrameworksContext, unregister_framework: Unregister, name: str
+) -> None:
+    unregister_framework(name)
+    unregistered_context.framework = StubFramework(name)
+
+
+@when(parsers.parse('Network(name="n", framework="{name}") runs'))
+def unregistered_when_built_by_name(
+    unregistered_context: UnregisteredFrameworksContext, name: str
+) -> None:
+    _attempt(unregistered_context, lambda: Network(name="n", framework=name))
+
+
+@when(parsers.parse('Network.import_network("{name}", a PyPSA network object) runs'))
+def unregistered_when_imported_by_name(
+    unregistered_context: UnregisteredFrameworksContext, name: str
+) -> None:
+    source = pypsa.Network()
+    _attempt(unregistered_context, lambda: Network.import_network(name, source))
+
+
+@when("Network.load_network_file(that instance, the two-zone NetCDF file) runs")
+def unregistered_when_loaded_with_instance(
+    unregistered_context: UnregisteredFrameworksContext, tmp_path: Path
+) -> None:
+    source = pypsa.Network()
+    source.add("Bus", "zone_1", v_nom=110.0)
+    source.add("Bus", "zone_2", v_nom=110.0)
+    path = tmp_path / "two_zone.nc"
+    source.export_to_netcdf(str(path))
+    framework = unregistered_context.framework
+    assert framework is not None
+    _attempt(unregistered_context, lambda: Network.load_network_file(framework, path))
+
+
+@when("Network.parse_model(that document) runs")
+def unregistered_when_parsed(unregistered_context: UnregisteredFrameworksContext) -> None:
+    document = unregistered_context.document
+    _attempt(unregistered_context, lambda: Network.parse_model(document))
+
+
+@when(parsers.parse('Project.get_network("{name}") runs'))
+def unregistered_when_project_loads(
+    unregistered_context: UnregisteredFrameworksContext, name: str
+) -> None:
+    project = unregistered_context.project
+    assert project is not None
+    _attempt(unregistered_context, lambda: project.get_network(name))
+
+
+@when(parsers.parse('net.framework_name = "{name}" runs'))
+def unregistered_when_name_assigned(
+    unregistered_context: UnregisteredFrameworksContext, name: str
+) -> None:
+    network = unregistered_context.network
+    assert network is not None
+
+    def assign() -> None:
+        network.framework_name = name
+
+    _attempt(unregistered_context, assign)
+
+
+@when('Network(name="n", framework=that instance) runs')
+def unregistered_when_built_by_instance(
+    unregistered_context: UnregisteredFrameworksContext,
+) -> None:
+    framework = unregistered_context.framework
+    assert framework is not None
+    _attempt(unregistered_context, lambda: Network(name="n", framework=framework))
+
+
+@when('net.framework = that instance, on a network built on framework "pypsa" runs')
+def unregistered_when_instance_assigned(
+    unregistered_context: UnregisteredFrameworksContext,
+) -> None:
+    framework = unregistered_context.framework
+    assert framework is not None
+    network = Network(name="n", framework="pypsa")
+    unregistered_context.network = network
+
+    def assign() -> None:
+        network.framework = framework
+
+    _attempt(unregistered_context, assign)
+
+
+@then(parsers.parse('the call raises UnknownFrameworkError naming "{name}"'))
+def unregistered_then_refused(
+    unregistered_context: UnregisteredFrameworksContext, name: str
+) -> None:
+    assert isinstance(unregistered_context.error, UnknownFrameworkError), (
+        unregistered_context.error,
+        unregistered_context.returned,
+    )
+    assert repr(name) in str(unregistered_context.error)
+
+
+@then(parsers.parse('the network\'s framework_name still reads "{name}"'))
+def unregistered_then_name_unchanged(
+    unregistered_context: UnregisteredFrameworksContext, name: str
+) -> None:
+    network = unregistered_context.network
+    assert network is not None
+    assert network.framework_name == name
+
+
+@then(parsers.parse('the call returns a network on framework "{name}"'))
+def unregistered_then_returned(
+    unregistered_context: UnregisteredFrameworksContext, name: str
+) -> None:
+    assert _returned(unregistered_context).framework_name == name.lower()
+
+
+@then(parsers.parse('its bus "{bus}" is a tz_ps_pypsa Bus'))
+def unregistered_then_typed_bus(
+    unregistered_context: UnregisteredFrameworksContext, bus: str
+) -> None:
+    assert isinstance(_returned(unregistered_context).find_component("Bus", bus), Bus)
+
+
+@then(parsers.parse('its bus "{bus}" is a generic ComponentModel holding a v_nom of {v_nom:f}'))
+def unregistered_then_generic_bus(
+    unregistered_context: UnregisteredFrameworksContext, bus: str, v_nom: float
+) -> None:
+    found = _returned(unregistered_context).find_component("Bus", bus)
+    assert type(found) is ComponentModel
+    assert found.find_value("v_nom") == v_nom
+
+
+@then(
+    parsers.parse(
+        'generator "{generator}" is a generic ComponentModel whose p_max_pu answers {values}'
+    )
+)
+def unregistered_then_generic_series(
+    unregistered_context: UnregisteredFrameworksContext, generator: str, values: str
+) -> None:
+    found = _returned(unregistered_context).find_component("Generator", generator)
+    assert type(found) is ComponentModel
+    assert found.find_value("p_max_pu") == ast.literal_eval(values)

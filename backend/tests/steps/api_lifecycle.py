@@ -198,6 +198,31 @@ def _(lifecycle_context: LifecycleContext) -> None:
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
 
+@given(
+    parsers.parse(
+        'a running API whose warehouse holds network "{network}" in project "{project}" '
+        'on framework "{framework}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    register_stub_framework: Callable[[str], object],
+    network: str,
+    project: str,
+    framework: str,
+) -> None:
+    register_stub_framework(framework)
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
+    client = _client(lifecycle_context)
+    assert create_project(client, project).status_code == 201
+    assert create_network(client, project, network, framework).status_code == 201
+
+
+@given(parsers.parse('framework "{name}" is not registered in this deployment'))
+def _(unregister_framework: Callable[[str], None], name: str) -> None:
+    unregister_framework(name)
+
+
 @given(parsers.parse("a running API against an empty {backend} warehouse"))
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
     _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, backend))
@@ -729,6 +754,11 @@ def _(lifecycle_context: LifecycleContext, location: str) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.response is not None
     assert lifecycle_context.response.headers["Location"] == f"/api/runs/{lifecycle_context.run_id}"
+
+
+@then(parsers.parse('the body names framework "{framework}"'))
+def _(lifecycle_context: LifecycleContext, framework: str) -> None:
+    assert _body(lifecycle_context)["framework"] == framework
 
 
 @then(parsers.parse('the network body names project "{project}" and framework "{framework}"'))

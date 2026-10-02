@@ -29,6 +29,8 @@ from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 from tz_ps_composer.series_patch import SeriesStagingSpace
 
+pytestmark = pytest.mark.usefixtures("acme_framework")
+
 
 def _network(name: str = "baseline", project: str = "") -> Network:
     network = Network(name=name, framework="acme-fw")

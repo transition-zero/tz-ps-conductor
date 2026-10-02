@@ -155,6 +155,17 @@ repeated here.
   stored loads with its series intact, every component degrades to a generic
   `ComponentModel`, `validate_values` stops checking value kinds, and a later series
   write is refused as not series-capable without naming the framework as the cause.
+- **A network is strict when it is built or imported, and lenient when it is loaded.**
+  `Network(name, framework)`, `net.framework_name = ...` and `net.framework = ...` raise
+  `UnknownFrameworkError` for a framework nothing registers, so a mistyped name fails at
+  that line. `import_network` and `load_network_file` resolve a name the same way, but use a
+  `Framework` instance as given, registered or not. `parse_model`, `Project.get_network`
+  and every warehouse read load a stored network on whatever framework it names, with
+  generic components, so a saved network stays readable on a host without its framework.
+  All of these build through the private `Network._build_around(model)`, which does not
+  check the framework. A test that needs a name no framework package owns registers a stub
+  with the `register_stub_framework` fixture in `tests/conftest.py`, and reaches the
+  generic components by loading a network through `parse_model`.
 - **Every registry read discovers first, through a setting the composer installs.**
   `tz_ps_models` sits below every framework and does not load entry points itself
   (`tests/test_framework_discovery.py` checks it), so `Framework.set_discovery` holds a

@@ -7,9 +7,12 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 import json
 from collections.abc import Callable, Generator
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 import pytest
+import tz_ps_models.framework as framework_registry
+from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
+from tz_ps_models.parameter import SeriesSupport, ValueType
 
 from tz_ps_composer import logging_config
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
@@ -86,7 +89,7 @@ def registry_row() -> Callable[..., dict[str, str]]:
 
 
 @pytest.fixture
-def solved_project() -> "Project":
+def solved_project(register_stub_framework: Callable[[str], Framework]) -> "Project":
     """A project with one network: a hand-saved version, then a SUCCEEDED version a
     run authored off it - mirroring TestListVersionsFilters.solved_once, built through
     Project's own public surface."""
@@ -97,6 +100,7 @@ def solved_project() -> "Project":
     from tz_ps_composer.network import Network
     from tz_ps_composer.project import Project
 
+    register_stub_framework("acme-fw")
     project = Project.create("acme")
     info = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
 
@@ -120,7 +124,10 @@ SolvedGenerators = Callable[..., "Project"]
 
 
 @pytest.fixture
-def solved_generators() -> SolvedGenerators:
+def solved_generators(
+    register_stub_framework: Callable[[str], Framework],
+    unregister_framework: Callable[[str], None],
+) -> SolvedGenerators:
     """Write project "acme" with network "baseline": a hand-saved version, then a
     SUCCEEDED version run-1 authored off it, whose generators carry p_nom_opt outputs.
 
@@ -144,6 +151,8 @@ def solved_generators() -> SolvedGenerators:
         framework: str = "pypsa",
         metadata: dict[str, object] | None = None,
     ) -> Project:
+        if framework != "pypsa":
+            register_stub_framework(framework)
         network = Network(name="baseline", framework=framework)
         if framework == "pypsa":
             network.timesteps = ["t0", "t1"]
@@ -160,6 +169,8 @@ def solved_generators() -> SolvedGenerators:
             outputs = {"gas": 150.0}
         project = Project.create("acme")
         info = project.save_network(network, title="v1")
+        if framework != "pypsa":
+            unregister_framework(framework)
 
         handover = NetworkHandover(
             InMemoryObjectStore(),
@@ -199,7 +210,9 @@ def solved_generators() -> SolvedGenerators:
 
 
 @pytest.fixture
-def twice_solved_project() -> TwiceSolvedNetwork:
+def twice_solved_project(
+    register_stub_framework: Callable[[str], Framework],
+) -> TwiceSolvedNetwork:
     """A project whose network is solved, saved again, then solved a second time:
     v1 (hand-saved) -> v2 (SUCCEEDED, run-1) -> v3 (hand-saved off v2, the version
     run-1 made current) -> v4 (SUCCEEDED, run-2, the version run-2 makes current).
@@ -215,6 +228,7 @@ def twice_solved_project() -> TwiceSolvedNetwork:
     from tz_ps_composer.network import Network
     from tz_ps_composer.project import Project
 
+    register_stub_framework("acme-fw")
     project = Project.create("acme")
     v1 = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
 
@@ -263,3 +277,68 @@ def generated_network_file_at_scale(tmp_path_factory: pytest.TempPathFactory) ->
     from tests.generated_networks import at_scale
 
     return at_scale(tmp_path_factory.mktemp("generated") / "at_scale.nc")
+
+
+class _StubComponent(ComponentModel):
+    series_fields: ClassVar[frozenset[str]] = frozenset({"p_max_pu"})
+
+
+class StubFramework(Framework):
+    """A framework with no component types, for a test that needs a registered name."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        p_max_pu = ParameterType(
+            name="p_max_pu",
+            framework_name=self._name,
+            value_type=ValueType.FLOAT,
+            series_support=SeriesSupport.OPTIONAL,
+            display_name="p_max_pu",
+            is_output_field=False,
+        )
+        return (
+            ComponentType(name="Bus", framework_name=self._name, url_token="buses"),
+            ComponentType(
+                name="Generator",
+                framework_name=self._name,
+                url_token="generators",
+                parameter_types=(p_max_pu,),
+            ),
+        )
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        return _StubComponent(**data)
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("a stub framework imports nothing")
+
+
+@pytest.fixture
+def register_stub_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Framework]:
+    def _register(name: str) -> Framework:
+        stub = StubFramework(name)
+        monkeypatch.setitem(framework_registry._frameworks, stub.normalised_name, stub)
+        return stub
+
+    return _register
+
+
+@pytest.fixture
+def unregister_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    def _unregister(name: str) -> None:
+        normalised = StubFramework(name).normalised_name
+        monkeypatch.delitem(framework_registry._frameworks, normalised, raising=False)
+
+    return _unregister
+
+
+@pytest.fixture
+def acme_framework(register_stub_framework: Callable[[str], Framework]) -> Framework:
+    return register_stub_framework("acme-fw")

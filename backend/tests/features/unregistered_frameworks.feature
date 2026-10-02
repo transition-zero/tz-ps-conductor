@@ -1,0 +1,56 @@
+# Bound to tests/steps/unregistered_frameworks.py and run by tests/test_features.py.
+
+Feature: A framework nothing registers fails where the network is built
+
+  Scenario Outline: Building a network by hand on "<name>" is refused
+    Given no framework named "<name>" is installed or registered
+    When Network(name="n", framework="<name>") runs
+    Then the call raises UnknownFrameworkError naming "<name>"
+
+    Examples:
+      | name   |
+      | nosuch |
+      | pypssa |
+
+  Scenario: Importing a file by an unregistered framework name is refused
+    Given no framework named "nosuch" is installed or registered
+    When Network.import_network("nosuch", a PyPSA network object) runs
+    Then the call raises UnknownFrameworkError naming "nosuch"
+
+  Scenario: An import given a Framework instance uses it as given
+    Given a process in which no framework is registered
+    And a PyPSAFramework instance the caller built
+    When Network.load_network_file(that instance, the two-zone NetCDF file) runs
+    Then the call returns a network on framework "PyPSA"
+    And its bus "zone_1" is a tz_ps_pypsa Bus
+
+  Scenario: A document on an unregistered framework loads through parse_model
+    Given a network document on framework "acme-fw", holding bus "zone_1" with a v_nom of 110.0
+    And no framework named "acme-fw" is installed or registered
+    When Network.parse_model(that document) runs
+    Then the call returns a network on framework "acme-fw"
+    And its bus "zone_1" is a generic ComponentModel holding a v_nom of 110.0
+
+  Scenario: A saved network on an unregistered framework loads from its project
+    Given project "p" holds network "legacy", saved on framework "stub-fw" with generator "g" holding a p_max_pu of [0.1, 0.2, 0.3]
+    And framework "stub-fw" has since been unregistered
+    When Project.get_network("legacy") runs
+    Then the call returns a network on framework "stub-fw"
+    And generator "g" is a generic ComponentModel whose p_max_pu answers (0.1, 0.2, 0.3)
+
+  Scenario: Setting a network's framework name to an unregistered name is refused
+    Given a network built with Network(name="n", framework="pypsa")
+    And no framework named "nosuch" is installed or registered
+    When net.framework_name = "nosuch" runs
+    Then the call raises UnknownFrameworkError naming "nosuch"
+    And the network's framework_name still reads "pypsa"
+
+  Scenario Outline: A network given an unregistered Framework instance by <route> is refused
+    Given a Framework instance named "stub-fw" that is not registered
+    When <call> runs
+    Then the call raises UnknownFrameworkError naming "stub-fw"
+
+    Examples:
+      | route        | call                                                                   |
+      | construction | Network(name="n", framework=that instance)                             |
+      | the setter   | net.framework = that instance, on a network built on framework "pypsa" |

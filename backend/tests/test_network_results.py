@@ -71,6 +71,7 @@ def test_results_are_refused_once_the_input_has_moved(solved_project: Project) -
     assert solved_project.has_results("baseline")
 
 
+@pytest.mark.usefixtures("acme_framework")
 def test_an_unsaved_network_has_no_results() -> None:
     # Arrange
     project = Project.create("acme")
@@ -97,6 +98,7 @@ def test_get_latest_follows_the_solve_forward(solved_project: Project) -> None:
     assert latest.version_info.authoring_run_id is not None
 
 
+@pytest.mark.usefixtures("acme_framework")
 def test_an_unsaved_network_answers_before_its_project_is_resolved() -> None:
     # Arrange
     network = Network("baseline", "acme-fw")

@@ -1,6 +1,7 @@
-"""Components are validated by the framework when one is registered; when it is not,
-they are built without validation. Solving needs a solver registered for the framework,
-a separate registry; solve() reports its absence as a failed job rather than raising.
+"""A network is built or imported on a registered framework. One that is loaded may name
+a framework this process lacks, and its components are then built without validation.
+Solving needs a solver registered for the framework, a separate registry; solve()
+reports its absence as a failed job rather than raising.
 """
 
 from __future__ import annotations
@@ -115,8 +116,13 @@ class Network:
 
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         framework = framework if isinstance(framework, str) else framework.name
+        Framework.validate_framework_name(framework)
+        return cls._build_around(NetworkModel(name=name, framework_name=framework))
+
+    @classmethod
+    def _build_around(cls, model: NetworkModel) -> Network:
         new_self = super().__new__(cls)
-        new_self._model = NetworkModel(name=name, framework_name=framework)
+        new_self._model = model
         new_self._version_info = None
         new_self._saved_document = ""
         new_self._projects = None
@@ -133,9 +139,7 @@ class Network:
         """Import a Network model via a framework."""
         framework = Framework.get(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network)
-        result = Network(name=inner_model.name, framework=inner_model.framework_name)
-        result._model = inner_model
-        return result
+        return cls._build_around(inner_model)
 
     @classmethod
     def load_network_file(cls, framework: Framework | str, path: Path | str) -> Network:
@@ -152,9 +156,7 @@ class Network:
     def parse_model(cls, obj: Any) -> Network:
         """Load a Network model from the given object."""
         inner_model = NetworkModel.model_validate(obj)
-        result = Network(name=inner_model.name, framework=inner_model.framework_name)
-        result._model = inner_model
-        return result
+        return cls._build_around(inner_model)
 
     def model_dump(self) -> dict[str, Any]:
         """Dump this Network model into a dictionary."""
@@ -348,6 +350,7 @@ class Network:
     @framework_name.setter
     def framework_name(self, framework_name: str) -> None:
         """Set the framework name."""
+        Framework.validate_framework_name(framework_name)
         self._model.framework_name = framework_name
 
     @property
@@ -358,6 +361,9 @@ class Network:
     @framework.setter
     def framework(self, framework: Framework) -> None:
         """Set the framework via a Framework model."""
+        # A non-Framework is left to the model's setter, which raises TypeError for it.
+        if isinstance(framework, Framework):
+            Framework.validate_framework_name(framework.name)
         self._model.framework = framework
 
     @property
