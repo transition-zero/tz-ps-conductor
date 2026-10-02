@@ -13,7 +13,7 @@ class UnknownFrameworkError(ModelsError): ...
 
 
 class ValueCountError(ModelsError):
-    """A series has a different number of values from the network's timesteps.
+    """A value holds the wrong number of entries.
 
     ``NetworkModel.validate_values`` checks every series. A call that writes a value
     through the keyword form of an add or ``ComponentHandle.set`` checks the count

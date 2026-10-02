@@ -29,15 +29,10 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import ValueKind
-from tz_ps_models.values import (
-    Refusal,
-    is_curve_value,
-    is_series_value,
-    normalise_written_value,
-)
+from tz_ps_models.values import Refusal, build_written_value, is_curve_value, is_series_value
 from tz_ps_runner import Runner, SolveRun
 
-from tz_ps_composer.component_handle import ComponentHandle, raise_refusals
+from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
 from tz_ps_composer.dependencies import get_file_loader, get_runner
 from tz_ps_composer.errors import (
     ComponentNotFoundError,
@@ -562,23 +557,23 @@ class Network:
         refusals: list[Refusal] = []
         written: dict[str, object] = {}
         for attribute, value in attributes.items():
-            normalised = normalise_written_value(value, first, name, attribute, self.timesteps)
-            if isinstance(normalised, Refusal):
-                refusals.append(normalised)
+            outcome = build_written_value(value, attribute, self.timesteps)
+            if isinstance(outcome, Refusal):
+                refusals.append(outcome)
             else:
-                written[attribute] = normalised
+                written[attribute] = outcome.value
         if refusals:
-            self._raise_with_build_failures(first, name, attributes, written, refusals)
+            raise self._build_refusal_error(first, name, attributes, written, refusals)
         return self._build_component(first, name, written)
 
-    def _raise_with_build_failures(
+    def _build_refusal_error(
         self,
         component_type: str,
         name: str,
         attributes: dict[str, object],
         written: dict[str, object],
         refusals: list[Refusal],
-    ) -> None:
+    ) -> Exception:
         # Each refused series is built as a tuple, so that an attribute which takes no
         # series, or that does not exist, is refused for that rather than for the
         # series' length or index. A refused curve is not built, and its refusal is kept.
@@ -597,14 +592,14 @@ class Network:
                 or not any(_is_failure_for(f, r.failure.attribute) for f in error.failures)
             ]
             if not refusals:
-                raise
+                return error
             kept = [r.failure.attribute for r in refusals]
             refusals += [
                 Refusal(failure)
                 for failure in error.failures
                 if not any(_is_failure_for(failure, attribute) for attribute in kept)
             ]
-        raise_refusals(component_type, name, refusals)
+        return build_refusal_error(component_type, name, refusals)
 
     @overload
     def remove_component(self, component_type: str, name: str, /) -> ComponentModel: ...
