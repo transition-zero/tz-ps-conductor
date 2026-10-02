@@ -1131,8 +1131,8 @@ export const getDeleteNetworkVersionUrl = (project: string,
  * deleted version keeps its record, and its results answer 409
  * `results-expired`.
  *
- * A file-backed warehouse keeps one version, so it always answers 409
- * `last-version`.
+ * A file-backed warehouse keeps one version, so it answers 409
+ * `last-version` for that version.
  * @summary Delete one version of the network.
  */
 export const deleteNetworkVersion = async (project: string,
