@@ -29,6 +29,7 @@ Feature: Every API error is an RFC 9457 problem document
       | a component missing a required attribute | 422   | invalid-component-attributes |
       | a curve the framework cannot build       | 422    | invalid-network-values |
       | a component already in the network      | 409    | component-exists       |
+      | a write with a stale If-Match           | 412    | precondition-failed    |
       | a network name already in the project   | 409    | network-exists         |
       | a project name already in the warehouse | 409    | project-exists         |
       | results asked for before the run ends   | 409    | run-unfinished         |

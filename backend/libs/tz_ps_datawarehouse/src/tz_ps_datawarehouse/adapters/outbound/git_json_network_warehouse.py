@@ -595,12 +595,15 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
+        expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
-        validate_update_arguments(content, status, parent_version_id)
+        validate_update_arguments(content, status, parent_version_id, expected_version_id)
         write_request = _WriteRequest(key, content, status, title, description)
         if not isinstance(content, SolveResult):
             return self._write_after_any_pending_rename(
-                lambda: self._write_version_appended_by_a_person(write_request, parent_version_id)
+                lambda: self._write_version_appended_by_a_person(
+                    write_request, parent_version_id, expected_version_id
+                )
             )
         return self._write_after_any_pending_rename(
             lambda: self._write_version_appended_by_a_run(
@@ -609,9 +612,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _write_version_appended_by_a_person(
-        self, write_request: _WriteRequest, parent_version_id: VersionId
+        self,
+        write_request: _WriteRequest,
+        parent_version_id: VersionId,
+        expected_version_id: VersionId | None,
     ) -> VersionInfo:
-        guard = self._build_tip_guard(write_request.key)
+        guard = self._build_tip_guard(write_request.key, expected_version_id)
         parent_sha = self._find_parent_sha(write_request.key, guard, parent_version_id)
         written = self._write_version_and_publish(write_request, parent_sha, guard)
         self._log_the_write(write_request.key, written, write_request.authored_by)
@@ -820,12 +826,18 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             commit_sha, _git.read_commit_metadata(self._root, commit_sha)
         )
 
-    def _build_tip_guard(self, key: NetworkKey) -> _TipGuard:
+    def _build_tip_guard(self, key: NetworkKey, expected_version_id: VersionId | None) -> _TipGuard:
+        """The ref transaction is what guards the tip. A stale ``expected_version_id`` is
+        refused here as well, so an id naming no commit is never read as the parent."""
         project, name = _build_segments(key)
         ref = GitJsonNetworkWarehouse.build_network_current_ref(project, name)
         current_sha = _git.find_ref_sha(self._root, ref)
         if current_sha is None:
             raise_logged(logger, NetworkNotFoundError(key))
+        if expected_version_id is not None and expected_version_id != current_sha:
+            raise_logged(
+                logger, VersionConflictError(key, expected_version_id, VersionId(current_sha))
+            )
         return _TipGuard(ref, current_sha)
 
     def _get_version_sha(self, key: NetworkKey, version_id: VersionId) -> str:

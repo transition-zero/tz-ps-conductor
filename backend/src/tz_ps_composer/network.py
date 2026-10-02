@@ -150,11 +150,15 @@ class Network:
         """Dump this Network model into a dictionary."""
         return self._model.model_dump()
 
-    def save(self, *, title: str, description: str = "") -> VersionInfo:
+    def save(
+        self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
+    ) -> VersionInfo:
         """Save this network via its project.
 
         A network never persisted (version is None) is created; one already
-        persisted is updated at its currently-held version. Raises
+        persisted is updated at its currently-held version. Given
+        ``expected_version_id``, the save lands only while that version is still the
+        current one, and raises VersionConflictError otherwise. Raises
         ProjectNotFoundError if self.project doesn't name an existing,
         created project. A network is validated before it is stored, so a
         parameter whose kind contradicts the framework raises ValueKindError and
@@ -162,7 +166,9 @@ class Network:
         """
         self._model.validate_values()
         project = self.project
-        return project.save_network(self, title=title, description=description)
+        return project.save_network(
+            self, title=title, description=description, expected_version_id=expected_version_id
+        )
 
     def list_versions(
         self,
