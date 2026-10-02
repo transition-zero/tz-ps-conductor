@@ -83,3 +83,20 @@ def test_an_edit_through_a_handle_drops_the_results_the_network_held(
     edit(handle)
 
     assert network.model.status is NetworkStatus.NOT_RUN
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda handle: handle.set(p_nom=120.0),
+        lambda handle: handle.set_curve(capital_cost={0.0: 0.0, 1.0: 1.0}),
+        lambda handle: handle.clear("p_max_pu"),
+    ],
+    ids=["set", "set_curve", "clear"],
+)
+def test_an_edit_returns_the_handle_it_was_called_on(
+    edit: Callable[[ComponentHandle[ComponentModel]], object],
+) -> None:
+    handle = _generator_network().get_component_handle("Generator", "wind")
+
+    assert edit(handle) is handle

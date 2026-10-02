@@ -183,7 +183,10 @@ class ComponentHandle(Generic[ComponentModelType]):
             return _build_undeclared_refusal(dry_run, attribute)
         if not type(dry_run).can_hold_curve(attribute):
             return _Refusal(AttributeFailure(attribute, "takes no curve"))
-        assert is_curve_value(curve)
+        if not is_curve_value(curve):
+            return _Refusal(
+                AttributeFailure(attribute, "takes a curve as a mapping of breakpoints")
+            )
         try:
             validate_written_breakpoints(attribute, curve)
         except BreakpointOrderError as error:

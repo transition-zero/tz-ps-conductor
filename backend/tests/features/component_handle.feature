@@ -59,6 +59,14 @@ Feature: Editing an existing component through a handle
     When the handle call handle.set_curve(p_max_pu={0.0: 0.0, 1.0: 1.0}) is made
     Then the edit is refused with ValueShapeError naming "p_max_pu"
 
+  Scenario: set_curve refuses a value that is not a mapping
+    Given a handle network "n"
+    And the handle network holds generator "g" with bus="a"
+    And a handle to generator "g"
+    When the handle call handle.set_curve(capital_cost=5.0) is made
+    Then the edit is refused with ValueShapeError naming "capital_cost"
+    And the handle's find_curve("capital_cost") answers None
+
   Scenario: set refuses a mapping
     Given a handle network "n"
     And the handle network holds generator "g" with bus="a", capital_cost=250.0

@@ -508,6 +508,14 @@ repeated here.
   `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional `capable` set so a caller that already resolved
   capability can hand it in.
+- **A component handle edits the object the network holds, and refuses once it is
+  gone.** `Network.get_component_handle` returns a `ComponentHandle` holding the network
+  and the component it found. Every member first checks with `is` that the network still
+  holds that object. A handle to a removed or replaced component raises
+  `ComponentNotFoundError` rather than editing the new one. An edit tries every attribute
+  on a `model_copy` first. When any is refused, it raises one `ValueShapeError` naming
+  each refusal, and nothing is written. Do not swap the copy in: the identity check would
+  then fail. Series and curve writes go through `Network.set_parameter`.
 - **A piecewise linear curve is a third `ValueKind`, written through `set_curve`.**
   `get_component_handle("Link", "ccgt").set_curve(efficiency={0.0: 0.0, 1.0: 0.6})`
   stores a `Parameter` with `ValueKind.CURVE`, `x_values` and `values`, and clears the
