@@ -1,4 +1,4 @@
-"""Rebuild the committed NetCDF fixture holding PyPSA's example-3.
+"""Rebuild the committed fixtures for PyPSA's example-3: a NetCDF network and a solar CSV.
 
 The model is PyPSA's Quickstart 3 (Investments & Storage): a data centre in Seville over
 a year of hourly snapshots, with solar and battery capacity to be chosen. It stands in
@@ -17,9 +17,10 @@ instead - a daily sun-up curve under a seasonal envelope - so the fixture is rep
 offline and does not depend on a third party staying up. The structure and the annualised
 costs are example-3's own.
 
-The model is reproducible; the bytes are not. NetCDF records when it was written, so a
-re-run produces a different file holding the same network. Run this when the model has to
-change, not to check it still works, or the diff is 130 KB of nothing.
+The network's model is reproducible; its bytes are not. NetCDF records when it was
+written, so a re-run produces a different file holding the same network. Run this when
+the model has to change, not to check it still works, or the diff is 130 KB of nothing.
+The solar CSV is reproducible byte for byte.
 """
 
 from __future__ import annotations
