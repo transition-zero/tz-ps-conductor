@@ -62,6 +62,7 @@ from tz_ps_composer.telemetry import (
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
     ComponentTypeMismatchError,
+    PreconditionFailedError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
 )
@@ -300,6 +301,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         422, "component-type-mismatch", "Component type does not match the path"
     ),
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
+    PreconditionFailedError: Problem(
+        412, "precondition-failed", "Network changed since the version the If-Match names"
+    ),
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
     ),
