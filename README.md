@@ -28,14 +28,64 @@ options for executing models.
 - **Python native.** All backend code will be developed in Python.
 - Has both a CLI (via Python) and UI (React-based front-end).
 
+## Try it
+
+Composer installs as one package, `tz-ps-composer`, that serves the app and its API
+from one process. A release is a wheel attached to a GitHub release of this repository.
+The repository is private, so downloading one needs a GitHub account with read access
+and the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`. Install
+it with [uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
+
+```bash
+gh release list --repo transition-zero/tz-ps-composer          # the versions
+gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.whl'
+uv tool install ./tz_ps_composer-X.Y.Z-py3-none-any.whl
+tz-ps-composer serve
+```
+
+`uv tool install` puts `tz-ps-composer` on the path in an environment of its own, and
+fetches a supported Python when the machine has none. Installing a later wheel the same
+way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.whl`
+into a virtualenv works too.
+
+`tz-ps-composer serve` serves http://127.0.0.1:8080/ and opens it in the browser.
+`--no-open` leaves the browser alone, `--port N` takes another port, and `--root PATH`
+keeps the data somewhere else for that run. `tz-ps-composer seed` adds a `sample`
+project holding one small network to solve, and leaves an existing one alone.
+
+Everything is kept under `~/tz-ps-composer`:
+
+| Path | Holds |
+| --- | --- |
+| `projects/` | The current version of each project and its networks, one directory per record. |
+| `.git/` | Every version of each of them. |
+| `state/` | The run and job records, and the checkpoints that resume a solve after a restart. |
+| `objects/` | What a solve reads and writes while it runs. |
+| `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
+| `config.json` | Optional, and never written by Composer. See [Configuration](backend/README.md#configuration). |
+
+Versions are kept in git when `git` is on the path. Without it, Composer still starts:
+it keeps one version of each network, has no `.git/`, and logs a warning saying so.
+Install git and restart to keep versions from then on; the projects and networks already
+stored are taken into git on that start.
+
+**Nightly builds.** When `main` has moved, a nightly pre-release is built from it,
+tagged `vX.Y.Z-nightly.YYYYMMDD`, where `X.Y.Z` is the newest release (`0.0.0` before
+the first). Its wheel's version is `X.Y.Z+nightly.YYYYMMDD`. The newest 7 are kept. A
+nightly is never the repository's latest release, and installs from its tag:
+
+```bash
+gh release download vX.Y.Z-nightly.YYYYMMDD --repo transition-zero/tz-ps-composer --pattern '*.whl'
+uv tool install ./tz_ps_composer-X.Y.Z+nightly.YYYYMMDD-py3-none-any.whl
+```
+
 ## Local development
 
 This is a monorepo: a Python `backend/` and a React `frontend/`. Cross-cutting
 config (CI, pre-commit, this README) lives at the repo root; stack-specific tooling
 lives in each subproject. Two further root directories are shared by both sides:
-`examples/` (input CSVs for sample PyPSA networks, extracted from the PyPSA docs
-notebooks) and `contracts/` (the generated OpenAPI schemas — see
-[Generated artefacts](#generated-artefacts)).
+`docs/` (committed designs under `specs/`, and example notebooks under `examples/`) and
+`contracts/` (the OpenAPI contract — see [Generated artefacts](#generated-artefacts)).
 
 ### Prerequisites
 
@@ -109,6 +159,48 @@ from a subproject or with `make -C <subproject> <target>`:
 
 See [`backend/README.md`](backend/README.md) and [`frontend/README.md`](frontend/README.md)
 for each side's layout and details.
+
+### Run it in Docker
+
+The root `Dockerfile` builds the whole app:
+
+```bash
+docker build -t tz-ps-composer .
+docker run --rm -p 8080:8080 -e TZ_PS_COMPOSER_SEED=1 tz-ps-composer
+```
+
+It builds the frontend, assembles the release wheel as `make -C backend release` does
+(versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
+that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
+anything non-empty runs `tz-ps-composer seed` before `serve`. The image ships its own
+config, `deploy/config.json`: storage under `/data`, non-versioned, listening on
+`0.0.0.0:8080`, and logs to the console alone. To change it, mount a replacement and
+point `TZ_PS_COMPOSER_CONFIG` at it
+(`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`).
+`/data` goes with the container, so mount a volume there (`-v composer-data:/data`) to
+keep it.
+
+## Previews
+
+A pull request carrying the `preview` label is deployed to its own Cloud Run service,
+`tz-ps-composer-pr-<number>`, built from the root `Dockerfile` at the PR's head commit and
+seeded with the sample project. Each push redeploys it, and removing the label or
+closing the PR deletes the service and its images.
+
+- **A preview is private.** The PR's sticky "Preview" comment gives the URL, the commit,
+  and a `gcloud run services proxy …` command. Run that command, then browse
+  http://localhost:8080/. It needs `gcloud` signed in to an account with
+  `roles/run.invoker` on the project.
+- **Its data does not last.** It lives on the instance's disk, which goes when the
+  service scales down to zero; the next start seeds the sample project again.
+- **A draft onto a branch other than `main` is not deployed** until it is marked ready
+  for review.
+- **Public access is off.** The repository variable `PREVIEW_PUBLIC` set to `true`
+  deploys previews that anyone with the URL can open, and the app has no authentication
+  of its own.
+
+The workflow is `.github/workflows/preview.yml`. It reaches Google Cloud only once the
+one-off setup in its header is done.
 
 ## Generated artefacts
 
