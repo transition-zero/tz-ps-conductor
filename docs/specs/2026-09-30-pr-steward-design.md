@@ -46,7 +46,8 @@ the run.
 1. **Lock.** Read the pinned tracker issue. If a `pr-steward:working` marker younger than
    55 minutes is there, end the run. Otherwise, take the marker, by editing the released
    one back to `working` or posting it the first time. A run that dies holding the lock
-   blocks no later run: its marker expires before the next hourly run starts.
+   blocks no later run: its marker expires before the next hourly run starts. A run
+   stops starting new work 40 minutes in, so a live one never outlasts its marker.
 2. **Dependabot**, only when you are the Dependabot owner.
    - Green CI and no `needs owner review`: approve, whatever the version bump, unless the
      owner's approval is already on the head commit. Step 3 merges it. After Dependabot
@@ -179,7 +180,8 @@ The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
    removed ship in one PR. That PR goes through the process itself.
 2. `/pr-steward preflight` checks `gh`, TruffleHog, REST access, the labels and the
    tracker. It writes only what setup needs: it creates the tracker if it is missing,
-   ensures the labels exist (`labels.sh ensure`), and posts one `### Preflight` comment.
+   checks that the labels it uses exist (the nightly routine creates them), and posts one
+   `### Preflight` comment.
    It takes no lock. `/pr-steward dry-run` reads everything and writes only its lock
    marker (taken, then released) and the status comment it would have posted.
 3. The helper scripts get shell tests against recorded API replies, each proven by
