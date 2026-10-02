@@ -9,16 +9,19 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import (
+    CurrentVersionCannotBeDeletedError,
+    LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     NetworkWarehouse,
     ProjectNotFoundError,
     ProjectWarehouse,
     SolveResult,
+    VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
@@ -639,9 +642,10 @@ class TestGetRecord:
             assert earlier.metadata == {"objective": 100.0}
             assert earlier.created_at == created_at
 
-    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse) -> None:
+    @pytest.mark.parametrize("version_id", ["nope", "nul\x00byte"])
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse, version_id: str) -> None:
         with pytest.raises(VersionNotFoundError):
-            stored.get_record(KEY, version_id=VersionId("nope"))
+            stored.get_record(KEY, version_id=VersionId(version_id))
 
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
@@ -671,6 +675,168 @@ class TestAdd:
 
         with pytest.raises(NetworkAlreadyExistsError):
             networks.add(_network(), "again")
+
+
+class TestDelete:
+    def test_the_network_is_gone(self, stored: NetworkWarehouse) -> None:
+        # Act
+        stored.delete(KEY)
+
+        # Assert
+        assert not stored.exists(KEY)
+        assert stored.list(KEY.project) == []
+        with pytest.raises(NetworkNotFoundError):
+            stored.get_record(KEY)
+
+    def test_a_version_named_before_the_delete_is_gone_too(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        version_id = stored.get_record(KEY).version.version_id
+
+        # Act
+        stored.delete(KEY)
+
+        # Assert
+        with pytest.raises(NetworkNotFoundError):
+            stored.get_version(KEY, version_id=version_id)
+
+    def test_an_unknown_network_is_refused(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act / Assert
+        with pytest.raises(NetworkNotFoundError):
+            networks.delete(KEY)
+
+    def test_a_second_delete_is_refused(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.delete(KEY)
+
+        # Act / Assert
+        with pytest.raises(NetworkNotFoundError):
+            stored.delete(KEY)
+
+    def test_the_other_networks_of_the_project_are_kept(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        other = NetworkKey(project=KEY.project, name="other")
+        stored.add(
+            NetworkModel(project_name=other.project, name=other.name, framework_name="pypsa"),
+            "create network",
+        )
+
+        # Act
+        stored.delete(KEY)
+
+        # Assert
+        assert stored.list(KEY.project) == [other]
+
+    def test_the_name_starts_a_new_history(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.update(KEY, _network(), "a second version")
+        stored.delete(KEY)
+
+        # Act
+        info = stored.add(_network(), "create network")
+
+        # Assert
+        assert info.version_number == 1
+        assert [version.version_id for version in stored.list_versions(KEY)] == [info.version_id]
+
+    def test_the_emptied_project_can_be_deleted(
+        self, stored: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        stored.delete(KEY)
+
+        # Act
+        projects.delete(KEY.project)
+
+        # Assert
+        assert not projects.exists(KEY.project)
+
+
+class _Branched(NamedTuple):
+    root: VersionId
+    abandoned: VersionId
+    current: VersionId
+
+
+class TestDeleteVersion:
+    """A backend keeping one version holds only the current one, so every refusal there
+    is either the last version or a version it no longer holds."""
+
+    @pytest.fixture()
+    def branched(self, stored: NetworkWarehouse) -> _Branched:
+        """A root with two children: one abandoned, and the current one."""
+        root = stored.get_record(KEY).version.version_id
+        abandoned = stored.update(KEY, _network(), "abandoned").version_id
+        current = stored.update(KEY, _network(), "current", parent_version_id=root).version_id
+        return _Branched(root, abandoned, current)
+
+    def test_an_abandoned_version_is_deleted(
+        self, stored: NetworkWarehouse, branched: _Branched, keeps_every_version: bool
+    ) -> None:
+        # Act
+        if not keeps_every_version:
+            with pytest.raises(VersionNotFoundError):
+                stored.delete_version(KEY, branched.abandoned)
+            return
+        stored.delete_version(KEY, branched.abandoned)
+
+        # Assert
+        assert [version.version_id for version in stored.list_versions(KEY)] == [
+            branched.root,
+            branched.current,
+        ]
+        with pytest.raises(VersionNotFoundError):
+            stored.get_record(KEY, version_id=branched.abandoned)
+        assert stored.get_record(KEY).version.version_id == branched.current
+
+    def test_the_only_version_is_refused_as_the_last(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        only = stored.get_record(KEY).version.version_id
+
+        # Act / Assert
+        with pytest.raises(LastVersionError):
+            stored.delete_version(KEY, only)
+        assert stored.get_record(KEY).version.version_id == only
+
+    def test_the_current_version_is_refused(
+        self, stored: NetworkWarehouse, branched: _Branched, keeps_every_version: bool
+    ) -> None:
+        # Act / Assert
+        refusal = CurrentVersionCannotBeDeletedError if keeps_every_version else LastVersionError
+        with pytest.raises(refusal):
+            stored.delete_version(KEY, branched.current)
+        assert stored.get_record(KEY).version.version_id == branched.current
+
+    def test_a_version_others_derive_from_is_refused(
+        self, stored: NetworkWarehouse, branched: _Branched, keeps_every_version: bool
+    ) -> None:
+        # Act / Assert
+        refusal = VersionHasDerivedVersionsError if keeps_every_version else VersionNotFoundError
+        with pytest.raises(refusal):
+            stored.delete_version(KEY, branched.root)
+        if keeps_every_version:
+            assert stored.get_record(KEY, version_id=branched.root).version.version_id == (
+                branched.root
+            )
+
+    @pytest.mark.parametrize("version_id", ["no-such-version", "nul\x00byte"])
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse, version_id: str) -> None:
+        with pytest.raises(VersionNotFoundError):
+            stored.delete_version(KEY, VersionId(version_id))
+
+    def test_an_unknown_network_is_refused(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act / Assert
+        with pytest.raises(NetworkNotFoundError):
+            networks.delete_version(KEY, VersionId("no-such-version"))
 
 
 class TestListVersionsFilters:

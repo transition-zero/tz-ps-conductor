@@ -75,15 +75,10 @@ git push --force-with-lease=<branch>:<head sha you read> origin <branch>
 
 ## 5. Reply
 
-On each inline thread acted on, reply on its root comment:
-
-```bash
-gh api -X POST "$R/pulls/<pr>/comments/<root id>/replies" \
-  -f body="Fixed in <sha>. <one line on the change>"
-```
-
-A decline gets a short technical reason on the same endpoint. Findings from review bodies
-have no thread: answer them in one PR comment (`gh api "$R/issues/<pr>/comments" -F body=@<file>`) naming each and what was
-done. Resolve a bot's thread once it is fixed
-(`gh api -X POST "$R/pulls/<pr>/ccr/comments/<comment id>/resolve"`); never resolve a
-person's. The skill's "GitHub from the cloud" section has why none of this uses `gh pr`.
+On each inline thread acted on, reply on its root comment with the GitHub tool
+`add_reply_to_pull_request_comment`: "Fixed in <sha>. <one line on the change>". A decline
+gets a short technical reason the same way. Findings from review bodies have no thread:
+answer them in one PR comment (`add_issue_comment`) naming each and what was done. Resolve
+a bot's thread once it is fixed (`resolve_review_thread`); never resolve a person's. The
+skill's "GitHub from the cloud" section has why writes use the GitHub tools and reads use
+`gh api`.

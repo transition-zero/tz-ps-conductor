@@ -611,8 +611,9 @@ export const useUpdateProject = <TError = ErrorType<Error>,
 }
 
 /**
- * Refused while the project still holds networks; delete those first. Does
- * not cascade.
+ * Refused while the project still holds networks. Delete each first with
+ * `DELETE /projects/{project}/networks/{name}` (`delete_network`). Does not
+ * cascade.
  * @summary Delete a project.
  */
 export const deleteProject = async (project: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
