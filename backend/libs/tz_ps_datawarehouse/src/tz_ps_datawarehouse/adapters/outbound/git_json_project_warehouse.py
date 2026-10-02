@@ -359,7 +359,8 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             self._get_current_ref(name)
             with _git_rename.hold_every_network(self._root, name):
                 # The mirror records go before git's refs, as in the delete above.
-                for key in self._networks.list(name):
+                # The mirror's own listing, as it can hold a network git does not.
+                for key in self._network_mirror.list(name):
                     self._network_mirror.discard_network(key)
                 self._mirror.discard_project(name)
                 _git.delete_refs(self._root, self._list_refs_naming(name))

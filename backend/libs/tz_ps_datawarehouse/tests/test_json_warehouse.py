@@ -1467,6 +1467,59 @@ class TestAnInterruptedRename:
         assert networks.list() == [KEY, RENAMED]
 
 
+class TestACascadeMeetingARenameStoppedAfterItLooked:
+    """Another process stops a rename of the project after the cascade has finished the
+    pending renames, and before it takes the project lock."""
+
+    @pytest.fixture(params=list(_WHERE_A_RENAME_CAN_STOP))
+    def cascading(
+        self,
+        request: pytest.FixtureRequest,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project(description="2030 pathways"))
+        network_warehouse.add(_network_with_a_long_series(), "v1")
+        other_process = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
+        real_finish = JsonProjectWarehouse._finish_every_pending_rename
+        stopped: list[str] = []
+
+        def finishing_then_a_rename_stops(self: JsonProjectWarehouse, *names: str) -> None:
+            real_finish(self, *names)
+            if not stopped:
+                stopped.append(str(request.param))
+                owner, name, stop = _WHERE_A_RENAME_CAN_STOP[str(request.param)]
+                with pytest.MonkeyPatch.context() as stopping:
+                    stopping.setattr(owner, name, stop)
+                    with pytest.raises(OSError):
+                        other_process.rename("acme", "zenith")
+
+        monkeypatch.setattr(
+            JsonProjectWarehouse, "_finish_every_pending_rename", finishing_then_a_rename_stops
+        )
+
+    @pytest.mark.usefixtures("cascading")
+    def test_deleting_the_old_name_finds_it_gone_and_the_rename_whole(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            project_warehouse.delete("acme", cascade=True)
+
+        # Assert
+        networks = JsonNetworkWarehouse(tmp_path)
+        projects = JsonProjectWarehouse(tmp_path, networks)
+        assert projects.get("zenith").project == _project("zenith", "2030 pathways")
+        assert networks.list() == [RENAMED]
+        held = networks.get_version(RENAMED).network.find_component(
+            ComponentKey(name="gas", component_type="Generator")
+        )
+        assert held is not None
+        assert {each.attribute: each.values for each in held.parameters}["p"] == _long_values()
+
+
 class TestAWriteMeetingAPendingRename:
     """``project_warehouse`` was built before the intent, so it plays a second process that
     never rolled the rename forward."""

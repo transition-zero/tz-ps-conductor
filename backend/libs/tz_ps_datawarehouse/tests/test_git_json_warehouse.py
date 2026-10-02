@@ -718,6 +718,19 @@ class TestAProjectDeletedWithItsNetworks:
         assert build_network_record_path(tmp_path, "other", "baseline").exists()
 
     @pytest.mark.usefixtures("held")
+    def test_a_network_only_the_mirror_holds_goes_too(
+        self, tmp_path: Path, project_warehouse: GitJsonProjectWarehouse
+    ) -> None:
+        # Arrange
+        JsonNetworkWarehouse(tmp_path).add(_network(name="stray"), "v1")
+
+        # Act
+        project_warehouse.delete("acme", cascade=True)
+
+        # Assert
+        assert not build_network_record_path(tmp_path, "acme", "stray").exists()
+
+    @pytest.mark.usefixtures("held")
     def test_a_later_construction_brings_none_of_them_back(
         self, tmp_path: Path, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
