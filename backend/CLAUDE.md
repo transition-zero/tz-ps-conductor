@@ -693,7 +693,11 @@ repeated here.
   runs, so an edit made during the solve keeps its components, and results can land on
   inputs they do not answer for; only the git adapter pairs them correctly. Reading a
   JSON record back synthesizes a fixed `VersionInfo` (`version_number=1`, empty title
-  and description, no parent) with `version_id` derived from the file's mtime.
+  and description, no parent) with the record's `version_id`.
+- **A JSON record's `version_id` is a token its write stored.** Each write stores a
+  fresh `uuid4().hex` under the record's `version_id` key, beside `network`, so two writes
+  inside one clock tick still differ. A record written before the token has none, and
+  its mtime in nanoseconds stands in until its next write.
 - **Consequently `Network`-scoped results cannot be answered on `NON_VERSIONED`:**
   `network.get_results()` always raises `NetworkNotSolvedError` and `has_results()` is
   always False, even straight after a successful solve. Read by name —
@@ -756,8 +760,10 @@ repeated here.
     locks, then the alias lock, and holds them all to the end. Anything that nests locks
     takes them in this order.
 - **A project rename moves records, never a directory.** Each partition directory moves
-  with `os.replace`, and each document is rewritten with its mtime put back: **the mtime
-  is the version id** that every run's `output_version_id` holds. The old directories
+  with `os.replace`, and each document is rewritten with its token and its mtime put
+  back. The version id that every run's `output_version_id` holds is the token, or the
+  mtime for a record written before it, and the git mirror's publish marker records the
+  mtime. The old directories
   stay, holding their lock files, because Windows cannot rename a directory with a
   handle open inside it. An intent in `projects/_renames/` is written first and cleared
   last, and every step is safe to repeat. **`renamed_at` is taken once every network

@@ -5,7 +5,7 @@
 No version history, and no version genealogy at all: ``update()`` overwrites
 the stored network in place, last-write-wins, with no optimistic-concurrency
 check on ``parent_version_id``. An ``expected_version_id`` is checked, against the
-file's mtime, under the record lock. A later, git-backed adapter is where real
+record's version id, under the record lock. A later, git-backed adapter is where real
 history and conflict detection land; this one lets a project be persisted
 today without waiting for that. The Protocol's version-history surface
 (``parent_version_id``, ``list_versions``, ``delete_version``) is honoured
@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from tz_ps_models import (
     NetworkDiff,
@@ -78,6 +79,7 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import (
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     SERIES_KEY,
+    VERSION_KEY,
     SplitRecord,
     StoredNetwork,
     build_record,
@@ -171,14 +173,17 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _read_version_id(self, path: Path) -> VersionId:
-        """Nothing else distinguishes one write from the next once no genealogy is
-        stored."""
+        """The token the last write stored. A record written before tokens has none,
+        and its mtime stands in until its next write."""
+        token = StoredNetwork.payload_in(path).get(VERSION_KEY)
+        if isinstance(token, str):
+            return VersionId(token)
         return VersionId(str(path.stat().st_mtime_ns))
 
     def _read_record(self, path: Path) -> NetworkRecord:
-        # version_id comes from the file's own mtime, so it is read under the same lock
-        # as the document - otherwise a write racing in between pairs this document
-        # with the next write's version_id.
+        # version_id is read from the file apart from the document, so it is read under
+        # the same lock - otherwise a write racing in between pairs this document with
+        # the next write's version_id.
         with record_lock(path):
             payload = StoredNetwork.payload_in(path)
             try:
@@ -239,7 +244,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         # The document names its partitions, so writing it is the only step that can
         # publish them: until it lands, the previous document still names the previous
         # set and nothing has removed those.
-        write_atomically(path, record.serialize(fresh))
+        write_atomically(path, record.serialize(fresh, uuid4().hex))
         discard_series_except(path, keep=fresh)
 
     def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
