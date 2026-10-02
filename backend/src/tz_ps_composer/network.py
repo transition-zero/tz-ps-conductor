@@ -29,10 +29,10 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import ValueKind
-from tz_ps_models.values import build_mapping_failure, is_curve_value
+from tz_ps_models.values import Refusal, normalise_written_value
 from tz_ps_runner import Runner, SolveRun
 
-from tz_ps_composer.component_handle import ComponentHandle, build_value_shape_error
+from tz_ps_composer.component_handle import ComponentHandle, raise_refusals
 from tz_ps_composer.dependencies import get_file_loader, get_runner
 from tz_ps_composer.errors import (
     ComponentNotFoundError,
@@ -536,10 +536,16 @@ class Network:
         reserved = [key for key in NOT_ATTRIBUTES if key in attributes]
         if reserved:
             raise TypeError(f"{', '.join(reserved)} cannot be given as an attribute")
-        curves = [build_mapping_failure(k) for k, v in attributes.items() if is_curve_value(v)]
-        if curves:
-            raise build_value_shape_error(first, name, curves)
-        return self._build_component(first, name, attributes)
+        refusals: list[Refusal] = []
+        written: dict[str, object] = {}
+        for attribute, value in attributes.items():
+            normalised = normalise_written_value(value, first, name, attribute, self.timesteps)
+            if isinstance(normalised, Refusal):
+                refusals.append(normalised)
+            else:
+                written[attribute] = normalised
+        raise_refusals(first, name, refusals)
+        return self._build_component(first, name, written)
 
     @overload
     def remove_component(self, component_type: str, name: str, /) -> ComponentModel: ...

@@ -487,8 +487,10 @@ repeated here.
   either.
 - **A series holds one value per timestep, a constant exactly one, and a parameter's
   kind must match what its framework declares.** `NetworkModel.validate_values()` checks
-  all three, called explicitly and by save and solve — not when a parameter is attached,
-  because a component cannot see the network's timesteps.
+  all three, called explicitly and by save and solve. A parameter attached to a component
+  is not checked, because a component cannot see the network's timesteps. The keyword form
+  of an add and `ComponentHandle.set` check a count at the call once the timesteps are
+  known, and a pandas `Series` must be indexed by those timesteps in order.
 - **No framework default is resolved or stored.** A component holding nothing, or a
   non-numeric value, for an attribute reads as `None`. `ParameterType` carries no
   default field; add one with the code that reads it.

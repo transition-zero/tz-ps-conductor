@@ -13,9 +13,12 @@ class UnknownFrameworkError(ModelsError): ...
 
 
 class ValueCountError(ModelsError):
-    """A series length is checked by ``NetworkModel.validate_values``, not when the
-    parameter is attached, because only the network knows the timestep count. A
-    constant needs no network to judge, so that case is checked at construction."""
+    """A series has a different number of values from the network's timesteps.
+
+    ``NetworkModel.validate_values`` checks every series. A call that writes a value
+    through the keyword form of an add or ``ComponentHandle.set`` checks the count
+    itself once the timesteps are known. A constant needs no network to judge, so
+    that case is checked at construction."""
 
 
 class AttributeFailure(NamedTuple):

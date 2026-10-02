@@ -40,7 +40,12 @@ from tz_ps_models.types import (
     NetworkStatus,
     validate_addressable_name,
 )
-from tz_ps_models.values import MetadataValue, is_metadata_value, normalise_extended_float
+from tz_ps_models.values import (
+    MetadataValue,
+    is_metadata_value,
+    normalise_extended_float,
+    normalise_timestep,
+)
 from tz_ps_models.version import VersionInfo
 
 
@@ -160,7 +165,7 @@ class NetworkModel(NamedModel):
         The input must be an *ordered* sequence of scalar timesteps: strings,
         byte blobs, mappings and sets are rejected (a mapping would silently drop
         its values, a set has no source order to preserve). Each timestep is
-        canonicalised by ``_canonical_timestep``; uniqueness is validated *after*
+        canonicalised by ``normalise_timestep``; uniqueness is validated *after*
         conversion, so ``1`` and ``"1"`` collide. Kept framework-neutral: no
         pandas/pypsa import.
         """
@@ -177,63 +182,12 @@ class NetworkModel(NamedModel):
         except TypeError as exc:
             raise ValueError("timesteps must be an iterable") from exc
 
-        timesteps = [cls._canonical_timestep(item) for item in raw]
+        timesteps = [normalise_timestep(item) for item in raw]
 
         duplicates = sorted({s for s, count in Counter(timesteps).items() if count > 1})
         if duplicates:
             raise ValueError(f"timesteps are not unique after canonicalisation: {duplicates}")
         return tuple(timesteps)
-
-    @staticmethod
-    def _canonical_timestep(item: Any) -> str:
-        """Canonicalise one timestep to its string value.
-
-        A ``None`` timestep is rejected (never coerced to ``"None"``); a tuple is
-        a MultiIndex timestep and is rejected; a string is kept verbatim; a
-        datetime-like value (duck-typed on ``isoformat``) becomes its
-        ``isoformat()``; an integer-valued number is normalised to its integer
-        form (so ``1`` and ``1.0`` agree); any other scalar becomes ``str(item)``.
-
-        Canonicalisation is by representation: framework-neutral (no numpy/pandas
-        import), so two representations of the *same* datetime that differ in what
-        they expose (e.g. a pandas ``Timestamp`` vs a bare ``numpy.datetime64``)
-        can produce different strings. Callers pass a consistent representation;
-        the PyPSA adapter does so by handing pandas ``Timestamp`` values.
-        """
-        if item is None:
-            raise ValueError("a timestep must not be None")
-        if isinstance(item, tuple):
-            raise ValueError(
-                "MultiIndex / structured timesteps are not supported; "
-                "provide a flat sequence of timesteps"
-            )
-        if isinstance(item, str):
-            return item
-        isoformat = getattr(item, "isoformat", None)
-        if callable(isoformat):
-            try:
-                converted = isoformat()
-            except TypeError as exc:
-                raise ValueError(
-                    f"timestep {item!r} has an isoformat() that cannot be called without arguments"
-                ) from exc
-            if not isinstance(converted, str):
-                raise ValueError(f"timestep {item!r} isoformat() did not return a string")
-            return converted
-        if hasattr(item, "__iter__"):
-            # A scalar reaches str() with a stable representation; a structured
-            # timestep (list, dict, set, array, bytes) would be stringified to an
-            # unstable repr, so reject it rather than silently coerce.
-            raise ValueError(
-                f"timestep {item!r} is not a scalar; structured timesteps "
-                "(lists, dicts, sets, arrays) are not supported"
-            )
-        # Normalise an integer-valued float so 1.0 and 1 canonicalise alike.
-        # ``bool`` is an ``int`` subclass (not ``float``), so True/False are
-        # unaffected and reach str() below.
-        if isinstance(item, float) and item.is_integer():
-            return str(int(item))
-        return str(item)
 
     @field_serializer("timesteps")
     def _serialize_timesteps(self, data: tuple[str, ...]) -> list[str]:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, TypeAlias, TypeGuard
+from typing import Any, NamedTuple, TypeAlias, TypeGuard
 
 from tz_ps_models.errors import AttributeFailure, BreakpointOrderError
 from tz_ps_models.types import ExtendedFloat
@@ -158,3 +158,122 @@ def build_mapping_failure(attribute: str) -> AttributeFailure:
     return AttributeFailure(
         attribute, "was given a mapping, which is a curve; write a curve with set_curve"
     )
+
+
+def normalise_timestep(item: Any) -> str:
+    """Canonicalise one timestep to its string value.
+
+    A ``None`` timestep is rejected (never coerced to ``"None"``); a tuple is
+    a MultiIndex timestep and is rejected; a string is kept verbatim; a
+    datetime-like value (duck-typed on ``isoformat``) becomes its
+    ``isoformat()``; an integer-valued number is normalised to its integer
+    form (so ``1`` and ``1.0`` agree); any other scalar becomes ``str(item)``.
+
+    Canonicalisation is by representation: framework-neutral (no numpy/pandas
+    import), so two representations of the *same* datetime that differ in what
+    they expose (e.g. a pandas ``Timestamp`` vs a bare ``numpy.datetime64``)
+    can produce different strings. Callers pass a consistent representation;
+    the PyPSA adapter does so by handing pandas ``Timestamp`` values.
+    """
+    if item is None:
+        raise ValueError("a timestep must not be None")
+    if isinstance(item, tuple):
+        raise ValueError(
+            "MultiIndex / structured timesteps are not supported; "
+            "provide a flat sequence of timesteps"
+        )
+    if isinstance(item, str):
+        return item
+    isoformat = getattr(item, "isoformat", None)
+    if callable(isoformat):
+        try:
+            converted = isoformat()
+        except TypeError as exc:
+            raise ValueError(
+                f"timestep {item!r} has an isoformat() that cannot be called without arguments"
+            ) from exc
+        if not isinstance(converted, str):
+            raise ValueError(f"timestep {item!r} isoformat() did not return a string")
+        return converted
+    if hasattr(item, "__iter__"):
+        # A scalar reaches str() with a stable representation; a structured
+        # timestep (list, dict, set, array, bytes) would be stringified to an
+        # unstable repr, so reject it rather than silently coerce.
+        raise ValueError(
+            f"timestep {item!r} is not a scalar; structured timesteps "
+            "(lists, dicts, sets, arrays) are not supported"
+        )
+    # Normalise an integer-valued float so 1.0 and 1 canonicalise alike.
+    # ``bool`` is an ``int`` subclass (not ``float``), so True/False are
+    # unaffected and reach str() below.
+    if isinstance(item, float) and item.is_integer():
+        return str(int(item))
+    return str(item)
+
+
+class Refusal(NamedTuple):
+    failure: AttributeFailure
+    breakpoint_order: bool = False
+    wrong_count: bool = False
+
+
+def is_indexed_series(value: object) -> bool:
+    """A pandas Series by its shape, so that this package imports no pandas.
+
+    A list and a tuple have a callable ``index`` method, so they are excluded first.
+    """
+    return (
+        not isinstance(value, (list, tuple, Mapping, str, bytes))
+        and _has_data_index(value)
+        and getattr(value, "ndim", None) == 1
+    )
+
+
+def _has_data_index(value: object) -> bool:
+    return hasattr(value, "index") and not callable(value.index)
+
+
+def normalise_written_value(
+    value: object,
+    component_type: str,
+    name: str,
+    attribute: str,
+    timesteps: tuple[str, ...],
+) -> object | Refusal:
+    """A value ready to assign, or the refusal that explains why it cannot be.
+
+    A list or tuple is read by position and its count is checked once the timesteps
+    are known. A Series is read by its index, which must equal the timesteps.
+    """
+    if is_curve_value(value):
+        return Refusal(build_mapping_failure(attribute))
+    if _has_data_index(value):
+        if not is_indexed_series(value):
+            return Refusal(AttributeFailure(attribute, "is not a one-dimensional series"))
+        return _normalise_indexed_series(value, attribute, timesteps)
+    if is_series_value(value) and timesteps and len(value) != len(timesteps):
+        return Refusal(
+            AttributeFailure(attribute, f"has {len(value)} values for {len(timesteps)} timesteps"),
+            wrong_count=True,
+        )
+    return value
+
+
+def _normalise_indexed_series(
+    series: Any, attribute: str, timesteps: tuple[str, ...]
+) -> tuple[Any, ...] | Refusal:
+    if not timesteps:
+        return Refusal(
+            AttributeFailure(
+                attribute, "is a Series, which needs the network's timesteps set first"
+            )
+        )
+    try:
+        labels = tuple(normalise_timestep(label) for label in series.index)
+    except ValueError as error:
+        return Refusal(AttributeFailure(attribute, f"has an index that is not a timestep: {error}"))
+    if labels != timesteps:
+        return Refusal(
+            AttributeFailure(attribute, "has an index that is not the network's timesteps in order")
+        )
+    return tuple(series)

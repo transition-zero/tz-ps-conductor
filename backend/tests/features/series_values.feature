@@ -1,0 +1,111 @@
+# Bound to tests/steps/series_values.py and run by tests/test_features.py.
+
+Feature: A pandas Series as a time series, checked where it is set
+
+  Scenario Outline: <call> accepts a Series indexed by the network's timesteps
+    Given a series network "n" whose timesteps were set from pd.date_range("2025-01-01", periods=3, freq="h")
+    And the series network holds bus "a"
+    And the series setup <setup> has run
+    And a series solar of [0.1, 0.4, 0.9] indexed by that same range
+    When the series call <call> runs
+    Then the series network's generator "solar" has find_value("p_max_pu") answering (0.1, 0.4, 0.9)
+
+    Examples:
+      | call                                                                          | setup                                                    |
+      | net.add_component("Generator", "solar", bus="a", p_max_pu=solar)              | pass                                                     |
+      | net.add_or_replace_component("Generator", "solar", bus="a", p_max_pu=solar)   | pass                                                     |
+      | net.get_component_handle("Generator", "solar").set(p_max_pu=solar)            | net.add_component("Generator", "solar", bus="a")         |
+
+  Scenario Outline: <method> given <count> values for 3 timesteps is refused at the call
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    When the series call net.<method>("Generator", "solar", bus="a", p_max_pu=<value>) runs
+    Then the series call is refused with ValueCountError naming "Generator", "solar", "p_max_pu", "<count> values" and "3 timesteps"
+    And the series network holds no generator "solar"
+
+    Examples:
+      | method                   | value                | count |
+      | add_component            | [0.1, 0.4]           | 2     |
+      | add_component            | (0.5,)               | 1     |
+      | add_or_replace_component | [0.1, 0.4, 0.9, 0.2] | 4     |
+
+  Scenario: set with the wrong number of values is refused at the call
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    And the series network holds generator "solar" with bus="a", p_max_pu=[0.1, 0.4, 0.9]
+    When the series call net.get_component_handle("Generator", "solar").set(p_max_pu=[0.5, 0.5]) runs
+    Then the series call is refused with ValueCountError naming "Generator", "solar", "p_max_pu", "2 values" and "3 timesteps"
+    And the series network's generator "solar" has find_value("p_max_pu") answering (0.1, 0.4, 0.9)
+
+  Scenario: A Series whose index differs from the timesteps is refused at the call
+    Given a series network "n" whose timesteps were set from pd.date_range("2025-01-01", periods=3, freq="h")
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=pd.Series([0.1, 0.4, 0.9], index=pd.date_range("2025-06-01", periods=3, freq="h"))) runs
+    Then the series call is refused with ValueShapeError naming "Generator", "solar" and "p_max_pu"
+    And the series network holds no generator "solar"
+
+  Scenario: A list given before the timesteps are known is accepted
+    Given a series network "n" with no timesteps
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=[0.1, 0.4]) runs
+    Then the series network holds generator "solar"
+    And the series network's generator "solar" has find_value("p_max_pu") answering (0.1, 0.4)
+
+  Scenario: A Series given before the timesteps are known is refused
+    Given a series network "n" with no timesteps
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=pd.Series([0.1, 0.4, 0.9])) runs
+    Then the series call is refused with ValueShapeError naming "p_max_pu"
+    And the series network holds no generator "solar"
+
+  Scenario: A Series indexed by position is refused when the timesteps are labels
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=pd.Series([0.1, 0.4, 0.9])) runs
+    Then the series call is refused with ValueShapeError naming "Generator", "solar" and "p_max_pu"
+    And the series network holds no generator "solar"
+
+  Scenario: An expanded port takes a Series
+    Given a series network "n" whose timesteps were set from pd.date_range("2025-01-01", periods=3, freq="h")
+    And the series network holds bus "a"
+    And the series network holds bus "b"
+    And the series network holds bus "c"
+    And a series eff of [0.9, 0.8, 0.7] indexed by that same range
+    When the series call net.add_component("Link", "l3", bus0="a", bus1="b", bus2="c", efficiency2=eff) runs
+    Then the series network's link "l3" has find_value("efficiency2") answering (0.9, 0.8, 0.7)
+
+  Scenario: A Series holding the timesteps in another order is refused
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=pd.Series([0.9, 0.1, 0.4], index=["t2", "t0", "t1"])) runs
+    Then the series call is refused with ValueShapeError naming "Generator", "solar" and "p_max_pu"
+    And the series network holds no generator "solar"
+
+  Scenario: A call with a wrong count and another refusal names both in ValueShapeError
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=[0.1, 0.4], capital_cost={0.0: 0.0, 500.0: 400.0}) runs
+    Then the series call is refused with ValueShapeError naming "p_max_pu", "2 values", "3 timesteps", "capital_cost" and "set_curve"
+    And the refused series attributes are exactly "p_max_pu" and "capital_cost"
+    And the series network holds no generator "solar"
+
+  Scenario: A call whose only refusals are wrong counts raises ValueCountError naming each
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=[0.1, 0.4], p_min_pu=[0.0]) runs
+    Then the series call is refused with ValueCountError naming "p_max_pu", "2 values", "p_min_pu", "1 values" and "3 timesteps"
+    And the series network holds no generator "solar"
+
+  Scenario: A DataFrame given as a series is refused
+    Given a series network "n" whose timesteps were set from pd.date_range("2025-01-01", periods=3, freq="h")
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=pd.DataFrame({"solar": [0.1, 0.4, 0.9]}, index=pd.date_range("2025-01-01", periods=3, freq="h"))) runs
+    Then the series call is refused with ValueShapeError naming "Generator", "solar" and "p_max_pu"
+    And the series network holds no generator "solar"
+
+  Scenario: A list is read by position, not checked as a Series
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=[0.1, 0.4, 0.9]) runs
+    Then the series network holds generator "solar"
+    And the series network's generator "solar" has find_value("p_max_pu") answering (0.1, 0.4, 0.9)
