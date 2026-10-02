@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import ComponentModel, NetworkStatus, ValueShapeError
+from tz_ps_models import ComponentModel, NetworkModel, NetworkStatus, ValueShapeError
 
 from tz_ps_composer import ComponentHandle
 from tz_ps_composer.network import Network
@@ -117,7 +117,7 @@ def test_a_refused_series_names_the_item_that_failed() -> None:
 
 
 def test_set_reports_a_case_only_clash_beside_the_other_refusals() -> None:
-    network = Network(name="n", framework="unregistered-framework")
+    network = Network.parse_model(NetworkModel(name="n", framework_name="unregistered-framework"))
     network.add_component("Thing", "t", foo=1.0)
     handle = network.get_component_handle("Thing", "t")
 

@@ -103,7 +103,7 @@ UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
 
 
-def _require_registered_instance(framework: Framework) -> None:
+def _validate_registered_instance(framework: Framework) -> None:
     if Framework.get(framework.name) is not framework:
         raise UnknownFrameworkError(
             f"framework {framework.name!r} is not the instance registered under that name"
@@ -130,7 +130,7 @@ class Network:
             Framework.validate_framework_name(framework)
             framework_name = framework
         else:
-            _require_registered_instance(framework)
+            _validate_registered_instance(framework)
             framework_name = framework.name
         return cls._build_around(NetworkModel(name=name, framework_name=framework_name))
 
@@ -393,7 +393,7 @@ class Network:
         """Set the framework via a Framework model."""
         # A non-Framework is left to the model's setter, which raises TypeError for it.
         if isinstance(framework, Framework):
-            _require_registered_instance(framework)
+            _validate_registered_instance(framework)
         self._model.framework = framework
 
     @property
