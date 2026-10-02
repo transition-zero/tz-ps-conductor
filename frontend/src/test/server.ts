@@ -5,14 +5,20 @@ import {
 	getListProjectsMockHandler,
 	getProjectsMock,
 } from "#/sdk/generated/projects/projects.msw";
-import { getRegistryMock } from "#/sdk/generated/registry/registry.msw";
+import {
+	getListFrameworksMockHandler,
+	getRegistryMock,
+} from "#/sdk/generated/registry/registry.msw";
 import { getRunsMock } from "#/sdk/generated/runs/runs.msw";
-import { project, projectPage } from "./fixtures";
+import { framework, frameworkPage, project, projectPage } from "./fixtures";
 
 export const server = setupServer(
 	// The generated listing answers a random `total`, and the explorer reads pages
 	// until it reaches it; this default is the warehouse the API starts with.
 	getListProjectsMockHandler(projectPage([project("_unassigned")])),
+	// The generated names are random and can repeat, and the framework picker
+	// shows only for more than one; this is the one framework the API installs.
+	getListFrameworksMockHandler(frameworkPage([framework("PyPSA")])),
 	...getProjectsMock(),
 	...getNetworksMock(),
 	...getComponentsMock(),

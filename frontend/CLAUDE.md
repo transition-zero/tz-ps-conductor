@@ -232,6 +232,11 @@ hooks.
   off for those files only. A newly added component that trips a rule joins that
   list; its bans still apply. `scroll-area` arrives with an unused React import that
   `tsc` refuses; delete it.
+- **The shell has two sections, Projects and Frameworks.** `sectionOf` in
+  `src/features/shell/section.ts` reads the section from the path, and the root
+  crumb, its switcher and the rail all follow it: under `/frameworks` the rail is the
+  frameworks tree, everywhere else the project tree. A new section joins `SECTIONS`
+  there.
 - No domain types in `src/ui`. If a component needs to know about a `Network`, a `Run`
   or a `Component`, it belongs in `src/features`. The check enforces this through the
   import ban on `src/sdk`; it does not police identifiers by name.
@@ -341,6 +346,8 @@ under jsdom, which fails every `renderWithRouter` test.
 - Keep the reserved-project default listing in `src/test/server.ts` ahead of the
   generated handlers: the explorer reads pages until `total`, and the generated
   `total` is a random integer, so without it every test that renders the shell hangs.
+  The default framework listing beside it, PyPSA alone, keeps the frameworks rail and
+  the framework picker (shown only for more than one) the same on every run.
 - MSW is set to `onUnhandledRequest: "error"` in `src/test/setup.ts` — a test hitting an
   unmocked endpoint is a missing handler, not a warning. `check:boundaries` fails if
   that setting changes.

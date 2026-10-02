@@ -284,10 +284,9 @@ test("the type page links back to its framework", async () => {
 	await renderType("generators", generator);
 
 	// Assert
-	expect(screen.getByRole("link", { name: "PyPSA" })).toHaveAttribute(
-		"href",
-		"/frameworks/PyPSA",
-	);
+	expect(
+		within(screen.getByRole("main")).getByRole("link", { name: "PyPSA" }),
+	).toHaveAttribute("href", "/frameworks/PyPSA");
 });
 
 const GENERATOR_FIELDS = [
