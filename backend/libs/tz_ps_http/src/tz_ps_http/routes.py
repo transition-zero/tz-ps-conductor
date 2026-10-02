@@ -318,13 +318,15 @@ def update_network(
     holder = projects.get(project)
     if holder.get_network_record(name).description != body.description:
         network = holder.get_network(name)
-        network.description = body.description
-        with _validate_if_match(if_match):
-            network.save(
-                title="change description",
-                description=_build_request_note(request),
-                expected_version_id=if_match,
-            )
+        # Another write may have set this description since the record was read.
+        if network.description != body.description:
+            network.description = body.description
+            with _validate_if_match(if_match):
+                network.save(
+                    title="change description",
+                    description=_build_request_note(request),
+                    expected_version_id=if_match,
+                )
     record = holder.get_network_record(name)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)

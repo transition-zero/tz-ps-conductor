@@ -253,6 +253,8 @@ class NetworkModel(NamedModel):
                 return False
             if self.framework_name != other.framework_name:
                 return False
+            if self.description != other.description:
+                return False
             if self.timesteps != other.timesteps:
                 return False
             if len(self._components) != len(other._components):
