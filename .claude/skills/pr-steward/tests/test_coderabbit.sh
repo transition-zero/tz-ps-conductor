@@ -28,6 +28,9 @@ assert_eq free "$(j "{prs:[$theirs_limit]}" | bash "$skill/coderabbit.sh" slot "
 assert_eq "wait 20" "$(j "{prs:[$mine,$theirs]}" | bash "$skill/coderabbit.sh" slot "$now" alice)" "slot: only the owner's own review sets the wait"
 assert_eq "wait 55" "$(j "{prs:[$theirs]}" | bash "$skill/coderabbit.sh" slot "$now" bob)" "slot: each owner has an allowance of their own"
 
+j '{prs:[{reviews:[],comments:[]}]}' | bash "$skill/coderabbit.sh" slot "$now" alice >/dev/null 2>&1 && rc=0 || rc=$?
+assert_eq 1 "$([ "$rc" -ne 0 ] && echo 1 || echo 0)" "slot: an entry without an author is an error, not a free slot"
+
 ask() { j "$1" | bash "$skill/coderabbit.sh" rerequest "$now" alice; }
 notice() { printf '{user:{login:$cr},body:"Review rate limited. available in %s minutes",created_at:"%s",updated_at:"%s"}' "$1" "$2" "$2"; }
 asked_by() { printf '{user:{login:"%s"},body:"@coderabbitai review",created_at:"%s",updated_at:"%s"}' "$1" "$2" "$2"; }

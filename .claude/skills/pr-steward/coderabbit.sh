@@ -30,7 +30,8 @@ slot)
 	# CodeRabbit's allowance is per user ("Your … review attempts … set your current
 	# allowance"), so another author's reviews and limit notices spend none of the owner's.
 	jq -r --argjson now "${2:?now}" --arg owner "${3:?owner}" \
-		'[.prs[] | select(.author == $owner)] | {reviews: [.[].reviews[]], comments: [.[].comments[]]}
+		'[.prs[] | if has("author") then . else error("slot: a PR entry has no author") end
+		   | select(.author == $owner)] | {reviews: [.[].reviews[]], comments: [.[].comments[]]}
 		| '"$events"'
 		| ([(.reviews | max // 0) + 3600] + [.limits[].until] | max) as $until
 		| if $until <= $now then "free" else "wait \((($until - $now) / 60) | ceil | if . < 1 then 1 else . end)" end'
