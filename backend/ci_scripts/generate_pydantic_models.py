@@ -150,7 +150,7 @@ def _field_annotation(attr: Attribute, *, takes_a_curve: bool) -> str:
         # A mapping of x to y is how a caller writes a curve. It is an input
         # form only: ``ComponentModel`` lifts it into a curve ``Parameter`` and
         # clears the field, because a field holds one sequence and a curve is two.
-        annotation += " | Mapping[float, float]"
+        annotation += " | CurvePoints"
     if not attr.is_required_input:
         annotation += " | None"
     return annotation
@@ -537,7 +537,7 @@ def _model_module(
     abstract = [
         name
         for name, needed in (
-            ("Mapping", expansion is not None or bool(curve_fields) or bool(scaled_by)),
+            ("Mapping", expansion is not None or bool(scaled_by)),
             ("Sequence", bool(series)),
         )
         if needed
@@ -553,8 +553,11 @@ def _model_module(
     if expansion is not None:
         lines.append("from pydantic_core import InitErrorDetails, PydanticCustomError")
     lines.append(types_import)
-    if expansion is not None:
-        lines.append("from tz_ps_models.values import MetadataValue")
+    values_imports = (["CurvePoints"] if curve_fields else []) + (
+        ["MetadataValue"] if expansion is not None else []
+    )
+    if values_imports:
+        lines.append(f"from tz_ps_models.values import {', '.join(values_imports)}")
     lines += [
         "",
         "",

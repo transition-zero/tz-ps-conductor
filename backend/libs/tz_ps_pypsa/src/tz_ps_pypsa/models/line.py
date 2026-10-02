@@ -6,11 +6,12 @@
 
 """Line component model (input fields only)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models.values import CurvePoints
 
 
 class Line(ComponentModel):
@@ -126,7 +127,7 @@ class Line(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    capital_cost: float | Mapping[float, float] | None = Field(
+    capital_cost: float | CurvePoints | None = Field(
         default=None,
         description=(
             "Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized "
