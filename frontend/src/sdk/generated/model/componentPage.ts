@@ -52,6 +52,8 @@
 import type { Component } from './component.ts';
 
 export interface ComponentPage {
+  /** The version these components are from. */
+  version_id: string;
   /** Concrete typed records for the requested {type}. */
   items: Component[];
 }

@@ -906,7 +906,7 @@ def _(lifecycle_context: LifecycleContext, name: str, declared: str) -> None:
 
 @then(parsers.parse('the created body names its type "{name}"'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
-    assert _body(lifecycle_context)["component_type"] == name
+    assert _body(lifecycle_context)["component"]["component_type"] == name
 
 
 @then(parsers.parse('the refusal names "{name}" as the type the path addresses'))
@@ -960,7 +960,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 
 @then("the created body carries the maintenance attributes")
 def _(lifecycle_context: LifecycleContext) -> None:
-    body = _body(lifecycle_context)
+    body = _body(lifecycle_context)["component"]
 
     assert {key: body[key] for key in _MAINTENANCE} == _MAINTENANCE
 
@@ -979,7 +979,7 @@ def _as_numbers(curve: dict[str, float]) -> dict[float, float]:
 
 @then("the created body carries the capital_cost curve")
 def _(lifecycle_context: LifecycleContext) -> None:
-    written = _as_numbers(_body(lifecycle_context)["capital_cost"])
+    written = _as_numbers(_body(lifecycle_context)["component"]["capital_cost"])
 
     assert written == _as_numbers(_CAPITAL_COST_CURVE)
 

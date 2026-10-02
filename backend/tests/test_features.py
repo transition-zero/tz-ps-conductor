@@ -7,6 +7,7 @@ from pytest_bdd import scenarios
 from tests.steps.api_contract_conformance import *  # noqa: F401, F403
 from tests.steps.api_lifecycle import *  # noqa: F401, F403
 from tests.steps.api_problem_documents import *  # noqa: F401, F403
+from tests.steps.component_items import *  # noqa: F401, F403
 from tests.steps.component_write_requirements import *  # noqa: F401, F403
 from tests.steps.framework_description import *  # noqa: F401, F403
 from tests.steps.framework_vocabulary import *  # noqa: F401, F403

@@ -58,18 +58,20 @@ import type {
 } from 'msw';
 
 import type {
-  Component,
   ComponentPage,
-  NetworkComponents
+  ComponentWrite,
+  NetworkComponents,
+  VersionedComponent
 } from '../model';
 
 import {
   getCreateComponentResponseMock,
+  getGetComponentResponseMock,
   getListAllComponentsResponseMock,
   getListComponentsResponseMock
 } from './components.faker.ts';
 
-export { getListAllComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock } from './components.faker.ts';
+export { getListAllComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock, getGetComponentResponseMock } from './components.faker.ts';
 
 
 export const getListAllComponentsMockHandler = (overrideResponse?: NetworkComponents | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkComponents> | NetworkComponents), options?: RequestHandlerOptions) => {
@@ -96,7 +98,7 @@ export const getListComponentsMockHandler = (overrideResponse?: ComponentPage | 
   }, options)
 }
 
-export const getCreateComponentMockHandler = (overrideResponse?: Component | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Component> | Component), options?: RequestHandlerOptions) => {
+export const getCreateComponentMockHandler = (overrideResponse?: ComponentWrite | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ComponentWrite> | ComponentWrite), options?: RequestHandlerOptions) => {
   return http.post('*/projects/:project/networks/:name/components/:type', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
 
 
@@ -107,8 +109,21 @@ export const getCreateComponentMockHandler = (overrideResponse?: Component | ((i
       })
   }, options)
 }
+
+export const getGetComponentMockHandler = (overrideResponse?: VersionedComponent | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<VersionedComponent> | VersionedComponent), options?: RequestHandlerOptions) => {
+  return http.get('*/projects/:project/networks/:name/components/:type/:componentName', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetComponentResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getComponentsMock = () => [
   getListAllComponentsMockHandler(),
   getListComponentsMockHandler(),
-  getCreateComponentMockHandler()
+  getCreateComponentMockHandler(),
+  getGetComponentMockHandler()
 ]

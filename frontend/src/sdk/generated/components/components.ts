@@ -73,13 +73,14 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
-  Component,
   ComponentInput,
   ComponentPage,
+  ComponentWrite,
   Error,
   ListAllComponentsParams,
   ListComponentsParams,
-  NetworkComponents
+  NetworkComponents,
+  VersionedComponent
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -510,12 +511,16 @@ export const getCreateComponentUrl = (project: string,
  * Attributes are stored sparsely — supply only the fields you intend
  * to set. Unset fields take their default values, documented per
  * field in the component schemas.
+ *
+ * A body carries no series: an array for any attribute is refused
+ * with 422 `invalid-component-attributes`. Send a per-timestep series
+ * with `PATCH /projects/{project}/networks/{name}/series`.
  * @summary Create a component.
  */
 export const createComponent = async (project: string,
     name: string,
     type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
-    componentInput: ComponentInput, options?: Parameters<typeof customFetch>[1]): Promise<Component> => {
+    componentInput: ComponentInput, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -531,7 +536,7 @@ export const createComponent = async (project: string,
     }
     return headers;
   };
-return customFetch<Component>(getCreateComponentUrl(project,name,type),
+return customFetch<ComponentWrite>(getCreateComponentUrl(project,name,type),
   {
     ...options,
     method: 'POST',
@@ -591,3 +596,199 @@ export const useCreateComponent = <TError = ErrorType<Error>,
       > => {
       return useMutation(getCreateComponentMutationOptions(options), queryClient);
     }
+    export const getGetComponentUrl = (project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}/${encodeURIComponent(String(componentName))}`
+}
+
+/**
+ * By its type and name, at the network's current version. The body
+ * carries no series, as a listing carries none.
+ * @summary Get one component.
+ */
+export const getComponent = async (project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options?: Parameters<typeof customFetch>[1]): Promise<VersionedComponent> => {
+
+  return customFetch<VersionedComponent>(getGetComponentUrl(project,name,type,componentName),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetComponentQueryKey = (project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string,) => {
+    return [
+    `/projects/${project}/networks/${name}/components/${type}/${componentName}`
+    ] as const;
+    }
+
+
+export const getGetComponentQueryOptions = <TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetComponentQueryKey(project,name,type,componentName);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getComponent>>> = ({ signal }) => getComponent(project,name,type,componentName, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && type !== null && type !== undefined && componentName !== null && componentName !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetComponentQueryResult = NonNullable<Awaited<ReturnType<typeof getComponent>>>
+export type GetComponentQueryError = ErrorType<Error>
+
+
+export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getComponent>>,
+          TError,
+          Awaited<ReturnType<typeof getComponent>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getComponent>>,
+          TError,
+          Awaited<ReturnType<typeof getComponent>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get one component.
+ */
+
+export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetComponentQueryOptions(project,name,type,componentName,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetComponentSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetComponentQueryKey(project,name,type,componentName);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getComponent>>> = ({ signal }) => getComponent(project,name,type,componentName, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetComponentSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getComponent>>>
+export type GetComponentSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get one component.
+ */
+
+export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetComponentSuspenseQueryOptions(project,name,type,componentName,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
