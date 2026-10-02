@@ -203,6 +203,24 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure detail gives 1 problem
     And the network still has its earlier number of versions
 
+  # The response's detail gives only the count, so the log is where an operator reads
+  # which value failed.
+  Scenario: The server log names each problem of an invalid network
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    And the server log is captured at INFO
+    When a generator "wind" on bus "ghost" is created
+    Then the failure is 422
+    And the server log names "ghost"
+
+  Scenario: Every problem of one HTTP body is listed
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a link "l" on buses "ghost0" and "ghost1" is created
+    Then the failure is 422
+    And the failure lists "Link.l.bus0", "Link.l.bus1" as the fields that failed
+    And the failure detail gives 2 problems
+
   # `unmapped` holds what a framework declares nothing about, and an import fills it.
   # A client that could send it would store unvalidated data under a name nothing
   # declares - the same thing the 422 for an undeclared attribute refuses, reached by

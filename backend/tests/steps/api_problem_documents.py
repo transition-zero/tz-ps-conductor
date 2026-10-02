@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import errno
 import json
+import logging
 from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -586,6 +587,36 @@ def _(problem_context: ProblemContext, name: str, bus: str) -> None:
         components_url("generators"),
         {"component_type": "Generator", "name": name, "bus": bus},
     )
+
+
+@when(parsers.parse('a link "{name}" on buses "{bus0}" and "{bus1}" is created'))
+def _(problem_context: ProblemContext, name: str, bus0: str, bus1: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("links"),
+        {"component_type": "Link", "name": name, "bus0": bus0, "bus1": bus1},
+    )
+
+
+@given("the server log is captured at INFO")
+def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
+    # configure_logging stops its packages' records reaching the root logger, where
+    # caplog listens, so the handler goes on the logger that writes the line.
+    logger = logging.getLogger("tz_ps_http.app")
+    level = logger.level
+    logger.addHandler(caplog.handler)
+    logger.setLevel(logging.INFO)
+
+    def restore() -> None:
+        logger.removeHandler(caplog.handler)
+        logger.setLevel(level)
+
+    request.addfinalizer(restore)
+
+
+@then(parsers.parse('the server log names "{text}"'))
+def _(caplog: pytest.LogCaptureFixture, text: str) -> None:
+    assert any(text in record.getMessage() for record in caplog.records)
 
 
 @then(parsers.parse('the failure message for "{location}" names "{text}"'))

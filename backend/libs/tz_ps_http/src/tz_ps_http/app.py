@@ -218,16 +218,20 @@ class Problem:
     title: str
     detail: Callable[[Exception], str] = field(default=_build_detail)
     members: Callable[[Exception], dict[str, Any]] = field(default=_build_no_members)
+    log_detail: Callable[[Exception], str] | None = None
 
     def build_handler(self) -> ExceptionHandler:
         async def handle(request: Request, exc: Exception) -> JSONResponse:
-            return self.respond(request, self.detail(exc), **self.members(exc))
+            logged = None if self.log_detail is None else self.log_detail(exc)
+            return self.respond(request, self.detail(exc), logged=logged, **self.members(exc))
 
         return handle
 
-    def respond(self, request: Request, detail: str, **members: Any) -> JSONResponse:
+    def respond(
+        self, request: Request, detail: str, *, logged: str | None = None, **members: Any
+    ) -> JSONResponse:
         correlation_id = get_correlation_id(request)
-        self.log(detail, correlation_id)
+        self.log(detail if logged is None else logged, correlation_id)
         return self.build_document(detail, correlation_id, **members)
 
     def log(self, detail: str, correlation_id: str) -> None:
@@ -300,15 +304,18 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
-    # The body was well formed and the network it would make is not: a value whose
-    # kind or length the framework refuses, or a curve it cannot build a model from.
-    # Reported per value, so all three share one problem type.
+    # The body was well formed and the network it would make is not: a value kind or
+    # count the framework refuses, a curve it cannot build, or a reference to a
+    # component the network does not hold. InvalidNetworkValuesError lists each problem
+    # in `errors`. ValueCountError, raised at the add, lists the attributes it refused
+    # there too. ValueKindError carries one message in `detail`.
     InvalidNetworkValuesError: Problem(
         422,
         "invalid-network-values",
         "Invalid network values",
         _build_invalid_network_values_detail,
         _build_inconsistencies,
+        log_detail=str,
     ),
     ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
     ValueCountError: Problem(
