@@ -97,7 +97,7 @@ jobs:
         # GNU make is not on PATH on the Windows runner image, so call pytest
         # through uv directly rather than `make coverage`. `logical`, not
         # `auto`: auto counts physical cores, one on a two-vCPU runner.
-        # Coverage is measured on Linux only; it slows the Windows leg most.
+        # Coverage is measured on Linux only, which already reports it.
         # `matrix.suite` is empty on Linux, so pytest runs every testpath.
         run: uv run pytest ${{ matrix.suite }} -n logical --durations=30 ${{ runner.os != 'Windows' && '--cov' || '' }}
 
