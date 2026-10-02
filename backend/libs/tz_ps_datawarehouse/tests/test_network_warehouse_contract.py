@@ -462,6 +462,12 @@ class TestUpdateArgumentsMisuse:
                 expected_version_id=parent,
             )
 
+    def test_a_save_expecting_the_latest_sentinel_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        with pytest.raises(ValueError, match="expected_version_id"):
+            stored.update(KEY, _network(), "save", expected_version_id=VersionId.LATEST)
+
 
 _ONE_CLOCK_TICK_NS = 1_700_000_000_000_000_000
 

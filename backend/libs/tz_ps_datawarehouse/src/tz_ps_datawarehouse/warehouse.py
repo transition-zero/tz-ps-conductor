@@ -89,6 +89,8 @@ def validate_update_arguments(
         raise ValueError("an authored version must name the parent_version_id its run read")
     if isinstance(content, SolveResult) and expected_version_id is not None:
         raise ValueError("an authored version takes no expected_version_id: it never conflicts")
+    if expected_version_id == VersionId.LATEST:
+        raise ValueError("an expected_version_id names a stored version, never the latest")
 
 
 def build_network_as_written(
@@ -321,7 +323,7 @@ class NetworkWarehouse(Protocol):
         VersionConflictError otherwise, whatever ``parent_version_id`` names. Both
         adapters honour it, ``NON_VERSIONED`` included, and make the comparison and the
         write one step. A ``SolveResult`` takes none, because a run's save never
-        conflicts.
+        conflicts, and ``VersionId.LATEST`` is refused, because no stored version has it.
 
         For a backend that keeps version genealogy, the write is guarded on what the
         record held when this call read it, so a caller never overwrites a version
