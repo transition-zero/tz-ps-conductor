@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -202,6 +203,10 @@ class _WriteRequest:
     @property
     def attempt_id(self) -> str | None:
         return self.authored_by.attempt_id if self.authored_by is not None else None
+
+
+# SHA-1 or SHA-256, lower case, as git prints it.
+_COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 def _find_named_version(version_id: VersionId) -> VersionId | None:
@@ -824,12 +829,21 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return _TipGuard(ref, current_sha)
 
     def _get_version_sha(self, key: NetworkKey, version_id: VersionId) -> str:
-        project, name = _build_segments(key)
-        sha = str(version_id)
-        version_ref = GitJsonNetworkWarehouse.build_network_version_ref(project, name, sha)
-        if _git.find_ref_sha(self._root, version_ref) is None:
+        if not self._has_version(key, version_id):
             raise_logged(logger, VersionNotFoundError(key, version_id))
-        return sha
+        return str(version_id)
+
+    def _has_version(self, key: NetworkKey, version_id: VersionId) -> bool:
+        # Git finds a ref whatever its case on macOS and Windows, and reads a revision
+        # suffix such as `^0`, so any other spelling of a version would get past the
+        # exact-string checks on the current and derived versions.
+        if not _COMMIT_ID.fullmatch(str(version_id)):
+            return False
+        project, name = _build_segments(key)
+        version_ref = GitJsonNetworkWarehouse.build_network_version_ref(
+            project, name, str(version_id)
+        )
+        return _git.find_ref_sha(self._root, version_ref) is not None
 
     def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -854,11 +868,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             raise_logged(logger, NetworkNotFoundError(key))
         if version_id is None:
             return current_sha
-        commit_sha = str(version_id)
-        version_ref = GitJsonNetworkWarehouse.build_network_version_ref(project, name, commit_sha)
-        if _git.find_ref_sha(self._root, version_ref) is None:
+        if not self._has_version(key, version_id):
             raise_logged(logger, VersionNotFoundError(key, version_id))
-        return commit_sha
+        return str(version_id)
 
     def build_diff(
         self, network: NetworkModel, *, version_id: VersionId | None = None
@@ -961,6 +973,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return infos
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
+        self._write_after_any_pending_rename(
+            lambda: self._delete_version_unless_a_rename_is_pending(key, version_id)
+        )
+        logger.info(
+            "deleted version %s of network %r (project %r)", version_id, key.name, key.project
+        )
+
+    def _delete_version_unless_a_rename_is_pending(
+        self, key: NetworkKey, version_id: VersionId
+    ) -> None:
         # Refuses to delete the current version below, so the mirror - which only
         # ever holds current - has nothing to update here.
         #
@@ -971,16 +993,18 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         # against. Under it, one of the two goes second and sees the other.
         project, name = _build_segments(key)
         with self._mirror.hold(key):
+            if self._is_a_rename_pending(key.project):
+                raise _PendingRenameError(key.project)
             current_ref = GitJsonNetworkWarehouse.build_network_current_ref(project, name)
             current_sha = _git.find_ref_sha(self._root, current_ref)
             if current_sha is None:
                 raise_logged(logger, NetworkNotFoundError(key))
+            if not self._has_version(key, version_id):
+                raise_logged(logger, VersionNotFoundError(key, version_id))
             target_sha = str(version_id)
             version_ref = GitJsonNetworkWarehouse.build_network_version_ref(
                 project, name, target_sha
             )
-            if _git.find_ref_sha(self._root, version_ref) is None:
-                raise_logged(logger, VersionNotFoundError(key, version_id))
 
             refs = _git.list_refs(
                 self._root, GitJsonNetworkWarehouse.build_network_versions_prefix(project, name)
@@ -1001,9 +1025,6 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             _git.delete_refs(
                 self._root, [version_ref, *self._list_attempt_refs_naming({target_sha})]
             )
-        logger.info(
-            "deleted version %s of network %r (project %r)", target_sha, key.name, key.project
-        )
 
     def delete(self, key: NetworkKey) -> None:
         self._write_after_any_pending_rename(lambda: self._delete_unless_a_rename_is_pending(key))

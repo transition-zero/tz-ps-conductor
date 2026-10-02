@@ -38,6 +38,7 @@ from tests.steps.api_client import (
     components_url,
     create_network,
     create_project,
+    delete,
     get,
     network_url,
     networks_url,
@@ -298,6 +299,27 @@ def _a_version_saved_not_solved(client: TestClient) -> Response:
     return get(client, f"{network_url()}/results?version={version_id}")
 
 
+def _delete_a_version(client: TestClient, version_id: str) -> Response:
+    return delete(client, f"{network_url()}/versions/{version_id}")
+
+
+def _a_delete_of_the_only_version(client: TestClient) -> Response:
+    create_project(client)
+    create_network(client)
+    return _delete_a_version(client, get(client, network_url()).json()["version_id"])
+
+
+def _a_delete_of_the_current_version(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    return _delete_a_version(client, get(client, network_url()).json()["version_id"])
+
+
+def _a_delete_of_a_version_others_derive_from(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    first = get(client, f"{network_url()}/versions").json()["items"][0]["version_id"]
+    return _delete_a_version(client, first)
+
+
 def _unparseable_body(client: TestClient) -> Response:
     return post(client, "/api/projects", {"description": "no name here"})
 
@@ -395,6 +417,9 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a method the path does not serve": _wrong_method,
     "storage that refuses its lock file": _storage_refusing_its_lock_file,
     "a version that was saved, not solved": _a_version_saved_not_solved,
+    "a delete of the only version": _a_delete_of_the_only_version,
+    "a delete of the current version": _a_delete_of_the_current_version,
+    "a delete of a version others derive from": _a_delete_of_a_version_others_derive_from,
     _UNMAPPED: _unmapped,
 }
 

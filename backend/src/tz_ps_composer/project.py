@@ -115,6 +115,15 @@ class Project:
         results are no longer readable."""
         self._warehouse.networks.delete(NetworkKey(project=self.name, name=name))
 
+    def delete_network_version(self, name: str, version_id: VersionId) -> None:
+        """Refused with LastVersionError for the only version, which ``delete_network``
+        removes instead, with CurrentVersionCannotBeDeletedError for the current one, and
+        with VersionHasDerivedVersionsError while another version derives from it. A
+        NON_VERSIONED backend keeps one version, so it refuses that one as the last."""
+        self._warehouse.networks.delete_version(
+            NetworkKey(project=self.name, name=name), version_id
+        )
+
     def get_network_record(
         self, name: str, *, version_id: VersionId | None = None
     ) -> NetworkRecord:
