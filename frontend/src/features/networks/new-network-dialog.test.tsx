@@ -98,7 +98,22 @@ test("a single installed framework is preselected", async () => {
 	);
 });
 
-test("several installed frameworks are offered, and one must be chosen", async () => {
+test("PyPSA is preselected among several installed frameworks", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler(networkPage([])));
+
+	// Act
+	const dialog = await openDialog([framework("Calliope"), framework("PyPSA")]);
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Framework")).toHaveTextContent(
+			"PyPSA",
+		),
+	);
+});
+
+test("several installed frameworks without PyPSA are offered, and one must be chosen", async () => {
 	// Arrange
 	let sent: unknown;
 	server.use(
@@ -109,7 +124,10 @@ test("several installed frameworks are offered, and one must be chosen", async (
 		}),
 		getGetNetworkMockHandler(network("Sandbox", "scratch")),
 	);
-	const dialog = await openDialog([framework("Calliope"), framework("PyPSA")]);
+	const dialog = await openDialog([
+		framework("Calliope"),
+		framework("OSeMOSYS"),
+	]);
 
 	// Act
 	await typeName(dialog, "scratch{Enter}");
@@ -131,7 +149,7 @@ test("several installed frameworks are offered, and one must be chosen", async (
 	// Assert
 	expect(offered.map((option) => option.textContent)).toEqual([
 		"Calliope",
-		"PyPSA",
+		"OSeMOSYS",
 	]);
 	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
 	expect(sent).toEqual({ name: "scratch", framework: "Calliope" });

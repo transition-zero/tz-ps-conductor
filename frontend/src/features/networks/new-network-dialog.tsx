@@ -43,6 +43,16 @@ type NetworkField = "name" | "framework";
 
 const FIELDS: readonly NetworkField[] = ["name", "framework"];
 
+const DEFAULT_FRAMEWORK = "pypsa";
+
+function preselectFramework(frameworks: readonly string[]): string | undefined {
+	const fallback = frameworks.length === 1 ? frameworks[0] : undefined;
+	return (
+		frameworks.find((name) => name.toLowerCase() === DEFAULT_FRAMEWORK) ??
+		fallback
+	);
+}
+
 function frameworkProblem(framework: string): string | undefined {
 	return framework === "" ? "Choose a framework" : undefined;
 }
@@ -120,10 +130,10 @@ function NewNetworkForm({
 	const installed = useQuery(getListFrameworksQueryOptions());
 	const frameworks =
 		installed.data?.items.map((framework) => framework.name) ?? [];
-	const onlyFramework = frameworks.length === 1 ? frameworks[0] : undefined;
+	const preselected = preselectFramework(frameworks);
 
 	const form = useForm({
-		defaultValues: { name: defaultName, framework: onlyFramework ?? "" },
+		defaultValues: { name: defaultName, framework: preselected ?? "" },
 		onSubmit: async ({ value }) => {
 			setRefusal({ fields: {} });
 			onSubmittingChange(true);
@@ -163,13 +173,10 @@ function NewNetworkForm({
 	}, [form, suggestion]);
 
 	useEffect(() => {
-		if (
-			onlyFramework !== undefined &&
-			!form.getFieldMeta("framework")?.isDirty
-		) {
-			form.setFieldValue("framework", onlyFramework, { dontUpdateMeta: true });
+		if (preselected !== undefined && !form.getFieldMeta("framework")?.isDirty) {
+			form.setFieldValue("framework", preselected, { dontUpdateMeta: true });
 		}
-	}, [form, onlyFramework]);
+	}, [form, preselected]);
 
 	const clearRefusal = (field: NetworkField) =>
 		setRefusal((current) => ({
