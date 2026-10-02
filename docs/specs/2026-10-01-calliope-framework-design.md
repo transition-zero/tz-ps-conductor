@@ -289,7 +289,8 @@ model.yaml or .nc
 
 `Network.load_network_file("calliope", path)` works unchanged: it finds the loader by
 entry point and hands its result to the framework. On a host without the Calliope
-extras it raises `UnknownFrameworkError` (#438).
+extras it raises `ImportError` naming the extra, as it does for PyPSA, because the
+reader is looked up before the framework.
 
 A loader refuses with `NetworkLoadError`, naming the cause:
 
