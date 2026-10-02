@@ -11,11 +11,13 @@ import tz_ps_models.errors as models_errors
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 
+from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
 
 _ERRORS: dict[str, type[Exception]] = {
     "ValueCountError": models_errors.ValueCountError,
     "ValueShapeError": models_errors.ValueShapeError,
+    "InvalidComponentAttributesError": InvalidComponentAttributesError,
 }
 
 
@@ -117,6 +119,12 @@ def series_then_the_call_is_refused(
     assert type(error) is _ERRORS[error_name], error
     for fragment in _quoted(names):
         assert fragment in str(error), (fragment, str(error))
+
+
+@then("the series call's error does not mention the timesteps")
+def series_then_the_error_names_no_timesteps(series_values_context: SeriesValuesContext) -> None:
+    (error,) = series_values_context.errors
+    assert "timestep" not in str(error), str(error)
 
 
 @then(parsers.re(r"the refused series attributes are exactly (?P<names>.+)$"))

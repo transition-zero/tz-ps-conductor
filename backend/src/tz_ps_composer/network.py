@@ -56,6 +56,16 @@ def _build_attribute_path(location: tuple[int | str, ...], component_type: str) 
     return ".".join(parts)
 
 
+def _names_attribute(error: InvalidComponentAttributesError, attribute: str) -> bool:
+    # A model-level validator reports at an empty location, so its failure names the
+    # attribute only in the message.
+    return any(
+        failure.attribute == attribute
+        or (not failure.attribute and repr(attribute) in failure.message)
+        for failure in error.failures
+    )
+
+
 def _build_row(component: ComponentModel) -> dict[str, object]:
     # unmapped first: a component built by hand can carry an unmapped name that is also
     # declared, and the declared value is the one the framework reads. A parameter is
@@ -544,8 +554,32 @@ class Network:
                 refusals.append(normalised)
             else:
                 written[attribute] = normalised
-        raise_refusals(first, name, refusals)
+        if refusals:
+            self._raise_with_build_failures(first, name, attributes, written, refusals)
         return self._build_component(first, name, written)
+
+    def _raise_with_build_failures(
+        self,
+        component_type: str,
+        name: str,
+        attributes: dict[str, object],
+        written: dict[str, object],
+        refusals: list[Refusal],
+    ) -> None:
+        # The build still runs with each wrong-count value as given, so a refused
+        # scalar is named beside it, and a list on an attribute that takes no series
+        # is refused for that rather than for its length.
+        counted = {
+            r.failure.attribute: attributes[r.failure.attribute] for r in refusals if r.wrong_count
+        }
+        try:
+            self._build_component(component_type, name, {**written, **counted})
+        except InvalidComponentAttributesError as error:
+            refusals = [r for r in refusals if not _names_attribute(error, r.failure.attribute)]
+            if not refusals:
+                raise
+            refusals += [Refusal(failure) for failure in error.failures]
+        raise_refusals(component_type, name, refusals)
 
     @overload
     def remove_component(self, component_type: str, name: str, /) -> ComponentModel: ...

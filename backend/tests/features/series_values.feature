@@ -20,14 +20,14 @@ Feature: A pandas Series as a time series, checked where it is set
     Given a series network "n" with the timesteps "t0", "t1" and "t2"
     And the series network holds bus "a"
     When the series call net.<method>("Generator", "solar", bus="a", p_max_pu=<value>) runs
-    Then the series call is refused with ValueCountError naming "Generator", "solar", "p_max_pu", "<count> values" and "3 timesteps"
+    Then the series call is refused with ValueCountError naming "Generator", "solar", "p_max_pu" and "<counted> for 3 timesteps"
     And the series network holds no generator "solar"
 
     Examples:
-      | method                   | value                | count |
-      | add_component            | [0.1, 0.4]           | 2     |
-      | add_component            | (0.5,)               | 1     |
-      | add_or_replace_component | [0.1, 0.4, 0.9, 0.2] | 4     |
+      | method                   | value                | count | counted  |
+      | add_component            | [0.1, 0.4]           | 2     | 2 values |
+      | add_component            | (0.5,)               | 1     | 1 value  |
+      | add_or_replace_component | [0.1, 0.4, 0.9, 0.2] | 4     | 4 values |
 
   Scenario: set with the wrong number of values is refused at the call
     Given a series network "n" with the timesteps "t0", "t1" and "t2"
@@ -93,7 +93,7 @@ Feature: A pandas Series as a time series, checked where it is set
     Given a series network "n" with the timesteps "t0", "t1" and "t2"
     And the series network holds bus "a"
     When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=[0.1, 0.4], p_min_pu=[0.0]) runs
-    Then the series call is refused with ValueCountError naming "p_max_pu", "2 values", "p_min_pu", "1 values" and "3 timesteps"
+    Then the series call is refused with ValueCountError naming "p_max_pu", "2 values for 3 timesteps", "p_min_pu" and "1 value for 3 timesteps"
     And the series network holds no generator "solar"
 
   Scenario: A DataFrame given as a series is refused
@@ -109,3 +109,25 @@ Feature: A pandas Series as a time series, checked where it is set
     When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=[0.1, 0.4, 0.9]) runs
     Then the series network holds generator "solar"
     And the series network's generator "solar" has find_value("p_max_pu") answering (0.1, 0.4, 0.9)
+
+  Scenario: An add with a wrong count and a refused scalar names both in ValueShapeError
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=[0.1, 0.4], p_nom="abc") runs
+    Then the series call is refused with ValueShapeError naming "p_max_pu", "2 values for 3 timesteps" and "p_nom"
+    And the refused series attributes are exactly "p_max_pu" and "p_nom"
+    And the series network holds no generator "solar"
+
+  Scenario Outline: A wrong-length list on an attribute that takes no series is refused for that, not for its count
+    Given a series network "n" with the timesteps "t0", "t1" and "t2"
+    And the series network holds bus "a"
+    And the series network holds generator "solar" with bus="a"
+    When the series call <call> runs
+    Then the series call is refused with <error> naming <names>
+    And the series call's error does not mention the timesteps
+
+    Examples:
+      | call                                                                          | error                           | names                                |
+      | net.add_component("Generator", "wind", bus="a", p_nom=[1.0, 2.0])             | InvalidComponentAttributesError | "p_nom"                              |
+      | net.get_component_handle("Generator", "solar").set(p_nom=[1.0, 2.0])          | ValueShapeError                 | "p_nom" and "series-capable"         |
+      | net.get_component_handle("Generator", "solar").set(nonsense=[1.0, 2.0])       | ValueShapeError                 | "nonsense" and "is not an attribute" |

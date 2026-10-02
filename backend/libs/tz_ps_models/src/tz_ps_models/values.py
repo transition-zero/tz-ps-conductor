@@ -252,11 +252,13 @@ def normalise_written_value(
             return Refusal(AttributeFailure(attribute, "is not a one-dimensional series"))
         return _normalise_indexed_series(value, attribute, timesteps)
     if is_series_value(value) and timesteps and len(value) != len(timesteps):
-        return Refusal(
-            AttributeFailure(attribute, f"has {len(value)} values for {len(timesteps)} timesteps"),
-            wrong_count=True,
-        )
+        counts = f"{_count(len(value), 'value')} for {_count(len(timesteps), 'timestep')}"
+        return Refusal(AttributeFailure(attribute, f"has {counts}"), wrong_count=True)
     return value
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
 def _normalise_indexed_series(

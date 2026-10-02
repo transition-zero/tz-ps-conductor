@@ -149,12 +149,17 @@ class ComponentHandle(Generic[ComponentModelType]):
         normalised = normalise_written_value(
             value, target.component_type, target.name, attribute, self._network.timesteps
         )
-        if isinstance(normalised, Refusal):
+        # A wrong count waits until the attribute is known to take a series, or a
+        # list on an undeclared or scalar attribute is reported for its length.
+        if isinstance(normalised, Refusal) and not normalised.wrong_count:
             return normalised
         if not type(target).can_hold_attribute(attribute):
             return _build_undeclared_refusal(target, attribute)
-        if is_series_value(normalised) and not self._can_hold_series(attribute):
+        written = value if isinstance(normalised, Refusal) else normalised
+        if is_series_value(written) and not self._can_hold_series(attribute):
             return Refusal(AttributeFailure(attribute, "is not series-capable for this component"))
+        if isinstance(normalised, Refusal):
+            return normalised
         try:
             self._write(target, attribute, normalised)
         except ValidationError as error:
