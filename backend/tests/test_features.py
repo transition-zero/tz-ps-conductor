@@ -18,5 +18,6 @@ from tests.steps.pypsa_time_series import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403
+from tests.steps.write_preconditions import *  # noqa: F401, F403
 
 scenarios("features")

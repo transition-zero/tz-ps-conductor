@@ -646,6 +646,46 @@ class TestGetVersion:
             network_warehouse.get_version(_network().network_key, version_id=VersionId("nope"))
 
 
+_EARLIER_RECORD_KEYS = ("created_at", "network", "series")
+
+
+class TestARecordWrittenWithNoVersionToken:
+    @pytest.fixture()
+    def earlier_record(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> Path:
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({key: stored[key] for key in _EARLIER_RECORD_KEYS}))
+        return path
+
+    def test_its_version_id_is_its_mtime(
+        self, earlier_record: Path, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        # Act
+        found = network_warehouse.get_record(KEY).version.version_id
+
+        # Assert
+        assert found == VersionId(str(earlier_record.stat().st_mtime_ns))
+
+    def test_its_next_write_gives_it_a_version_id_its_mtime_does_not_move(
+        self, earlier_record: Path, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        # Arrange
+        read = network_warehouse.get_record(KEY).version.version_id
+
+        # Act
+        written = network_warehouse.update(KEY, _network(), "v2", expected_version_id=read)
+        os.utime(earlier_record, ns=(0, 0))
+
+        # Assert
+        assert network_warehouse.get_record(KEY).version.version_id == written.version_id
+        assert written.version_id != read
+
+
 class TestDiff:
     def test_no_differences(
         self, network_warehouse: JsonNetworkWarehouse, project_warehouse: JsonProjectWarehouse
@@ -1302,7 +1342,7 @@ def _refuse_the_project_record(path: Path, missing_ok: bool = False) -> None:
 
 _WHERE_A_RENAME_CAN_STOP: dict[str, tuple[object, str, Callable[..., None]]] = {
     "after its intent": (_json_rename, "move_network", _refuse),
-    "before a network's version id is restored": (os, "utime", _refuse),
+    "before a network's mtime is put back": (os, "utime", _refuse),
     "before the old document is removed": (Path, "unlink", _refuse),
     "after its networks": (JsonProjectWarehouse, "_move_project_record", _refuse),
     "before the old project record is removed": (Path, "unlink", _refuse_the_project_record),
