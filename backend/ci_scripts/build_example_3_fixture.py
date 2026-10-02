@@ -32,7 +32,9 @@ import pandas as pd
 import pypsa
 from pypsa.costs import annuity
 
-OUTPUT = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "example_3.nc"
+FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
+OUTPUT = FIXTURES / "example_3.nc"
+SOLAR_OUTPUT = FIXTURES / "example_3_solar.csv"
 
 HOURS = 8760
 YEAR = "2011"
@@ -73,10 +75,19 @@ def build() -> pypsa.Network:
     return network
 
 
+def write_solar_series() -> None:
+    hours = pd.date_range(f"{YEAR}-01-01", periods=HOURS, freq="h")
+    series = pd.Series(solar_profile(hours), index=hours, name="solar")
+    series.index.name = "snapshot"
+    series.to_csv(SOLAR_OUTPUT)
+
+
 def main() -> int:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     build().export_to_netcdf(str(OUTPUT))
+    write_solar_series()
     print(f"wrote {OUTPUT} with pypsa=={pypsa.__version__} ({OUTPUT.stat().st_size} bytes)")
+    print(f"wrote {SOLAR_OUTPUT}")
     return 0
 
 

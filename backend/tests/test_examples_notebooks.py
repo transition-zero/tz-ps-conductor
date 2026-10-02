@@ -50,3 +50,24 @@ def test_an_example_notebook_runs_end_to_end(notebook: Path, tmp_path: Path) -> 
         if output.get("output_type") == "error"
     ]
     assert not failures, "\n".join(failures)
+
+
+_DATA_CENTRE = _EXAMPLES / "pypsa" / "example-3" / "build_the_data_centre_network.ipynb"
+_PRE_COMMIT_CONFIG = _ROOT / ".pre-commit-config.yaml"
+_FRAMEWORK_IMPORTS = ("import pypsa", "from pypsa", "tz_ps_pypsa", "Parameter")
+
+
+def test_the_data_centre_example_builds_with_the_composer_alone() -> None:
+    cells = [
+        "".join(cell.source)
+        for cell in nbformat.read(_DATA_CENTRE, as_version=4).cells
+        if cell.cell_type == "code"
+    ]
+    reads_objective = next(i for i, source in enumerate(cells) if "results.objective" in source)
+
+    before_the_comparison = "\n".join(cells[: reads_objective + 1])
+    assert not any(name in before_the_comparison for name in _FRAMEWORK_IMPORTS)
+    assert "tz_ps_pypsa" not in "\n".join(cells)
+    assert "Parameter" not in "\n".join(cells)
+    assert not any("# type: ignore" in source for source in cells)
+    assert _DATA_CENTRE.name in _PRE_COMMIT_CONFIG.read_text()
