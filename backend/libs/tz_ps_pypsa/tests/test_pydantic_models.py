@@ -780,7 +780,7 @@ class TestTheOrderOfAWrittenCurve:
         assert curve.x_values == (0.0, 1.0)
         assert curve.values == (0.0, 75.0)
 
-    def test_a_curve_with_integer_keys_type_checks(self) -> None:
+    def test_integer_keys_become_float_breakpoints(self) -> None:
         generator = Generator(name="g", bus="b", capital_cost={0: 0.0, 500: 400.0})
 
         curve = generator.find_parameter("capital_cost")
