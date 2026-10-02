@@ -366,7 +366,9 @@ repeated here.
   can still be refused: a value kind or count the framework contradicts, a piecewise curve
   it cannot build, or a reference to a component the network does not hold.
   `InvalidNetworkValuesError` lists every problem. Its `detail` gives the count, and its
-  `errors` member has one entry per problem, located as `Generator.wind.bus`. A client
+  `errors` member has one entry per problem, located as `Generator.wind.bus`. The server
+  log line gives every message, because `detail` does not. A count refused at the add
+  answers `ValueCountError`, whose `errors` entries are located as `body.p_max_pu`. A client
   adds a bus before the components on it, because the check runs on every component write.
 - **A route documents its errors with `build_problem_responses(...)`,** which emits a
   `$ref` into `components/schemas`. FastAPI files a schema there only when a route names
@@ -652,9 +654,10 @@ repeated here.
   `bus0`, `bus1`), and marks the `bus` family of a port expansion with `references`, which
   covers `bus2` to `busN`. `tests/test_generate_registry.py` checks both against the
   installed PyPSA, and `check_registry_narrowing.py` refuses a dropped or retargeted one.
-  - `ParameterType.referenced_type` and `ComponentType.expanded_reference_pattern` carry
-    them. `ComponentType.find_referenced_type` answers the type an attribute names, or
-    `None`. `carrier` and `type` are not references.
+  - `ParameterType.referenced_type` and `ComponentType.expanded_reference` carry them.
+    `ExpandedReference` holds the pattern and the type it names together, and refuses a
+    pattern that does not compile. `ComponentType.find_referenced_type` answers the type an
+    attribute names, or `None`. `carrier` and `type` are not references.
 
 ### Storage: shape of the contracts
 
