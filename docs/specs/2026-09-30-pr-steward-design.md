@@ -97,6 +97,12 @@ the run.
    - A failure that is also red on `main` is noted once on the tracker, not fixed on the PR.
    - A suspected flake is re-run once (`run_attempt` 1). A second failure is real.
    - A steward fix that stays red gets `needs owner`, not a second attempt.
+6a. **Conflicts.** A `PR Ready` PR that conflicts with its base gets the base brought in,
+   within the one-push cap: a draft is rebased, a PR under review gets a merge after
+   CodeRabbit is paused. Generated files are regenerated, lists keep both sides, and a
+   hunk where both sides change the same logic stops it with `needs owner` and the
+   options. Lint, the full suites and the `/stack` diff check run before the push, and
+   the rungs above are cascaded.
 7. **Promote.** A run that pushed fixes in step 4 still promotes, since that push went to a
    paused PR. Promote only when the owner's CodeRabbit slot is free: no CodeRabbit review
    of one of the owner's PRs in the last 60 minutes, and no rate-limit notice on one of

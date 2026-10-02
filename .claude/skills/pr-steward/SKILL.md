@@ -243,6 +243,41 @@ head:
   is still red, do not try again: comment what fails and add `needs owner`.
 - **Never skip, disable or quarantine a test.**
 
+### 6a. Conflicts on owner PRs
+
+For an owner PR labelled `PR Ready`, without `needs owner` or `hold`, whose
+`mergeable_state` is `dirty`: bring its base in, under step 4's cap of one PR's push per
+run, lowest stack rung first.
+
+1. Work in a worktree on its branch, from the head you read, and keep a
+   `backup/<branch>-<YYYYMMDDHHMM>` ref of it.
+2. Bring the base in:
+   - **A draft** is rebased: `git rebase origin/<base>`. If its parent merged and GitHub has
+     not restacked it, follow `/stack`'s "After a parent merges" instead.
+   - **A PR ready for review** is never rebased. Pause CodeRabbit on it first, as step 4
+     does, then `git merge --no-edit origin/<base>`.
+3. Resolve each conflicting hunk:
+   - **Generated files** (`frontend/src/sdk/generated/`, the generated models and contract
+     components, `uv.lock`, `pnpm-lock.yaml`): take the base's version, then regenerate
+     with the repo's own target (`make -C frontend api`, the backend's models or lock
+     target). Never merge a generated file by hand.
+   - **A list** (imports, `__all__`, an export index, a changelog): keep both sides' entries.
+   - **The two sides change different things in one hunk:** keep both.
+   - **Both sides change the same logic, and keeping either loses behaviour:** stop. Abort
+     the rebase or merge, push nothing, and post one comment naming each file and hunk,
+     what each side does there, and the options with their consequences; add
+     `needs owner`. Do the same when the conflict is in a path the hard rules below keep
+     out of a fix, and the PR's own diff does not already change it.
+4. **Prove it before pushing:** `make lint`, the full suite of each subproject the PR or
+   the resolution touches, and `make -C frontend api` with a clean `git status` when the
+   contract is involved. Check that every hunk of the PR's own diff survived: compare
+   `git diff <old base> <old head>` with `git diff origin/<base> HEAD` (the
+   `/stack` diff check, `.claude/skills/stack/same-diff.sh`). A difference outside the
+   resolved hunks is a stop, handled like a same-logic conflict.
+5. Push: a draft with a lease on the head you read, a ready PR with a plain push. Comment
+   once naming the base commit brought in, each resolved file and how, and the checks
+   run. Cascade the rungs above with `/stack cascade <this PR>`.
+
 ### 7. Promote
 
 Run this step even when step 4 pushed in this run. That push went to a PR whose CodeRabbit
@@ -280,9 +315,10 @@ here would leave an hour's slot unused.
    stands: add its number to `blocked`, run `promote.sh` again with
    `{pulls, reviewed, blocked, owner: ME}`, and check the next one the same way, until it
    prints a draft that is not `dirty` or prints nothing. A blocked draft's children stay
-   behind it; another stack's draft goes in its place. List each blocked draft under
-   "Waiting on you" as "conflicts with `<base>`; bring the base in", and do not change
-   its branch.
+   behind it; another stack's draft goes in its place. A draft that step 6a resolved in
+   this run is read again here, and is not blocked once it is clean. List each blocked
+   draft under "Waiting on you" as "conflicts with `<base>`", naming the `needs owner`
+   comment if step 6a posted one, or "next run" if the cap was spent.
 5. If sub-step 4 ends on a draft that is not `dirty`, add `steward:promote` to it. Do not
    PATCH `draft`. The workflow
    marks the draft ready, and that starts CodeRabbit's automatic review. Post
