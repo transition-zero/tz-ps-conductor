@@ -3,10 +3,10 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
+import { useRef } from "react";
 import { toast } from "sonner";
 import { problemSlug, readProblem } from "#/features/projects/problem";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
-import type { Network } from "#/sdk/generated/model/network";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSuspenseQueryOptions,
@@ -58,11 +58,13 @@ export function NetworkPage({
 		getGetNetworkSuspenseQueryOptions(project, name),
 	);
 	const networkKey = getGetNetworkQueryKey(project, name);
+	// Read when the edit starts: a refresh while the editor is open must not let the
+	// draft overwrite a description the person never saw.
+	const editedVersion = useRef<string | null | undefined>(undefined);
 	const updateNetworkMutation = useUpdateNetwork({
 		mutation: {
 			mutationFn: ({ project, name, data }) => {
-				const versionId =
-					queryClient.getQueryData<Network>(networkKey)?.version_id;
+				const versionId = editedVersion.current;
 				return updateNetwork(project, name, data, {
 					headers: versionId ? { "If-Match": `"${versionId}"` } : {},
 				});
@@ -124,6 +126,9 @@ export function NetworkPage({
 							label="Description"
 							placeholder="No description"
 							commit={describe}
+							onStart={() => {
+								editedVersion.current = network.version_id;
+							}}
 						/>
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>

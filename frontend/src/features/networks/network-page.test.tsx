@@ -1,6 +1,7 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getGetNetworkQueryKey } from "#/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getGetNetworkMockHandler,
@@ -266,6 +267,35 @@ test("a second edit sends the version the first one saved", async () => {
 	// Assert
 	await screen.findByRole("button", { name: "Edit description: Daily" });
 	expect(state.sent.map(({ ifMatch }) => ifMatch)).toEqual(['"v-1"', '"v-2"']);
+});
+
+test("an edit sends the version it was started on, though the network refreshed meanwhile", async () => {
+	// Arrange
+	const state = describedBase("Hourly ES+PT");
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Edit description: Hourly ES+PT",
+		}),
+	);
+	state.stored = {
+		...state.stored,
+		description: "Their edit",
+		version_id: "v-9",
+	};
+	await queryClient.refetchQueries({
+		queryKey: getGetNetworkQueryKey("Iberia 2035", "iberia-base"),
+	});
+
+	// Act
+	await userEvent.clear(screen.getByRole("textbox", { name: "Description" }));
+	await userEvent.keyboard("My edit{Enter}");
+
+	// Assert
+	await waitFor(() => expect(state.sent).toHaveLength(1));
+	expect(state.sent[0]?.ifMatch).toBe('"v-1"');
 });
 
 test("a stale description edit shows the conflict with Reload", async () => {
