@@ -642,9 +642,10 @@ class TestGetRecord:
             assert earlier.metadata == {"objective": 100.0}
             assert earlier.created_at == created_at
 
-    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse) -> None:
+    @pytest.mark.parametrize("version_id", ["nope", "nul\x00byte"])
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse, version_id: str) -> None:
         with pytest.raises(VersionNotFoundError):
-            stored.get_record(KEY, version_id=VersionId("nope"))
+            stored.get_record(KEY, version_id=VersionId(version_id))
 
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
@@ -822,9 +823,10 @@ class TestDeleteVersion:
                 branched.root
             )
 
-    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse) -> None:
+    @pytest.mark.parametrize("version_id", ["no-such-version", "nul\x00byte"])
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse, version_id: str) -> None:
         with pytest.raises(VersionNotFoundError):
-            stored.delete_version(KEY, VersionId("no-such-version"))
+            stored.delete_version(KEY, VersionId(version_id))
 
     def test_an_unknown_network_is_refused(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
