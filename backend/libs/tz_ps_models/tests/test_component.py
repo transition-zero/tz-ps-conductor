@@ -10,6 +10,7 @@ from tz_ps_models.component import (
     ComponentKey,
     ComponentModel,
     ComponentType,
+    ExpandedReference,
     get_component_type_name,
 )
 from tz_ps_models.errors import UnknownFrameworkError
@@ -23,6 +24,7 @@ def _build_parameter_type(
     *,
     series_support: SeriesSupport = SeriesSupport.NONE,
     output_field: bool = False,
+    referenced_type: str | None = None,
 ) -> ParameterType:
     return ParameterType(
         name=name,
@@ -31,6 +33,7 @@ def _build_parameter_type(
         display_name=name,
         series_support=series_support,
         is_output_field=output_field,
+        referenced_type=referenced_type,
     )
 
 
@@ -584,3 +587,50 @@ class TestDropOutputs:
 
         assert component.model_extra == {"p_max_pu": 0.5}
         assert component.find_parameter("marginal_cost") is not None
+
+
+def test_an_expanded_reference_whose_pattern_does_not_compile_is_refused() -> None:
+    with pytest.raises(ValidationError, match="pattern"):
+        ExpandedReference(pattern="(", referenced_type="Bus")
+
+
+def test_a_component_type_finds_the_type_an_expanded_reference_names() -> None:
+    component_type = ComponentType(
+        name="Link",
+        framework_name="fw",
+        url_token="links",
+        expanded_reference=ExpandedReference(pattern=r"^bus\d$", referenced_type="Bus"),
+    )
+
+    assert component_type.find_referenced_type("bus2") == "Bus"
+    assert component_type.find_referenced_type("busy") is None
+    assert component_type.find_referenced_type("efficiency") is None
+
+
+def test_a_component_type_cannot_hold_a_pattern_without_the_type_it_names() -> None:
+    with pytest.raises(ValidationError):
+        ComponentType.model_validate(
+            {
+                "name": "Link",
+                "framework_name": "fw",
+                "url_token": "links",
+                "expanded_reference": {"pattern": r"^bus\d$"},
+            }
+        )
+
+
+def test_a_declared_attribute_answers_before_the_expanded_pattern() -> None:
+    component_type = ComponentType(
+        name="Link",
+        framework_name="fw",
+        url_token="links",
+        parameter_types=(
+            _build_parameter_type("bus0", referenced_type="Bus"),
+            _build_parameter_type("bus1"),
+        ),
+        expanded_reference=ExpandedReference(pattern=r"^bus\d$", referenced_type="Carrier"),
+    )
+
+    assert component_type.find_referenced_type("bus0") == "Bus"
+    assert component_type.find_referenced_type("bus1") is None
+    assert component_type.find_referenced_type("bus2") == "Carrier"

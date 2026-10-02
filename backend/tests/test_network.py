@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
@@ -19,6 +21,7 @@ from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NetworkStatus
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
+from tests.conftest import StubFramework
 from tz_ps_composer.errors import ComponentNotFoundError, InvalidComponentAttributesError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -283,6 +286,32 @@ class TestFramework:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         with pytest.raises(UnknownFrameworkError, match="'unknown'"):
             n.framework_name = "unknown"
+        assert n.framework_name == "pypsa"
+
+    def test_load_network_file_refuses_an_unregistered_name(self, tmp_path: Path) -> None:
+        with pytest.raises(UnknownFrameworkError, match="'pypssa'"):
+            Network.load_network_file("pypssa", tmp_path / "x.nc")
+
+    @pytest.mark.parametrize("value", [None, 5])
+    def test_framework_name_setter_refuses_a_non_string(self, value: object) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(TypeError, match="framework_name"):
+            n.framework_name = value  # type: ignore[assignment]
+        assert n.framework_name == "pypsa"
+
+    def test_an_instance_other_than_the_registered_one_is_refused(self) -> None:
+        impostor = StubFramework("PyPSA")
+        with pytest.raises(UnknownFrameworkError, match="'PyPSA'"):
+            Network(name="n", framework=impostor)
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(UnknownFrameworkError, match="'PyPSA'"):
+            n.framework = impostor
+        assert n.framework is Framework.get(tz_ps_pypsa.FRAMEWORK_NAME)
+
+    def test_framework_setter_refuses_an_unregistered_instance(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(UnknownFrameworkError, match="'stub-fw'"):
+            n.framework = StubFramework("stub-fw")
         assert n.framework_name == "pypsa"
 
     def test_framework_getter_returns_registered_framework(self) -> None:

@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import ComponentModel, NetworkStatus, ValueShapeError
+from tz_ps_models import ComponentModel, NetworkModel, NetworkStatus, ValueShapeError
 
 from tz_ps_composer import ComponentHandle
 from tz_ps_composer.network import Network
@@ -100,3 +100,29 @@ def test_an_edit_returns_the_handle_it_was_called_on(
     handle = _generator_network().get_component_handle("Generator", "wind")
 
     assert edit(handle) is handle
+
+
+def test_a_refused_series_names_the_item_that_failed() -> None:
+    handle = _generator_network().get_component_handle("Generator", "wind")
+
+    with pytest.raises(ValueShapeError) as refused:
+        handle.set(p_max_pu=[0.1, "abc"])
+
+    (failure,) = refused.value.failures
+    assert failure.attribute == "p_max_pu"
+    assert (
+        failure.message
+        == "item 1: Input should be a valid number, unable to parse string as a number"
+    )
+
+
+def test_set_reports_a_case_only_clash_beside_the_other_refusals() -> None:
+    network = Network.parse_model(NetworkModel(name="n", framework_name="unregistered-framework"))
+    network.add_component("Thing", "t", foo=1.0)
+    handle = network.get_component_handle("Thing", "t")
+
+    with pytest.raises(ValueShapeError) as refused:
+        handle.set(Foo=2.0, bar=object())
+
+    assert {failure.attribute for failure in refused.value.failures} == {"Foo", "bar"}
+    assert handle.find_value("foo") == 1.0

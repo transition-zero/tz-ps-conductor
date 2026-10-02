@@ -36,7 +36,7 @@ Feature: Network.validate() lists every consistency problem
     Then the call raises InvalidNetworkValuesError
     And the error names Generator "g", attribute "p_nom"
 
-  Scenario: The curve rules save applies now are part of the check
+  Scenario: The curve rules are part of the check
     Given a PyPSA network "n" with no timesteps
     And it holds Bus "a"
     And it holds Generator "coal" with bus="a", p_nom=100.0
@@ -81,7 +81,7 @@ Feature: Network.validate() lists every consistency problem
     And the error names Generator "g", attribute "p_max_pu", "2 values", "3 timesteps"
     And the error holds 1 problem
 
-  Scenario: A loaded network on an unregistered framework passes the checks that need a framework
+  Scenario: A loaded network on an unregistered framework skips the checks that need a framework
     Given a document on framework "stub-fw" with 2 timesteps
     And the document holds Generator "g" with bus="ghost"
     And the document's Generator "g" holds p_nom as a series of [1.0, 2.0]
@@ -122,5 +122,24 @@ Feature: Network.validate() lists every consistency problem
     Given a PyPSA network "n" with no timesteps
     And it holds Bus "a"
     And it holds GlobalConstraint "co2" with sense="<=", constant=0.0
+    When validate() runs
+    Then the call raises nothing
+
+  Scenario: Every problem on one curve is listed
+    Given a PyPSA network "n" with no timesteps
+    And it holds Bus "a"
+    And it holds Generator "coal" with bus="a", p_nom=100.0, p_nom_extendable=True
+    And Generator "coal" has a marginal_cost curve through ("0.5", 50.0) and ("0.8", 80.0)
+    When validate() runs
+    Then the call raises InvalidNetworkValuesError
+    And the error names Generator "coal", attribute "marginal_cost", "start at 0"
+    And the error names Generator "coal", attribute "marginal_cost", "reach 1"
+    And the error names Generator "coal", attribute "marginal_cost", "must be fixed"
+    And the error holds 3 problems
+
+  # An empty reference is skipped, so such a network saves and the solver then refuses it.
+  Scenario: An empty required reference is not checked
+    Given a PyPSA network "n" with no timesteps
+    And it holds Generator "wind" with bus=""
     When validate() runs
     Then the call raises nothing

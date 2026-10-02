@@ -3,6 +3,7 @@ from tz_ps_models.component import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    ExpandedReference,
 )
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
@@ -82,6 +83,7 @@ __all__ = [
     "ComponentKey",
     "Config",
     "ComponentType",
+    "ExpandedReference",
     "Inconsistency",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",

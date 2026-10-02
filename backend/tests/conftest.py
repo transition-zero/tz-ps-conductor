@@ -134,8 +134,8 @@ def solved_generators(
     On "pypsa": generator "gas" (p_nom 100, marginal_cost 50, p_max_pu 0.9) and "wind"
     (p_nom_extendable, p_max_pu as a series), with p_nom_opt 100 and 150. On any other
     framework, one generic generator "gas" with p_nom 100. Its solve reports p_nom_opt
-    150, which the warehouse drops when the framework is not registered, because only a
-    registered framework names its outputs.
+    150, which the warehouse drops because the framework is unregistered before the solve
+    result is written, and only a registered framework names its outputs.
     """
     from tz_ps_datawarehouse import SolveResult
     from tz_ps_models import ObjectKey, RunAttempt
@@ -284,7 +284,8 @@ class _StubComponent(ComponentModel):
 
 
 class StubFramework(Framework):
-    """A framework with no component types, for a test that needs a registered name."""
+    """A registered framework with a `Bus` and a `Generator` whose `p_max_pu` can hold a
+    series, for a test that needs a name no framework package owns."""
 
     def __init__(self, name: str) -> None:
         self._name = name

@@ -64,6 +64,7 @@ from tz_ps_composer.telemetry import (
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
     ComponentTypeMismatchError,
+    PreconditionFailedError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
 )
@@ -167,7 +168,9 @@ def _build_attribute_location(attribute: str) -> tuple[str, ...]:
 
 def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
     """The same `errors` member FastAPI's own validation handler writes."""
-    failures = cast(InvalidComponentAttributesError | ValueShapeError, exc).failures
+    failures = cast(
+        InvalidComponentAttributesError | ValueShapeError | ValueCountError, exc
+    ).failures
     errors = [
         LocatedError(
             location=_build_location(("body", *_build_attribute_location(failure.attribute))),
@@ -215,16 +218,20 @@ class Problem:
     title: str
     detail: Callable[[Exception], str] = field(default=_build_detail)
     members: Callable[[Exception], dict[str, Any]] = field(default=_build_no_members)
+    log_detail: Callable[[Exception], str] | None = None
 
     def build_handler(self) -> ExceptionHandler:
         async def handle(request: Request, exc: Exception) -> JSONResponse:
-            return self.respond(request, self.detail(exc), **self.members(exc))
+            logged = None if self.log_detail is None else self.log_detail(exc)
+            return self.respond(request, self.detail(exc), logged=logged, **self.members(exc))
 
         return handle
 
-    def respond(self, request: Request, detail: str, **members: Any) -> JSONResponse:
+    def respond(
+        self, request: Request, detail: str, *, logged: str | None = None, **members: Any
+    ) -> JSONResponse:
         correlation_id = get_correlation_id(request)
-        self.log(detail, correlation_id)
+        self.log(detail if logged is None else logged, correlation_id)
         return self.build_document(detail, correlation_id, **members)
 
     def log(self, detail: str, correlation_id: str) -> None:
@@ -297,18 +304,26 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
-    # The body was well formed and the network it would make is not: a value whose
-    # kind or length the framework refuses, or a curve it cannot build a model from.
-    # Reported per value, so all three share one problem type.
+    # The body was well formed and the network it would make is not: a value kind or
+    # count the framework refuses, a curve it cannot build, or a reference to a
+    # component the network does not hold. InvalidNetworkValuesError lists each problem
+    # in `errors`. ValueCountError, raised at the add, lists the attributes it refused
+    # there too. ValueKindError carries one message in `detail`.
     InvalidNetworkValuesError: Problem(
         422,
         "invalid-network-values",
         "Invalid network values",
         _build_invalid_network_values_detail,
         _build_inconsistencies,
+        log_detail=str,
     ),
     ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
-    ValueCountError: Problem(422, "invalid-network-values", "Invalid network values"),
+    ValueCountError: Problem(
+        422,
+        "invalid-network-values",
+        "Invalid network values",
+        members=_build_failing_attributes,
+    ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
     # 500 rather than a client error: the deployment registered two frameworks that
     # disagree, and nothing the caller sent is wrong. Mapped rather than left to the
@@ -327,6 +342,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         422, "component-type-mismatch", "Component type does not match the path"
     ),
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
+    PreconditionFailedError: Problem(
+        412, "precondition-failed", "Network changed since the version the If-Match names"
+    ),
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
     ),

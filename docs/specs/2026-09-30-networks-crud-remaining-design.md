@@ -122,7 +122,7 @@ that the networks design leaves to PR D.
 - 412 `precondition-failed` means "your `If-Match` is stale".
 - The existing 409 `version-conflict` (`app.py:234`) stays for a race lost inside the write.
 - DELETE takes no `If-Match` (spec:394-395).
-- **JSON honours the guard as well.** It compares `_read_version_id` under its existing record lock (`json_network_warehouse.py:172-175, 296-301`). This replaces the spec's 501 `PreconditionUnsupportedError` path (spec:383-392). The cost is that a filesystem with coarse mtimes could give two writes one id.
+- **JSON honours the guard as well.** It compares `_read_version_id` under its existing record lock (`json_network_warehouse.py:172-175, 296-301`). This replaces the spec's 501 `PreconditionUnsupportedError` path (spec:383-392). Each write stores a fresh token in the record as its `version_id`, so two writes inside one clock tick still differ; a record written before the token keeps its mtime id until its next write (**Decided** by @jdunkerley, 2026-10-02).
 
 **Recommendation:** A, with the three rules above, and the JSON guard in place of a 501.
 

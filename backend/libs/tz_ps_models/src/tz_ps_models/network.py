@@ -507,12 +507,12 @@ class NetworkModel(NamedModel):
         found: list[Inconsistency] = []
         for key, component in self._components.items():
             for parameter in component.parameters:
-                found += self._find_parameter_inconsistencies(key, component, parameter)
-            found += self._find_reference_inconsistencies(key, component)
+                found += self._list_parameter_inconsistencies(key, component, parameter)
+            found += self._list_reference_inconsistencies(key, component)
         if found:
             raise InvalidNetworkValuesError(found)
 
-    def _find_parameter_inconsistencies(
+    def _list_parameter_inconsistencies(
         self, key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> list[Inconsistency]:
         if parameter.value_kind is ValueKind.CURVE:
@@ -520,18 +520,18 @@ class NetworkModel(NamedModel):
             # against, and ``SeriesSupport`` describes time rather than curves, so
             # its declared kind refuses every curve on a static attribute. A curve
             # has its own rule instead.
-            return self._find_curve_inconsistencies(key, component, parameter)
+            return self._list_curve_inconsistencies(key, component, parameter)
         found = [
             problem
             for problem in (
-                self._build_kind_inconsistency(key, component, parameter),
-                self._build_count_inconsistency(key, parameter),
+                self._find_kind_inconsistency(key, component, parameter),
+                self._find_count_inconsistency(key, parameter),
             )
             if problem is not None
         ]
         return found
 
-    def _build_kind_inconsistency(
+    def _find_kind_inconsistency(
         self, key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> Inconsistency | None:
         declared = find_declared_kind(
@@ -547,7 +547,7 @@ class NetworkModel(NamedModel):
             f"{declared.value}.",
         )
 
-    def _build_count_inconsistency(
+    def _find_count_inconsistency(
         self, key: ComponentKey, parameter: Parameter
     ) -> Inconsistency | None:
         expected = 1 if parameter.value_kind is ValueKind.CONSTANT else len(self.timesteps)
@@ -557,7 +557,7 @@ class NetworkModel(NamedModel):
             key, parameter.attribute, self._describe_value_count(key, parameter, expected)
         )
 
-    def _find_reference_inconsistencies(
+    def _list_reference_inconsistencies(
         self, key: ComponentKey, component: ComponentModel
     ) -> list[Inconsistency]:
         component_type = self.find_component_type(component.component_type)
@@ -566,8 +566,10 @@ class NetworkModel(NamedModel):
         found = []
         for attribute in component.list_attribute_names():
             referenced = component_type.find_referenced_type(attribute)
+            if referenced is None:
+                continue
             name = getattr(component, attribute, None)
-            if referenced is None or not isinstance(name, str) or not name:
+            if not isinstance(name, str) or not name:
                 continue
             if ComponentKey(name=name, component_type=referenced) in self._components:
                 continue
@@ -582,7 +584,7 @@ class NetworkModel(NamedModel):
         return found
 
     @staticmethod
-    def _find_curve_inconsistencies(
+    def _list_curve_inconsistencies(
         key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> list[Inconsistency]:
         """A curve has to describe the component's whole operating range, and one
@@ -592,27 +594,25 @@ class NetworkModel(NamedModel):
         Checked here rather than left to the solver: save calls this, so without
         it a network stores and then cannot be solved.
         """
-        not_capable = NetworkModel._build_not_curve_capable_inconsistency(key, component, parameter)
+        not_capable = NetworkModel._find_not_curve_capable_inconsistency(key, component, parameter)
         if not_capable is not None:
             return [not_capable]
-        found = [NetworkModel._build_curve_start_inconsistency(key, parameter)]
+        found = [NetworkModel._find_curve_start_inconsistency(key, parameter)]
         if type(component).has_one_sign_rule(parameter.attribute):
-            found.append(NetworkModel._build_curve_sign_inconsistency(key, parameter))
+            found.append(NetworkModel._find_curve_sign_inconsistency(key, parameter))
         nominal = type(component).find_scaling_capacity(parameter.attribute)
         if nominal is not None:
             found += [
-                NetworkModel._build_curve_reach_inconsistency(key, parameter, nominal),
-                NetworkModel._build_curve_extendable_inconsistency(
+                NetworkModel._find_curve_reach_inconsistency(key, parameter, nominal),
+                NetworkModel._find_curve_extendable_inconsistency(
                     key, component, parameter, nominal
                 ),
-                NetworkModel._build_curve_capacity_inconsistency(
-                    key, component, parameter, nominal
-                ),
+                NetworkModel._find_curve_capacity_inconsistency(key, component, parameter, nominal),
             ]
         return [problem for problem in found if problem is not None]
 
     @staticmethod
-    def _build_curve_extendable_inconsistency(
+    def _find_curve_extendable_inconsistency(
         key: ComponentKey, component: ComponentModel, parameter: Parameter, nominal: str
     ) -> Inconsistency | None:
         # The flag is looked up rather than assumed: a framework that does not
@@ -631,7 +631,7 @@ class NetworkModel(NamedModel):
         )
 
     @staticmethod
-    def _build_curve_capacity_inconsistency(
+    def _find_curve_capacity_inconsistency(
         key: ComponentKey, component: ComponentModel, parameter: Parameter, nominal: str
     ) -> Inconsistency | None:
         # The value in force, not the field: a constant lives in the explicit
@@ -649,7 +649,7 @@ class NetworkModel(NamedModel):
         )
 
     @staticmethod
-    def _build_not_curve_capable_inconsistency(
+    def _find_not_curve_capable_inconsistency(
         key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> Inconsistency | None:
         """``set_parameter`` settles this when a curve is written, but the restore
@@ -676,7 +676,7 @@ class NetworkModel(NamedModel):
         )
 
     @staticmethod
-    def _build_curve_start_inconsistency(
+    def _find_curve_start_inconsistency(
         key: ComponentKey, parameter: Parameter
     ) -> Inconsistency | None:
         """Above zero, not away from zero. PyPSA's own test is ``> 0``, and this
@@ -703,7 +703,7 @@ class NetworkModel(NamedModel):
         )
 
     @staticmethod
-    def _build_curve_sign_inconsistency(
+    def _find_curve_sign_inconsistency(
         key: ComponentKey, parameter: Parameter
     ) -> Inconsistency | None:
         """A conversion curve turns an input into an output, so one crossing zero
@@ -724,7 +724,7 @@ class NetworkModel(NamedModel):
         )
 
     @staticmethod
-    def _build_curve_reach_inconsistency(
+    def _find_curve_reach_inconsistency(
         key: ComponentKey, parameter: Parameter, nominal: str
     ) -> Inconsistency | None:
         """A per-unit axis runs from none of the capacity to all of it, so a

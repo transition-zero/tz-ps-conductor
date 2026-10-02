@@ -119,7 +119,8 @@ def read_network_payloads(paths: list[Path]) -> list[dict[str, Any]]:
 
 
 def move_network(root: Path, old_path: Path, payload: dict[str, Any], new_project: str) -> None:
-    """Puts the document's mtime back, since it is the version id. Leaves the old
+    """Puts the document's mtime back: it is the version id of a record written before
+    version tokens, and the git mirror's publish marker records it. Leaves the old
     directory, which holds its lock file, because Windows cannot rename it."""
     document = payload["network"]
     new_path = build_network_record_path(root, new_project, document["name"])

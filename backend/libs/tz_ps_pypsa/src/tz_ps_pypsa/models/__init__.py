@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Annotated, Any, TypeAlias
 
 from pydantic import Field, TypeAdapter
-from tz_ps_models import ComponentModel, ComponentType
+from tz_ps_models import ComponentModel, ComponentType, ExpandedReference
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
@@ -1604,8 +1604,10 @@ component_types = (
         url_token="links",
         description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
-        expanded_reference_pattern="^bus(?:[2-9]|[1-9]\\d+)$",
-        expanded_referenced_type="Bus",
+        expanded_reference=ExpandedReference(
+            pattern="^bus(?:[2-9]|[1-9]\\d+)$",
+            referenced_type="Bus",
+        ),
         parameter_types=(
             ParameterType(
                 name="bus0",
@@ -2366,8 +2368,10 @@ component_types = (
         url_token="processes",
         description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
-        expanded_reference_pattern="^bus(?:[2-9]|[1-9]\\d+)$",
-        expanded_referenced_type="Bus",
+        expanded_reference=ExpandedReference(
+            pattern="^bus(?:[2-9]|[1-9]\\d+)$",
+            referenced_type="Bus",
+        ),
         parameter_types=(
             ParameterType(
                 name="bus0",

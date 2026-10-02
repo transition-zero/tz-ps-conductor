@@ -28,7 +28,10 @@ Feature: Every API error is an RFC 9457 problem document
       | an attribute of the wrong type          | 422    | invalid-component-attributes |
       | a component missing a required attribute | 422   | invalid-component-attributes |
       | a curve the framework cannot build       | 422    | invalid-network-values |
+      | a series of the wrong length             | 422    | invalid-network-values |
+      | an empty series                          | 422    | invalid-network-values |
       | a component already in the network      | 409    | component-exists       |
+      | a write with a stale If-Match           | 412    | precondition-failed    |
       | a network name already in the project   | 409    | network-exists         |
       | a project name already in the warehouse | 409    | project-exists         |
       | results asked for before the run ends   | 409    | run-unfinished         |
@@ -163,6 +166,28 @@ Feature: Every API error is an RFC 9457 problem document
       | case                                    | attribute    | value                              |
       | a curve on an attribute that takes none | p_max_pu     | {"0": 0.0, "1": 1.0}               |
       | a breakpoint written twice              | capital_cost | {"0": 0.0, "0.0": 9.0, "500": 4.0} |
+      | a breakpoint that is not a number       | capital_cost | {"zero": 0.0}                      |
+
+  # The value is refused when the component is built and the curve when it is written, so
+  # the route has to collect both or a client fixes the body one refusal at a time.
+  Scenario: A body with a bad value and a bad curve reports both
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with the attributes {"p_nom": "abc", "capital_cost": {"0": "x", "1": 1.0}} is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.p_nom", "body.capital_cost" as the fields that failed
+    And the network still has its earlier number of versions
+
+  # A curve is checked on a component the route builds from the accepted values. When the
+  # refused value is one the component needs, none can be built, so only it is reported.
+  Scenario: A body whose required attribute is refused reports that attribute alone
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with the attributes {"bus": null, "capital_cost": {"0": "x", "1": 1.0}} is posted
+    Then the failure is 422
+    And the failure lists "body.bus" as the field that failed
+    And the network still has its earlier number of versions
 
   # A reference that resolves late is legal in the Python API, so the check runs at the
   # save. A client therefore adds a bus before the components on it.
@@ -177,6 +202,24 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure message for "Generator.wind.bus" names "ghost"
     And the failure detail gives 1 problem
     And the network still has its earlier number of versions
+
+  # The response's detail gives only the count, so the log is where an operator reads
+  # which value failed.
+  Scenario: The server log names each problem of an invalid network
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    And the server log is captured at INFO
+    When a generator "wind" on bus "ghost" is created
+    Then the failure is 422
+    And the server log names "ghost"
+
+  Scenario: Every problem of one HTTP body is listed
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a link "l" on buses "ghost0" and "ghost1" is created
+    Then the failure is 422
+    And the failure lists "Link.l.bus0", "Link.l.bus1" as the fields that failed
+    And the failure detail gives 2 problems
 
   # `unmapped` holds what a framework declares nothing about, and an import fills it.
   # A client that could send it would store unvalidated data under a name nothing
@@ -220,3 +263,8 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure status in the body is 409
     And the failure instance is a urn:uuid
     And the failure detail does not mention "parent_version_id"
+
+  Scenario: A wrong count is reported field by field
+    Given an API to send failing requests to
+    When the request that provokes a series of the wrong length is sent
+    Then the failure lists "body.p_max_pu" as the field that failed
