@@ -27,3 +27,8 @@ assert_eq 41 "$( { pr 40 false 'PR Ready' main b40 2026-09-28T10:00:00Z bob; pr 
 assert_eq 40 "$( { pr 40 true 'PR Ready' main b40 2026-09-28T10:00:00Z bob; pr 41 true 'PR Ready' main b41 2026-09-29T10:00:00Z; } | with_owner bob promote '[]')" "promote: each owner promotes their own drafts"
 assert_eq "" "$( { pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; } | with_owner "" promote '[]')" "promote: no owner, no promotion"
 assert_eq 12 "$( { pr 11 true 'PR Ready,steward:promote' main b11 2026-09-29T10:00:00Z; pr 12 true 'PR Ready' main b12 2026-09-30T10:00:00Z; } | promote '[]')" "promote: a draft whose promotion is already under way is passed over"
+promote_past() { jq -s --arg o "$owner" --argjson b "$2" "{pulls: ., reviewed: $1, blocked: \$b, owner: \$o}" | bash "$skill/promote.sh"; }
+assert_eq 12 "$( { pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; pr 12 true 'PR Ready' main b12 2026-09-30T10:00:00Z; } | promote_past '[]' '[11]')" "promote: a draft the run found blocked is passed over for the next"
+assert_eq 31 "$( { pr 21 true 'PR Ready' b20 b21 2026-09-29T10:00:00Z; pr 20 false 'coderabbit done' main b20 2026-09-28T10:00:00Z; pr 31 true 'PR Ready' main b31 2026-09-30T10:00:00Z; } | promote_past '[20]' '[21]')" "promote: a blocked rung lets another stack's draft go"
+assert_eq "" "$( { pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; } | promote_past '[]' '[11]')" "promote: nothing when every candidate is blocked"
+assert_eq "" "$( { pr 21 true 'PR Ready' b11 b21 2026-09-30T10:00:00Z; pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; } | promote_past '[]' '[11]')" "promote: a blocked draft's child still waits for it"
