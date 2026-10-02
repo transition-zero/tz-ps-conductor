@@ -55,9 +55,9 @@ jobs:
     needs: versions
     runs-on: ${{ matrix.os }}
     # timeout-minutes is job-level, so a per-leg limit needs an expression:
-    # `A && B || C` is the Actions ternary.
-    # The Windows suite runs past 60 minutes; #399 splits and speeds it up.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 30 }}
+    # `A && B || C` is the Actions ternary. 45 leaves each Windows half room to
+    # slow down, while a hung run is still cancelled before it holds a PR long.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 45 || 30 }}
     permissions:
       contents: read
     strategy:
@@ -70,11 +70,17 @@ jobs:
           # - macos-latest
         python-version: ${{ fromJSON(needs.versions.outputs.all) }}
         # A Windows runner minute costs twice a Linux one, so Windows gets one
-        # leg rather than the full fan-out. `latest`, not a version literal, so
-        # requires-python stays the only place a version is named.
+        # Python version rather than the full fan-out. `latest`, not a version
+        # literal, so requires-python stays the only place a version is named.
+        # Its suite is split in two because serially it runs four times as long
+        # as Linux's; the halves run side by side and cost the same minutes.
         include:
           - os: windows-latest
             python-version: ${{ needs.versions.outputs.latest }}
+            suite: libs
+          - os: windows-latest
+            python-version: ${{ needs.versions.outputs.latest }}
+            suite: tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -90,13 +96,14 @@ jobs:
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
 
-      - name: Test with coverage
+      - name: Test
         # GNU make is not on PATH on the Windows runner image, so call pytest
-        # through uv directly rather than `make coverage`. Not -n auto: this
-        # runner reports one usable CPU, so xdist would add coordination
-        # overhead for zero parallelism - confirmed by "created: 1/1 worker"
-        # in a run with it enabled.
-        run: uv run pytest --cov
+        # through uv directly rather than `make coverage`. `logical`, not
+        # `auto`: auto counts physical cores, one on a two-vCPU runner.
+        # Coverage is measured on Linux only, which already reports it.
+        # `matrix.suite` is empty on Linux, so pytest runs every testpath.
+        # `--durations` names the slowest tests, so a slowdown is traced from the log.
+        run: uv run pytest ${{ matrix.suite }} -n logical --durations=30 ${{ runner.os != 'Windows' && '--cov' || '' }}
 
   # No `if` on this job, on `versions`, or on the registry-check step, including
   # the draft guard the other jobs carry: tests/test_generate_registry.py pins all
