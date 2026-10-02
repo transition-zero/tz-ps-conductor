@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     CorruptRecordError,
     LastVersionError,
@@ -993,17 +992,15 @@ class TestCorruptRecord:
         with pytest.raises(CorruptRecordError):
             network_warehouse.list_records("acme")
 
-    def test_get_raises_a_validation_error_on_a_body_the_model_refuses(
+    def test_get_raises_corrupt_record_on_a_body_the_model_refuses(
         self,
         tmp_path: Path,
         project_warehouse: JsonProjectWarehouse,
         network_warehouse: JsonNetworkWarehouse,
     ) -> None:
-        """A body the model cannot read is a model failure, not a corrupt record:
-        ValidationError is a ValueError, so the two are one `except` apart."""
         path = _stored_file(tmp_path, project_warehouse, network_warehouse)
         _rewrite(path, network={"name": "baseline", "timesteps": "not a list"})
-        with pytest.raises(ValidationError):
+        with pytest.raises(CorruptRecordError):
             network_warehouse.get_version(_network().network_key)
 
 
@@ -1011,13 +1008,6 @@ class TestACorruptProjectRecord:
     """The git project adapter answers `CorruptRecordError` for a project file it
     cannot read (`_git._migrate_project_file`), so this adapter has to as well: a
     record kind's two backends must not disagree about what an unreadable file raises.
-
-    A wider net than the *network* record's, deliberately. There, a body the model
-    refuses stays a `ValidationError` and only a parse failure is a corrupt record -
-    see `TestCorruptRecord` above. `ProjectModel.model_validate_json` reports a JSON
-    syntax error and a refused field as the same exception, so separating them here
-    would mean reading pydantic's error types, and the git side already chose the
-    wider net for this record kind.
     """
 
     def test_get_raises_on_a_file_it_cannot_open(
