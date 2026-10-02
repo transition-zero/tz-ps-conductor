@@ -20,7 +20,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -50,9 +50,13 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type ComponentTypesResponseComponentTypesItem = {
-  /** The plural `{type}` path segment, e.g. `links`. */
-  url_token: string;
-  /** The singular value a request body carries, e.g. `Link`. */
-  component_type: string;
-};
+/**
+ * Whether the value names a component, or an attribute of a component type.
+ */
+export type ReferenceKind = typeof ReferenceKind[keyof typeof ReferenceKind];
+
+
+export const ReferenceKind = {
+  component: 'component',
+  attribute: 'attribute',
+} as const;

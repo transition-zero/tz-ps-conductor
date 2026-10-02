@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
-from typing import Annotated
+from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
@@ -13,6 +13,8 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     ComponentModel,
     ComponentType,
+    CurveSupport,
+    FieldReference,
     Framework,
     Job,
     JobStatus,
@@ -20,6 +22,7 @@ from tz_ps_models import (
     NetworkRef,
     NetworkStatus,
     Outcome,
+    ParameterType,
     ProjectRecord,
     Run,
     VersionId,
@@ -37,10 +40,7 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.component_type_spellings import (
-    ComponentTypeSpellings,
-    list_component_type_spellings,
-)
+from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import get_correlation_id
@@ -650,28 +650,200 @@ def get_network_results(
     )
 
 
+IfNoneMatch = Annotated[str | None, Header()]
+
+_NOT_MODIFIED: dict[int | str, dict[str, Any]] = {
+    304: {"description": "The representation named by If-None-Match is still current."}
+}
+
+
 @router.get(
-    "/component-types",
-    operation_id="list_component_types",
-    response_model=schemas.ComponentTypesResponse,
+    "/frameworks",
+    operation_id="list_frameworks",
+    response_model=schemas.FrameworkPage,
+    responses=_NOT_MODIFIED,
     tags=["registry"],
-    description="The component types this deployment accepts. Cache on registry_revision.",
+    description="The frameworks this deployment has installed, by name.",
 )
-def list_component_types() -> schemas.ComponentTypesResponse:
-    spellings = list_component_type_spellings()
-    return schemas.ComponentTypesResponse(
-        registry_revision=_hash_catalogue(spellings),
-        component_types=[
-            schemas.ComponentTypeSpelling(url_token=token, component_type=name)
-            for token, name in spellings
-        ],
+def list_frameworks(
+    response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.FrameworkPage | Response:
+    installed = sorted(Framework.list_frameworks(), key=lambda framework: framework.normalised_name)
+    items = [_build_framework_resource(framework) for framework in installed]
+    etag = _build_etag(_hash_revisions([item.revision for item in items]))
+    return _respond_unless_unchanged(
+        schemas.FrameworkPage(items=items), etag, if_none_match, response
     )
 
 
-def _hash_catalogue(spellings: list[tuple[str, str]]) -> str:
-    """Changes only when the component-type catalogue does, so it is a cache key."""
-    catalogue = "\n".join(f"{token}={name}" for token, name in spellings)
-    return "sha256:" + hashlib.sha256(catalogue.encode("utf-8")).hexdigest()
+@router.get(
+    "/frameworks/{framework}",
+    operation_id="get_framework",
+    response_model=schemas.Framework,
+    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
+    tags=["registry"],
+)
+def get_framework(
+    framework: str, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.Framework | Response:
+    body = _build_framework_resource(Framework.get(framework))
+    return _respond_unless_unchanged(body, _build_etag(body.revision), if_none_match, response)
+
+
+def _build_framework_resource(framework: Framework) -> schemas.Framework:
+    return schemas.Framework(
+        name=framework.name,
+        version=framework.version,
+        revision=framework.revision,
+        component_type_count=len(framework.component_types),
+    )
+
+
+def _hash_revisions(revisions: list[str]) -> str:
+    return "sha256:" + hashlib.sha256("\n".join(revisions).encode("utf-8")).hexdigest()
+
+
+def _build_etag(revision: str) -> str:
+    return f'"{revision}"'
+
+
+Body = TypeVar("Body")
+
+
+def _respond_unless_unchanged(
+    body: Body, etag: str, if_none_match: str | None, response: Response
+) -> Body | Response:
+    validators = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _is_unchanged(etag, if_none_match):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=validators)
+    response.headers.update(validators)
+    return body
+
+
+def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
+    """Compared weakly, as RFC 9110 has If-None-Match compared: a proxy that compresses
+    the body hands the client back a ``W/`` form of the tag."""
+    if if_none_match is None:
+        return False
+    offered = {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
+    return "*" in offered or etag in offered
+
+
+@router.get(
+    "/frameworks/{framework}/component-types",
+    operation_id="list_framework_component_types",
+    response_model=schemas.ComponentTypeSummaryPage,
+    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
+    tags=["registry"],
+    description="The component types the framework defines, by url token.",
+)
+def list_framework_component_types(
+    framework: str, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.ComponentTypeSummaryPage | Response:
+    found = Framework.get(framework)
+    declared = sorted(found.component_types, key=lambda component_type: component_type.url_token)
+    body = schemas.ComponentTypeSummaryPage(
+        items=[_build_component_type_summary(component_type) for component_type in declared]
+    )
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+@router.get(
+    "/frameworks/{framework}/component-types/{type}",
+    operation_id="get_framework_component_type",
+    response_model=schemas.ComponentTypeDescription,
+    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
+    tags=["registry"],
+    description="One component type the framework defines, with its fields in declared order.",
+)
+def get_framework_component_type(
+    framework: str,
+    component_type: ComponentTypeSegment,
+    response: Response,
+    if_none_match: IfNoneMatch = None,
+) -> schemas.ComponentTypeDescription | Response:
+    found = Framework.get(framework)
+    declared = ComponentTypeSpellings(found.component_types).get_component_type_by_url_token(
+        component_type
+    )
+    body = _build_component_type_description(declared, found.component_types)
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+def _build_component_type_summary(component_type: ComponentType) -> schemas.ComponentTypeSummary:
+    return schemas.ComponentTypeSummary(
+        component_type=component_type.name,
+        url_token=component_type.url_token,
+        description=component_type.description,
+        field_count=len(component_type.parameter_types),
+    )
+
+
+def _build_component_type_description(
+    component_type: ComponentType, declared: tuple[ComponentType, ...]
+) -> schemas.ComponentTypeDescription:
+    return schemas.ComponentTypeDescription(
+        component_type=component_type.name,
+        url_token=component_type.url_token,
+        description=component_type.description,
+        fields=[_build_field_description(field) for field in component_type.parameter_types],
+        port_families=[
+            schemas.PortFamily(
+                name=family.name,
+                base=family.base,
+                input=family.input,
+                references=_build_field_reference(family.references),
+            )
+            for family in component_type.port_families
+        ],
+        referenced_by=_list_incoming_references(component_type, declared),
+    )
+
+
+def _list_incoming_references(
+    target: ComponentType, declared: tuple[ComponentType, ...]
+) -> list[schemas.IncomingReference]:
+    return [
+        schemas.IncomingReference(component_type=referrer.name, field=field.name)
+        for referrer in sorted(declared, key=lambda component_type: component_type.url_token)
+        for field in referrer.parameter_types
+        if field.references is not None and target.name in field.references.component_types
+    ]
+
+
+def _build_field_description(parameter_type: ParameterType) -> schemas.FieldDescription:
+    return schemas.FieldDescription(
+        name=parameter_type.name,
+        display_name=parameter_type.display_name,
+        description=parameter_type.description,
+        value_type=parameter_type.value_type,
+        unit=parameter_type.unit,
+        default=parameter_type.default,
+        required=parameter_type.required,
+        series_support=parameter_type.series_support,
+        is_output=parameter_type.is_output_field,
+        curve=_build_curve_support(parameter_type.curve),
+        references=_build_field_reference(parameter_type.references),
+    )
+
+
+def _build_field_reference(reference: FieldReference | None) -> schemas.FieldReference | None:
+    if reference is None:
+        return None
+    return schemas.FieldReference(
+        kind=reference.kind,
+        component_types=list(reference.component_types),
+        type_from_field=reference.type_from_field,
+        component_type=reference.component_type,
+        strength=reference.strength,
+        also_catalogue=reference.also_catalogue,
+    )
+
+
+def _build_curve_support(curve: CurveSupport | None) -> schemas.CurveSupport | None:
+    if curve is None:
+        return None
+    return schemas.CurveSupport(x=curve.x, scaled_by=curve.scaled_by, one_sign=curve.one_sign)
 
 
 def _validate_component_type_matches(declared: ComponentType, discriminator: str) -> None:

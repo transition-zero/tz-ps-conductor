@@ -43,7 +43,7 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import ComponentModel
+from tz_ps_models import ComponentModel, FieldReference, ReferenceKind, ReferenceStrength
 from tz_ps_pypsa.registry.vocabulary import (
     NON_FINITE,
     SERIES_CAPABLE_TYPES,
@@ -51,10 +51,12 @@ from tz_ps_pypsa.registry.vocabulary import (
     Attribute,
     FieldType,
     parse_attributes,
+    parse_curve_axes,
     parse_curve_capacities,
     parse_curve_fields,
     parse_default,
     parse_one_sign_curves,
+    parse_unit,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -107,9 +109,6 @@ def _python_type(attr: Attribute, default: object) -> str:
 
 def _description(attr: Attribute) -> str:
     desc = attr.description.strip()
-    unit = attr.unit.strip()
-    if unit and unit != "n/a":
-        desc = f"{desc} [{unit}]" if desc else f"[{unit}]"
     if attr.type in SERIES_CAPABLE_TYPES:
         desc += " A static scalar, or a per-timestep series with one value per timestep."
     if attr.type is FieldType.GEOMETRY:
@@ -258,7 +257,80 @@ def _parameter_description_lines(description: str) -> list[str]:
     return ["    description=(", *body, "    ),"]
 
 
-def _parameter_type_literal(attr: Attribute) -> str:
+_BUS = FieldReference(
+    kind=ReferenceKind.COMPONENT, component_types=("Bus",), strength=ReferenceStrength.REQUIRED
+)
+
+# The registry declares no references, so they are kept here. A key with no component
+# type applies to every type declaring the field; a typed key wins over it.
+FIELD_REFERENCES: dict[tuple[str | None, str], FieldReference] = {
+    (None, "bus"): _BUS,
+    (None, "bus0"): _BUS,
+    (None, "bus1"): _BUS,
+    ("GlobalConstraint", "bus"): _BUS.model_copy(update={"strength": ReferenceStrength.ADVISORY}),
+    (None, "carrier"): FieldReference(
+        kind=ReferenceKind.COMPONENT,
+        component_types=("Carrier",),
+        strength=ReferenceStrength.ADVISORY,
+    ),
+    ("Line", "type"): FieldReference(
+        kind=ReferenceKind.COMPONENT,
+        component_types=("LineType",),
+        strength=ReferenceStrength.REQUIRED,
+        also_catalogue=True,
+    ),
+    ("Transformer", "type"): FieldReference(
+        kind=ReferenceKind.COMPONENT,
+        component_types=("TransformerType",),
+        strength=ReferenceStrength.REQUIRED,
+        also_catalogue=True,
+    ),
+    ("Shape", "idx"): FieldReference(
+        kind=ReferenceKind.COMPONENT,
+        type_from_field="component",
+        strength=ReferenceStrength.ADVISORY,
+    ),
+    ("GlobalConstraint", "carrier_attribute"): FieldReference(
+        kind=ReferenceKind.ATTRIBUTE, component_type="Carrier"
+    ),
+}
+
+PORT_FAMILY_REFERENCES: dict[tuple[str | None, str], FieldReference] = {(None, "bus"): _BUS}
+
+
+def _find_reference(
+    table: dict[tuple[str | None, str], FieldReference], stem: str, name: str
+) -> FieldReference | None:
+    return table.get((stem, name), table.get((None, name)))
+
+
+def find_field_reference(stem: str, field: str) -> FieldReference | None:
+    return _find_reference(FIELD_REFERENCES, stem, field)
+
+
+def find_port_family_reference(stem: str, family: str) -> FieldReference | None:
+    return _find_reference(PORT_FAMILY_REFERENCES, stem, family)
+
+
+def _reference_literal(reference: FieldReference) -> str:
+    arguments = [f"kind=ReferenceKind.{reference.kind.name}"]
+    if reference.component_types:
+        names = ", ".join(_literal(name) for name in reference.component_types)
+        arguments.append(f"component_types=({names},)")
+    for name in ("type_from_field", "component_type"):
+        value = getattr(reference, name)
+        if value is not None:
+            arguments.append(f"{name}={_literal(value)}")
+    if reference.strength is not None:
+        arguments.append(f"strength=ReferenceStrength.{reference.strength.name}")
+    if reference.also_catalogue:
+        arguments.append("also_catalogue=True")
+    return f"FieldReference({', '.join(arguments)})"
+
+
+def _parameter_type_literal(
+    attr: Attribute, curve: str | None = None, references: str | None = None
+) -> str:
     """One ParameterType(...) entry for an attribute of a component type.
 
     ``is_output_field`` marks a solver output (known to the metamodel but never
@@ -285,11 +357,44 @@ def _parameter_type_literal(attr: Attribute) -> str:
         lines += _parameter_description_lines(description)
     if support != "NONE":
         lines.append(f"    series_support=SeriesSupport.{support},")
-    lines += [
-        f"    is_output_field={output_field},",
-        ")",
-    ]
+    lines.append(f"    is_output_field={output_field},")
+    unit = parse_unit(attr.unit)
+    if unit is not None:
+        lines.append(f"    unit={_literal(unit)},")
+    default = parse_default(attr.default)
+    if default is not UNSET:
+        lines.append(f"    default={_literal(default)},")
+    lines.append(f"    required={attr.is_required_input},")
+    if curve is not None:
+        lines.append(f"    curve={curve},")
+    if references is not None:
+        lines.append(f"    references={references},")
+    lines.append(")")
     return "\n".join(lines)
+
+
+def _curve_support_literals(
+    component: dict[str, Any], attributes: list[Attribute]
+) -> dict[str, str]:
+    """A ``CurveSupport(...)`` per field that takes a curve, naming ``scaled_by`` and
+    ``one_sign`` only where the registry states them."""
+    capable = parse_curve_fields(component, attributes)
+    scaled_by = parse_curve_capacities(component, capable)
+    one_sign = parse_one_sign_curves(component, capable)
+    literals: dict[str, str] = {}
+    for field, axis in parse_curve_axes(component, capable).items():
+        arguments = [f"x={_literal(axis)}"]
+        if field in scaled_by:
+            arguments.append(f"scaled_by={_literal(scaled_by[field])}")
+        if field in one_sign:
+            arguments.append("one_sign=True")
+        literals[field] = f"CurveSupport({', '.join(arguments)})"
+    return literals
+
+
+def _field_reference_literal(stem: str, attr: Attribute) -> str | None:
+    reference = find_field_reference(stem, attr.name) if attr.is_input else None
+    return None if reference is None else _reference_literal(reference)
 
 
 _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile({pattern!r})
@@ -618,6 +723,18 @@ def _expanded_output_pattern(expansion: dict[str, Any] | None) -> str | None:
     return f"^(?:{'|'.join(families)}){expansion['port_pattern']}$"
 
 
+def _port_family_literal(stem: str, family: dict[str, Any]) -> str:
+    arguments = [
+        f"name={_literal(family['name'])}",
+        f"base={_literal(family['base'])}",
+        f"input={family['input']}",
+    ]
+    reference = find_port_family_reference(stem, family["name"]) if family["input"] else None
+    if reference is not None:
+        arguments.append(f"references={_reference_literal(reference)}")
+    return f"        PortFamily({', '.join(arguments)}),"
+
+
 def _component_type_literal(
     stem: str,
     list_name: str,
@@ -636,6 +753,10 @@ def _component_type_literal(
     pattern = _expanded_output_pattern(expansion)
     if pattern is not None:
         lines.append(f"    expanded_output_pattern={pattern!r},")
+    if expansion is not None:
+        lines.append("    port_families=(")
+        lines += [_port_family_literal(stem, family) for family in expansion["families"]]
+        lines.append("    ),")
     if parameter_types:
         lines.append("    parameter_types=(")
         for literal in parameter_types:
@@ -643,6 +764,22 @@ def _component_type_literal(
         lines.append("    ),")
     lines.append("),")
     return textwrap.indent("\n".join(lines), "    ")
+
+
+_OPTIONAL_PARAMETER_IMPORTS = {
+    "CurveSupport": "CurveSupport(",
+    "FieldReference": "FieldReference(",
+    "ReferenceKind": "ReferenceKind.",
+    "ReferenceStrength": "ReferenceStrength.",
+}
+
+
+def _parameter_import_line(emitted: str) -> str:
+    """Imports only what ``emitted`` uses: ruff refuses an unused import, and the
+    output must pass ``ruff check`` as written."""
+    used = {name for name, marker in _OPTIONAL_PARAMETER_IMPORTS.items() if marker in emitted}
+    names = sorted(used | {"ParameterType", "SeriesSupport", "ValueType"})
+    return f"from tz_ps_models.parameter import {', '.join(names)}"
 
 
 def _init_module(
@@ -653,6 +790,17 @@ def _init_module(
     expansions: dict[str, dict[str, Any] | None],
 ) -> str:
     """Emit the models package __init__ with the discriminated union."""
+    component_types = [
+        _component_type_literal(
+            stem,
+            stems[stem],
+            descriptions[stem],
+            parameter_types_by_stem[stem],
+            expansions[stem],
+        )
+        for stem in stems
+    ]
+    emitted = "\n".join(component_types)
     lines = [
         header,
         '"""Generated component models and their discriminated union."""',
@@ -661,8 +809,9 @@ def _init_module(
         "from typing import Annotated, Any, TypeAlias",
         "",
         "from pydantic import Field, TypeAdapter",
-        "from tz_ps_models import ComponentModel, ComponentType",
-        "from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType",
+        "from tz_ps_models import ComponentModel, ComponentType"
+        + (", PortFamily" if "PortFamily(" in emitted else ""),
+        _parameter_import_line(emitted),
         "",
         "from tz_ps_pypsa._constants import FRAMEWORK_NAME",
     ]
@@ -686,16 +835,7 @@ def _init_module(
         "component_types = (",
     ]
 
-    lines += [
-        _component_type_literal(
-            stem,
-            stems[stem],
-            descriptions[stem],
-            parameter_types_by_stem[stem],
-            expansions[stem],
-        )
-        for stem in stems
-    ]
+    lines += component_types
     lines += [
         ")",
         "",
@@ -737,15 +877,16 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
 
         stems[stem] = list_name
         expansions[stem] = component.get("port_expansion")
+        capable = parse_curve_fields(component, attributes)
         files[f"{_snake(stem)}.py"] = _model_module(
             stem,
             list_name,
             attributes,
             header,
             expansions[stem],
-            sorted(parse_curve_fields(component, attributes)),
-            parse_curve_capacities(component, parse_curve_fields(component, attributes)),
-            parse_one_sign_curves(component, parse_curve_fields(component, attributes)),
+            sorted(capable),
+            parse_curve_capacities(component, capable),
+            parse_one_sign_curves(component, capable),
         )
         descriptions[stem] = component["description"]
         parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]
@@ -760,7 +901,11 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                     f"conflicting value type for {attr.name!r} across component "
                     f"types: {existing} != {spec}"
                 )
-        parameter_types_by_stem[stem] = [_parameter_type_literal(a) for a in parameter_attributes]
+        curves = _curve_support_literals(component, attributes)
+        parameter_types_by_stem[stem] = [
+            _parameter_type_literal(a, curves.get(a.name), _field_reference_literal(stem, a))
+            for a in parameter_attributes
+        ]
     files["__init__.py"] = _init_module(
         stems, header, descriptions, parameter_types_by_stem, expansions
     )

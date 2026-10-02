@@ -3,6 +3,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useRef } from "react";
 import { toast } from "sonner";
 import { problemSlug, readProblem } from "#/features/projects/problem";
@@ -117,7 +118,17 @@ export function NetworkPage({
 				<PageHeaderHeading className="grow">
 					<PageHeaderTitle>{network.name}</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex items-center gap-2">
-						<Badge variant="outline">{network.framework}</Badge>
+						<Badge
+							variant="outline"
+							render={
+								<Link
+									to="/frameworks/$framework"
+									params={{ framework: network.framework }}
+								/>
+							}
+						>
+							{network.framework}
+						</Badge>
 						<NetworkVersion network={network} />
 					</PageHeaderSubtitle>
 					<PageHeaderSubtitle>

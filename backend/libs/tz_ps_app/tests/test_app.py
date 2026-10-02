@@ -82,10 +82,10 @@ def test_an_api_path_with_the_wrong_method_is_refused_by_the_api(
 def test_an_api_path_with_a_trailing_slash_is_redirected_by_the_api(
     built_client: TestClient,
 ) -> None:
-    response = built_client.get("/api/component-types/", follow_redirects=False)
+    response = built_client.get("/api/frameworks/", follow_redirects=False)
 
     assert response.status_code == 307
-    assert response.headers["location"].endswith("/api/component-types")
+    assert response.headers["location"].endswith("/api/frameworks")
 
 
 def test_without_a_build_the_root_names_the_bundle_target(unbuilt_client: TestClient) -> None:

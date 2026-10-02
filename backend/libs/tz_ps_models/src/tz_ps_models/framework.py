@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from abc import abstractmethod
 from collections.abc import Callable
 from functools import cached_property
@@ -122,6 +124,24 @@ class Framework(Protocol):
     def component_types(self) -> tuple[ComponentType, ...]:
         """Gets a tuple of component types supported by this framework"""
         return ()
+
+    @property
+    def version(self) -> str | None:
+        return None
+
+    @property
+    def revision(self) -> str:
+        """A digest of everything the framework describes, so a cache keyed on it goes
+        stale exactly when a description served from it would change."""
+        described = {
+            "name": self.name,
+            "version": self.version,
+            "component_types": [
+                component_type.model_dump(mode="json") for component_type in self.component_types
+            ],
+        }
+        encoded = json.dumps(described, sort_keys=True, separators=(",", ":"))
+        return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     @abstractmethod
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
