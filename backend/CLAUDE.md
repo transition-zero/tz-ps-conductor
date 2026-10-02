@@ -413,7 +413,7 @@ repeated here.
   write in `_validate_if_match(if_match)`, which turns the `VersionConflictError` of a
   guarded write into `PreconditionFailedError` (412 `precondition-failed`). An unguarded
   write that loses a race stays 409 `version-conflict`. `ENTITY_TAG_PATTERN` refuses a
-  weak tag, a list and `*` with 422. **The guard is the warehouse's, never the route's:**
+  weak tag, a list, `*` and a tag starting with `@` with 422. **The guard is the warehouse's, never the route's:**
   `NetworkWarehouse.update(expected_version_id=...)` compares under the same lock or ref
   transaction as the write. `DELETE` takes no `If-Match`.
 - **`update_network_series` reads its body as bytes and never parses it.** FastAPI would

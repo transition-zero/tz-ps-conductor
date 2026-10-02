@@ -55,6 +55,7 @@
  * `ETag` header and the body's `version_id` report it. Given, the write lands
  * only while that version is still the network's current version, and answers
  * 412 `precondition-failed` otherwise. Leave it out to write whatever the
- * current version is. A weak tag, a list of tags and `*` are refused with 422.
+ * current version is. A weak tag, a list of tags, `*` and a tag starting with
+ * `@` are refused with 422.
  */
 export type IfMatchParameter = string;

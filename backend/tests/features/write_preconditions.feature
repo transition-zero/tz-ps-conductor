@@ -86,6 +86,7 @@ Feature: Guarding a write on the version the caller read
     And bus "zone_1" is added to "acme"/"baseline" with the If-Match header <value>
     Then the API answers 422
     And the problem is a "validation-failed"
+    And the refusal names the If-Match header as the field that failed
 
     Examples:
       | value           |
@@ -93,3 +94,4 @@ Feature: Guarding a write on the version the caller read
       | W/"weak"        |
       | *               |
       | "one", "two"    |
+      | "@latest"       |

@@ -68,8 +68,9 @@ def parse_version_query(version: str | None = Query(default=None)) -> VersionId 
     return VersionId(version) if version else None
 
 
-# One strong entity-tag. A weak tag, a list and `*` are refused rather than read.
-ENTITY_TAG_PATTERN = r'^"[!#-~]+"$'
+# One strong entity-tag. A weak tag, a list and `*` are refused rather than read, and so
+# is a tag starting with `@`, which VersionId reserves and no stored version holds.
+ENTITY_TAG_PATTERN = r'^"[!#-?A-~][!#-~]*"$'
 
 
 def parse_if_match(

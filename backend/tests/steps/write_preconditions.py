@@ -95,6 +95,12 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     assert etag == _quote(current["version_id"]), (etag, current)
 
 
+@then("the refusal names the If-Match header as the field that failed")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body: Any = _body(lifecycle_context)
+    assert [error["location"] for error in body["errors"]] == ["header.if-match"], body
+
+
 @then("the ETag names the version the body reports")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.response is not None
