@@ -381,6 +381,17 @@ class TestAWriteMeetingAPendingRename:
         titles = {each.title for each in git.networks.list_versions(RENAMED)}
         assert titles.isdisjoint(_IMPORT_TITLES)
 
+    def test_deleting_a_network_of_the_old_name_finds_it_gone(
+        self, tmp_path: Path, interrupted: Pair
+    ) -> None:
+        # Act
+        with pytest.raises(NetworkNotFoundError):
+            interrupted.networks.delete(KEY)
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+        assert _read_series(_git_pair(tmp_path).networks, RENAMED) == _long_values()
+
     def test_renaming_the_target_onward_carries_every_network(
         self, tmp_path: Path, interrupted: Pair
     ) -> None:
@@ -394,6 +405,38 @@ class TestAWriteMeetingAPendingRename:
         )
         assert not git.projects.exists("zenith")
         assert git.networks.list() == [NetworkKey(project="apex", name="baseline")]
+
+
+class _Abandoned(NamedTuple):
+    interrupted: Pair
+    version_id: VersionId
+
+
+class TestAVersionDeleteMeetingAPendingRename:
+    """As ``TestAWriteMeetingAPendingRename``, the pair plays a process that never rolled
+    the rename forward."""
+
+    @pytest.fixture(params=list(_WHERE_A_RENAME_CAN_STOP))
+    def abandoned(self, request: pytest.FixtureRequest, tmp_path: Path) -> _Abandoned:
+        """A version nothing derives from and current does not name, so a delete of it
+        would succeed if it reached the refs."""
+        git, (first, second) = _seed(tmp_path)
+        git.networks.update(KEY, _network(), "v3", parent_version_id=first)
+        _interrupt_a_rename(git, str(request.param))
+        return _Abandoned(git, second)
+
+    def test_deleting_a_version_of_the_old_name_finds_it_gone(
+        self, tmp_path: Path, abandoned: _Abandoned
+    ) -> None:
+        # Act
+        with pytest.raises(NetworkNotFoundError):
+            abandoned.interrupted.networks.delete_version(KEY, abandoned.version_id)
+
+        # Assert
+        git = _git_pair(tmp_path)
+        assert git.networks.list() == [RENAMED]
+        found = git.networks.get_record(RENAMED, version_id=abandoned.version_id)
+        assert found.version.version_id == abandoned.version_id
 
 
 def test_a_roll_forward_leaves_a_project_non_versioned_made_under_the_old_name(

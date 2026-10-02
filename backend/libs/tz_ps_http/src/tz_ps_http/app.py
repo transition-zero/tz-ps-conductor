@@ -38,12 +38,15 @@ from tz_ps_runner import RunNotFinishedError
 
 from tz_ps_composer import (
     ComponentNotFoundError,
+    CurrentVersionCannotBeDeletedError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
+    LastVersionError,
     MalformedSeriesChangeError,
     NetworkNotFoundError,
     ProjectMismatchError,
     ProjectNotFoundError,
+    VersionHasDerivedVersionsError,
     VersionNotFoundError,
     clear_runner,
     get_config,
@@ -129,6 +132,16 @@ def _network_not_solved(exc: Exception) -> str:
     # ``str(exc)`` may also carry a remedy written for a Python caller, which has no
     # equivalent on this route: only the summary belongs on the wire.
     return cast(NetworkNotSolvedError, exc).summary
+
+
+def _current_version(exc: Exception) -> str:
+    # ``str(exc)`` tells a Python caller to call update(), which this route has no
+    # equivalent of.
+    refused = cast(CurrentVersionCannotBeDeletedError, exc)
+    return (
+        f"version {refused.version_id!r} is the current version of network "
+        f"{refused.key.name!r} and cannot be deleted"
+    )
 
 
 def _reserved_project(_exc: Exception) -> str:
@@ -232,6 +245,13 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         409, "reserved-project", "Project is reserved", _reserved_project
     ),
     ProjectMismatchError: Problem(409, "project-mismatch", "Network belongs to another project"),
+    LastVersionError: Problem(409, "last-version", "Version is the network's only version"),
+    CurrentVersionCannotBeDeletedError: Problem(
+        409, "current-version", "Version is the network's current version", _current_version
+    ),
+    VersionHasDerivedVersionsError: Problem(
+        409, "version-has-derived-versions", "Other versions derive from this version"
+    ),
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),

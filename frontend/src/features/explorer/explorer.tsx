@@ -8,6 +8,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
+import { NetworkActions } from "#/features/networks/network-actions";
 import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
 import { DeleteProjectDialog } from "#/features/projects/delete-project-dialog";
 import { NewProjectButton } from "#/features/projects/new-project-dialog";
@@ -219,6 +220,7 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 						<SidebarMenuSubItem key={network.name}>
 							<SidebarMenuSubButton
 								isActive={network.name === currentNetwork}
+								className="pe-7"
 								render={
 									<Link
 										to="/projects/$project/networks/$name"
@@ -228,6 +230,17 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 							>
 								<span>{network.name}</span>
 							</SidebarMenuSubButton>
+							<NetworkActions
+								project={name}
+								name={network.name}
+								align="start"
+								trigger={
+									<SidebarMenuAction
+										aria-label={`${network.name} actions`}
+										className="top-1 group-focus-within/menu-sub-item:opacity-100 group-hover/menu-sub-item:opacity-100 aria-expanded:opacity-100 md:opacity-0"
+									/>
+								}
+							/>
 						</SidebarMenuSubItem>
 					))}
 				</SidebarMenuSub>
