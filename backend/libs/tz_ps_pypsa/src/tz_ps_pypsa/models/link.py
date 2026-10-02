@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import ComponentModel, ExtendedFloat
-from tz_ps_models.values import MetadataValue
+from tz_ps_models.values import CurvePoints, MetadataValue
 
 
 class Link(ComponentModel):
@@ -70,7 +70,7 @@ class Link(ComponentModel):
             "electrolyser, HVDC link)."
         ),
     )
-    efficiency: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
+    efficiency: float | Sequence[ExtendedFloat] | CurvePoints | None = Field(
         default=None,
         description=(
             "Efficiency of energy transfer from `bus0` to `bus1`. Can be "
@@ -162,7 +162,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1.0},
     )
-    capital_cost: float | Mapping[float, float] | None = Field(
+    capital_cost: float | CurvePoints | None = Field(
         default=None,
         description=(
             "Fixed period costs of extending `p_nom` by 1 MW (unit of `bus0`, e.g. "
@@ -196,7 +196,7 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
+    marginal_cost: float | Sequence[ExtendedFloat] | CurvePoints | None = Field(
         default=None,
         description=(
             "Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable "
@@ -385,7 +385,7 @@ class Link(ComponentModel):
             bus1: str,
             type: str | None = ...,
             carrier: str | None = ...,
-            efficiency: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = ...,
+            efficiency: float | Sequence[ExtendedFloat] | CurvePoints | None = ...,
             active: bool | None = ...,
             build_year: int | None = ...,
             lifetime: ExtendedFloat | None = ...,
@@ -399,11 +399,11 @@ class Link(ComponentModel):
             p_init: float | None = ...,
             p_min_pu: float | Sequence[ExtendedFloat] | None = ...,
             p_max_pu: float | Sequence[ExtendedFloat] | None = ...,
-            capital_cost: float | Mapping[float, float] | None = ...,
+            capital_cost: float | CurvePoints | None = ...,
             overnight_cost: ExtendedFloat | None = ...,
             discount_rate: ExtendedFloat | None = ...,
             fom_cost: float | None = ...,
-            marginal_cost: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = ...,
+            marginal_cost: float | Sequence[ExtendedFloat] | CurvePoints | None = ...,
             marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = ...,
             stand_by_cost: float | Sequence[ExtendedFloat] | None = ...,
             length: float | None = ...,

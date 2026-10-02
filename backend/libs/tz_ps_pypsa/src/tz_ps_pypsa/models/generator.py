@@ -11,6 +11,7 @@ from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models.values import CurvePoints
 
 
 class Generator(ComponentModel):
@@ -173,7 +174,7 @@ class Generator(ComponentModel):
             "global constraints on primary energy in optimisation"
         ),
     )
-    marginal_cost: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
+    marginal_cost: float | Sequence[ExtendedFloat] | CurvePoints | None = Field(
         default=None,
         description=(
             "Marginal cost of production of 1 MWh. [currency/MWh] A static scalar, or "
@@ -204,7 +205,7 @@ class Generator(ComponentModel):
         description="Lifetime of the generator. [years]",
         json_schema_extra={"registry_default": "Infinity"},
     )
-    capital_cost: float | Mapping[float, float] | None = Field(
+    capital_cost: float | CurvePoints | None = Field(
         default=None,
         description=(
             "Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized "
@@ -238,7 +239,7 @@ class Generator(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    efficiency: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
+    efficiency: float | Sequence[ExtendedFloat] | CurvePoints | None = Field(
         default=None,
         description=(
             "Ratio output and primary energy carrier input (e.g. 0.4 "

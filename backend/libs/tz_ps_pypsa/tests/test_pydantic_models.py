@@ -566,7 +566,7 @@ class TestACurveOnAGeneratedModel:
         generator = Generator(name="g", bus="b")
 
         with pytest.raises(ValueError, match="not all numbers"):
-            generator.capital_cost = {key: 0.0, "500": 1.0}  # type: ignore[dict-item]
+            generator.capital_cost = {key: 0.0, "500": 1.0}
 
     def test_a_repeated_breakpoint_carrying_unlike_values_is_refused(self) -> None:
         # Sorting the (x, y) pairs compares the y values wherever two x values
@@ -773,18 +773,25 @@ class TestTheOrderOfAWrittenCurve:
     """
 
     def test_a_curve_given_out_of_order_is_sorted(self) -> None:
-        generator = Generator(name="g", bus="b", capital_cost={"1": 75.0, "0": 0.0})  # type: ignore[dict-item]
+        generator = Generator(name="g", bus="b", capital_cost={"1": 75.0, "0": 0.0})
 
         curve = generator.find_parameter("capital_cost")
         assert curve is not None
         assert curve.x_values == (0.0, 1.0)
         assert curve.values == (0.0, 75.0)
 
+    def test_a_curve_with_integer_keys_type_checks(self) -> None:
+        generator = Generator(name="g", bus="b", capital_cost={0: 0.0, 500: 400.0})
+
+        curve = generator.find_parameter("capital_cost")
+        assert curve is not None
+        assert curve.x_values == (0.0, 500.0)
+
     def test_the_pairing_survives_the_sort(self) -> None:
         generator = Generator(
             name="g",
             bus="b",
-            capital_cost={"1.0": 75.0, "0.5": 30.0, "0.0": 0.0},  # type: ignore[dict-item]
+            capital_cost={"1.0": 75.0, "0.5": 30.0, "0.0": 0.0},
         )
 
         curve = generator.find_parameter("capital_cost")
