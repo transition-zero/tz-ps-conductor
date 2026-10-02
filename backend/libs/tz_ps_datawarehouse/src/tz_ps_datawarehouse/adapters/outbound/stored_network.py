@@ -18,12 +18,10 @@ from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     SERIES_DIRECTORY,
-    MalformedSeriesNameError,
     build_series_directory,
     record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    IncompleteSeriesError,
     Row,
     SeriesReader,
     SeriesToCopy,
@@ -117,15 +115,7 @@ class StoredNetwork:
             with record_lock(path):
                 raw = json.loads(path.read_text(encoding="utf-8"))
             return StoredNetwork.from_json(raw, path, limits)
-        except (
-            json.JSONDecodeError,
-            UnicodeDecodeError,
-            KeyError,
-            TypeError,
-            MalformedTimestampError,
-            MalformedSeriesNameError,
-            IncompleteSeriesError,
-        ) as unreadable:
+        except (KeyError, TypeError, ValueError) as unreadable:
             raise CorruptRecordError(path) from unreadable
 
     @classmethod
@@ -141,15 +131,14 @@ class StoredNetwork:
     @classmethod
     def created_at_in(cls, path: Path) -> datetime:
         try:
-            return parse_created_at(cls.payload_in(path)["created_at"])
-        except (KeyError, TypeError, MalformedTimestampError) as unreadable:
+            return datetime.fromisoformat(cls.payload_in(path)["created_at"])
+        except (KeyError, TypeError, ValueError) as unreadable:
             raise CorruptRecordError(path) from unreadable
 
     @classmethod
     def from_json(cls, raw: Any, record: Path, limits: DuckdbLimits) -> StoredNetwork:
-        """Raises KeyError/TypeError/MalformedTimestampError/IncompleteSeriesError when
-        `raw` is not a record; the caller turns that into CorruptRecordError, which
-        needs the path.
+        """Raises KeyError/TypeError/ValueError when `raw` is not a record; the caller
+        turns that into CorruptRecordError, which needs the path.
 
         The partitions are read only when the document says a long series left, so a
         record whose series are all inline opens no connection.
@@ -160,21 +149,9 @@ class StoredNetwork:
             name = str(raw.get(SERIES_KEY, SERIES_DIRECTORY))
             rows = StoredSeries(build_series_directory(record, name), limits).read()
         return StoredNetwork(
-            created_at=parse_created_at(raw["created_at"]),
+            created_at=datetime.fromisoformat(raw["created_at"]),
             network=NetworkModel.model_validate(build_restored_document(document, rows)),
         )
-
-
-def parse_created_at(raw: Any) -> datetime:
-    try:
-        return datetime.fromisoformat(raw)
-    except (TypeError, ValueError) as unreadable:
-        raise MalformedTimestampError(raw) from unreadable
-
-
-class MalformedTimestampError(ValueError):
-    """Its own type so a caller can catch a bad timestamp without also catching
-    pydantic's ValidationError, which is a ValueError too."""
 
 
 def build_record(
