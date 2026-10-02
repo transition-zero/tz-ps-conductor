@@ -1,8 +1,8 @@
 // Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md. Edit-in-place
 // text, which the registry does not offer. `shadcn add` never touches it.
-import { PencilSimpleIcon } from "@phosphor-icons/react";
+import { CheckIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
 
 export interface EditableTextProps {
 	value: string;
@@ -17,6 +17,13 @@ export interface EditableTextProps {
 }
 
 const focusOnMount = (input: HTMLInputElement | null) => input?.focus();
+
+// The input saves on blur, so a press that moved focus would save before Cancel acts.
+const keepFocus = (event: MouseEvent<HTMLButtonElement>) =>
+	event.preventDefault();
+
+const actionClassName =
+	"inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground";
 
 export function EditableText({
 	value,
@@ -67,18 +74,38 @@ export function EditableText({
 
 	if (draft !== undefined) {
 		return (
-			<input
-				aria-label={label}
-				ref={focusOnMount}
-				value={draft}
-				onChange={(event) => setDraft(event.target.value)}
-				onBlur={() => void finish(true)}
-				onKeyDown={onKeyDown}
-				className={cn(
-					"w-full min-w-0 rounded-md border border-input bg-background px-2 py-0.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
-					className,
-				)}
-			/>
+			<span className="flex w-full min-w-0 items-center gap-1">
+				<input
+					aria-label={label}
+					ref={focusOnMount}
+					value={draft}
+					onChange={(event) => setDraft(event.target.value)}
+					onBlur={() => void finish(true)}
+					onKeyDown={onKeyDown}
+					className={cn(
+						"min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-0.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+						className,
+					)}
+				/>
+				<button
+					type="button"
+					aria-label="Save"
+					onMouseDown={keepFocus}
+					onClick={() => void finish(true)}
+					className={actionClassName}
+				>
+					<CheckIcon className="size-4" />
+				</button>
+				<button
+					type="button"
+					aria-label="Cancel"
+					onMouseDown={keepFocus}
+					onClick={() => void finish(false)}
+					className={actionClassName}
+				>
+					<XIcon className="size-4" />
+				</button>
+			</span>
 		);
 	}
 

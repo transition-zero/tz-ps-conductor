@@ -61,6 +61,48 @@ test("Escape cancels without committing", async () => {
 	).toBeInTheDocument();
 });
 
+test("Cancel discards the edited text without committing", async () => {
+	// Arrange
+	const commit = vi.fn().mockResolvedValue(undefined);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(commit).not.toHaveBeenCalled();
+	expect(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	).toBeInTheDocument();
+});
+
+test("Save commits the edited text once", async () => {
+	// Arrange
+	const commit = vi.fn().mockResolvedValue(undefined);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(commit).toHaveBeenCalledExactlyOnceWith("Older");
+	expect(
+		screen.queryByRole("textbox", { name: "Description" }),
+	).not.toBeInTheDocument();
+});
+
 test("a rejected commit shows the old text again", async () => {
 	// Arrange
 	const commit = vi.fn().mockRejectedValue(new Error("refused"));
