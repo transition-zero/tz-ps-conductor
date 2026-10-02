@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from tz_ps_models import ComponentModel
-from tz_ps_pypsa.models import Generator, Link
+from tz_ps_pypsa.models import Generator, Link, Process
 
 
 def test_a_generated_model_holds_exactly_the_attributes_it_declares() -> None:
@@ -26,3 +26,5 @@ def test_an_expanded_port_is_held_by_a_multi_port_model() -> None:
     assert Link.can_hold_attribute("bus3")
     assert not Link.can_hold_attribute("efficiency02")
     assert not Link.can_hold_attribute("efficiency2x")
+    assert Process.can_hold_attribute("rate2")
+    assert not Process.can_hold_attribute("bus02")

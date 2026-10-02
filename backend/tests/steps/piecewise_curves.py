@@ -11,7 +11,7 @@ import pytest
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, Parameter
-from tz_ps_models.errors import BreakpointOrderError, ValueShapeError
+from tz_ps_models.errors import ValueShapeError
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import is_curve_value
 
@@ -159,7 +159,7 @@ def _(curve_context: CurveContext) -> None:
 @then("the attach is refused as a breakpoint written twice")
 def _(curve_context: CurveContext) -> None:
     refusal = curve_context.refusal
-    assert isinstance(refusal, BreakpointOrderError), refusal
+    assert isinstance(refusal, ValueShapeError), refusal
     assert any("written twice" in failure.message for failure in refusal.failures)
 
 

@@ -35,7 +35,7 @@ Feature: Editing an existing component through a handle
     When the handle call handle.set(p_max_pu=[0.2, 0.5, 0.8]) is made
     Then the handle's find_value("p_max_pu") answers (0.2, 0.5, 0.8)
 
-  Scenario: set_curve writes a curve with no Parameter
+  Scenario: set_curve writes a curve without the caller building a Parameter
     Given a handle network "n"
     And the handle network holds generator "g" with bus="a"
     And a handle to generator "g"
@@ -49,7 +49,7 @@ Feature: Editing an existing component through a handle
     And the handle network holds generator "g" with bus="a"
     And a handle to generator "g"
     When the handle call handle.set_curve(capital_cost={"0": 0.0, "0.0": 9.0, "500": 4.0}) is made
-    Then the edit is refused with BreakpointOrderError naming "capital_cost"
+    Then the edit is refused with ValueShapeError naming "capital_cost"
     And the handle's find_curve("capital_cost") answers None
 
   Scenario: set_curve refuses an attribute that takes no curve
@@ -100,14 +100,23 @@ Feature: Editing an existing component through a handle
     Then the edit is refused with ValueShapeError naming "p_nomm"
     And the handle's find_value("p_nom") answers 100.0
 
-  Scenario: A handle to a component since removed is refused
+  Scenario Outline: A handle to a component since removed is refused
     Given a handle network "n"
     And the handle network holds generator "wind" with bus="a"
     And a handle to generator "wind"
     And the handle network has since run remove_component("Generator", "wind")
-    When the handle call handle.set(p_nom=120.0) is made
+    When the handle call handle.<call> is made
     Then the edit is refused with ComponentNotFoundError naming "wind"
     And the handle network holds no generator "wind"
+
+    Examples:
+      | call                                         |
+      | set(p_nom=120.0)                             |
+      | set_curve(capital_cost={0.0: 0.0, 1.0: 1.0}) |
+      | clear("p_nom")                               |
+      | find_value("p_nom")                          |
+      | find_curve("capital_cost")                   |
+      | component                                    |
 
   Scenario Outline: <method> refuses <value> and names set_curve
     Given a handle network "n"
@@ -193,7 +202,7 @@ Feature: Editing an existing component through a handle
     Then the handle's component has a p_nom of 120.0
     And the handle's find_value("p_nom") answers 120.0
 
-  Scenario: clear on an attribute that holds nothing changes nothing
+  Scenario: clear on an attribute that holds nothing leaves the component's values unchanged
     Given a handle network "n"
     And the handle network holds generator "wind" with bus="a", p_nom=100.0
     And a handle to generator "wind"
@@ -243,3 +252,32 @@ Feature: Editing an existing component through a handle
       | set       | set(p_nom=120.0, p_nomm=1.0, marginal_cost={0.0: 0.0, 1.0: 1.0})                                           | "p_nomm" and "marginal_cost" |
       | set_curve | set_curve(capital_cost={0.0: 0.0, 500.0: 400.0}, p_max_pu={0.0: 0.0, 1.0: 1.0}, p_nomm={0.0: 0.0, 1.0: 1.0}) | "p_max_pu" and "p_nomm"      |
       | clear     | clear("p_max_pu", "p_nomm", "bus")                                                                         | "p_nomm" and "bus"           |
+
+  Scenario: set refuses a value the attribute cannot hold
+    Given a handle network "n"
+    And the handle network holds generator "g" with bus="a", p_nom=100.0
+    And a handle to generator "g"
+    When the handle call handle.set(p_nom="abc") is made
+    Then the edit is refused with ValueShapeError naming "p_nom"
+    And the handle's find_value("p_nom") answers 100.0
+
+  Scenario: set_curve refuses a breakpoint that is not a number
+    Given a handle network "n"
+    And the handle network holds generator "g" with bus="a"
+    And a handle to generator "g"
+    When the handle call handle.set_curve(capital_cost={"zero": 0.0}) is made
+    Then the edit is refused with ValueShapeError naming "capital_cost"
+    And the handle's find_curve("capital_cost") answers None
+
+  Scenario Outline: <case> raises ValueShapeError
+    Given a handle network "n"
+    And the handle network holds generator "g" with bus="a"
+    And a handle to generator "g"
+    When the handle call handle.<call> is made
+    Then the edit is refused with ValueShapeError naming "capital_cost"
+
+    Examples:
+      | case                                              | call                                                                        |
+      | a breakpoint written twice                        | set_curve(capital_cost={"0": 0.0, "0.0": 1.0})                              |
+      | a breakpoint that is infinite                     | set_curve(capital_cost={0.0: 0.0, math.inf: 1.0})                           |
+      | a breakpoint written twice beside another refusal | set_curve(capital_cost={"0": 0.0, "0.0": 1.0}, p_nomm={0.0: 0.0, 1.0: 1.0}) |

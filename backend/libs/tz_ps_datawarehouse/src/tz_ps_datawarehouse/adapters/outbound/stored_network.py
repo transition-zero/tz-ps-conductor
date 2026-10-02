@@ -38,6 +38,10 @@ from tz_ps_datawarehouse.errors import CorruptRecordError
 SERIES_KEY = "series"
 """The record key naming the directory its partitions sit in."""
 
+VERSION_KEY = "version_id"
+"""The record key holding the token each write mints. A record written before it
+existed has none."""
+
 
 @dataclass(frozen=True)
 class SplitRecord:
@@ -53,10 +57,11 @@ class SplitRecord:
     """Without it a version built on a stored document names numbers that nothing
     holds."""
 
-    def serialize(self, series_name: str) -> str:
+    def serialize(self, series_name: str, version_id: str) -> str:
         """The document as it is written, naming the directory that holds its
-        partitions."""
-        return json.dumps({**self.payload, SERIES_KEY: series_name}, indent=2) + "\n"
+        partitions and the version it is."""
+        record = {**self.payload, SERIES_KEY: series_name, VERSION_KEY: version_id}
+        return json.dumps(record, indent=2) + "\n"
 
 
 def build_split_record(
