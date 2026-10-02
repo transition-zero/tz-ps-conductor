@@ -15,8 +15,9 @@ account, read at run time with `gh api user --jq .login`. The process is
 
 - **One routine per person.** Each person who wants a steward schedules their own. It works
   only on their PRs labelled `PR Ready`, and keeps its own tracker, titled
-  `PR steward · @<login>`, with its own lock. CodeRabbit's slot is repo-wide, so the slot
-  check reads every open PR, whoever wrote it.
+  `PR steward · @<login>`, with its own lock. CodeRabbit's allowance is per user ("your 81
+  included PR review attempts over the past 7 days set your current allowance at 1 review
+  per hour", in its limit notice), so each steward's slot check counts its owner's PRs only.
 - **One Dependabot owner.** `.claude/skills/pr-steward/dependabot-owner` holds one login.
   Only that person's steward approves and merges Dependabot PRs; every other steward skips
   step 2 and never merges one.
@@ -97,8 +98,9 @@ the run.
    - A suspected flake is re-run once (`run_attempt` 1). A second failure is real.
    - A steward fix that stays red gets `needs owner`, not a second attempt.
 7. **Promote.** A run that pushed fixes in step 4 still promotes, since that push went to a
-   paused PR. Promote only when CodeRabbit's hourly slot is free: no CodeRabbit review in
-   the last 60 minutes, and no rate-limit notice naming a later time. The reviews read for
+   paused PR. Promote only when the owner's CodeRabbit slot is free: no CodeRabbit review
+   of one of the owner's PRs in the last 60 minutes, and no rate-limit notice on one of
+   them naming a later time. The reviews read for
    this include PRs closed or merged in the last 90 minutes, and PRs merged in this run.
    If the slot opens within 15 minutes, the run waits for it and checks once more, since
    the next run is an hour away. Then promote the next `PR Ready` draft, which starts its review. REST cannot mark a draft

@@ -249,10 +249,13 @@ Run this step even when step 4 pushed in this run. That push went to a PR whose 
 is paused, so it used no slot; the slot check in sub-step 1 is the only gate, and skipping
 here would leave an hour's slot unused.
 
-1. Build `{reviews, comments}` across every open PR, whoever wrote it, every PR from the
-   recently closed call whose `updated_at` is in the last 90 minutes, and every PR merged
-   in this run. Pipe it to `bash .claude/skills/pr-steward/coderabbit.sh slot "$now"`. The
-   slot is repo-wide, and a review on a PR that has since merged or closed still used it.
+1. Build `{prs: [{author, reviews, comments}, …]}`, one entry per PR, with `author` its
+   `user.login`: every open PR, every PR from the recently closed call whose `updated_at`
+   is in the last 90 minutes, and every PR merged in this run. Pipe it to
+   `bash .claude/skills/pr-steward/coderabbit.sh slot "$now" "$ME"`. CodeRabbit's allowance
+   is per user, so the script counts the owner's PRs only; a review on one of them that has
+   since merged or closed still used the allowance. Another person's reviews never hold
+   this steward back.
    - `wait <n>` with `n` of 15 or less: the slot opens later in this run. Wait it out in
      30-second steps, checking the clock each time (one long `sleep` stalls while the
      machine sleeps). Then take a fresh `now=$(date -u +%s)`, rebuild the input, and run
@@ -270,8 +273,7 @@ here would leave an hour's slot unused.
 3. Build `{pulls, reviewed, owner: ME}`. Here `reviewed` holds the numbers of owner PRs
    that are ready for review and for which `coderabbit.sh reviewed` says `reviewed`. Pipe
    it to `bash .claude/skills/pr-steward/promote.sh`. It promotes only the owner's drafts,
-   and only another of the owner's PRs in review holds it back; the slot check in
-   sub-step 1 already counts everyone's.
+   and only another of the owner's PRs in review holds it back.
 4. If it prints a number, add `steward:promote` to it. Do not PATCH `draft`. The workflow
    marks the draft ready, and that starts CodeRabbit's automatic review. Post
    `@coderabbitai review` only as sub-step 2 says.
