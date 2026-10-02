@@ -103,7 +103,7 @@ the run.
    them naming a later time. The reviews read for
    this include PRs closed or merged in the last 90 minutes, and PRs merged in this run.
    If the slot opens within 15 minutes, the run waits for it and checks once more, since
-   the next run is an hour away. Then promote the next `PR Ready` draft, which starts its review. REST cannot mark a draft
+   the next run is an hour away. Then promote the next `PR Ready` draft, which starts its review. A draft that conflicts with its base is passed over for the next one, from any stack, and reported. REST cannot mark a draft
    ready, so the run adds `steward:promote`, and the `pr-steward-promote.yml` workflow
    runs `gh pr ready` and removes the label. That workflow's token cannot start CI. A draft
    onto `main` has already run CI as a draft. A stacked draft gets CI when GitHub restacks
