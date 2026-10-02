@@ -29,7 +29,12 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import ValueKind
-from tz_ps_models.values import Refusal, normalise_written_value
+from tz_ps_models.values import (
+    Refusal,
+    is_curve_value,
+    is_series_value,
+    normalise_written_value,
+)
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, raise_refusals
@@ -56,14 +61,16 @@ def _build_attribute_path(location: tuple[int | str, ...], component_type: str) 
     return ".".join(parts)
 
 
-def _names_attribute(error: InvalidComponentAttributesError, attribute: str) -> bool:
+def _is_failure_for(failure: AttributeFailure, attribute: str) -> bool:
     # A model-level validator reports at an empty location, so its failure names the
     # attribute only in the message.
-    return any(
-        failure.attribute == attribute
-        or (not failure.attribute and repr(attribute) in failure.message)
-        for failure in error.failures
+    return failure.attribute == attribute or (
+        not failure.attribute and repr(attribute) in failure.message
     )
+
+
+def _build_probe(value: object) -> object:
+    return value if is_series_value(value) else tuple(cast(Iterable[object], value))
 
 
 def _build_row(component: ComponentModel) -> dict[str, object]:
@@ -572,19 +579,31 @@ class Network:
         written: dict[str, object],
         refusals: list[Refusal],
     ) -> None:
-        # The build still runs with each wrong-count value as given, so a refused
-        # scalar is named beside it, and a list on an attribute that takes no series
-        # is refused for that rather than for its length.
-        counted = {
-            r.failure.attribute: attributes[r.failure.attribute] for r in refusals if r.wrong_count
+        # Each refused series is built as a tuple, so that an attribute which takes no
+        # series, or that does not exist, is refused for that rather than for the
+        # series' length or index. A refused curve is not built, and its refusal is kept.
+        probes = {
+            r.failure.attribute: _build_probe(attributes[r.failure.attribute])
+            for r in refusals
+            if not is_curve_value(attributes[r.failure.attribute])
         }
         try:
-            self._build_component(component_type, name, {**written, **counted})
+            self._build_component(component_type, name, {**written, **probes})
         except InvalidComponentAttributesError as error:
-            refusals = [r for r in refusals if not _names_attribute(error, r.failure.attribute)]
+            refusals = [
+                r
+                for r in refusals
+                if r.failure.attribute not in probes
+                or not any(_is_failure_for(f, r.failure.attribute) for f in error.failures)
+            ]
             if not refusals:
                 raise
-            refusals += [Refusal(failure) for failure in error.failures]
+            kept = [r.failure.attribute for r in refusals]
+            refusals += [
+                Refusal(failure)
+                for failure in error.failures
+                if not any(_is_failure_for(failure, attribute) for attribute in kept)
+            ]
         raise_refusals(component_type, name, refusals)
 
     @overload

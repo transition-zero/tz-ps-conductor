@@ -28,6 +28,8 @@ Feature: Every API error is an RFC 9457 problem document
       | an attribute of the wrong type          | 422    | invalid-component-attributes |
       | a component missing a required attribute | 422   | invalid-component-attributes |
       | a curve the framework cannot build       | 422    | invalid-network-values |
+      | a series of the wrong length             | 422    | invalid-network-values |
+      | an empty series                          | 422    | invalid-network-values |
       | a component already in the network      | 409    | component-exists       |
       | a write with a stale If-Match           | 412    | precondition-failed    |
       | a network name already in the project   | 409    | network-exists         |
@@ -229,3 +231,8 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure status in the body is 409
     And the failure instance is a urn:uuid
     And the failure detail does not mention "parent_version_id"
+
+  Scenario: A wrong count is reported field by field
+    Given an API to send failing requests to
+    When the request that provokes a series of the wrong length is sent
+    Then the failure lists "body.p_max_pu" as the field that failed

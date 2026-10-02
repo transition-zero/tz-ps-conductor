@@ -20,6 +20,10 @@ class ValueCountError(ModelsError):
     itself once the timesteps are known. A constant needs no network to judge, so
     that case is checked at construction."""
 
+    def __init__(self, message: str, failures: tuple[AttributeFailure, ...] = ()) -> None:
+        super().__init__(message)
+        self.failures = failures
+
 
 class AttributeFailure(NamedTuple):
     """One attribute a framework refused, and why."""

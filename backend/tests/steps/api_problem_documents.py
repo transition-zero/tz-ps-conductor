@@ -176,6 +176,22 @@ def _a_curve_the_framework_cannot_build(client: TestClient) -> Response:
     return _add_generator(client, bus="zone_1", p_nom=100, marginal_cost={"0": 0.0, "0.5": 50.0})
 
 
+def _add_generator_with_series(client: TestClient, series: list[float]) -> Response:
+    create_project(client)
+    create_network(client, timesteps=("t0", "t1", "t2"))
+    post(client, components_url("buses"), {"component_type": "Bus", "name": "zone_1"})
+    body = {"component_type": "Generator", "name": "coal", "bus": "zone_1", "p_max_pu": series}
+    return post(client, components_url("generators"), body)
+
+
+def _a_series_of_the_wrong_length(client: TestClient) -> Response:
+    return _add_generator_with_series(client, [1.0])
+
+
+def _an_empty_series(client: TestClient) -> Response:
+    return _add_generator_with_series(client, [])
+
+
 def _a_component_write(client: TestClient) -> Response:
     # The project and the network are created, not updated, so only the component
     # write reaches the warehouse method the superseding scenario refuses.
@@ -409,6 +425,8 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "an attribute of the wrong type": _an_attribute_of_the_wrong_type,
     "a component missing a required attribute": _a_missing_required_attribute,
     "a curve the framework cannot build": _a_curve_the_framework_cannot_build,
+    "a series of the wrong length": _a_series_of_the_wrong_length,
+    "an empty series": _an_empty_series,
     "two undeclared port attributes": _two_undeclared_port_attributes,
     "a body naming the import-only field": _a_body_naming_the_import_only_field,
     "a component already in the network": _duplicate_component,

@@ -251,9 +251,13 @@ def normalise_written_value(
             return Refusal(AttributeFailure(attribute, "is not a one-dimensional series"))
         return _normalise_indexed_series(value, attribute, timesteps)
     if is_series_value(value) and timesteps and len(value) != len(timesteps):
-        counts = f"{_count(len(value), 'value')} for {_count(len(timesteps), 'timestep')}"
-        return Refusal(AttributeFailure(attribute, f"has {counts}"), wrong_count=True)
+        return _build_wrong_count_refusal(attribute, len(value), len(timesteps))
     return value
+
+
+def _build_wrong_count_refusal(attribute: str, value_count: int, timestep_count: int) -> Refusal:
+    counts = f"{_count(value_count, 'value')} for {_count(timestep_count, 'timestep')}"
+    return Refusal(AttributeFailure(attribute, f"has {counts}"), wrong_count=True)
 
 
 def _count(number: int, noun: str) -> str:
@@ -269,12 +273,19 @@ def _normalise_indexed_series(
                 attribute, "is a Series, which needs the network's timesteps set first"
             )
         )
+    if len(series) != len(timesteps):
+        return _build_wrong_count_refusal(attribute, len(series), len(timesteps))
     try:
         labels = tuple(normalise_timestep(label) for label in series.index)
     except ValueError as error:
         return Refusal(AttributeFailure(attribute, f"has an index that is not a timestep: {error}"))
-    if labels != timesteps:
-        return Refusal(
-            AttributeFailure(attribute, "has an index that is not the network's timesteps in order")
-        )
+    for position, (label, timestep) in enumerate(zip(labels, timesteps, strict=True)):
+        if label != timestep:
+            return Refusal(
+                AttributeFailure(
+                    attribute,
+                    f"has an index label {label!r} at position {position}, "
+                    f"where the network's timestep is {timestep!r}",
+                )
+            )
     return tuple(series)

@@ -18,6 +18,7 @@ from tz_ps_models.values import (
     CurvePoints,
     Refusal,
     is_curve_value,
+    is_indexed_series,
     is_series_value,
     normalise_curve,
     normalise_series,
@@ -49,7 +50,7 @@ def raise_refusals(component_type: str, name: str, refusals: Sequence[Refusal]) 
         return
     error = build_value_shape_error(component_type, name, [r.failure for r in refusals])
     if all(refusal.wrong_count for refusal in refusals):
-        raise ValueCountError(str(error))
+        raise ValueCountError(str(error), error.failures)
     raise error
 
 
@@ -163,14 +164,13 @@ class ComponentHandle(Generic[_ComponentT_co]):
         normalised = normalise_written_value(
             value, target.component_type, target.name, attribute, self._network.timesteps
         )
-        # A wrong count waits until the attribute is known to take a series, or a
-        # list on an undeclared or scalar attribute is reported for its length.
-        if isinstance(normalised, Refusal) and not normalised.wrong_count:
+        if isinstance(normalised, Refusal) and is_curve_value(value):
             return normalised
         if not type(target).can_hold_attribute(attribute):
             return _build_undeclared_refusal(target, attribute)
-        written = value if isinstance(normalised, Refusal) else normalised
-        if is_series_value(written) and not self._can_hold_series(attribute):
+        if (is_series_value(value) or is_indexed_series(value)) and not self._can_hold_series(
+            attribute
+        ):
             return Refusal(AttributeFailure(attribute, "is not series-capable for this component"))
         if isinstance(normalised, Refusal):
             return normalised
