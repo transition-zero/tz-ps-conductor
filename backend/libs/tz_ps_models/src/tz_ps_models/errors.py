@@ -68,10 +68,22 @@ class Inconsistency(NamedTuple):
 class InvalidNetworkValuesError(ModelsError):
     def __init__(self, inconsistencies: Iterable[Inconsistency]) -> None:
         self.inconsistencies = tuple(inconsistencies)
-        count = len(self.inconsistencies)
-        self.summary = f"the network holds {count} problem{'' if count == 1 else 's'}"
+        if not self.inconsistencies:
+            raise ValueError("an InvalidNetworkValuesError needs at least one problem")
         messages = "; ".join(inconsistency.message for inconsistency in self.inconsistencies)
         super().__init__(f"{self.summary}: {messages}")
+
+    @property
+    def summary(self) -> str:
+        count = len(self.inconsistencies)
+        return f"the network holds {count} problem{'' if count == 1 else 's'}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidNetworkValuesError], tuple[tuple[Inconsistency, ...]]]:
+        return (type(self), (self.inconsistencies,))
 
 
 class AttributeCollisionError(ModelsError): ...
