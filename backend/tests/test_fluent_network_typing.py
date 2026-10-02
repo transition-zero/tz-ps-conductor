@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import tz_ps_pypsa
 from tz_ps_models import ComponentModel
-from tz_ps_pypsa.models import Bus
+from tz_ps_models.values import CurvePoints
+from tz_ps_pypsa.models import Bus, Generator
 
 from tz_ps_composer.network import Network
 
@@ -28,3 +29,27 @@ def test_each_merged_method_type_checks_in_both_forms() -> None:
     assert absent_by_type is None and absent_by_model is None
     assert removed_by_model.name == "b"
     assert removed_by_type.name == "a"
+
+
+def test_set_curve_takes_each_curve_points_form() -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.add_component("Generator", "g", bus="a")
+    floats: dict[float, float] = {0.0: 0.0, 500.0: 400.0}
+    strings: dict[str, float] = {"0": 0.0, "500": 400.0}
+    points: CurvePoints = floats
+
+    handle = network.get_component_handle("Generator", "g")
+    chained = handle.set_curve(capital_cost={0: 0.0, 500: 400.0}).set_curve(capital_cost=floats)
+    chained.set_curve(capital_cost=strings).set_curve(capital_cost=points)
+
+    assert chained is handle
+
+
+def test_a_handle_reached_by_class_is_typed_by_it() -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.add_component("Generator", "wind", bus="a")
+
+    by_class: Generator = network.get_component_handle(Generator, "wind").component
+    by_name: ComponentModel = network.get_component_handle("Generator", "wind").component
+
+    assert by_class is by_name

@@ -34,16 +34,20 @@ class ValueShapeError(ModelsError):
         self.failures = failures
 
 
+class BreakpointOrderError(ValueShapeError):
+    """A curve's breakpoints must strictly increase along the x axis. PyPSA sorts
+    them on import, so a curve stored out of order is read back meaning something
+    else.
+
+    A ValueShapeError so that a refusal carrying ``failures`` is reported per
+    attribute wherever the other shape refusals are.
+    """
+
+
 class AttributeCollisionError(ModelsError): ...
 
 
 class ValueKindError(ModelsError): ...
-
-
-class BreakpointOrderError(ModelsError):
-    """A curve's breakpoints must strictly increase along the x axis. PyPSA sorts
-    them on import, so a curve stored out of order is read back meaning something
-    else."""
 
 
 class UnpinnedNetworkError(ModelsError): ...

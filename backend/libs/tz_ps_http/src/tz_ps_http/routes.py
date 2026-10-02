@@ -24,6 +24,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
+from tz_ps_models.values import is_curve_value
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 
@@ -414,9 +415,13 @@ def create_component(
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = spellings.get_component_type_by_url_token(component_type)
     _validate_component_type_matches(declared, body.component_type)
-    network.add_component(declared.name, body.name, **body.attributes)
-    component = network.find_component(declared.name, body.name)
-    assert component is not None
+    curves = {k: v for k, v in body.attributes.items() if is_curve_value(v)}
+    scalars = {k: v for k, v in body.attributes.items() if k not in curves}
+    network.add_component(declared.name, body.name, **scalars)
+    handle = network.get_component_handle(declared.name, body.name)
+    if curves:
+        handle.set_curve(**curves)
+    component = handle.component
     network.save(
         title=f"add {component_type} {body.name}", description=_build_request_note(request)
     )

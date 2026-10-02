@@ -233,7 +233,10 @@ def test_a_component_holding_no_attributes_keeps_its_row() -> None:
 def test_a_curve_sits_in_its_cell() -> None:
     network = _build_in_memory_generators()
     network.add_component("Generator", "gas", bus="b0", p_nom=100.0)
-    network.add_component("Generator", "wind", bus="b0", capital_cost={0.0: 0.0, 500.0: 400.0})
+    network.add_component("Generator", "wind", bus="b0")
+    network.get_component_handle("Generator", "wind").set_curve(
+        capital_cost={0.0: 0.0, 500.0: 400.0}
+    )
 
     frame = network.build_frame("Generator")
 

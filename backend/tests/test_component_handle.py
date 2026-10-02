@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+import tz_ps_pypsa
+from tz_ps_models import ComponentModel, NetworkStatus, ValueShapeError
+
+from tz_ps_composer import ComponentHandle
+from tz_ps_composer.network import Network
+
+
+def test_a_handle_offers_component_operations_only() -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.add_component("Generator", "wind", bus="a")
+
+    handle = network.get_component_handle("Generator", "wind")
+
+    offered = sorted(name for name in dir(handle) if not name.startswith("_"))
+    assert offered == ["clear", "component", "find_curve", "find_value", "set", "set_curve"]
+
+
+def test_clear_empties_a_constant_expanded_port() -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.add_component("Link", "l3", bus0="a", bus1="b", bus2="c", efficiency2=0.9)
+    handle = network.get_component_handle("Link", "l3")
+
+    handle.clear("efficiency2")
+
+    assert handle.find_value("efficiency2") is None
+    assert handle.component.model_dump()["bus2"] == "c"
+
+
+def _generator_network() -> Network:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.set_timesteps(["t0", "t1"])
+    network.add_component("Generator", "wind", bus="a", p_max_pu=[0.1, 0.2])
+    return network
+
+
+def test_set_names_the_component_type_that_lacks_the_attribute() -> None:
+    handle = _generator_network().get_component_handle("Generator", "wind")
+
+    with pytest.raises(ValueShapeError, match="p_nomm - is not an attribute of Generator"):
+        handle.set(p_nomm=1.0)
+
+
+def test_set_curve_names_the_component_type_that_lacks_the_attribute() -> None:
+    handle = _generator_network().get_component_handle("Generator", "wind")
+
+    with pytest.raises(ValueShapeError, match="p_nomm - is not an attribute of Generator"):
+        handle.set_curve(p_nomm={0.0: 0.0, 1.0: 1.0})
+
+
+def test_set_refuses_a_series_on_an_attribute_that_takes_none() -> None:
+    handle = _generator_network().get_component_handle("Generator", "wind")
+
+    with pytest.raises(ValueShapeError, match="p_nom - is not series-capable"):
+        handle.set(p_nom=[1.0, 2.0])
+
+
+def test_find_curve_answers_nothing_for_a_series() -> None:
+    handle = _generator_network().get_component_handle("Generator", "wind")
+
+    assert handle.find_curve("p_max_pu") is None
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda handle: handle.set_curve(capital_cost={0.0: 0.0, 1.0: 1.0}),
+        lambda handle: handle.clear("p_max_pu"),
+    ],
+    ids=["set_curve", "clear"],
+)
+def test_an_edit_through_a_handle_drops_the_results_the_network_held(
+    edit: Callable[[ComponentHandle[ComponentModel]], object],
+) -> None:
+    network = _generator_network()
+    network.model.status = NetworkStatus.SUCCEEDED
+    handle = network.get_component_handle("Generator", "wind")
+
+    edit(handle)
+
+    assert network.model.status is NetworkStatus.NOT_RUN

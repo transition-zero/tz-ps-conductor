@@ -5,7 +5,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any, TypeAlias, TypeGuard
 
-from tz_ps_models.errors import BreakpointOrderError
+from tz_ps_models.errors import AttributeFailure, BreakpointOrderError
 from tz_ps_models.types import ExtendedFloat
 
 # bool must come before float: in Python bool is a subclass of int, and Pydantic
@@ -152,3 +152,9 @@ def validate_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> No
                 f"as {seen[x]!r} and {key!r}."
             )
         seen[x] = key
+
+
+def build_mapping_failure(attribute: str) -> AttributeFailure:
+    return AttributeFailure(
+        attribute, "was given a mapping, which is a curve; write a curve with set_curve"
+    )

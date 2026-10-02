@@ -120,6 +120,23 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure type reads "/problems/invalid-component-attributes"
     And the failure lists "body.bus02", "body.nonsense" as the fields that failed
 
+  # A curve in a component body is written after the component is added, so a curve the
+  # framework cannot hold must still be reported against the field that carried it, and
+  # must store nothing.
+  Scenario Outline: <case> in an HTTP component body is refused as 422 invalid-component-attributes
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with <attribute> of <value> is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.<attribute>" as the field that failed
+    And the network still has its earlier number of versions
+
+    Examples:
+      | case                                    | attribute    | value                              |
+      | a curve on an attribute that takes none | p_max_pu     | {"0": 0.0, "1": 1.0}               |
+      | a breakpoint written twice              | capital_cost | {"0": 0.0, "0.0": 9.0, "500": 4.0} |
+
   # `unmapped` holds what a framework declares nothing about, and an import fills it.
   # A client that could send it would store unvalidated data under a name nothing
   # declares - the same thing the 422 for an undeclared attribute refuses, reached by

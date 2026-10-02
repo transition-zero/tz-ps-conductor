@@ -29,8 +29,10 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import ValueKind
+from tz_ps_models.values import build_mapping_failure, is_curve_value
 from tz_ps_runner import Runner, SolveRun
 
+from tz_ps_composer.component_handle import ComponentHandle, build_value_shape_error
 from tz_ps_composer.dependencies import get_file_loader, get_runner
 from tz_ps_composer.errors import (
     ComponentNotFoundError,
@@ -427,6 +429,26 @@ class Network:
         return self._model.find_component(ComponentKey(component_type=component_type, name=name))
 
     @overload
+    def get_component_handle(
+        self, component_type: str, name: str
+    ) -> ComponentHandle[ComponentModel]: ...
+
+    @overload
+    def get_component_handle(
+        self, component_type: type[ComponentModelType], name: str
+    ) -> ComponentHandle[ComponentModelType]: ...
+
+    def get_component_handle(
+        self, component_type: str | type[ComponentModel], name: str
+    ) -> ComponentHandle[Any]:
+        """Raises ``ComponentNotFoundError`` when the network holds no such component."""
+        component = self.find_component(component_type, name)
+        if component is None:
+            label = component_type if isinstance(component_type, str) else component_type.__name__
+            raise ComponentNotFoundError(f"no component {name!r} of type {label!r}")
+        return ComponentHandle(self, component)
+
+    @overload
     def list_components(self, component_type: str | ComponentType) -> list[ComponentModel]: ...
 
     @overload
@@ -514,6 +536,9 @@ class Network:
         reserved = [key for key in NOT_ATTRIBUTES if key in attributes]
         if reserved:
             raise TypeError(f"{', '.join(reserved)} cannot be given as an attribute")
+        curves = [build_mapping_failure(k) for k, v in attributes.items() if is_curve_value(v)]
+        if curves:
+            raise build_value_shape_error(first, name, curves)
         return self._build_component(first, name, attributes)
 
     @overload

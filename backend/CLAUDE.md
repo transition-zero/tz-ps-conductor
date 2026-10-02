@@ -508,10 +508,13 @@ repeated here.
   `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional `capable` set so a caller that already resolved
   capability can hand it in.
-- **A piecewise linear curve is a third `ValueKind`, written as a mapping.**
-  `efficiency={0.0: 0.0, 1.0: 0.6}` becomes a `Parameter` with `ValueKind.CURVE`,
-  `x_values` and `values`, and the field is cleared. It shares the explicit-parameter
-  slot with a constant. `find_value` answers `None` for one. Which attributes accept a
+- **A piecewise linear curve is a third `ValueKind`, written through `set_curve`.**
+  `get_component_handle("Link", "ccgt").set_curve(efficiency={0.0: 0.0, 1.0: 0.6})`
+  stores a `Parameter` with `ValueKind.CURVE`, `x_values` and `values`, and clears the
+  field. The keyword form of `add_component`, `add_or_replace_component` and the
+  handle's `set` refuse a mapping with `ValueShapeError` naming `set_curve`. A curve
+  shares the explicit-parameter slot with a constant. `find_value` answers `None` for
+  one; `find_curve` reads it. Which attributes accept a
   curve comes from the registry's `curves` block, never the type token (`capital_cost`
   takes a curve while typed `float`), read through `curve_fields` / `can_hold_curve`,
   which a multi-port model overrides. `validate_values` skips a curve: `SeriesSupport.NONE`

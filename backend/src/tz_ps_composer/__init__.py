@@ -12,6 +12,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework
 
+from tz_ps_composer.component_handle import ComponentHandle
 from tz_ps_composer.dependencies import (
     clear_runner,
     get_config,
@@ -39,6 +40,7 @@ __version__ = "0.1.0"
 # clear_dependencies is absent on purpose: it drops the process-wide runner.
 __all__ = [
     "Network",
+    "ComponentHandle",
     "Project",
     "ProjectFactory",
     "SeriesStagingSpace",
