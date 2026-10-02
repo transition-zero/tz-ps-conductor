@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, 
 from tz_ps_datawarehouse import Warehouse
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
+    AttributeFailure,
     ComponentModel,
     ComponentType,
     Framework,
@@ -21,10 +22,11 @@ from tz_ps_models import (
     Outcome,
     ProjectRecord,
     Run,
+    ValueShapeError,
     VersionId,
     VersionInfo,
 )
-from tz_ps_models.values import is_curve_value
+from tz_ps_models.values import CurvePoints, is_curve_value
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 
@@ -37,11 +39,12 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
+from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import (
     ComponentTypeSpellings,
     list_component_type_spellings,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.errors import InvalidComponentAttributesError, NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import get_correlation_id
 from tz_ps_http.errors import ComponentTypeMismatchError, UnsupportedMediaTypeError
@@ -459,6 +462,51 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
 # -- components --------------------------------------------------------------
 
 
+def _add_component_from_body(
+    network: Network, component_type: str, name: str, attributes: dict[str, object]
+) -> ComponentModel:
+    curves = {k: v for k, v in attributes.items() if is_curve_value(v)}
+    scalars = {k: v for k, v in attributes.items() if k not in curves}
+    try:
+        network.add_component(component_type, name, **scalars)
+    except InvalidComponentAttributesError as refusal:
+        failures = (
+            *refusal.failures,
+            *_find_curve_failures(network, component_type, name, scalars, curves, refusal),
+        )
+        raise build_value_shape_error(component_type, name, failures) from refusal
+    handle = network.get_component_handle(component_type, name)
+    if curves:
+        handle.set_curve(**curves)
+    return handle.component
+
+
+def _find_curve_failures(
+    network: Network,
+    component_type: str,
+    name: str,
+    scalars: dict[str, object],
+    curves: dict[str, CurvePoints],
+    scalar_refusal: InvalidComponentAttributesError,
+) -> tuple[AttributeFailure, ...]:
+    # A curve is written to a built component, and the scalar refusal means none was built,
+    # so the curves are checked on a scratch network holding the scalars that were accepted.
+    # When a refused scalar was required the scratch build fails too, and the curves are
+    # left unchecked.
+    refused = {failure.attribute.split(".")[0] for failure in scalar_refusal.failures}
+    scratch = Network(name=network.name, framework=network.framework_name)
+    try:
+        scratch.add_component(
+            component_type, name, **{k: v for k, v in scalars.items() if k not in refused}
+        )
+        scratch.get_component_handle(component_type, name).set_curve(**curves)
+    except InvalidComponentAttributesError:
+        return ()
+    except ValueShapeError as curve_refusal:
+        return curve_refusal.failures
+    return ()
+
+
 @router.post(
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="create_component",
@@ -480,13 +528,7 @@ def create_component(
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = spellings.get_component_type_by_url_token(component_type)
     _validate_component_type_matches(declared, body.component_type)
-    curves = {k: v for k, v in body.attributes.items() if is_curve_value(v)}
-    scalars = {k: v for k, v in body.attributes.items() if k not in curves}
-    network.add_component(declared.name, body.name, **scalars)
-    handle = network.get_component_handle(declared.name, body.name)
-    if curves:
-        handle.set_curve(**curves)
-    component = handle.component
+    component = _add_component_from_body(network, declared.name, body.name, body.attributes)
     network.save(
         title=f"add {component_type} {body.name}", description=_build_request_note(request)
     )
