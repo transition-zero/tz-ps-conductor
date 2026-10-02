@@ -246,6 +246,7 @@ class Project:
         title: str,
         description: str = "",
         staging_id: str | None = None,
+        expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
         """Change the per-timestep series of one of this project's networks.
 
@@ -262,7 +263,8 @@ class Project:
         process leaves behind names the caller that wrote it. It defaults to a fresh id.
 
         Raises NetworkNotFoundError when the network is absent, VersionConflictError
-        when another writer moved the network on first, MalformedSeriesChangeError when
+        when another writer moved the network on first or the current version is not
+        ``expected_version_id``, MalformedSeriesChangeError when
         the content is not a series patch or names no series, and
         SeriesChangeRefusedError when the content holds a series this network cannot
         take.
@@ -271,7 +273,13 @@ class Project:
         staging = self._build_staging(key, staging_id)
         try:
             change = build_series_change(key, staging, content)
-            return self._warehouse.networks.update(key, change, title, description=description)
+            return self._warehouse.networks.update(
+                key,
+                change,
+                title,
+                description=description,
+                expected_version_id=expected_version_id,
+            )
         finally:
             # The staged objects are the wire of this one call, so they never outlive it.
             staging.discard()
@@ -297,9 +305,23 @@ class Project:
             return None
         return self._warehouse.networks.get_record(key).version.version_id
 
-    def save_network(self, network: Network, *, title: str, description: str = "") -> VersionInfo:
+    def save_network(
+        self,
+        network: Network,
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Given ``expected_version_id``, a save of a stored network lands only while that
+        version is still its current one, and raises VersionConflictError otherwise. A
+        network never saved is created, as without it."""
         return self._write_the_saved_version(
-            network, title=title, description=description, parent_version_id=network.version
+            network,
+            title=title,
+            description=description,
+            parent_version_id=network.version,
+            expected_version_id=expected_version_id,
         )
 
     def _write_the_saved_version(
@@ -309,6 +331,7 @@ class Project:
         title: str,
         description: str = "",
         parent_version_id: VersionId | None,
+        expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
@@ -321,7 +344,11 @@ class Project:
 
         try:
             info = self._write(
-                network, title=title, description=description, parent_version_id=parent_version_id
+                network,
+                title=title,
+                description=description,
+                parent_version_id=parent_version_id,
+                expected_version_id=expected_version_id,
             )
         except Exception:
             if was_unassigned:
@@ -339,6 +366,7 @@ class Project:
         title: str,
         description: str,
         parent_version_id: VersionId | None,
+        expected_version_id: VersionId | None,
     ) -> VersionInfo:
         if parent_version_id is None:
             return self._warehouse.networks.add(network.model, title, description=description)
@@ -348,6 +376,7 @@ class Project:
             title,
             description=description,
             parent_version_id=parent_version_id,
+            expected_version_id=expected_version_id,
         )
 
 

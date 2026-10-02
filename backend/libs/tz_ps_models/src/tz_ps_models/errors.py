@@ -17,12 +17,16 @@ class UnknownFrameworkError(ModelsError): ...
 
 
 class ValueCountError(ModelsError):
-    """A series has a different number of values from the network's timesteps.
+    """A value holds the wrong number of entries.
 
     The keyword form of an add and ``ComponentHandle.set`` raise it for a wrong count
     once the timesteps are known. ``NetworkModel.validate_values`` reports a wrong
     count as an ``Inconsistency`` instead. A constant needs no network to judge, so
     that case is checked at construction."""
+
+    def __init__(self, message: str, failures: tuple[AttributeFailure, ...] = ()) -> None:
+        super().__init__(message)
+        self.failures = failures
 
 
 class AttributeFailure(NamedTuple):

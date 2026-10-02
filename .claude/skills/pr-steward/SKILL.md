@@ -245,7 +245,9 @@ head:
 
 ### 7. Promote
 
-Skip this step if a step 4 push happened in this run, so one run does one thing well.
+Run this step even when step 4 pushed in this run. That push went to a PR whose CodeRabbit
+is paused, so it used no slot; the slot check in sub-step 1 is the only gate, and skipping
+here would leave an hour's slot unused.
 
 1. Build `{reviews, comments}` across every open PR, whoever wrote it, every PR from the
    recently closed call whose `updated_at` is in the last 90 minutes, and every PR merged

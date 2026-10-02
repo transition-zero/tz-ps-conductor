@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -20,7 +21,6 @@ from tz_ps_composer.network import Network
 _ERRORS: dict[str, type[Exception]] = {
     "ComponentNotFoundError": ComponentNotFoundError,
     "ValueShapeError": models_errors.ValueShapeError,
-    "BreakpointOrderError": models_errors.BreakpointOrderError,
 }
 
 
@@ -115,7 +115,12 @@ def handle_given_a_handle(handle_context: HandleContext, kind: str, name: str) -
 
 @when(parsers.re(r"the handle call (?P<call>.+) is made$"))
 def handle_when_the_call_is_made(handle_context: HandleContext, call: str) -> None:
-    namespace = {"net": _network_of(handle_context), "handle": handle_context.handle, "pd": pd}
+    namespace = {
+        "net": _network_of(handle_context),
+        "handle": handle_context.handle,
+        "pd": pd,
+        "math": math,
+    }
     try:
         handle_context.result = eval(call, namespace)  # noqa: S307 - text from the feature file
     except Exception as error:  # noqa: BLE001 - the refusal is what a scenario asserts

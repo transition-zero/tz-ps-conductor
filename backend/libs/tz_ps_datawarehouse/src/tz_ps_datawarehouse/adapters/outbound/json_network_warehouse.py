@@ -4,7 +4,8 @@
 
 No version history, and no version genealogy at all: ``update()`` overwrites
 the stored network in place, last-write-wins, with no optimistic-concurrency
-check on ``parent_version_id``. A later, git-backed adapter is where real
+check on ``parent_version_id``. An ``expected_version_id`` is checked, against the
+record's version id, under the record lock. A later, git-backed adapter is where real
 history and conflict detection land; this one lets a project be persisted
 today without waiting for that. The Protocol's version-history surface
 (``parent_version_id``, ``list_versions``, ``delete_version``) is honoured
@@ -29,6 +30,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from tz_ps_models import (
     NetworkDiff,
@@ -77,6 +79,7 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import (
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     SERIES_KEY,
+    VERSION_KEY,
     SplitRecord,
     StoredNetwork,
     build_record,
@@ -89,6 +92,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     ProjectNotFoundError,
+    VersionConflictError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
@@ -169,14 +173,17 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _read_version_id(self, path: Path) -> VersionId:
-        """Nothing else distinguishes one write from the next once no genealogy is
-        stored."""
+        """The token the last write stored. A record written before tokens has none,
+        and its mtime stands in until its next write."""
+        token = StoredNetwork.payload_in(path).get(VERSION_KEY)
+        if isinstance(token, str):
+            return VersionId(token)
         return VersionId(str(path.stat().st_mtime_ns))
 
     def _read_record(self, path: Path) -> NetworkRecord:
-        # version_id comes from the file's own mtime, so it is read under the same lock
-        # as the document - otherwise a write racing in between pairs this document
-        # with the next write's version_id.
+        # version_id is read from the file apart from the document, so it is read under
+        # the same lock - otherwise a write racing in between pairs this document with
+        # the next write's version_id.
         with record_lock(path):
             payload = StoredNetwork.payload_in(path)
             try:
@@ -237,7 +244,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         # The document names its partitions, so writing it is the only step that can
         # publish them: until it lands, the previous document still names the previous
         # set and nothing has removed those.
-        write_atomically(path, record.serialize(fresh))
+        write_atomically(path, record.serialize(fresh, uuid4().hex))
         discard_series_except(path, keep=fresh)
 
     def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
@@ -291,12 +298,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
+        expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
-        validate_update_arguments(content, status, parent_version_id)
+        validate_update_arguments(content, status, parent_version_id, expected_version_id)
         # The lock _existing holds covers the write as well as the read: without that,
         # two writers read one version, both pass the check, and the second rename
         # discards the first's write.
         with self._hold_existing_record(key) as path:
+            self._validate_current_version(path, key, expected_version_id)
             info = self._write_the_replacement_version(path, _NewVersion(key, content, status))
         self._log_the_write(key, info, content)
         return info
@@ -424,6 +433,15 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _build_stored_series(self, payload: dict[str, Any], path: Path) -> StoredSeries:
         name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
         return StoredSeries(build_series_directory(path, name), self._limits)
+
+    def _validate_current_version(
+        self, path: Path, key: NetworkKey, expected_version_id: VersionId | None
+    ) -> None:
+        if expected_version_id is None:
+            return
+        found = self._read_version_id(path)
+        if expected_version_id != found:
+            raise_logged(logger, VersionConflictError(key, expected_version_id, found))
 
     def _validate_version(self, path: Path, key: NetworkKey, version_id: VersionId) -> None:
         if version_id == VersionId.LATEST:

@@ -64,6 +64,7 @@ from tz_ps_composer.telemetry import (
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
     ComponentTypeMismatchError,
+    PreconditionFailedError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
 )
@@ -167,7 +168,9 @@ def _build_attribute_location(attribute: str) -> tuple[str, ...]:
 
 def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
     """The same `errors` member FastAPI's own validation handler writes."""
-    failures = cast(InvalidComponentAttributesError | ValueShapeError, exc).failures
+    failures = cast(
+        InvalidComponentAttributesError | ValueShapeError | ValueCountError, exc
+    ).failures
     errors = [
         LocatedError(
             location=_build_location(("body", *_build_attribute_location(failure.attribute))),
@@ -308,7 +311,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         _build_inconsistencies,
     ),
     ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
-    ValueCountError: Problem(422, "invalid-network-values", "Invalid network values"),
+    ValueCountError: Problem(
+        422,
+        "invalid-network-values",
+        "Invalid network values",
+        members=_build_failing_attributes,
+    ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
     # 500 rather than a client error: the deployment registered two frameworks that
     # disagree, and nothing the caller sent is wrong. Mapped rather than left to the
@@ -327,6 +335,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         422, "component-type-mismatch", "Component type does not match the path"
     ),
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
+    PreconditionFailedError: Problem(
+        412, "precondition-failed", "Network changed since the version the If-Match names"
+    ),
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
     ),

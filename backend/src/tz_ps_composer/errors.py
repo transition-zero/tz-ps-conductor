@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from tz_ps_models import NetworkKey
-from tz_ps_models.errors import AttributeFailure
+from tz_ps_models.errors import AttributeFailure as AttributeFailure
 
 
 class ComposerError(ValueError): ...

@@ -109,6 +109,7 @@ class _SupersededNetworks:
         status: NetworkStatus | None = None,
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
+        expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
         raise VersionConflictError(key, VersionId("the-version-read"), VersionId("the-version-now"))
 
@@ -175,12 +176,40 @@ def _a_curve_the_framework_cannot_build(client: TestClient) -> Response:
     return _add_generator(client, bus="zone_1", p_nom=100, marginal_cost={"0": 0.0, "0.5": 50.0})
 
 
+def _add_generator_with_series(client: TestClient, series: list[float]) -> Response:
+    create_project(client)
+    create_network(client, timesteps=("t0", "t1", "t2"))
+    post(client, components_url("buses"), {"component_type": "Bus", "name": "zone_1"})
+    body = {"component_type": "Generator", "name": "coal", "bus": "zone_1", "p_max_pu": series}
+    return post(client, components_url("generators"), body)
+
+
+def _a_series_of_the_wrong_length(client: TestClient) -> Response:
+    return _add_generator_with_series(client, [1.0])
+
+
+def _an_empty_series(client: TestClient) -> Response:
+    return _add_generator_with_series(client, [])
+
+
 def _a_component_write(client: TestClient) -> Response:
     # The project and the network are created, not updated, so only the component
     # write reaches the warehouse method the superseding scenario refuses.
     create_project(client)
     create_network(client)
     return post(client, components_url("buses"), {"component_type": "Bus", "name": "zone_1"})
+
+
+def _a_write_with_a_stale_if_match(client: TestClient) -> Response:
+    create_project(client)
+    read = create_network(client).json()["version_id"]
+    if_match = {"If-Match": f'"{read}"'}
+    buses = components_url("buses")
+    client.post(buses, json={"component_type": "Bus", "name": "zone_1"}, headers=if_match)
+    response: Response = client.post(
+        buses, json={"component_type": "Bus", "name": "zone_2"}, headers=if_match
+    )
+    return response
 
 
 def _two_undeclared_port_attributes(client: TestClient) -> Response:
@@ -396,10 +425,13 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "an attribute of the wrong type": _an_attribute_of_the_wrong_type,
     "a component missing a required attribute": _a_missing_required_attribute,
     "a curve the framework cannot build": _a_curve_the_framework_cannot_build,
+    "a series of the wrong length": _a_series_of_the_wrong_length,
+    "an empty series": _an_empty_series,
     "two undeclared port attributes": _two_undeclared_port_attributes,
     "a body naming the import-only field": _a_body_naming_the_import_only_field,
     "a component already in the network": _duplicate_component,
     "a component write": _a_component_write,
+    "a write with a stale If-Match": _a_write_with_a_stale_if_match,
     "a network name already in the project": _duplicate_network,
     "a project name already in the warehouse": _duplicate_project,
     "a rename to a name already taken": _rename_to_a_taken_name,
@@ -566,6 +598,20 @@ def _(problem_context: ProblemContext, location: str, text: str) -> None:
 def _(problem_context: ProblemContext, count: str) -> None:
     noun = "problem" if count == "1" else "problems"
     assert _body(problem_context)["detail"] == f"the network holds {count} {noun}"
+
+
+@when(
+    parsers.re(
+        r'a generator "(?P<name>[^"]+)" on bus "(?P<bus>[^"]+)" '
+        r"with the attributes (?P<attributes>\{.+\}) is posted"
+    )
+)
+def _(problem_context: ProblemContext, name: str, bus: str, attributes: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("generators"),
+        {"component_type": "Generator", "name": name, "bus": bus, **json.loads(attributes)},
+    )
 
 
 @then("the network still has its earlier number of versions")

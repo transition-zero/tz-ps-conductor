@@ -29,3 +29,10 @@ class UnsupportedMediaTypeError(HttpError):
 
     def __init__(self, given: str, wanted: str) -> None:
         super().__init__(f"this route reads {wanted}, not {given or 'a body with no media type'}")
+
+
+class PreconditionFailedError(HttpError):
+    def __init__(self, expected: str, found: str) -> None:
+        super().__init__(
+            f"the If-Match names version {expected!r}, and the network is now at {found!r}"
+        )
