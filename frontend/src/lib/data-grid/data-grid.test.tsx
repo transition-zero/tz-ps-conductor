@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
 import { DataGrid, type DataGridColumn, gridEdition } from ".";
 import { gridTestId } from "./testing";
@@ -40,6 +40,13 @@ const CLASSED_NUMERIC_COLUMNS: DataGridColumn<Plant>[] = [
 		cellClass: "font-medium",
 	},
 ];
+
+const WRAPPING_COLUMNS: DataGridColumn<Plant>[] = [
+	{ field: "name", headerName: "Name", wrapText: true, autoHeight: true },
+];
+
+const LONG_NAME =
+	"Alqueva, the pumped-storage scheme on the Guadiana, whose reservoir is the largest in western Europe";
 
 const plantId = (plant: Plant) => plant.id;
 
@@ -148,6 +155,132 @@ test("the quick filter hides the rows that do not match", async () => {
 		).not.toBeInTheDocument(),
 	);
 	expect(screen.getByTestId(gridTestId.cell("p2", "name"))).toBeInTheDocument();
+});
+
+test("a wrapping column shows a long value whole and grows its row to fit", async () => {
+	// Arrange
+	const rows: Plant[] = [
+		{ id: "p1", name: LONG_NAME, technology: "hydro", capacity: 520 },
+	];
+
+	// Act
+	renderWithQuery(
+		<DataGrid columns={WRAPPING_COLUMNS} rows={rows} rowId={plantId} />,
+	);
+
+	// Assert
+	const cell = await screen.findByTestId(gridTestId.cell("p1", "name"));
+	expect(cell).toHaveTextContent(LONG_NAME);
+	expect(cell).toHaveClass("ag-cell-wrap-text", "ag-cell-auto-height");
+});
+
+test("a grid sized to its rows grows with them instead of scrolling", async () => {
+	// Act
+	const { container } = renderWithQuery(
+		<DataGrid columns={COLUMNS} rows={PLANTS} rowId={plantId} fitRows />,
+	);
+
+	// Assert
+	await screen.findByTestId(gridTestId.cell("p1", "name"));
+	expect(container.querySelector(".ag-layout-auto-height")).not.toBeNull();
+});
+
+describe("export", () => {
+	const createObjectURL = vi.fn((_blob: Blob) => "blob:export");
+	const original = {
+		createObjectURL: URL.createObjectURL,
+		revokeObjectURL: URL.revokeObjectURL,
+		appendChild: document.body.appendChild,
+	};
+	let downloadLink: HTMLAnchorElement | undefined;
+
+	beforeEach(() => {
+		// jsdom implements neither, and ag-grid downloads through both.
+		URL.createObjectURL = createObjectURL;
+		URL.revokeObjectURL = () => {};
+		// ag-grid clicks the download link with `view: window`, and jsdom refuses
+		// vitest's window as a view.
+		vi.stubGlobal(
+			"MouseEvent",
+			class extends MouseEvent {
+				constructor(type: string, init?: MouseEventInit) {
+					super(type, { ...init, view: null });
+				}
+			},
+		);
+		// Without preventDefault jsdom tries to navigate to the blob and logs that
+		// it cannot.
+		vi.spyOn(document.body, "appendChild").mockImplementation(
+			<T extends Node>(node: T): T => {
+				if (node instanceof HTMLAnchorElement) {
+					downloadLink = node;
+					node.addEventListener("click", (event) => event.preventDefault());
+				}
+				return original.appendChild.call(document.body, node) as T;
+			},
+		);
+	});
+
+	afterEach(() => {
+		URL.createObjectURL = original.createObjectURL;
+		URL.revokeObjectURL = original.revokeObjectURL;
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+		createObjectURL.mockClear();
+		downloadLink = undefined;
+	});
+
+	test("downloads the rows the grid shows as CSV, in its order", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				filterPlaceholder="Filter…"
+				exportFileName="plants.csv"
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await userEvent.type(screen.getByRole("textbox", { name: "Filter…" }), "d");
+		await waitFor(() =>
+			expect(
+				screen.queryByTestId(gridTestId.cell("p2", "name")),
+			).not.toBeInTheDocument(),
+		);
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+		// Assert
+		await waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
+		const blob = createObjectURL.mock.calls[0]?.[0];
+		const csv = await blob?.text();
+		expect(csv?.split(/\r?\n/)).toEqual([
+			'"Name","Technology","Capacity"',
+			'"Alqueva","hydro","520"',
+			'"Tarifa","wind","90"',
+		]);
+		expect(downloadLink).toHaveAttribute("download", "plants.csv");
+	});
+
+	test("a grid with no file name offers no export", async () => {
+		// Act
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				filterPlaceholder="Filter…"
+			/>,
+		);
+
+		// Assert
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		expect(
+			screen.queryByRole("button", { name: "Export CSV" }),
+		).not.toBeInTheDocument();
+	});
 });
 
 test("a column refuses ag-grid's enterprise-only options at compile time", () => {

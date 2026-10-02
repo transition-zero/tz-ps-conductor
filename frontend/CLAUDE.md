@@ -244,6 +244,12 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
 - Columns take edition-neutral options: `filter: "set"`, `groupBy`, `numeric`. The
   wrapper translates them for the edition it has; community maps a set filter to a
   text filter and drops grouping. Never pass an enterprise option through.
+- A long text column sets `wrapText` and `autoHeight`, so its rows grow to fit.
+  `fitRows` sizes the grid to its rows instead of filling its parent, for a short
+  list on a page that scrolls.
+- `exportFileName` adds an Export CSV button, which downloads the rows the grid shows,
+  in its order, with each column's value (a `valueGetter`'s, not a renderer's). Excel
+  export is enterprise-only and is not offered.
 - Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
