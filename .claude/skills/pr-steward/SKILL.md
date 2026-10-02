@@ -328,16 +328,19 @@ here would leave an hour's slot unused.
 4. **Check the draft it printed before promoting it.** Read `gh api "$R/pulls/<n>"`,
    retrying while `mergeable_state` is `unknown` (5 seconds, up to three times). If it is
    `dirty`, the draft conflicts with its base and cannot be reviewed or merged as it
-   stands: add its number to `blocked`, run `promote.sh` again with
+   stands; if it is still `unknown`, GitHub has not said whether it conflicts. Either way
+   add its number to `blocked`, run `promote.sh` again with
    `{pulls, reviewed, blocked, owner: ME}`, and check the next one the same way, until it
-   prints a draft that is not `dirty` or prints nothing. A blocked draft's children stay
+   prints a draft that is neither `dirty` nor `unknown`, or prints nothing. Any other
+   state (`clean`, `blocked`, `unstable`, `draft`) is promoted: an unapproved draft onto
+   `main` reads `blocked` and one with CI running reads `unstable`, and neither is a
+   conflict. A blocked draft's children stay
    behind it; another stack's draft goes in its place. A draft that step 6a resolved in
    this run is read again here, and is not blocked once it is clean. List each blocked
    draft under "Waiting on you" as "conflicts with `<base>`", naming the `needs owner`
    comment if step 6a posted one, or "next run" if the cap was spent.
-5. If sub-step 4 ends on a draft that is not `dirty`, add `steward:promote` to it. Do not
-   PATCH `draft`. The workflow
-   marks the draft ready, and that starts CodeRabbit's automatic review. Post
+5. If sub-step 4 ends on a draft, add `steward:promote` to it. Do not PATCH `draft`. The
+   workflow marks the draft ready, and that starts CodeRabbit's automatic review. Post
    `@coderabbitai review` only as sub-step 2 says.
    - The workflow's token cannot start CI, so its `ready_for_review` runs none. A draft
      onto `main` has already run CI as a draft. A stacked draft gets CI when GitHub
