@@ -4,7 +4,7 @@
 # Per-component-type OpenAPI schemas projected from the PyPSA component
 # registry (pypsa.gen.json) by ci_scripts/generate_openapi_components.py.
 #
-# Registry source: PyPSA/PyPSA v1.3.0 (sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb)
+# Registry source: PyPSA/PyPSA v1.3.0 (sha256:5df10962324f44c710631cec27fadb85f62fc9d179b4e8550c09e35e01936b9e)
 #
 # Regenerate with `make openapi`; CI runs `make openapi-check` and fails
 # on drift. The x-content-hash key fingerprints the schema payload.

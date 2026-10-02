@@ -114,6 +114,11 @@ class ParameterType(NamedModel):
         description="Whether a per-timestep series is refused, permitted or required",
     )
 
+    referenced_type: str | None = Field(
+        default=None,
+        description="The component type this parameter's value names, or None if it names none",
+    )
+
     display_name: str = Field(description="Friendly display name of the parameter type")
 
     description: str = Field(default_factory=str, description="Description of the parameter type")

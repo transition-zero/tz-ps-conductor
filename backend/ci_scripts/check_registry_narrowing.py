@@ -86,6 +86,7 @@ BLOCKING_PREFIXES = (
     "NEW REQD",
     "PORT RULE",
     "CURVE",
+    "REFERENCE",
     "NOW OUTPUT",
 )
 
@@ -157,6 +158,7 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
         *_gone_from_the_registry_sections(before, after),
         *_port_rules_changed(before, after),
         *_curves_changed(before, after),
+        *_references_changed(before, after),
         *_added(old, new),
         *_retyped(old, new),
         *_defaults_changed(old, new),
@@ -268,6 +270,43 @@ def _curves_changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
         if old[key][0] == new[key][0] and old[key][1] != new[key][1]
     ]
     return findings + _sign_rules_changed(before, after)
+
+
+def _reference_declarations(raw: dict[str, Any]) -> dict[tuple[str, str], str]:
+    """Which attributes must name a component, and of which type.
+
+    An expanded port family is keyed by its name followed by `N`, as `busN`.
+    """
+    declared: dict[tuple[str, str], str] = {}
+    for component, body in raw["components"].items():
+        for row in body.get("references") or ():
+            declared[(component, row["attribute"])] = row["type"]
+        for family in (body.get("port_expansion") or {}).get("families", ()):
+            if family.get("references"):
+                declared[(component, f"{family['name']}N")] = family["references"]
+    return declared
+
+
+def _references_changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """A reference no longer declared, or declared against another type.
+
+    A network is checked against these on every save and solve, so a dropped
+    declaration stops checking an attribute a stored network is checked on,
+    and a retargeted one reports a name that resolved before as missing.
+    Declaring a new reference checks more and blocks nothing.
+    """
+    old, new = _reference_declarations(before), _reference_declarations(after)
+    findings = [
+        f"REFERENCE GONE {component}.{attribute} no longer names a {old[(component, attribute)]}; "
+        "a stored network is no longer checked against it"
+        for component, attribute in sorted(set(old) - set(new))
+    ]
+    findings += [
+        f"REFERENCE TYPE {key[0]}.{key[1]} must name a {new[key]} now, not a {old[key]}"
+        for key in sorted(set(old) & set(new))
+        if old[key] != new[key]
+    ]
+    return findings
 
 
 def _sign_rules_changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:

@@ -406,6 +406,54 @@ class TestAChangedCurveDeclaration:
         assert reported == []
 
 
+def _with_references(registry: dict[str, Any], *attributes: str) -> dict[str, Any]:
+    registry["components"]["Generator"]["references"] = [
+        {"attribute": attribute, "type": "Bus"} for attribute in attributes
+    ]
+    return registry
+
+
+class TestAChangedReferenceDeclaration:
+    """A stored network is checked against its framework's references, so a dropped
+    declaration silently stops checking an attribute it was checked on."""
+
+    def _rows(self) -> dict[str, Any]:
+        return _registry(_row("bus", "string"))
+
+    def test_dropping_a_reference_blocks(self, check: ModuleType, tmp_path: Path) -> None:
+        code, blocking = _report(
+            check, _with_references(self._rows(), "bus"), self._rows(), tmp_path
+        )
+        assert code == 1
+        assert any(line.startswith("REFERENCE GONE") and "bus" in line for line in blocking)
+
+    def test_retargeting_a_reference_blocks(self, check: ModuleType, tmp_path: Path) -> None:
+        after = _with_references(self._rows(), "bus")
+        after["components"]["Generator"]["references"][0]["type"] = "Carrier"
+
+        code, blocking = _report(check, _with_references(self._rows(), "bus"), after, tmp_path)
+        assert code == 1
+        assert any("Carrier" in line and "Bus" in line for line in blocking)
+
+    def test_a_dropped_port_family_target_blocks(self, check: ModuleType, tmp_path: Path) -> None:
+        before = _with_port_expansion(_registry(_row("bus", "string")), "bus")
+        before["components"]["Generator"]["port_expansion"]["families"][0]["references"] = "Bus"
+        after = _with_port_expansion(_registry(_row("bus", "string")), "bus")
+
+        code, blocking = _report(check, before, after, tmp_path)
+        assert code == 1
+        assert any(line.startswith("REFERENCE GONE") for line in blocking)
+
+    def test_declaring_a_new_reference_is_a_loosening(
+        self, check: ModuleType, tmp_path: Path
+    ) -> None:
+        code, reported = _report(
+            check, self._rows(), _with_references(self._rows(), "bus"), tmp_path
+        )
+        assert code == 0
+        assert reported == []
+
+
 class TestAChangedPortRule:
     """A family that keeps its name but expands differently. Nothing names the ports
     it produces, so a rule that yields fewer of them refuses a value a stored network

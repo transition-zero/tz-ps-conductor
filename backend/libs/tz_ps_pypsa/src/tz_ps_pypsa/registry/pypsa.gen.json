@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "source": {
     "repository": "PyPSA/PyPSA",
     "tag": "v1.3.0",
@@ -727,6 +727,12 @@
           "scaled_by": "p_nom",
           "one_sign": true
         }
+      ],
+      "references": [
+        {
+          "attribute": "bus",
+          "type": "Bus"
+        }
       ]
     },
     "GlobalConstraint": {
@@ -796,6 +802,12 @@
           "default": "0",
           "description": "Shadow price of global constraint",
           "status": "Output"
+        }
+      ],
+      "references": [
+        {
+          "attribute": "bus",
+          "type": "Bus"
         }
       ]
     },
@@ -1152,6 +1164,16 @@
         {
           "attribute": "capital_cost",
           "x": "s_nom"
+        }
+      ],
+      "references": [
+        {
+          "attribute": "bus0",
+          "type": "Bus"
+        },
+        {
+          "attribute": "bus1",
+          "type": "Bus"
         }
       ]
     },
@@ -1733,7 +1755,8 @@
           {
             "name": "bus",
             "base": "bus1",
-            "input": true
+            "input": true,
+            "references": "Bus"
           },
           {
             "name": "delay",
@@ -1772,6 +1795,16 @@
           "x": "p_pu",
           "scaled_by": "p_nom",
           "one_sign": true
+        }
+      ],
+      "references": [
+        {
+          "attribute": "bus0",
+          "type": "Bus"
+        },
+        {
+          "attribute": "bus1",
+          "type": "Bus"
         }
       ]
     },
@@ -1858,6 +1891,12 @@
           "default": "True",
           "description": "Whether to consider the component in optimisation or not.",
           "status": "Input (optional)"
+        }
+      ],
+      "references": [
+        {
+          "attribute": "bus",
+          "type": "Bus"
         }
       ]
     },
@@ -2385,7 +2424,8 @@
           {
             "name": "bus",
             "base": "bus1",
-            "input": true
+            "input": true,
+            "references": "Bus"
           },
           {
             "name": "delay",
@@ -2424,6 +2464,16 @@
           "x": "p_pu",
           "scaled_by": "p_nom",
           "one_sign": true
+        }
+      ],
+      "references": [
+        {
+          "attribute": "bus0",
+          "type": "Bus"
+        },
+        {
+          "attribute": "bus1",
+          "type": "Bus"
         }
       ]
     },
@@ -2556,6 +2606,12 @@
           "default": "True",
           "description": "Whether to consider the component as active component or not",
           "status": "Input (optional)"
+        }
+      ],
+      "references": [
+        {
+          "attribute": "bus",
+          "type": "Bus"
         }
       ]
     },
@@ -2990,6 +3046,12 @@
           "attribute": "capital_cost",
           "x": "p_nom"
         }
+      ],
+      "references": [
+        {
+          "attribute": "bus",
+          "type": "Bus"
+        }
       ]
     },
     "Store": {
@@ -3326,6 +3388,12 @@
         {
           "attribute": "capital_cost",
           "x": "e_nom"
+        }
+      ],
+      "references": [
+        {
+          "attribute": "bus",
+          "type": "Bus"
         }
       ]
     },
@@ -3744,6 +3812,16 @@
         {
           "attribute": "capital_cost",
           "x": "s_nom"
+        }
+      ],
+      "references": [
+        {
+          "attribute": "bus0",
+          "type": "Bus"
+        },
+        {
+          "attribute": "bus1",
+          "type": "Bus"
         }
       ]
     },
@@ -4789,5 +4867,5 @@
       }
     ]
   },
-  "content_hash": "sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb"
+  "content_hash": "sha256:5df10962324f44c710631cec27fadb85f62fc9d179b4e8550c09e35e01936b9e"
 }

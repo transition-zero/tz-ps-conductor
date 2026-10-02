@@ -783,6 +783,31 @@ class ComponentType(NamedModel):
     ``p3``, and no fixed list of parameter types reaches either.
     """
 
+    expanded_reference_pattern: str | None = Field(
+        default=None,
+        description="Regex matching attributes that name a component beyond those "
+        "parameter_types declares",
+    )
+    expanded_referenced_type: str | None = Field(
+        default=None,
+        description="The component type an attribute matching expanded_reference_pattern names",
+    )
+    """Both are None where every reference this type holds is a declared ParameterType.
+
+    PyPSA expands the bus ports of a multi-port component, so a three-port link holds
+    ``bus2`` and no fixed list of parameter types reaches it.
+    """
+
+    def find_referenced_type(self, attribute: str) -> str | None:
+        for parameter_type in self.parameter_types:
+            if parameter_type.name == attribute:
+                return parameter_type.referenced_type
+        if self.expanded_reference_pattern is None:
+            return None
+        if re.compile(self.expanded_reference_pattern).match(attribute) is None:
+            return None
+        return self.expanded_referenced_type
+
     def is_output_attribute(self, attribute: str) -> bool:
         declared = any(
             parameter_type.name == attribute and parameter_type.is_output_field

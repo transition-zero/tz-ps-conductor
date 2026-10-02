@@ -112,6 +112,45 @@ def test_the_declared_rule_matches_the_pypsa_it_was_built_from(
         assert not RE_PORTS_GE_2.match(f"bus{expansion['min_port'] - 1}")
 
 
+def test_the_declared_references_are_the_bus_attributes_pypsa_recognises(
+    components: dict[str, Any],
+) -> None:
+    from pypsa.constants import RE_PORTS_FILTER
+
+    for name, component in components.items():
+        expected = sorted(
+            row["attribute"]
+            for row in component["attributes"]
+            if RE_PORTS_FILTER.match(row["attribute"])
+        )
+        declared = component.get("references") or []
+
+        assert sorted(row["attribute"] for row in declared) == expected, name
+        assert {row["type"] for row in declared} <= {"Bus"}, name
+
+
+def test_the_schema_version_records_the_references_section() -> None:
+    registry: dict[str, Any] = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    assert registry["schema_version"] >= 6
+
+
+def test_a_component_with_no_bus_attribute_declares_no_references(
+    components: dict[str, Any],
+) -> None:
+    assert "references" not in components["Carrier"]
+    assert [row["attribute"] for row in components["Generator"]["references"]] == ["bus"]
+
+
+def test_the_bus_port_family_of_a_multi_port_component_declares_its_target(
+    components: dict[str, Any],
+) -> None:
+    for name in ("Link", "Process"):
+        families = {f["name"]: f for f in _expansion(components, name)["families"]}
+
+        assert families["bus"]["references"] == "Bus", name
+        assert all("references" not in f for f in families.values() if f["name"] != "bus"), name
+
+
 def test_the_sign_rule_matches_the_installed_pypsa() -> None:
     """`ONE_SIGN_CURVES` is keyed by hand from PyPSA's Python, so a bump that
     moves the rule has to fail here rather than let a network store a curve
@@ -442,7 +481,7 @@ class TestTheCurveDeclaration:
 
     def test_the_schema_version_records_the_new_section(self) -> None:
         registry: dict[str, Any] = json.loads(REGISTRY.read_text(encoding="utf-8"))
-        assert registry["schema_version"] == 5
+        assert registry["schema_version"] >= 5
 
     def test_a_conversion_curve_is_flagged_as_keeping_one_sign(
         self, components: dict[str, Any]

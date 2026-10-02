@@ -36,7 +36,7 @@ OUTPUT = (
 )
 SOLVER_PYPROJECT = BACKEND_DIR / "libs" / "tz_ps_solver_pypsa" / "pyproject.toml"
 RAW_BASE = "https://raw.githubusercontent.com/PyPSA/PyPSA"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,13 @@ class PortExpansion:
 # writes back - declared so the rule is complete, marked as not an input.
 _STATIC_FAMILIES = ("bus", "delay", "cyclic_delay")
 _OUTPUT_FAMILY = "p"
+_REFERENCE_FAMILY = "bus"
+
+# PyPSA's rule for which attributes name a bus is RE_PORTS_FILTER in
+# pypsa/constants.py, which lives in its Python and so is restated here.
+# tests/test_generate_registry.py checks it against the installed version.
+REFERENCED_TYPE = "Bus"
+_REFERENCE_ATTRIBUTE = re.compile(r"^bus\d*$")
 
 PORT_EXPANSION = {
     "Link": PortExpansion(
@@ -92,7 +99,10 @@ def port_expansion_for(component: str, attributes: list[dict[str, str]]) -> dict
             # PyPSA skips a family whose base row does not exist, so a
             # declaration naming one would promise an attribute nothing clones.
             continue
-        families.append({"name": name, "base": base, "input": name != _OUTPUT_FAMILY})
+        family: dict[str, Any] = {"name": name, "base": base, "input": name != _OUTPUT_FAMILY}
+        if name == _REFERENCE_FAMILY:
+            family["references"] = REFERENCED_TYPE
+        families.append(family)
     return {"min_port": MIN_PORT, "port_pattern": PORT_PATTERN, "families": families}
 
 
@@ -230,6 +240,20 @@ def curves_for(component: str, pairings: list[dict[str, str]]) -> list[dict[str,
     return declared or None
 
 
+def references_for(attributes: list[dict[str, str]]) -> list[dict[str, str]] | None:
+    """The attributes of one component that name a bus, or None when it has none.
+
+    The expanded `busN` ports of a multi-port component are not listed: they are
+    declared once, on the `bus` family of its port expansion.
+    """
+    declared = [
+        {"attribute": row["attribute"], "type": REFERENCED_TYPE}
+        for row in attributes
+        if _REFERENCE_ATTRIBUTE.match(row["attribute"])
+    ]
+    return declared or None
+
+
 def build_registry(version: str) -> dict[str, Any]:
     """Fetch component definitions at the tag for `version` and assemble the registry."""
     tag = f"v{version}"
@@ -251,6 +275,9 @@ def build_registry(version: str) -> dict[str, Any]:
         curves = curves_for(row["component"], pairings)
         if curves is not None:
             entry["curves"] = curves
+        references = references_for(attributes)
+        if references is not None:
+            entry["references"] = references
         components[row["component"]] = entry
     registry: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,

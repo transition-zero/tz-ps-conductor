@@ -258,7 +258,7 @@ def _parameter_description_lines(description: str) -> list[str]:
     return ["    description=(", *body, "    ),"]
 
 
-def _parameter_type_literal(attr: Attribute) -> str:
+def _parameter_type_literal(attr: Attribute, referenced_type: str | None = None) -> str:
     """One ParameterType(...) entry for an attribute of a component type.
 
     ``is_output_field`` marks a solver output (known to the metamodel but never
@@ -269,7 +269,8 @@ def _parameter_type_literal(attr: Attribute) -> str:
     type's parameters.
 
     ``series_support`` is emitted only when it is not the field default, which keeps
-    it off the three quarters of entries that refuse a series.
+    it off the three quarters of entries that refuse a series. ``referenced_type`` is
+    emitted only for an attribute the registry declares as a reference.
     """
     support = _series_support(attr)
     output_field = not attr.is_input
@@ -285,6 +286,8 @@ def _parameter_type_literal(attr: Attribute) -> str:
         lines += _parameter_description_lines(description)
     if support != "NONE":
         lines.append(f"    series_support=SeriesSupport.{support},")
+    if referenced_type is not None:
+        lines.append(f"    referenced_type={referenced_type!r},")
     lines += [
         f"    is_output_field={output_field},",
         ")",
@@ -625,6 +628,20 @@ def _expanded_output_pattern(expansion: dict[str, Any] | None) -> str | None:
     return f"^(?:{'|'.join(families)}){expansion['port_pattern']}$"
 
 
+def _expanded_reference(expansion: dict[str, Any] | None) -> tuple[str, str] | None:
+    """The regex for a type's per-instance reference attributes and the type they
+    name, or None where it has none."""
+    if expansion is None:
+        return None
+    families = [family for family in expansion["families"] if family.get("references")]
+    if not families:
+        return None
+    if len(families) > 1:
+        raise ValueError("port_expansion declares references on more than one family")
+    family = families[0]
+    return f"^{family['name']}{expansion['port_pattern']}$", family["references"]
+
+
 def _component_type_literal(
     stem: str,
     list_name: str,
@@ -643,6 +660,10 @@ def _component_type_literal(
     pattern = _expanded_output_pattern(expansion)
     if pattern is not None:
         lines.append(f"    expanded_output_pattern={pattern!r},")
+    reference = _expanded_reference(expansion)
+    if reference is not None:
+        lines.append(f"    expanded_reference_pattern={reference[0]!r},")
+        lines.append(f"    expanded_referenced_type={reference[1]!r},")
     if parameter_types:
         lines.append("    parameter_types=(")
         for literal in parameter_types:
@@ -767,7 +788,12 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                     f"conflicting value type for {attr.name!r} across component "
                     f"types: {existing} != {spec}"
                 )
-        parameter_types_by_stem[stem] = [_parameter_type_literal(a) for a in parameter_attributes]
+        referenced_types = {
+            row["attribute"]: row["type"] for row in component.get("references", ())
+        }
+        parameter_types_by_stem[stem] = [
+            _parameter_type_literal(a, referenced_types.get(a.name)) for a in parameter_attributes
+        ]
     files["__init__.py"] = _init_module(
         stems, header, descriptions, parameter_types_by_stem, expansions
     )

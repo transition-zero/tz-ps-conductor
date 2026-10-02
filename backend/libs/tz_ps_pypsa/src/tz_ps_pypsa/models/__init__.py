@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb
+# Registry hash: sha256:5df10962324f44c710631cec27fadb85f62fc9d179b4e8550c09e35e01936b9e
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generated component models and their discriminated union."""
@@ -319,6 +319,7 @@ component_types = (
                 value_type=ValueType.STRING,
                 display_name="Bus",
                 description="Name of bus to which generator is attached",
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -1007,6 +1008,7 @@ component_types = (
                     '`type="tech_expansion_limit". If not specified, the constraint '
                     "applies to all buses."
                 ),
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -1062,6 +1064,7 @@ component_types = (
                 value_type=ValueType.STRING,
                 display_name="Bus0",
                 description="Name of origin bus to which branch is attached.",
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -1070,6 +1073,7 @@ component_types = (
                 value_type=ValueType.STRING,
                 display_name="Bus1",
                 description="Name of destination bus to which branch is attached.",
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -1600,6 +1604,8 @@ component_types = (
         url_token="links",
         description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
+        expanded_reference_pattern="^bus(?:[2-9]|[1-9]\\d+)$",
+        expanded_referenced_type="Bus",
         parameter_types=(
             ParameterType(
                 name="bus0",
@@ -1607,6 +1613,7 @@ component_types = (
                 value_type=ValueType.STRING,
                 display_name="Bus0",
                 description="Name of origin bus to which link is attached.",
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -1619,6 +1626,7 @@ component_types = (
                     "destination buses (`bus2`, `bus3`, etc.) are automatically "
                     "expanded as needed."
                 ),
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -2271,6 +2279,7 @@ component_types = (
                 value_type=ValueType.STRING,
                 display_name="Bus",
                 description="Name of bus to which load is attached.",
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -2357,6 +2366,8 @@ component_types = (
         url_token="processes",
         description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
+        expanded_reference_pattern="^bus(?:[2-9]|[1-9]\\d+)$",
+        expanded_referenced_type="Bus",
         parameter_types=(
             ParameterType(
                 name="bus0",
@@ -2364,6 +2375,7 @@ component_types = (
                 value_type=ValueType.STRING,
                 display_name="Bus0",
                 description="Name of first bus to which process is attached.",
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -2375,6 +2387,7 @@ component_types = (
                     "Name of second bus to which process is attached. Further buses "
                     "(`bus2`, `bus3`, etc.) are automatically expanded as needed."
                 ),
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -3121,6 +3134,7 @@ component_types = (
                 value_type=ValueType.STRING,
                 display_name="Bus",
                 description="Name of bus to which shunt impedance is attached.",
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -3203,6 +3217,7 @@ component_types = (
                 value_type=ValueType.STRING,
                 display_name="Bus",
                 description="Name of bus to which storage unit is attached.",
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -3757,6 +3772,7 @@ component_types = (
                 value_type=ValueType.STRING,
                 display_name="Bus",
                 description="Name of bus to which store is attached.",
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -4172,6 +4188,7 @@ component_types = (
                     "Name of origin bus (typically higher voltage) to which "
                     "transformer is attached."
                 ),
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(
@@ -4183,6 +4200,7 @@ component_types = (
                     "Name of destination bus (typically lower voltage) to which "
                     "transformer is attached."
                 ),
+                referenced_type="Bus",
                 is_output_field=False,
             ),
             ParameterType(

@@ -625,6 +625,16 @@ repeated here.
     generation fails until a new one is named there. See
     `docs/specs/2026-09-29-typed-expanded-ports-design.md`.
 
+- **References:** the registry declares which attributes name another component, so the
+  composer names no framework. `generate_registry.py` writes a `references` list of
+  `{attribute, type}` rows for the attributes PyPSA's `RE_PORTS_FILTER` matches (`bus`,
+  `bus0`, `bus1`), and marks the `bus` family of a port expansion with `references`, which
+  covers `bus2` to `busN`. `tests/test_generate_registry.py` checks both against the
+  installed PyPSA, and `check_registry_narrowing.py` refuses a dropped or retargeted one.
+  - `ParameterType.referenced_type` and `ComponentType.expanded_reference_pattern` carry
+    them. `ComponentType.find_referenced_type` answers the type an attribute names, or
+    `None`. `carrier` and `type` are not references.
+
 ### Storage: shape of the contracts
 
 - **Warehouse or store.** A *warehouse* holds the modelling data: networks, projects,
