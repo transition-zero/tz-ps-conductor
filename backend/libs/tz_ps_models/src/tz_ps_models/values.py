@@ -213,7 +213,6 @@ def normalise_timestep(item: Any) -> str:
 
 class Refusal(NamedTuple):
     failure: AttributeFailure
-    breakpoint_order: bool = False
     wrong_count: bool = False
 
 

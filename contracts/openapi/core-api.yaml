@@ -66,6 +66,13 @@ tags:
 
 components:
 
+  headers:
+    ETag:
+      description: >-
+        The network's `version_id` as a strong entity-tag, which an `If-Match` on a
+        later write repeats.
+      schema: {type: string}
+
   parameters:
     ProjectName:
       name: project
@@ -104,6 +111,18 @@ components:
 
         Replaying a key whose run failed returns that failed run and starts no
         further attempt. Submit again without the key for a fresh run.
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      schema: {type: string, pattern: '^"[!#-?A-~][!#-~]*"$'}
+      description: |
+        The network's `version_id` as a strong entity-tag, in double quotes, as the
+        `ETag` header and the body's `version_id` report it. Given, the write lands
+        only while that version is still the network's current version, and answers
+        412 `precondition-failed` otherwise. Leave it out to write whatever the
+        current version is. A weak tag, a list of tags, `*` and a tag starting with
+        `@` are refused with 422.
     ComponentType:
       name: type
       in: path
@@ -708,6 +727,7 @@ paths:
           headers:
             Location:
               schema: {type: string}
+            ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Network'}
@@ -751,6 +771,8 @@ paths:
       responses:
         '200':
           description: The network.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Network'}
@@ -832,6 +854,8 @@ paths:
 
         A body that is not a JSON object of this shape, or that names no series
         to write or remove, is refused with 422 `malformed-series-change`.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -840,6 +864,8 @@ paths:
       responses:
         '200':
           description: The version the change wrote.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkVersion'}
@@ -853,6 +879,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '415':
           description: The body is not `application/json`.
           content:
@@ -861,7 +894,7 @@ paths:
         '422':
           description: |
             The body holds a series this network cannot take, or is not a series
-            change at all.
+            change at all, or the `If-Match` is not one strong entity-tag.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1117,6 +1150,8 @@ paths:
         Attributes are stored sparsely — supply only the fields you intend
         to set. Unset fields take their default values, documented per
         field in the component schemas.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -1131,6 +1166,7 @@ paths:
           headers:
             Location:
               schema: {type: string}
+            ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
               schema:
@@ -1148,6 +1184,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
             Validation error: the body's `component_type` names a
@@ -1156,7 +1199,8 @@ paths:
             has the wrong type, or a required attribute is missing.
             A well-formed body whose values the framework cannot build
             a model from is refused here too
-            (`/problems/invalid-network-values`). A piecewise curve must
+            (`/problems/invalid-network-values`). An `If-Match` that is not
+            one strong entity-tag is refused here too. A piecewise curve must
             not start above 0; one along a fraction of a capacity must
             also reach 1, and that capacity must be a fixed positive
             number.

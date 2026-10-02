@@ -246,8 +246,8 @@ class TestMigratesUnderTheOriginalNames:
 
     def test_migration_does_not_change_the_records_version_id(self, tmp_path: Path) -> None:
         # The pre-migration file is already in JsonNetworkWarehouse's own format -
-        # nothing about it needs rewriting - so migrating into git must not touch
-        # its mtime, which is what that adapter derives version_id from.
+        # nothing about it needs rewriting - so migrating into git must not rewrite
+        # it, which would change the version_id that adapter reads off it.
         _seed(tmp_path)
         before = JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].version_id
 

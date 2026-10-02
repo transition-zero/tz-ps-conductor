@@ -3,13 +3,15 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
-from tz_ps_datawarehouse import Warehouse
+from tz_ps_datawarehouse import VersionConflictError, Warehouse
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
+    AttributeFailure,
     ComponentModel,
     ComponentType,
     Framework,
@@ -21,10 +23,11 @@ from tz_ps_models import (
     Outcome,
     ProjectRecord,
     Run,
+    ValueShapeError,
     VersionId,
     VersionInfo,
 )
-from tz_ps_models.values import is_curve_value
+from tz_ps_models.values import CurvePoints, is_curve_value
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 
@@ -37,14 +40,19 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
+from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import (
     ComponentTypeSpellings,
     list_component_type_spellings,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.errors import InvalidComponentAttributesError, NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import get_correlation_id
-from tz_ps_http.errors import ComponentTypeMismatchError, UnsupportedMediaTypeError
+from tz_ps_http.errors import (
+    ComponentTypeMismatchError,
+    PreconditionFailedError,
+    UnsupportedMediaTypeError,
+)
 from tz_ps_http.results import build_outputs, get_objective
 
 
@@ -62,6 +70,17 @@ def get_series_staging_space_dependency() -> SeriesStagingSpace:
 
 def parse_version_query(version: str | None = Query(default=None)) -> VersionId | None:
     return VersionId(version) if version else None
+
+
+# One strong entity-tag. A weak tag, a list and `*` are refused rather than read, and so
+# is a tag starting with `@`, which VersionId reserves and no stored version holds.
+ENTITY_TAG_PATTERN = r'^"[!#-?A-~][!#-~]*"$'
+
+
+def parse_if_match(
+    if_match: Annotated[str | None, Header(pattern=ENTITY_TAG_PATTERN)] = None,
+) -> VersionId | None:
+    return None if if_match is None else VersionId(if_match[1:-1])
 
 
 def parse_project_segment(project: str) -> str:
@@ -85,6 +104,7 @@ def build_projects_dependency(
 
 ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
+IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 
 # A header rather than a field in the request body to follow convention - other REST
@@ -236,7 +256,9 @@ def create_network(
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
     )
-    return _build_network_resource(owner.get_network_record(body.name))
+    record = owner.get_network_record(body.name)
+    _set_etag(response, record.version.version_id)
+    return _build_network_resource(record)
 
 
 @router.get(
@@ -265,10 +287,15 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
     tags=["networks"],
 )
 def get_network(
-    project: ProjectSegment, name: str, projects: ProjectsDep, version: VersionQuery = None
+    project: ProjectSegment,
+    name: str,
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
 ) -> schemas.Network:
-    holder = projects.get(project)
-    return _build_network_resource(holder.get_network_record(name, version_id=version))
+    record = projects.get(project).get_network_record(name, version_id=version)
+    _set_etag(response, record.version.version_id)
+    return _build_network_resource(record)
 
 
 @router.delete(
@@ -293,7 +320,7 @@ JSON_MEDIA_TYPE = "application/json"
     "/projects/{project}/networks/{name}/series",
     operation_id="update_network_series",
     response_model=schemas.NetworkVersion,
-    responses=schemas.build_problem_responses(404, 409, 415, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 500, 503),
     tags=["networks"],
     description=(
         "Name only the series you want to change. A series the body does not name is "
@@ -315,7 +342,9 @@ async def update_network_series(
     project: ProjectSegment,
     name: str,
     request: Request,
+    response: Response,
     projects: ProjectsDep,
+    if_match: IfMatch = None,
 ) -> schemas.NetworkVersion:
     """The body is streamed as bytes and never parsed here: DuckDB is what reads it, so
     no number in it becomes a Python float on the way to storage, and the body is never
@@ -325,7 +354,10 @@ async def update_network_series(
     """
     _validate_media_type(request)
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
-    info = await asyncio.to_thread(_write_the_version, projects, project, name, body, request)
+    info = await asyncio.to_thread(
+        _write_the_version, projects, project, name, body, request, if_match
+    )
+    _set_etag(response, info.version_id)
     return _build_version_resource(info)
 
 
@@ -354,16 +386,23 @@ async def _read_next(chunks: AsyncIterator[bytes]) -> bytes | None:
 
 
 def _write_the_version(
-    projects: ProjectFactory, project: str, name: str, body: Iterator[bytes], request: Request
+    projects: ProjectFactory,
+    project: str,
+    name: str,
+    body: Iterator[bytes],
+    request: Request,
+    if_match: VersionId | None,
 ) -> VersionInfo:
     holder = projects.get(project)
-    return holder.write_series(
-        name,
-        body,
-        title="update series",
-        description=_build_request_note(request),
-        staging_id=get_correlation_id(request),
-    )
+    with _validate_if_match(if_match):
+        return holder.write_series(
+            name,
+            body,
+            title="update series",
+            description=_build_request_note(request),
+            staging_id=get_correlation_id(request),
+            expected_version_id=if_match,
+        )
 
 
 @router.get(
@@ -459,11 +498,56 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
 # -- components --------------------------------------------------------------
 
 
+def _add_component_from_body(
+    network: Network, component_type: str, name: str, attributes: dict[str, object]
+) -> ComponentModel:
+    curves = {k: v for k, v in attributes.items() if is_curve_value(v)}
+    scalars = {k: v for k, v in attributes.items() if k not in curves}
+    try:
+        network.add_component(component_type, name, **scalars)
+    except InvalidComponentAttributesError as refusal:
+        failures = (
+            *refusal.failures,
+            *_find_curve_failures(network, component_type, name, scalars, curves, refusal),
+        )
+        raise build_value_shape_error(component_type, name, failures) from refusal
+    handle = network.get_component_handle(component_type, name)
+    if curves:
+        handle.set_curve(**curves)
+    return handle.component
+
+
+def _find_curve_failures(
+    network: Network,
+    component_type: str,
+    name: str,
+    scalars: dict[str, object],
+    curves: dict[str, CurvePoints],
+    scalar_refusal: InvalidComponentAttributesError,
+) -> tuple[AttributeFailure, ...]:
+    # A curve is written to a built component, and the scalar refusal means none was built,
+    # so the curves are checked on a scratch network holding the scalars that were accepted.
+    # When a refused scalar was required the scratch build fails too, and the curves are
+    # left unchecked.
+    refused = {failure.attribute.split(".")[0] for failure in scalar_refusal.failures}
+    scratch = Network(name=network.name, framework=network.framework_name)
+    try:
+        scratch.add_component(
+            component_type, name, **{k: v for k, v in scalars.items() if k not in refused}
+        )
+        scratch.get_component_handle(component_type, name).set_curve(**curves)
+    except InvalidComponentAttributesError:
+        return ()
+    except ValueShapeError as curve_refusal:
+        return curve_refusal.failures
+    return ()
+
+
 @router.post(
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="create_component",
     status_code=status.HTTP_201_CREATED,
-    responses=schemas.build_problem_responses(404, 409, 422, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
     tags=["components"],
     description="Append one component to the network and save a new version.",
 )
@@ -475,21 +559,20 @@ def create_component(
     request: Request,
     response: Response,
     projects: ProjectsDep,
+    if_match: IfMatch = None,
 ) -> schemas.ComponentBody:
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = spellings.get_component_type_by_url_token(component_type)
     _validate_component_type_matches(declared, body.component_type)
-    curves = {k: v for k, v in body.attributes.items() if is_curve_value(v)}
-    scalars = {k: v for k, v in body.attributes.items() if k not in curves}
-    network.add_component(declared.name, body.name, **scalars)
-    handle = network.get_component_handle(declared.name, body.name)
-    if curves:
-        handle.set_curve(**curves)
-    component = handle.component
-    network.save(
-        title=f"add {component_type} {body.name}", description=_build_request_note(request)
-    )
+    component = _add_component_from_body(network, declared.name, body.name, body.attributes)
+    with _validate_if_match(if_match):
+        info = network.save(
+            title=f"add {component_type} {body.name}",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", name, "components", component_type
     )
@@ -727,6 +810,21 @@ def _get_network(
     project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
 ) -> Network:
     return projects.get(project).get_network(name, version_id=version_id)
+
+
+@contextmanager
+def _validate_if_match(if_match: VersionId | None) -> Iterator[None]:
+    """A write carrying an If-Match that loses to another write answers 412, not 409."""
+    try:
+        yield
+    except VersionConflictError as conflict:
+        if if_match is None:
+            raise
+        raise PreconditionFailedError(conflict.expected, conflict.found) from conflict
+
+
+def _set_etag(response: Response, version_id: str) -> None:
+    response.headers["ETag"] = f'"{version_id}"'
 
 
 def _build_request_note(request: Request) -> str:
