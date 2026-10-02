@@ -88,13 +88,22 @@ jobs:
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
 
-      - name: Test with coverage
+      # Every test spawns git and writes temp files, and Defender scans each one.
+      - name: Exclude the workspace, git and Python from Defender's scan
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Write-Output "logical CPUs: $env:NUMBER_OF_PROCESSORS"
+          Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, AMServiceEnabled
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, (uv cache dir), (uv python dir)
+          Add-MpPreference -ExclusionProcess git.exe, python.exe, uv.exe
+
+      - name: Test
         # GNU make is not on PATH on the Windows runner image, so call pytest
-        # through uv directly rather than `make coverage`. Not -n auto: this
-        # runner reports one usable CPU, so xdist would add coordination
-        # overhead for zero parallelism - confirmed by "created: 1/1 worker"
-        # in a run with it enabled.
-        run: uv run pytest --cov
+        # through uv directly rather than `make coverage`. `logical`, not
+        # `auto`: auto counts physical cores, one on a two-vCPU runner.
+        # Coverage is measured on Linux only; it slows the Windows leg most.
+        run: uv run pytest -n logical --durations=30 ${{ runner.os != 'Windows' && '--cov' || '' }}
 
   # No `if` on this job, on `versions`, or on the registry-check step, including
   # the draft guard the other jobs carry: tests/test_generate_registry.py pins all
