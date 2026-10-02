@@ -7,13 +7,13 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
-import tz_ps_models.errors as models_errors
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentKey, Framework
 from tz_ps_models.parameter import Parameter
 from tz_ps_runner import Runner
 
+from tz_ps_composer import InvalidNetworkValuesError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -271,13 +271,13 @@ def validation_then_nothing_raised(validation_context: ValidationContext) -> Non
 
 @then("the call raises InvalidNetworkValuesError")
 def validation_then_refused(validation_context: ValidationContext) -> None:
-    assert type(validation_context.error) is models_errors.InvalidNetworkValuesError, repr(
+    assert type(validation_context.error) is InvalidNetworkValuesError, repr(
         validation_context.error
     )
 
 
 def _inconsistencies(context: ValidationContext) -> tuple[Any, ...]:
-    assert isinstance(context.error, models_errors.InvalidNetworkValuesError)
+    assert isinstance(context.error, InvalidNetworkValuesError)
     return tuple(context.error.inconsistencies)
 
 
