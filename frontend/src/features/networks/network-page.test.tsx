@@ -19,6 +19,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
@@ -280,4 +281,49 @@ test("a deleted network's page is not found afterwards, not served from the cach
 
 	// Assert
 	expect(await screen.findByText("Network not found")).toBeInTheDocument();
+});
+
+test("confirming from the tree while the header's delete is in flight sends no second request", async () => {
+	// Arrange
+	const state = iberiaWithBase();
+	let requests = 0;
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.delete("*/projects/:project/networks/:name", async () => {
+			requests += 1;
+			await held;
+			state.deleted = true;
+			return new Response(null, { status: 204 });
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	const tree = within(screen.getByRole("navigation", { name: "Projects" }));
+
+	// Act
+	await deleteFromHeader();
+	await waitFor(() => expect(requests).toBe(1));
+	await openMenu(
+		await tree.findByRole("button", { name: "iberia-base actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete network" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Delete",
+		}),
+	);
+	release();
+
+	// Assert
+	expect(await screen.findByText("Deleted iberia-base.")).toBeInTheDocument();
+	expect(requests).toBe(1);
+	expect(
+		screen.queryByText("iberia-base was already deleted."),
+	).not.toBeInTheDocument();
 });

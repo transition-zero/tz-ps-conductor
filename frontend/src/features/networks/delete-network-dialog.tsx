@@ -8,6 +8,7 @@ import {
 } from "#/sdk/generated/components/components";
 import { ComponentTypeUrlSegment } from "#/sdk/generated/model/componentTypeUrlSegment";
 import {
+	getDeleteNetworkMutationKey,
 	getGetNetworkQueryKey,
 	getGetNetworkResultsQueryKey,
 	getListNetworksQueryKey,
@@ -65,7 +66,17 @@ export function DeleteNetworkDialog({
 
 	const confirm = async () => {
 		onOpenChange(false);
-		if (deleteNetwork.isPending) {
+		// Each menu has its own mutation, so ask the client whether any is deleting this network.
+		const inFlight = queryClient.isMutating({
+			mutationKey: getDeleteNetworkMutationKey(),
+			predicate: (mutation) => {
+				const variables = mutation.state.variables as
+					| { project: string; name: string }
+					| undefined;
+				return variables?.project === project && variables?.name === name;
+			},
+		});
+		if (inFlight > 0) {
 			return;
 		}
 		let done = `Deleted ${name}.`;
