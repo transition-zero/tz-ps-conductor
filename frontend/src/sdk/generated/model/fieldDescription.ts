@@ -80,6 +80,6 @@ export interface FieldDescription {
   is_output: boolean;
   /** The piecewise curve the field can hold in place of a value, or null where it holds none. */
   curve: CurveSupport | null;
-  /** What the field's value names, or null where it names nothing. The value is the target's `name`. */
+  /** What the field's value names, or null where it names nothing. For a `component` reference the value is the target component's `name`; for an `attribute` reference it is an attribute's name, e.g. `co2_emissions`. */
   references: FieldReference | null;
 }

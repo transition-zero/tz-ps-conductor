@@ -52,6 +52,9 @@
 import type { ReferenceKind } from './referenceKind.ts';
 import type { ReferenceStrength } from './referenceStrength.ts';
 
+/**
+ * What a string field's value names. An empty value names nothing, for every reference; whether the field may be empty is the field's own `required`.
+ */
 export interface FieldReference {
   kind: ReferenceKind;
   /** For a `component` reference, the types whose component the value may name, e.g. `[Bus]`. Empty where `type_from_field` decides it, and for an `attribute` reference. */
