@@ -14,13 +14,14 @@ _CONFIGURED = {
     "--region": "europe-west2",
     "--workload-identity-provider": _PROVIDER,
     "--service-account": "deployer@tz-previews.iam.gserviceaccount.com",
+    "--access-domain": "transitionzero.org",
 }
 
 
 def _run(
     event: str = "labeled", *, pr: str = "354", sha: str = _SHA, **overrides: str
 ) -> subprocess.CompletedProcess[str]:
-    options = {**_CONFIGURED, "--public": ""}
+    options = dict(_CONFIGURED)
     options.update({f"--{name.replace('_', '-')}": value for name, value in overrides.items()})
     argv = ["--event", event, "--pr", pr, "--sha", sha]
     for option, value in options.items():
@@ -78,13 +79,26 @@ def test_the_preview_runs_as_its_own_service_account_in_the_project() -> None:
     )
 
 
-@pytest.mark.parametrize("value", ["", "false", "TRUE", "yes", "1"])
-def test_a_preview_is_private_unless_public_access_is_set_to_true(value: str) -> None:
-    assert _plan(public=value)["access_flag"] == "--no-allow-unauthenticated"
+def test_the_access_domain_is_the_one_principal_that_may_open_the_preview() -> None:
+    assert _plan()["access_member"] == "domain:transitionzero.org"
 
 
-def test_a_preview_is_public_only_when_public_access_is_true() -> None:
-    assert _plan(public="true")["access_flag"] == "--allow-unauthenticated"
+def test_the_iap_service_agent_is_named_from_the_project_number_in_the_provider() -> None:
+    assert _plan()["iap_service_agent"] == "service-1@gcp-sa-iap.iam.gserviceaccount.com"
+
+
+def test_a_provider_that_names_no_project_number_is_refused() -> None:
+    completed = _run(workload_identity_provider="tz-previews/github/gh")
+
+    assert completed.returncode == 2
+    assert "GCP_WORKLOAD_IDENTITY_PROVIDER" in completed.stderr
+
+
+def test_there_is_no_public_preview_option() -> None:
+    completed = _run(public="true")
+
+    assert completed.returncode == 2
+    assert "--public" in completed.stderr
 
 
 def test_a_fully_set_up_repository_is_configured() -> None:
@@ -95,17 +109,19 @@ def test_a_fully_set_up_repository_is_configured() -> None:
 
 
 def test_each_unset_variable_is_named_and_the_preview_is_not_configured() -> None:
-    plan = _plan(project="", service_account="")
+    plan = _plan(project="", service_account="", access_domain="")
 
     assert plan["configured"] == "false"
-    assert plan["missing"] == "GCP_PROJECT_ID GCP_SERVICE_ACCOUNT"
+    assert plan["missing"] == "GCP_PROJECT_ID GCP_SERVICE_ACCOUNT PREVIEW_ACCESS_DOMAIN"
 
 
-def test_an_unconfigured_repository_names_no_image_or_service_account() -> None:
-    plan = _plan(region="")
+def test_an_unconfigured_repository_names_no_image_account_or_principal() -> None:
+    plan = _plan(region="", workload_identity_provider="")
 
     assert plan["image"] == ""
     assert plan["runtime_service_account"] == ""
+    assert plan["iap_service_agent"] == ""
+    assert plan["access_member"] == ""
 
 
 @pytest.mark.parametrize("pr", ["", "0", "-1", "35a"])

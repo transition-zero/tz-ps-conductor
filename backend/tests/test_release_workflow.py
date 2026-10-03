@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -265,7 +266,7 @@ _PREVIEW_VARIABLES = {
     "GCP_REGION",
     "GCP_WORKLOAD_IDENTITY_PROVIDER",
     "GCP_SERVICE_ACCOUNT",
-    "PREVIEW_PUBLIC",
+    "PREVIEW_ACCESS_DOMAIN",
 }
 
 
@@ -325,6 +326,7 @@ def test_the_plan_reads_the_event_the_pr_head_and_every_repository_variable() ->
     assert _compact(env["EVENT"]) == "${{github.event.action}}"
     assert _compact(env["SHA"]) == "${{github.event.pull_request.head.sha}}"
     assert _compact(env["PR"]) == "${{github.event.pull_request.number}}"
+    assert set(env) == {"EVENT", "SHA", "PR"} | _PREVIEW_VARIABLES
     for variable in _PREVIEW_VARIABLES:
         assert _compact(env[variable]) == f"${{{{vars.{variable}}}}}"
 
@@ -406,7 +408,7 @@ def test_the_pr_head_is_built_from_the_root_with_its_pr_version_and_pushed_with_
     assert 'docker push --all-tags "$IMAGE"' in _runs(job)
 
 
-def test_the_service_runs_one_seeded_2gib_instance_at_most_with_cpu_outside_requests() -> None:
+def test_the_service_runs_one_seeded_4gib_1cpu_instance_at_most_with_cpu_outside_requests() -> None:
     jobs = _preview_jobs()
     deploy = _run_line(jobs[_job_running(jobs, "gcloud run deploy")], "gcloud run deploy")
 
@@ -416,25 +418,51 @@ def test_the_service_runs_one_seeded_2gib_instance_at_most_with_cpu_outside_requ
         '--service-account "$RUNTIME_SERVICE_ACCOUNT"',
         "--max-instances 1",
         "--min-instances 0",
-        "--memory 2Gi",
+        "--memory 4Gi",
+        "--cpu 1",
         "--no-cpu-throttling",
         "--set-env-vars TZ_PS_COMPOSER_SEED=1",
     ]:
         assert flag in deploy
 
 
-def test_a_preview_is_private_unless_the_plan_opted_into_public_access() -> None:
+def test_a_preview_requires_sign_in_through_iap() -> None:
+    jobs = _preview_jobs()
+    deploy = _run_line(jobs[_job_running(jobs, "gcloud run deploy")], "gcloud run deploy")
+
+    assert "--no-allow-unauthenticated" in deploy
+    assert re.search(r"--iap(?![\w-])", deploy)
+    for name, job in jobs.items():
+        assert not re.search(r"(?<![\w-])--allow-unauthenticated", _runs(job)), name
+        assert "--no-iap" not in _runs(job), name
+        assert "allUsers" not in _runs(job), name
+        assert "allAuthenticatedUsers" not in _runs(job), name
+
+
+def test_only_iap_may_invoke_the_service_and_only_the_access_domain_may_pass_iap() -> None:
     jobs = _preview_jobs()
     plan = _preview_plan_job(jobs)
     job = jobs[_job_running(jobs, "gcloud run deploy")]
-    deploy = _run_line(job, "gcloud run deploy")
-    env = job["steps"][_step_index(job, "gcloud run deploy")]["env"]
+    invoker = _run_line(job, "gcloud run services add-iam-policy-binding")
+    accessor = _run_line(job, "gcloud iap web add-iam-policy-binding")
+    invoking = _step_index(job, "gcloud run services add-iam-policy-binding")
+    accessing = _step_index(job, "gcloud iap web add-iam-policy-binding")
+    invoker_env = job["steps"][invoking]["env"]
+    accessor_env = job["steps"][accessing]["env"]
 
-    assert '"$ACCESS_FLAG"' in deploy
-    assert _compact(env["ACCESS_FLAG"]) == f"${{{{needs.{plan}.outputs.access_flag}}}}"
-    for name, other in jobs.items():
-        assert "--allow-unauthenticated" not in _runs(other), name
-        assert "add-iam-policy-binding" not in _runs(other), name
+    assert 'gcloud run services add-iam-policy-binding "$SERVICE"' in invoker
+    assert '--member "serviceAccount:$IAP_SERVICE_AGENT"' in invoker
+    assert "--role roles/run.invoker" in invoker
+    assert '--member "$ACCESS_MEMBER"' in accessor
+    assert "--role roles/iap.httpsResourceAccessor" in accessor
+    assert "--resource-type cloud-run" in accessor
+    assert '--service "$SERVICE"' in accessor
+    assert (
+        _compact(invoker_env["IAP_SERVICE_AGENT"])
+        == f"${{{{needs.{plan}.outputs.iap_service_agent}}}}"
+    )
+    assert _compact(accessor_env["ACCESS_MEMBER"]) == f"${{{{needs.{plan}.outputs.access_member}}}}"
+    assert accessing < _step_index(job, _STICKY_COMMENT)
 
 
 def test_one_sticky_comment_is_posted_on_deploy_and_deleted_on_teardown() -> None:
@@ -456,6 +484,17 @@ def test_the_comment_names_the_url_and_the_sha_the_preview_was_built_from() -> N
 
     assert "${{steps.deploy.outputs.url}}" in message
     assert "${{github.event.pull_request.head.sha}}" in message
+
+
+def test_the_comment_says_to_sign_in_with_the_access_domain_and_when_data_is_lost() -> None:
+    jobs = _preview_jobs()
+    job = jobs[_job_running(jobs, "gcloud run deploy")]
+    message = _steps_using(job, _STICKY_COMMENT)[0]["with"]["message"]
+
+    assert "Sign in with your" in message
+    assert "${{ vars.PREVIEW_ACCESS_DOMAIN }}" in message
+    assert "15 minutes" in message
+    assert "proxy" not in message
 
 
 def test_a_teardown_deletes_the_service_and_every_image_of_the_pr() -> None:

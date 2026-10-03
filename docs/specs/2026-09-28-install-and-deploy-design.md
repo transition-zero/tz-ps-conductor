@@ -61,7 +61,8 @@ Ruled by the owner during design, in order.
    route `/projects/{project}` and the API path `/projects/{project}` are the same
    string today, which only works because in-app navigation never requests a page URL.
 4. **Previews run on Cloud Run, one per PR, only for PRs carrying the `preview`
-   label**, ephemeral, seeded on start, reachable by anyone with the link.
+   label**, ephemeral and seeded on start. A preview is private: IAP on the Cloud Run
+   service lets in only the organisation's Google accounts (owner, 2026-10-03).
 5. **No git means the non-versioned warehouse**, chosen automatically and announced at
    start, not a hard error.
 6. **Releases are a dispatched workflow with a chosen bump** (`major`, `minor`,
@@ -318,19 +319,23 @@ unlabeled PR runs nothing and costs nothing. `plan` runs
 (`labeled`, `synchronize`, `ready_for_review`) or `teardown` (`unlabeled`, `closed`) and
 derives every name below from the PR number and the head commit.
 
-**A preview is private.** The service requires authentication: it has no `allUsers`
-invoker. A person with `roles/run.invoker` on the project opens it through a local
-proxy, `gcloud run services proxy tz-ps-composer-pr-<number> --project PROJECT --region
-REGION --port 8080`, and then browses `http://localhost:8080/`. The SPA and the API share
-that one origin, so nothing else is needed. Public access is one opt-in: the repository
-variable `PREVIEW_PUBLIC` set to exactly `true` deploys with `--allow-unauthenticated`.
-This departs from Ruling 4's "reachable by anyone with the link". It follows the
-owner's later direction on #345 and #458 (2026-10-01) that nothing is exposed without
-authentication, and it waits for the owner's review.
+**A preview is private** (Ruling 4). The service is deployed with
+`--no-allow-unauthenticated --iap`: IAP sits on the Cloud Run service itself, with no
+load balancer, and the IAP service agent
+`service-PROJECT_NUMBER@gcp-sa-iap.iam.gserviceaccount.com` is the only invoker,
+granted `roles/run.invoker` on the service. `roles/iap.httpsResourceAccessor` on the
+service goes to `domain:` the repository variable `PREVIEW_ACCESS_DOMAIN`
+(`transitionzero.org`), so a reviewer opens the URL in a browser and signs in with a TZ
+Google account. The SPA and the API share that one origin, so nothing else is needed.
+IAP uses a Google-managed OAuth client, which serves only accounts inside the project's
+organisation, so the project must be in it. There is no public opt-in. The plan script
+reads the project number from `GCP_WORKLOAD_IDENTITY_PROVIDER`, whose resource name
+starts `projects/PROJECT_NUMBER/`, to name the service agent, and refuses a provider
+that does not.
 
-**Dormant until set up.** The workflow reads four repository variables:
-`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER` and
-`GCP_SERVICE_ACCOUNT`. While any is unset, `plan` names the missing ones in its job
+**Dormant until set up.** The workflow reads five repository variables:
+`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`,
+`GCP_SERVICE_ACCOUNT` and `PREVIEW_ACCESS_DOMAIN`. While any is unset, `plan` names the missing ones in its job
 summary and succeeds, and no job reaches Google Cloud.
 
 **The image.** A multi-stage `Dockerfile` at the repository root replaces
@@ -373,12 +378,25 @@ draft onto a feature branch (the `deploy` job carries the repository's draft gua
 3. deploy the Cloud Run service `tz-ps-composer-pr-<number>` from the SHA tag, running
    as the service account `tz-ps-composer-preview`, which holds no role: maximum one
    instance because the job store and the DBOS database are SQLite, minimum zero,
-   2 GiB memory, `TZ_PS_COMPOSER_SEED=1`, and `--no-cpu-throttling`, which is
-   instance-based billing. A solve runs in-process after its `POST` returns, and
-   request-based billing throttles the CPU outside requests (#458, R7). The instance
-   still scales to zero when idle;
-4. post or update one sticky comment on the PR (`marocchino/sticky-pull-request-comment`,
-   header `preview`) with the URL, the SHA it was built from, and the proxy command.
+   4 GiB memory and 1 vCPU, `TZ_PS_COMPOSER_SEED=1`, `--no-allow-unauthenticated
+   --iap`, and `--no-cpu-throttling`, which is instance-based billing. A solve runs
+   in-process after its `POST` returns, and request-based billing throttles the CPU
+   outside requests (#458, R7). The instance still scales to zero when idle;
+4. grant the IAP service agent `roles/run.invoker` on the service, and
+   `domain:PREVIEW_ACCESS_DOMAIN` `roles/iap.httpsResourceAccessor` on it through
+   `gcloud iap web add-iam-policy-binding --resource-type cloud-run`. Both are
+   idempotent, so a redeploy repeats them harmlessly;
+5. post or update one sticky comment on the PR (`marocchino/sticky-pull-request-comment`,
+   header `preview`) with the URL, the SHA it was built from, the domain to sign in
+   with, and that data is lost when the instance shuts down.
+
+**Memory, lifetime and cost** (owner, 2026-10-03). Cloud Run's filesystem is in memory,
+so everything under `/data` counts against the instance's memory; 4 GiB is the most
+1 vCPU allows. Nothing is persistent: the data lives as long as the instance. An
+instance with no requests shuts down after up to 15 minutes, which also ends any solve
+still running, and the next request starts a fresh, seeded one. At 4 GiB and 1 vCPU
+with instance-based billing, a running preview costs roughly $0.09 to $0.12 an hour,
+and nothing while scaled to zero.
 
 **On `unlabeled` or `closed`:** delete the service, delete the PR's image package from
 the registry, and delete the sticky comment. The `teardown` job carries no draft guard,
@@ -389,11 +407,17 @@ Runs for one PR queue one behind the other, and none is cancelled, so a teardown
 races a deploy.
 
 **One-off setup in Google Cloud**, recorded command by command in the workflow's header.
-PROJECT is the project id, PROJECT_NUMBER its number, REGION the region, and OWNER the
-Google account that opens previews:
+PROJECT is the project id, PROJECT_NUMBER its number, REGION the region, and DOMAIN the
+Google Workspace domain whose accounts open previews:
 
-1. Enable `run`, `artifactregistry`, `iamcredentials` and `sts` on the project.
-2. Create the Docker repository `tz-ps-composer` in Artifact Registry, in REGION.
+1. Enable `run`, `artifactregistry`, `iamcredentials`, `sts` and `iap` on the project,
+   and create the IAP service agent (`gcloud beta services identity create --service
+   iap.googleapis.com`).
+2. Create the Docker repository `tz-ps-composer` in Artifact Registry, in REGION, with
+   a cleanup policy: keep each `tz-ps-composer-pr-` package's newest version, which its
+   service starts from, and delete other versions older than 7 days. A teardown
+   already deletes a closed PR's images; the policy bounds what open PRs accumulate,
+   since an image of about 460 MB passes the 0.5 GB free tier.
 3. Create the Workload Identity pool `github` and its OIDC provider `tz-ps-composer`
    for `https://token.actions.githubusercontent.com`, mapping `attribute.repository` and
    accepting only `assertion.repository == 'transition-zero/tz-ps-composer'`.
@@ -403,13 +427,16 @@ Google account that opens previews:
 5. Grant the deployer:
    - `roles/iam.workloadIdentityUser` on itself, to the pool's principal set for this
      repository;
-   - `roles/run.admin` on the project;
+   - `roles/run.admin` on the project, which also lets it grant the IAP service agent
+     `roles/run.invoker` on each service;
+   - `roles/iap.admin` on the project, to set each service's IAP policy. Each deploy
+     sets it on a service that did not exist before, so there is no narrower resource
+     to grant it on;
    - `roles/artifactregistry.repoAdmin` on the `tz-ps-composer` repository. Writer is
      not enough, because a teardown deletes images;
    - `roles/iam.serviceAccountUser` on `tz-ps-composer-preview`.
-6. Grant OWNER `roles/run.invoker` on the project, so the proxy can reach each preview.
-7. Set the four repository variables with `gh variable set`. Leave `PREVIEW_PUBLIC`
-   unset.
+6. Set the five repository variables with `gh variable set`, `PREVIEW_ACCESS_DOMAIN`
+   to DOMAIN.
 
 The `preview` label is in `.claude/skills/nightly/labels.tsv`; `labels.sh ensure`, which
 the nightly and the PR steward run, creates it.
@@ -505,8 +532,9 @@ Pages calling the backend cross-origin. Which one, and where the backend runs, i
   PR numbers, SHAs and unset variables, and `test_release_workflow.py` pins
   `preview.yml`'s structure: the label gate, nothing reaching Google Cloud while
   unconfigured, the draft guard on `deploy` only, credentials only through Workload
-  Identity Federation and only after the build, the deploy flags, private unless the
-  plan opted in, one sticky comment posted and deleted, and the teardown. The live
+  Identity Federation and only after the build, the deploy flags, sign-in through IAP
+  with only the IAP service agent as invoker and only the access domain let through, no
+  public access anywhere, one sticky comment posted and deleted, and the teardown. The live
   behaviour is exercised by the first PR to carry the label once the setup is done.
 
 ## The work, in order
@@ -534,10 +562,6 @@ can follow any of them.
 ## What this leaves to a later part
 
 - Hosting the live release, and the authentication it needs first.
-- Opening a private preview in a browser without `gcloud`: IAP on the Cloud Run
-  service (`gcloud run deploy --iap`, no load balancer), with
-  `roles/iap.httpsResourceAccessor` for the people who may sign in. It needs the
-  project in an organisation and the IAP service agent granted `roles/run.invoker`.
 - Publishing to PyPI: one more step after the smoke test, once the package may be open
   source.
 - A `config` subcommand that prints the effective document and paths.

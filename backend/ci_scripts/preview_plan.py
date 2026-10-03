@@ -4,10 +4,10 @@
         --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \\
         --workload-identity-provider "$GCP_WORKLOAD_IDENTITY_PROVIDER" \\
         --service-account "$GCP_SERVICE_ACCOUNT" \\
-        --public "$PREVIEW_PUBLIC"
+        --access-domain "$PREVIEW_ACCESS_DOMAIN"
 
-An empty variable leaves the preview unconfigured, and ``missing`` names each one. A preview
-is public only when ``--public`` is exactly ``true``.
+An empty variable leaves the preview unconfigured, and ``missing`` names each one. The IAP
+service agent is named from the project number in the provider's resource name.
 """
 
 from __future__ import annotations
@@ -32,9 +32,13 @@ _VARIABLES = {
     "region": "GCP_REGION",
     "workload_identity_provider": "GCP_WORKLOAD_IDENTITY_PROVIDER",
     "service_account": "GCP_SERVICE_ACCOUNT",
+    "access_domain": "PREVIEW_ACCESS_DOMAIN",
 }
 _PR = re.compile(r"[1-9]\d*")
 _SHA = re.compile(r"[0-9a-f]{40}")
+_PROVIDER = re.compile(
+    r"projects/(\d+)/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+"
+)
 
 
 @dataclass(frozen=True)
@@ -50,7 +54,8 @@ class PreviewPlan:
     sha_tag: str
     version: str
     runtime_service_account: str
-    access_flag: str
+    iap_service_agent: str
+    access_member: str
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -60,27 +65,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--sha", required=True, type=_matching(_SHA, "a full lowercase commit id"))
     for option in _VARIABLES:
         parser.add_argument(f"--{option.replace('_', '-')}", default="")
-    parser.add_argument("--public", default="")
     args = parser.parse_args(argv)
+    provider = args.workload_identity_provider
+    if provider and not _PROVIDER.fullmatch(provider):
+        parser.error(
+            f"GCP_WORKLOAD_IDENTITY_PROVIDER {provider!r} is not projects/PROJECT_NUMBER/"
+            "locations/global/workloadIdentityPools/POOL/providers/PROVIDER"
+        )
     plan = build_preview_plan(
         event=args.event,
         pr=args.pr,
         sha=args.sha,
         variables={option: getattr(args, option) for option in _VARIABLES},
-        public=args.public,
     )
     for key, value in vars(plan).items():
         print(f"{key}={_render(value)}")
     return 0
 
 
-def build_preview_plan(
-    *, event: str, pr: str, sha: str, variables: dict[str, str], public: str
-) -> PreviewPlan:
+def build_preview_plan(*, event: str, pr: str, sha: str, variables: dict[str, str]) -> PreviewPlan:
     missing = [_VARIABLES[option] for option, value in variables.items() if not value]
     project, region = variables["project"], variables["region"]
     name = f"tz-ps-composer-pr-{pr}"
     configured = not missing
+    provider = _PROVIDER.fullmatch(variables["workload_identity_provider"])
     return PreviewPlan(
         action=_ACTIONS[event],
         configured=configured,
@@ -95,9 +103,12 @@ def build_preview_plan(
         runtime_service_account=(
             f"{RUNTIME_ACCOUNT_NAME}@{project}.iam.gserviceaccount.com" if configured else ""
         ),
-        access_flag=(
-            "--allow-unauthenticated" if public == "true" else "--no-allow-unauthenticated"
+        iap_service_agent=(
+            f"service-{provider[1]}@gcp-sa-iap.iam.gserviceaccount.com"
+            if configured and provider
+            else ""
         ),
+        access_member=f"domain:{variables['access_domain']}" if configured else "",
     )
 
 
