@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import unicodedata
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Annotated, Any, TypeVar
@@ -920,7 +921,8 @@ def _locate_unresolved_references(written_by: Mapping[tuple[str, str], int]) -> 
     tags=["components"],
     description=(
         "One page of the components of one type, by name. `name_prefix` keeps the "
-        "components whose name starts with it, matched case-sensitively, before paging."
+        "components whose name starts with it, ignoring case and full- or half-width "
+        "forms (NFKC, then casefold), before paging."
     ),
 )
 def list_components(
@@ -936,12 +938,13 @@ def list_components(
 ) -> schemas.ComponentPage:
     network = _get_network(project, name, projects, version)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    prefix = _fold_name(name_prefix)
     components = [
         component
         for component in network.list_components(
             spellings.get_component_type_by_url_token(component_type).name
         )
-        if component.name.startswith(name_prefix)
+        if _fold_name(component.name).startswith(prefix)
     ]
     version_id = _get_version_id(network)
     _set_etag(response, version_id)
@@ -1313,6 +1316,10 @@ def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> No
     read at another version: re-reading may resolve it."""
     if if_match is not None and if_match != _get_version_id(network):
         raise PreconditionFailedError(if_match, _get_version_id(network))
+
+
+def _fold_name(name: str) -> str:
+    return unicodedata.normalize("NFKC", name).casefold()
 
 
 def _get_version_id(network: Network) -> str:

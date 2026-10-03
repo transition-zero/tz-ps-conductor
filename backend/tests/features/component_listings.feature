@@ -52,14 +52,22 @@ Feature: Paging and filtering a list of one component type
       | limit=201 |
       | offset=-1 |
 
-  Scenario: A name prefix narrows the list, and the total counts what it kept
+  Scenario: A name prefix narrows the list without regard to case, and the total counts what it kept
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline"
     When the buses north_1, south_1, north_2, North_3 are posted to "acme"/"baseline"
     And the "buses?name_prefix=north" of "acme"/"baseline" are listed
     Then the API answers 200
-    And the component listing reads north_1, north_2
-    And the component listing reports a total of 2, a limit of 50 and an offset of 0
+    And the component listing reads North_3, north_1, north_2
+    And the component listing reports a total of 3, a limit of 50 and an offset of 0
+
+  Scenario: A name prefix matches full-width and half-width forms alike
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When the buses ｎｏｒｔｈ_1, south_1 are posted to "acme"/"baseline"
+    And the "buses?name_prefix=North" of "acme"/"baseline" are listed
+    Then the API answers 200
+    And the component listing reads ｎｏｒｔｈ_1
 
   Scenario: A name prefix pages within what it kept
     Given a running API against an empty warehouse
