@@ -507,6 +507,22 @@ def test_a_teardown_deletes_the_service_and_every_image_of_the_pr() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "delete", ["gcloud run services delete", "gcloud artifacts packages delete"]
+)
+def test_a_teardown_skips_only_what_is_not_found_and_fails_on_any_other_error(
+    delete: str,
+) -> None:
+    jobs = _preview_jobs()
+    job = jobs[_job_running(jobs, "gcloud run services delete")]
+
+    step = next(step for step in job["steps"] if delete in step.get("run", ""))
+
+    assert "2>&1" in step["run"]
+    assert "NOT_FOUND|cannot find|not found" in step["run"]
+    assert "exit 1" in step["run"]
+
+
 def test_the_previews_of_one_pr_run_one_at_a_time_and_none_is_cancelled() -> None:
     concurrency = _load("preview.yml")["concurrency"]
 

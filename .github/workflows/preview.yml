@@ -272,11 +272,14 @@ jobs:
           PROJECT: ${{ vars.GCP_PROJECT_ID }}
           REGION: ${{ vars.GCP_REGION }}
         run: |
-          if gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" \
-            --format 'value(metadata.name)' > /dev/null; then
+          if out=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" \
+            --format 'value(metadata.name)' 2>&1); then
             gcloud run services delete "$SERVICE" --project "$PROJECT" --region "$REGION" --quiet
-          else
+          elif grep -qiE 'NOT_FOUND|cannot find|not found' <<< "$out"; then
             echo "No service $SERVICE to delete."
+          else
+            echo "$out" >&2
+            exit 1
           fi
 
       - name: Delete the PR's images
@@ -286,12 +289,15 @@ jobs:
           PROJECT: ${{ vars.GCP_PROJECT_ID }}
           REGION: ${{ vars.GCP_REGION }}
         run: |
-          if gcloud artifacts packages describe "$PACKAGE" --project "$PROJECT" \
-            --location "$REGION" --repository "$REPOSITORY" > /dev/null; then
+          if out=$(gcloud artifacts packages describe "$PACKAGE" --project "$PROJECT" \
+            --location "$REGION" --repository "$REPOSITORY" 2>&1); then
             gcloud artifacts packages delete "$PACKAGE" --project "$PROJECT" \
               --location "$REGION" --repository "$REPOSITORY" --quiet
-          else
+          elif grep -qiE 'NOT_FOUND|cannot find|not found' <<< "$out"; then
             echo "No images of $PACKAGE to delete."
+          else
+            echo "$out" >&2
+            exit 1
           fi
 
       - name: Delete the preview comment
