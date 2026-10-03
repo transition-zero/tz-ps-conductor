@@ -703,6 +703,7 @@ def delete_component(
     held = _get_component(
         network, spellings.get_component_type_by_url_token(component_type), component_name
     )
+    _refuse_a_stale_if_match(network, if_match)
     network.validate_no_required_referrers(held.component_type, held.name)
     advisory = [
         referrer
@@ -1103,6 +1104,13 @@ def _get_component(
     raise ComponentNotFoundError(
         f"network {network.name!r} holds no {declared.name} {component_name!r}"
     )
+
+
+def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> None:
+    """Before any refusal that depends on the network's content, which a stale client
+    read at another version: re-reading may resolve it."""
+    if if_match is not None and if_match != _get_version_id(network):
+        raise PreconditionFailedError(if_match, _get_version_id(network))
 
 
 def _get_version_id(network: Network) -> str:

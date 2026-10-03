@@ -128,6 +128,15 @@ Feature: Deleting a component
       | git-backed  |
       | file-backed |
 
+  Scenario: A stale If-Match is answered before the referrers that would block the delete
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And "buses/zone_1" of "acme"/"baseline" is deleted, if it is still at version "read"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+
   Scenario: A delete with a current If-Match is written
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
