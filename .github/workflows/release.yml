@@ -70,13 +70,13 @@ jobs:
           name: tz-ps-composer-${{ needs.version.outputs.version }}
           path: dist
 
-      # A draft makes no tag, so the tag appears only once every asset is attached, and
-      # a failed upload leaves the next attempt the same version to compute.
+      # With assets, gh creates a draft, uploads, then publishes, so the tag appears only
+      # once every asset is attached. It deletes the draft on a failed upload, which leaves
+      # the next attempt free to release the same version; --draft would leave it behind.
       - name: Tag the commit and release the wheel and sdist
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: v${{ needs.version.outputs.version }}
         run: |
-          gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes
-          gh release edit "$TAG" --draft=false
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --generate-notes

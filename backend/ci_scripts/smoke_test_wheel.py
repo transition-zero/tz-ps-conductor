@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 _STARTUP_TIMEOUT_SECONDS = 120.0
+_INSTALL_TIMEOUT_SECONDS = 600.0
 _POLL_SECONDS = 0.5
 _RESERVED_PROJECT = "_unassigned"
 
@@ -77,7 +78,14 @@ def _install(wheel: Path, location: Path) -> Path:
     venv.create(location, with_pip=True)
     bin_dir = location / ("Scripts" if os.name == "nt" else "bin")
     print(f"installing {wheel.name} into a fresh virtualenv", flush=True)
-    subprocess.run([str(bin_dir / "python"), "-m", "pip", "install", "-q", str(wheel)], check=True)
+    try:
+        subprocess.run(
+            [str(bin_dir / "python"), "-m", "pip", "install", "-q", str(wheel)],
+            check=True,
+            timeout=_INSTALL_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SmokeTestError(f"installing {wheel.name} timed out after {exc.timeout:.0f}s") from exc
     return bin_dir
 
 
