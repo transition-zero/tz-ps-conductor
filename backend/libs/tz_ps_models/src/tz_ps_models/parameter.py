@@ -111,7 +111,8 @@ class ReferenceKind(StrEnum):
 class ReferenceStrength(StrEnum):
     """What the framework does with a reference whose target is absent.
 
-    ``REQUIRED``: a solve fails. ``ADVISORY``: the framework only warns.
+    ``REQUIRED``: a solve fails. ``ADVISORY``: the framework only warns. Neither
+    applies to an empty value, which names nothing.
     """
 
     REQUIRED = "required"
@@ -125,7 +126,9 @@ class FieldReference(BaseModel):
     where ``type_from_field`` is set, of the type that other field of the same
     component holds. An ``ATTRIBUTE`` reference names an attribute of
     ``component_type``. ``also_catalogue``: the value may instead name an entry of
-    the framework's shipped catalogue of standard types.
+    the framework's shipped catalogue of standard types. An empty value names
+    nothing, for every reference: whether the field may be empty is the
+    ``ParameterType``'s ``required``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
