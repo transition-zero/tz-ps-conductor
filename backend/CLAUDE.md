@@ -444,9 +444,12 @@ repeated here.
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
   token and `body` the item route's body (a create's attributes, an update's merge
   patch, none for a delete). It applies them in order to one loaded `Network` through
-  the methods the item routes call, then saves once, titled `edit {n} components`, so
-  the references are checked once and a forward reference resolves. The delete guard
-  runs after the last operation, against the end state. An item route's error becomes
+  the methods the item routes call, then saves once, titled `edit {n} components`
+  (`edit 1 component` for one), so the references are checked once and a forward
+  reference resolves. The delete guard runs after the last operation, against the end
+  state. When an operation or the guard refuses and a sent `If-Match` is stale, the
+  answer is 412, not the refusal: the client re-reads first. A batch that changes
+  nothing still answers 200 whatever `If-Match` says. An item route's error becomes
   `BatchRefusedError`, which `app.py` reports as the cause's own problem with `detail`
   prefixed `operations[n]: ` and each `body.` location moved to `operations[n].`; an
   error with no `errors` member gets one at the field `_FIELD_BY_ERROR` names. A required

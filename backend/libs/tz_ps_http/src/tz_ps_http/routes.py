@@ -763,15 +763,17 @@ def edit_components(
             _validate_operation_body(operation)
     network = _get_network(project, name, projects)
     edits = _ComponentEdits(network)
-    for index, operation in enumerate(batch.operations):
-        with _locate_operation(index):
-            edits.apply(index, operation)
-    edits.validate_no_required_referrers()
+    with _refuse_a_stale_read_before_a_refusal(network, if_match):
+        for index, operation in enumerate(batch.operations):
+            with _locate_operation(index):
+                edits.apply(index, operation)
+        edits.validate_no_required_referrers()
     version_id = _get_version_id(network)
     if edits.has_changed:
+        count = len(batch.operations)
         with _validate_if_match(if_match), _locate_unresolved_references(edits.written_by):
             version_id = network.save(
-                title=f"edit {len(batch.operations)} components",
+                title=f"edit {count} component{'' if count == 1 else 's'}",
                 description=_build_request_note(request),
                 expected_version_id=if_match,
             ).version_id
@@ -879,6 +881,19 @@ def _locate_operation(index: int) -> Iterator[None]:
             (field for error_type, field in _FIELD_BY_ERROR if isinstance(cause, error_type)), None
         )
         raise BatchRefusedError(cause, operation=f"operations[{index}]", field=field) from cause
+
+
+@contextmanager
+def _refuse_a_stale_read_before_a_refusal(
+    network: Network, if_match: VersionId | None
+) -> Iterator[None]:
+    """Only on a refusal: a batch that changes nothing answers 200 whatever If-Match says."""
+    try:
+        yield
+    except BatchRefusedError as refusal:
+        if if_match is not None and if_match != _get_version_id(network):
+            raise PreconditionFailedError(if_match, _get_version_id(network)) from refusal
+        raise
 
 
 @contextmanager

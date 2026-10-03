@@ -308,7 +308,9 @@ export const getEditComponentsUrl = (project: string,
 
 /**
  * Applies the operations in order to the network as it stands, and saves
- * them as one version titled `edit {n} components`: all of them or none.
+ * them as one version titled `edit {n} components` (`edit 1 component` for
+ * one): all of them or none. With a stale `If-Match`, a refusal is answered
+ * 412.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.

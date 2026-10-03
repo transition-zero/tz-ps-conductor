@@ -34,6 +34,14 @@ Feature: Several component edits in one version
     And version "batched" of network "baseline" of "acme" is read
     Then the version body is titled "edit 2 components"
 
+  Scenario: A batch of one operation is titled in the singular
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline"
+    When {"operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    And the version the body reports is remembered as "batched"
+    And version "batched" of network "baseline" of "acme" is read
+    Then the version body is titled "edit 1 component"
+
   Scenario: A failing operation writes nothing, and the refusal names it
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
@@ -163,3 +171,12 @@ Feature: Several component edits in one version
     And the problem is a "precondition-failed"
     When "generators/gas" of "acme"/"baseline" is read
     Then the component carries "marginal_cost" as 40.0
+
+  Scenario: A stale If-Match is answered before an operation's refusal
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "update", "type": "generators", "name": "missing", "body": {"marginal_cost": 30.0}}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
