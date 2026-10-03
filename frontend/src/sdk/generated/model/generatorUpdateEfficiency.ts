@@ -53,4 +53,4 @@
 /**
  * Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~). This is required for global constraints on primary energy in optimization. [per unit] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value.
  */
-export type GeneratorUpdateEfficiency = number | {[key: string]: number};
+export type GeneratorUpdateEfficiency = number | {[key: string]: number} | null;

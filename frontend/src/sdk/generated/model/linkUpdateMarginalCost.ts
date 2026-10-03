@@ -53,4 +53,4 @@
 /**
  * Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable operation and maintenance costs of an electrolyser but excluding electricity costs). [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value.
  */
-export type LinkUpdateMarginalCost = number | {[key: string]: number};
+export type LinkUpdateMarginalCost = number | {[key: string]: number} | null;

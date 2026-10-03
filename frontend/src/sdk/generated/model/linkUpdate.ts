@@ -56,7 +56,7 @@ import type { LinkUpdateEfficiency } from './linkUpdateEfficiency.ts';
 import type { LinkUpdateMarginalCost } from './linkUpdateMarginalCost.ts';
 
 /**
- * Link partial-update schema -- LinkInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * Link partial-update schema -- LinkInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface LinkUpdate {
   /** Unique name */
@@ -64,91 +64,91 @@ export interface LinkUpdate {
   /** Component-type discriminator; always `Link`. */
   component_type: LinkUpdateComponentType;
   /** Name of origin bus to which link is attached. */
-  bus0?: string;
+  bus0?: string | null;
   /** Name of first destination bus to which link is attached. Further destination buses (`bus2`, `bus3`, etc.) are automatically expanded as needed. */
-  bus1?: string;
+  bus1?: string | null;
   /** Placeholder for link type. Not implemented. */
-  type?: string;
+  type?: string | null;
   /** Carrier of the link describing its technology (e.g. gas boiler, electrolyser, HVDC link). */
-  carrier?: string;
+  carrier?: string | null;
   /** Efficiency of energy transfer from `bus0` to `bus1`. Can be time-dependent (e.g. to represent temperature-dependent heat pump COP).  Further efficiency attributes for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g. `efficiency2`, `efficiency3`, etc.). [per unit] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   efficiency?: LinkUpdateEfficiency;
   /** Whether to consider the component in basic functionality or not */
-  active?: boolean;
+  active?: boolean | null;
   /** Build year [year] */
-  build_year?: number;
+  build_year?: number | null;
   /** Lifetime [years] */
-  lifetime?: ExtendedFloat;
+  lifetime?: ExtendedFloat | null;
   /** Limit of power which can pass through link (in units of `bus0`). Ignored if `p_nom_extendable=True`. [MW] */
-  p_nom?: number;
+  p_nom?: number | null;
   /** Unit size of link module (e.g. fixed blocks of 100 MW). [MW] */
-  p_nom_mod?: number;
+  p_nom_mod?: number | null;
   /** Switch to allow capacity `p_nom` to be extended. */
-  p_nom_extendable?: boolean;
+  p_nom_extendable?: boolean | null;
   /** If `p_nom_extendable=True`, set its minimum value. [MW] */
-  p_nom_min?: number;
+  p_nom_min?: number | null;
   /** If `p_nom_extendable=True`, set its maximum value. [MW] */
-  p_nom_max?: ExtendedFloat;
+  p_nom_max?: ExtendedFloat | null;
   /** If `p_nom` is extendable in optimization, set its value. [MW] */
-  p_nom_set?: number;
+  p_nom_set?: number | null;
   /** The dispatch set point for `p0` of the link (for optimisation and power flow). [MW] A static scalar in the component body; a per-timestep series is set separately. */
-  p_set?: number;
+  p_set?: number | null;
   /** Active power used as a starting point for limiting the ramp in the very first snapshot (for optimisation) [MW] */
-  p_init?: number;
+  p_init?: number | null;
   /** Minimal dispatch per unit of `p_nom` for the link. Can also be negative. [per unit of p_nom] A static scalar in the component body; a per-timestep series is set separately. */
-  p_min_pu?: number;
+  p_min_pu?: number | null;
   /** Maximal dispatch per unit of `p_nom` for the link. Can also be negative. [per unit of p_nom] A static scalar in the component body; a per-timestep series is set separately. */
-  p_max_pu?: number;
+  p_max_pu?: number | null;
   /** Fixed period costs of extending `p_nom` by 1 MW (unit of `bus0`, e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified. Any `length` factor must already be included. [currency/MW] May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   capital_cost?: LinkUpdateCapitalCost;
   /** Overnight (upfront) investment cost per MW (unit of `bus0`). If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`. [currency/MW] */
-  overnight_cost?: ExtendedFloat;
+  overnight_cost?: ExtendedFloat | null;
   /** Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation). [per unit] */
-  discount_rate?: ExtendedFloat;
+  discount_rate?: ExtendedFloat | null;
   /** Fixed period operation and maintenance costs per MW (unit of `bus0`), added to annuitized investment cost. [currency/MW] */
-  fom_cost?: number;
+  fom_cost?: number | null;
   /** Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable operation and maintenance costs of an electrolyser but excluding electricity costs). [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   marginal_cost?: LinkUpdateMarginalCost;
   /** Quadratic marginal cost for 1 MWh of consumption from `bus0`. [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. */
-  marginal_cost_quadratic?: number;
+  marginal_cost_quadratic?: number | null;
   /** Stand-by cost for operating the link. This cost is incurred whenever the status is 1 (including when dispatch decision is zero). [currency/h] A static scalar in the component body; a per-timestep series is set separately. */
-  stand_by_cost?: number;
+  stand_by_cost?: number | null;
   /** Length of the link. Useful for calculating `capital_cost` for HVDC connections. [km] */
-  length?: number;
+  length?: number | null;
   /** Terrain factor for increasing `capital_cost` calculated from `length`. [per unit] */
-  terrain_factor?: number;
+  terrain_factor?: number | null;
   /** Apply unit commitment constraints. */
-  committable?: boolean;
+  committable?: boolean | null;
   /** Apply maintenance scheduling constraints. */
-  maintainable?: boolean;
+  maintainable?: boolean | null;
   /** Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`. [hours] */
-  maintenance_duration?: number;
+  maintenance_duration?: number | null;
   /** Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`. [per unit] */
-  maintenance_pu?: number;
+  maintenance_pu?: number | null;
   /** Number of required maintenance events per optimization horizon. Only if `maintainable=True`. */
-  maintenance_events?: number;
+  maintenance_events?: number | null;
   /** Cost to start up the link. Only used if `committable=True`. [currency] */
-  start_up_cost?: number;
+  start_up_cost?: number | null;
   /** Cost to shut down the link. Only used if `committable=True`. [currency] */
-  shut_down_cost?: number;
+  shut_down_cost?: number | null;
   /** Minimum number of snapshots for status to be 1.  Only used if `committable=True`. Does not consider snapshot weightings. [snapshots] */
-  min_up_time?: number;
+  min_up_time?: number | null;
   /** Minimum number of snapshots for status to be 0.  Only used if `committable=True`. Does not consider snapshot weightings. [snapshots] */
-  min_down_time?: number;
+  min_down_time?: number | null;
   /** Number of snapshots that the link was online before network.snapshots start. Only read if `committable=True` and `min_up_time>0`. Does not consider snapshot weightings. [snapshots] */
-  up_time_before?: number;
+  up_time_before?: number | null;
   /** Number of snapshots that the link was offline before network.snapshots start. Only read if `committable=True` and `min_down_time>0`. Does not consider snapshot weightings. [snapshots] */
-  down_time_before?: number;
+  down_time_before?: number | null;
   /** Maximum increase from one snapshot to the next, per unit of `p_nom`. Ignored if NaN. Does not consider snapshot weightings. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  ramp_limit_up?: ExtendedFloat;
+  ramp_limit_up?: ExtendedFloat | null;
   /** Maximum decrease from one snapshot to the next, per unit of `p_nom`. Ignored if NaN. Does not consider snapshot weightings. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  ramp_limit_down?: ExtendedFloat;
+  ramp_limit_down?: ExtendedFloat | null;
   /** Maximum increase at start up, per unit of `p_nom`. Only used if `committable=True`. Ignored if NaN. [per unit] */
-  ramp_limit_start_up?: ExtendedFloat;
+  ramp_limit_start_up?: ExtendedFloat | null;
   /** Maximum decrease at shut down, per unit of `p_nom`. Only used if `committable=True`. Ignored if NaN. [per unit] */
-  ramp_limit_shut_down?: ExtendedFloat;
+  ramp_limit_shut_down?: ExtendedFloat | null;
   /** Delay of energy delivery to `bus1` in units of `n.snapshot_weightings.generators`. Energy withdrawn from `bus0` at snapshot `t` arrives at the first snapshot whose cumulative generator weighting start is at least `delay` units later. Auto-expanded as `delay2`, `delay3`, etc. for additional ports. [snapshot weighting units] */
-  delay?: number;
+  delay?: number | null;
   /** Whether delayed energy wraps cyclically from end to start of the optimization period. If False, energy is lost at the tail and first snapshots receive nothing from delayed links. Auto-expanded as `cyclic_delay2`, `cyclic_delay3`, etc. for additional ports. */
-  cyclic_delay?: boolean;
+  cyclic_delay?: boolean | null;
 }

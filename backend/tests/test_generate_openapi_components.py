@@ -44,6 +44,8 @@ def _load_projection() -> ModuleType:
 
 gen = _load_projection()
 
+_IDENTITY = ("name", "component_type")
+
 
 class TestBaseSchema:
     def test_static_is_numeric(self) -> None:
@@ -131,6 +133,27 @@ class TestBuild:
     def test_update_schema_has_no_required(self, registry_row: Row) -> None:
         spec = gen.build(_registry({"Widget": _component(registry_row, "widgets")}))
         assert "required" not in spec["WidgetUpdate"]  # merge-patch bodies are partial
+
+    def test_the_published_update_schemas_let_a_merge_patch_clear_an_attribute(self) -> None:
+        # Arrange
+        committed: dict[str, Any] = yaml.safe_load(gen.OUTPUT_DEFAULT.read_text(encoding="utf-8"))
+        link = committed["LinkUpdate"]
+        attributes = {
+            **{key: value for key, value in link["properties"].items() if key not in _IDENTITY},
+            **link["patternProperties"],
+        }
+
+        # Act
+        refusing_null = [
+            attribute
+            for attribute, schema in attributes.items()
+            if {"type": "null"} not in schema.get("oneOf", [])
+        ]
+
+        # Assert
+        assert attributes
+        assert refusing_null == []
+        assert all("oneOf" not in link["properties"][key] for key in _IDENTITY)
 
     def test_discriminator_const_matches_mapping_token(self, registry_row: Row) -> None:
         spec = gen.build(_registry({"Widget": _component(registry_row, "widgets")}))

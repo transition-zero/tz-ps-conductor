@@ -52,7 +52,7 @@
 import type { ShuntImpedanceUpdateComponentType } from './shuntImpedanceUpdateComponentType.ts';
 
 /**
- * ShuntImpedance partial-update schema -- ShuntImpedanceInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * ShuntImpedance partial-update schema -- ShuntImpedanceInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface ShuntImpedanceUpdate {
   /** Unique name */
@@ -60,13 +60,13 @@ export interface ShuntImpedanceUpdate {
   /** Component-type discriminator; always `ShuntImpedance`. */
   component_type: ShuntImpedanceUpdateComponentType;
   /** Name of bus to which shunt impedance is attached. */
-  bus?: string;
+  bus?: string | null;
   /** Shunt conductivity. [Siemens] */
-  g?: number;
+  g?: number | null;
   /** Shunt susceptance. [Siemens] */
-  b?: number;
+  b?: number | null;
   /** Power sign (sign convention so that `g>0` withdraws `p` from bus) */
-  sign?: number;
+  sign?: number | null;
   /** Whether to consider the component as active component or not */
-  active?: boolean;
+  active?: boolean | null;
 }

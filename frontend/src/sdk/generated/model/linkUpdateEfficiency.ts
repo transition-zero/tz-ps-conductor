@@ -53,4 +53,4 @@
 /**
  * Efficiency of energy transfer from `bus0` to `bus1`. Can be time-dependent (e.g. to represent temperature-dependent heat pump COP).  Further efficiency attributes for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g. `efficiency2`, `efficiency3`, etc.). [per unit] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value.
  */
-export type LinkUpdateEfficiency = number | {[key: string]: number};
+export type LinkUpdateEfficiency = number | {[key: string]: number} | null;

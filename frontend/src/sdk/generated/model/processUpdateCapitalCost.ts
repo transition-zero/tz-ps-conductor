@@ -53,4 +53,4 @@
 /**
  * Fixed period costs of extending `p_nom` by 1 MW (unit of internal power `p`, e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified. Any `length` factor must already be included. [currency/MW] May also be a piecewise linear curve, written in the component body as an object of breakpoint to value.
  */
-export type ProcessUpdateCapitalCost = number | {[key: string]: number};
+export type ProcessUpdateCapitalCost = number | {[key: string]: number} | null;

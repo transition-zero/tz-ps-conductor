@@ -393,6 +393,20 @@ repeated here.
   beside their items. The bare component is never the body, since the SDK cannot read
   the header. A component body carries no series: an array for any attribute is refused
   with 422 `invalid-component-attributes` at that attribute, before the network is read.
+- **A component is changed with a JSON Merge Patch, `PATCH …/components/{type}/{name}`,
+  sent as `application/merge-patch+json`.** Any other media type is 415, checked by a
+  route dependency so it answers before the body is validated. An omitted key is carried
+  forward and a `null` clears the attribute; a curve is replaced whole, not merged. The
+  route splits the patch into `Network.update_component(type, name, set=…, clear=…)`,
+  which rebuilds the component through the framework from its write body, carries its
+  series and explicit constants across (neither is in that body), and replaces it only
+  when the rebuilt one differs. A clear of a field `ParameterType.required` marks is
+  refused there. A patch naming an attribute that holds a series is refused, set or
+  cleared, because the body a client read showed no series. `name` and `component_type`
+  may be sent only as the component's own: a different `name` is 422
+  `invalid-component-attributes` at `body.name`. A patch that changes nothing writes
+  nothing and answers 200 with the current version, whatever `If-Match` says. A change is
+  titled `update {token} {name}`.
 - **A URL addresses the collection in the plural, a body names the type in the
   singular.** The `{type}` segment is the component type's `url_token` (`buses`, the
   registry's `list_name`); a body's

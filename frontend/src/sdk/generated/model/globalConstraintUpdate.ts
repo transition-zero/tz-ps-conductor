@@ -53,7 +53,7 @@ import type { ExtendedFloat } from './extendedFloat.ts';
 import type { GlobalConstraintUpdateComponentType } from './globalConstraintUpdateComponentType.ts';
 
 /**
- * GlobalConstraint partial-update schema -- GlobalConstraintInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * GlobalConstraint partial-update schema -- GlobalConstraintInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface GlobalConstraintUpdate {
   /** Unique name */
@@ -61,15 +61,15 @@ export interface GlobalConstraintUpdate {
   /** Component-type discriminator; always `GlobalConstraint`. */
   component_type: GlobalConstraintUpdateComponentType;
   /** Type of constraint (e.g. "primary energy", "tech_capacity_expansion_limit", "operational_limit", "transmission_volume_expansion_limit", "transmission_expansion_cost_limit") */
-  type?: string;
+  type?: string | null;
   /** Investment period for which the constraint is applied. If not specified, the constraint is applied to all investment periods together. */
-  investment_period?: ExtendedFloat;
+  investment_period?: ExtendedFloat | null;
   /** Bus to which the global constraint applies. Only relevant for `type="tech_expansion_limit". If not specified, the constraint applies to all buses. */
-  bus?: string;
+  bus?: string | null;
   /** If the global constraint is connected with a carrier, name the associated carrier attribute. This must appear as a column in `n.carriers`. */
-  carrier_attribute?: string;
+  carrier_attribute?: string | null;
   /** Constraint sense; must be one of <=, == or >= */
-  sense?: string;
+  sense?: string | null;
   /** Constant for right-hand-side of constraint for optimisation period. For a CO~2~ constraint, this would be tonnes of CO~2~. */
-  constant?: number;
+  constant?: number | null;
 }

@@ -23,8 +23,8 @@ class UnreportableObjectiveError(HttpError):
 
 
 class UnsupportedMediaTypeError(HttpError):
-    """Checked by the route, because the body is bytes rather than a model, and FastAPI
-    matches a media type only for a body it parses itself.
+    """Checked by the route, because FastAPI refuses no media type: it parses a body in
+    any JSON one and hands any other over as bytes.
     """
 
     def __init__(self, given: str, wanted: str) -> None:

@@ -5,7 +5,7 @@ a separate registry; solve() reports its absence as a failed job rather than rai
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, overload
 
@@ -80,6 +80,8 @@ def _get_results_of_the_held_version(project: Project, name: str, info: VersionI
         return project.get_network(name, version_id=info.version_id)
     return project.get_results(name, parent_version_id=info.version_id)
 
+
+_IDENTITY_ATTRIBUTES = frozenset({"name", "component_type"})
 
 UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
@@ -524,6 +526,87 @@ class Network:
         """
         self._validate_component_type(component.component_type)
         return self._model.add_or_replace(component)
+
+    def update_component(
+        self,
+        component_type: str,
+        name: str,
+        *,
+        set: Mapping[str, object] | None = None,
+        clear: Collection[str] = (),
+    ) -> ComponentModel:
+        """Set the attributes ``set`` names and clear those ``clear`` names, carrying every
+        other attribute and every series forward. The component is rebuilt and validated
+        by the framework, and replaces the held one only when it differs, so a change that
+        changes nothing leaves the results in place. Answers the component held after.
+        """
+        held = self._model.find_component(ComponentKey(component_type=component_type, name=name))
+        if held is None:
+            raise ComponentNotFoundError(f"no component {name!r} of type {component_type!r}")
+        changed = dict(set or {})
+        self._validate_update(held, changed, clear)
+        rebuilt = self._build_updated_component(held, changed, clear)
+        if rebuilt == held:
+            return held
+        self._model.add_or_replace(rebuilt)
+        return rebuilt
+
+    def _validate_update(
+        self, held: ComponentModel, changed: Mapping[str, object], cleared: Collection[str]
+    ) -> None:
+        failures = [
+            AttributeFailure(attribute, "a component's identity is not changed by an update")
+            for attribute in (*changed, *cleared)
+            if attribute in _IDENTITY_ATTRIBUTES
+        ]
+        failures += [
+            AttributeFailure(attribute, "both set and cleared")
+            for attribute in cleared
+            if attribute in changed
+        ]
+        required = self._list_required_attributes(held.component_type)
+        failures += [
+            AttributeFailure(attribute, "required, so it cannot be cleared")
+            for attribute in cleared
+            if attribute in required
+        ]
+        if failures:
+            raise InvalidComponentAttributesError(
+                f"invalid update of {held.component_type} {held.name!r}: "
+                + ", ".join(f"{failure.attribute} - {failure.message}" for failure in failures),
+                tuple(failures),
+            )
+
+    def _list_required_attributes(self, component_type: str) -> frozenset[str]:
+        declared = self._model.find_component_type(component_type)
+        if declared is None:
+            return frozenset()
+        return frozenset(
+            parameter_type.name
+            for parameter_type in declared.parameter_types
+            if parameter_type.required
+        )
+
+    def _build_updated_component(
+        self, held: ComponentModel, changed: Mapping[str, object], cleared: Collection[str]
+    ) -> ComponentModel:
+        named = {*changed, *cleared}
+        body = held.serialize_write_body()
+        unmapped = body.pop("unmapped", None)
+        attributes = {
+            attribute: value
+            for attribute, value in body.items()
+            if attribute not in named and attribute not in _IDENTITY_ATTRIBUTES
+        }
+        rebuilt = self._build_component(held.component_type, held.name, {**attributes, **changed})
+        if unmapped:
+            rebuilt.unmapped = unmapped
+        # A series and a constant held as a parameter are not in the write body, so they
+        # are carried across here; a curve is in the body and was rebuilt from it.
+        for parameter in held.parameters:
+            if parameter.attribute not in named and parameter.value_kind is not ValueKind.CURVE:
+                rebuilt.set_parameter(parameter, check_capability=False)
+        return rebuilt
 
     def remove_component_by_name(self, component_type: str, name: str) -> ComponentModel:
         """Detach and return the component of that type and name.

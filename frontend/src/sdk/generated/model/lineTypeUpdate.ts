@@ -52,7 +52,7 @@
 import type { LineTypeUpdateComponentType } from './lineTypeUpdateComponentType.ts';
 
 /**
- * LineType partial-update schema -- LineTypeInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * LineType partial-update schema -- LineTypeInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface LineTypeUpdate {
   /** Unique name */
@@ -60,19 +60,19 @@ export interface LineTypeUpdate {
   /** Component-type discriminator; always `LineType`. */
   component_type: LineTypeUpdateComponentType;
   /** Nominal frequency [Hz] */
-  f_nom?: number;
+  f_nom?: number | null;
   /** Series resistance per length [Ohm per km] */
-  r_per_length?: number;
+  r_per_length?: number | null;
   /** Series reactance per length [Ohm per km] */
-  x_per_length?: number;
+  x_per_length?: number | null;
   /** Shunt capacitance per length [nF per km] */
-  c_per_length?: number;
+  c_per_length?: number | null;
   /** Nominal current [kA] */
-  i_nom?: number;
+  i_nom?: number | null;
   /** Can be "ol" for overhead line or "cs" for cable */
-  mounting?: string;
+  mounting?: string | null;
   /** Wire cross-section [mm2] */
-  cross_section?: number;
+  cross_section?: number | null;
   /** References for electrical parameters */
-  references?: string;
+  references?: string | null;
 }
