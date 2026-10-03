@@ -352,8 +352,12 @@ summary and succeeds, and no job reaches Google Cloud.
 and `warehouse_kind: GIT`, and the Dockerfile declares `VOLUME ["/data"]`, so one image
 is hosted anywhere by mounting storage at `/data` (owner, 2026-10-03). Everything the
 app keeps is under that root: the warehouse, the run store, the object store and the
-logs. The image marks every directory safe for git, since a volume mounted from a host
-is usually owned by another user. It logs to the console at INFO and to
+logs. The server runs as an unprivileged user with a fixed UID and GID, `10001:10001`
+(owner, 2026-10-03, strict from the start), which owns `/data` in the image, so a named
+volume works as it is. A host folder must be owned by, or writable for, UID 10001, or the
+container is run with `--user` matching the folder's owner; otherwise start-up stops
+with a permission error naming the folder. git trusts `/data` and the directories below
+it whoever owns them, and nothing else. It logs to the console at INFO and to
 `/data/logs/tz-ps-composer.log`. A preview on Cloud Run runs the same config: git works
 on the instance's own disk, and the console log is what Cloud Run collects. The
 entrypoint runs `tz-ps-composer seed` before `serve` when `TZ_PS_COMPOSER_SEED` is set;
