@@ -1690,8 +1690,15 @@ paths:
         never shows one: change it with
         `PATCH /projects/{project}/networks/{name}/series`.
 
-        `component_type` and `name` may be sent, and must be the component's
-        own. A patch that leaves the component as it was writes nothing, and
+        `component_type` may be sent, and must be the component's own. A
+        `name` other than the component's own renames it: every reference of
+        another component that named the old name (a `bus`, an expanded port
+        such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
+        one in the same version, and the component's series follow it. A
+        rename may carry other changes, and is still one version. A `null`
+        `name` is refused.
+
+        A patch that leaves the component as it was writes nothing, and
         the body reports the current version, whatever `If-Match` names. A
         change saves a new version, so the network's results are dropped and
         it reports `not_run`, as for any other edit.
@@ -1720,8 +1727,10 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            Another request changed the network while this one was being written
-            (`/problems/version-conflict`). Read the network again and retry.
+            A rename names a component the type already holds
+            (`/problems/component-exists`), or another request changed the
+            network while this one was being written
+            (`/problems/version-conflict`); read the network again and retry.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1745,9 +1754,10 @@ paths:
             `{type}` path segment (`component-type-mismatch`). An attribute is
             unknown for the component type, a value has the wrong type or is
             an array, a required attribute is cleared, an attribute that holds
-            a series is named, or `name` differs from the component's own,
-            which renames nothing (`invalid-component-attributes`, with one
-            `errors` entry per attribute). The `{type}` segment is not a
+            a series is named, or `name` is `null`
+            (`invalid-component-attributes`, with one `errors` entry per
+            attribute). A rename to `.` or `..`, which no path can address
+            (`component-name-reserved`). The `{type}` segment is not a
             component type of the network's framework. A well-formed body
             whose values the framework cannot build a model from, or that
             leaves the network with a required reference that names no

@@ -7,6 +7,7 @@ import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import ProjectNotFoundError
 from tz_ps_models import (
+    AttachedComponentRenameError,
     ComponentModel,
     Framework,
     InvalidNetworkValuesError,
@@ -19,7 +20,11 @@ from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NetworkStatus
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
-from tz_ps_composer.errors import InvalidComponentAttributesError
+from tz_ps_composer.errors import (
+    ComponentNotFoundError,
+    DuplicateComponentError,
+    InvalidComponentAttributesError,
+)
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -685,6 +690,156 @@ class TestReferencesOnSave:
         assert [(each.location, each.strength) for each in unresolved] == [
             ("Generator.g.carrier", ReferenceStrength.ADVISORY)
         ]
+
+
+def _network_around_bus_b() -> Network:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.model.timesteps = ("t0", "t1")
+    network.add_component_by_name("Bus", "b")
+    network.add_component_by_name("Bus", "x")
+    network.add_component_by_name("Bus", "y")
+    network.add_component_by_name("Carrier", "wind")
+    network.add_component_by_name("Generator", "g", bus="b", carrier="wind", p_max_pu=[0.1, 0.2])
+    network.add_component_by_name("Link", "l", bus0="x", bus1="y", bus2="b")
+    network.add_component_by_name("Shape", "s", component="Bus", idx="b")
+    return network
+
+
+def _read_metadata(network: Network, component_type: str, name: str, attribute: str) -> object:
+    component = network.find_component(component_type, name)
+    assert component is not None
+    return component.metadata.get(attribute)
+
+
+class TestRename:
+    def test_every_referrer_names_the_new_name(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act
+        network.update_component_name("Bus", "b", "c")
+
+        # Assert
+        assert network.find_component("Bus", "b") is None
+        assert [bus.name for bus in network.list_components("Bus")] == ["c", "x", "y"]
+        assert _read_metadata(network, "Generator", "g", "bus") == "c"
+        assert _read_metadata(network, "Link", "l", "bus2") == "c"
+        assert _read_metadata(network, "Shape", "s", "idx") == "c"
+        assert network.list_unresolved_references() == []
+
+    def test_the_series_follow_the_component(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act
+        renamed = network.update_component_name("Generator", "g", "h")
+
+        # Assert
+        assert network.find_component("Generator", "h") is renamed
+        series = renamed.find_parameter("p_max_pu")
+        assert series is not None
+        assert series.values == (0.1, 0.2)
+
+    def test_a_renamed_carrier_is_still_named(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act
+        network.update_component_name("Carrier", "wind", "onshore")
+
+        # Assert
+        assert _read_metadata(network, "Generator", "g", "carrier") == "onshore"
+
+    def test_a_rename_drops_the_results(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        network.model.status = NetworkStatus.SUCCEEDED
+        network.model.metadata = {"objective": 1.0}
+
+        # Act
+        network.update_component_name("Generator", "g", "h")
+
+        # Assert
+        assert network.model.status is NetworkStatus.NOT_RUN
+
+    def test_a_name_the_type_holds_is_refused_and_nothing_changes(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act
+        with pytest.raises(DuplicateComponentError):
+            network.update_component_name("Bus", "b", "x")
+
+        # Assert
+        assert network.find_component("Bus", "b") is not None
+        assert _read_metadata(network, "Generator", "g", "bus") == "b"
+
+    def test_a_component_the_network_does_not_hold_is_not_found(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act / Assert
+        with pytest.raises(ComponentNotFoundError):
+            network.update_component_name("Bus", "ghost", "c")
+
+    def test_an_update_naming_a_new_name_renames_and_changes_in_one(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act
+        updated = network.update_component("Generator", "g", set={"name": "h", "p_nom": 5.0})
+
+        # Assert
+        assert network.find_component("Generator", "g") is None
+        assert network.find_component("Generator", "h") is updated
+        assert updated.metadata["p_nom"] == 5.0
+
+    def test_an_update_may_not_clear_the_name(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act / Assert
+        with pytest.raises(InvalidComponentAttributesError) as refused:
+            network.update_component("Generator", "g", clear=["name"])
+        assert [failure.attribute for failure in refused.value.failures] == ["name"]
+
+    def test_assigning_the_name_of_an_attached_component_raises(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        bus = network.find_component("Bus", "b")
+        assert bus is not None
+
+        # Act
+        with pytest.raises(AttachedComponentRenameError):
+            bus.name = "c"
+
+        # Assert
+        assert network.find_component("Bus", "b") is bus
+        assert bus.name == "b"
+
+    def test_a_removed_component_may_be_renamed_by_assignment(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        bus = network.remove_component_by_name("Bus", "x")
+
+        # Act
+        bus.name = "w"
+
+        # Assert
+        assert bus.name == "w"
+
+    def test_a_copy_of_an_attached_component_may_be_renamed_by_assignment(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        bus = network.find_component("Bus", "x")
+        assert bus is not None
+
+        # Act
+        copied = bus.model_copy(update={"name": "w"})
+
+        # Assert
+        assert copied.name == "w"
+        assert bus.name == "x"
 
 
 class TestSetParameterClearsTheResults:

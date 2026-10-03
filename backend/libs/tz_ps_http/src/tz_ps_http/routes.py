@@ -650,6 +650,8 @@ def update_component(
     projects: ProjectsDep,
     if_match: IfMatch = None,
 ) -> schemas.ComponentWrite:
+    if patch.name is not None:
+        _validate_component_name(patch.name)
     _validate_no_series(patch.attributes, f"{component_type} {component_name!r}")
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
@@ -664,7 +666,7 @@ def update_component(
     if updated != held:
         with _validate_if_match(if_match):
             version_id = network.save(
-                title=f"update {component_type} {held.name}",
+                title=_build_update_title(component_type, held, updated),
                 description=_build_request_note(request),
                 expected_version_id=if_match,
             ).version_id
@@ -1076,11 +1078,19 @@ def _validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str
         )
 
 
+def _build_update_title(component_type: str, held: ComponentModel, updated: ComponentModel) -> str:
+    if updated.name == held.name:
+        return f"update {component_type} {held.name}"
+    title = f"rename {component_type} {held.name} to {updated.name}"
+    if held.model_copy(update={"name": updated.name}) != updated:
+        title += " and update it"
+    return title
+
+
 def _split_merge_patch(
     patch: schemas.ComponentUpdate, held: ComponentModel
 ) -> tuple[dict[str, Any], list[str]]:
-    """A ``name`` other than the held one is passed on as a change, which the update
-    refuses: a rename is not an update."""
+    """A ``name`` other than the held one is passed on as a change, which renames."""
     named = dict(patch.attributes)
     if "name" in patch.model_fields_set and patch.name != held.name:
         named["name"] = patch.name

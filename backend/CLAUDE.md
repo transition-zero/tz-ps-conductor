@@ -402,11 +402,24 @@ repeated here.
   series and explicit constants across (neither is in that body), and replaces it only
   when the rebuilt one differs. A clear of a field `ParameterType.required` marks is
   refused there. A patch naming an attribute that holds a series is refused, set or
-  cleared, because the body a client read showed no series. `name` and `component_type`
-  may be sent only as the component's own: a different `name` is 422
-  `invalid-component-attributes` at `body.name`. A patch that changes nothing writes
+  cleared, because the body a client read showed no series. `component_type` may be sent
+  only as the component's own. A patch that changes nothing writes
   nothing and answers 200 with the current version, whatever `If-Match` says. A change is
   titled `update {token} {name}`.
+- **A different `name` in the merge patch renames the component.**
+  `Network.update_component` passes it to the same path as
+  `Network.update_component_name(type, name, new_name)`: the component is rebuilt under the
+  new name with its series, put in the old one's place in insertion order, and every
+  referrer `Network.list_referrers` answers is rewritten in the same version. A name its
+  type already holds is `DuplicateComponentError`, 409 `component-exists`; a `null` name is
+  422 at `body.name`, and `.` or `..` is 422 `component-name-reserved`. A rename is titled
+  `rename {token} {old} to {new}`, with ` and update it` when the patch changed anything
+  else. The verb is `update_`, not `rename_`, which the table keeps for a stored record,
+  nor `set_`, which writes when the slot is absent. **Assigning `name` on a component a
+  `NetworkModel` holds raises `AttachedComponentRenameError`:** the network keys it by
+  name, so the old key would go stale. `NetworkModel` marks what it holds
+  (`ComponentModel._is_attached`) on every path that adds, replaces or removes one, and a
+  `model_copy` is never attached.
 - **A component is deleted by `DELETE …/components/{type}/{name}`, answering 200
   `ComponentWrite` with `component: null`.** A delete is titled `delete {token} {name}`.
   A component that is not there is 404 `component-not-found`, not a no-op, because the
