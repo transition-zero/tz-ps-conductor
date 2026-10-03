@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -50,6 +51,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Component } from './component.ts';
+import type { RemovedComponent } from './removedComponent.ts';
 import type { WriteWarning } from './writeWarning.ts';
 
 export interface ComponentWrite {
@@ -59,4 +61,6 @@ export interface ComponentWrite {
   component: Component | null;
   /** What the write saved but was warned about. A warning never stops a write. Each save checks the references of the whole network: a required reference that names no component refuses the write, and each advisory one, such as a `carrier`, is listed here as `unresolved-advisory-reference`, located as `<component_type>.<name>.<attribute>`, whichever component holds it. */
   warnings: WriteWarning[];
+  /** The components the write deleted: for a delete, the component named first, then, with `cascade=true`, each component that required it, by type and name. Empty for any other write. */
+  removed: RemovedComponent[];
 }

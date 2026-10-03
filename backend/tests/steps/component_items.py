@@ -48,9 +48,10 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
 @then(parsers.parse('the create answers bus "{name}" with no warnings'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     body: Any = _body(lifecycle_context)
-    assert set(body) == {"version_id", "component", "warnings"}, body
+    assert set(body) == {"version_id", "component", "warnings", "removed"}, body
     assert (body["component"]["component_type"], body["component"]["name"]) == ("Bus", name)
     assert body["warnings"] == []
+    assert body["removed"] == []
 
 
 @then(

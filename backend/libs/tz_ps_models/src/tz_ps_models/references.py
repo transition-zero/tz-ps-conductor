@@ -93,6 +93,51 @@ def _iterate_referrers(
             yield Referrer(component_type.name, component.name, attribute, reference.strength)
 
 
+def list_dependents(
+    components: Iterable[ComponentModel], declared: Iterable[ComponentType], target: ComponentKey
+) -> list[ComponentKey]:
+    """Every component of ``components`` that holds a required reference to ``target``, or
+    to another such component, sorted by type and name. ``target`` is not one of them."""
+    held = list(components)
+    by_type = {
+        _normalise_type_name(component_type.name): component_type for component_type in declared
+    }
+    required_by: dict[tuple[str, str], list[ComponentKey]] = {}
+    for component in held:
+        component_type = by_type.get(_normalise_type_name(component.component_type))
+        if component_type is None:
+            continue
+        for named in _iterate_required_targets(component, component_type):
+            required_by.setdefault(named, []).append(component.component_key)
+    found: set[ComponentKey] = set()
+    pending = [target]
+    while pending:
+        key = pending.pop()
+        for dependent in required_by.get((_normalise_type_name(key.component_type), key.name), []):
+            if dependent != target and dependent not in found:
+                found.add(dependent)
+                pending.append(dependent)
+    return sorted(found, key=lambda key: (key.component_type, key.name))
+
+
+def _iterate_required_targets(
+    component: ComponentModel, component_type: ComponentType
+) -> Iterator[tuple[str, str]]:
+    values = component.metadata
+    for attribute, value in values.items():
+        if not isinstance(value, str) or not value:
+            continue
+        reference = component_type.find_reference(attribute)
+        if (
+            reference is None
+            or reference.kind is not ReferenceKind.COMPONENT
+            or reference.strength is not ReferenceStrength.REQUIRED
+        ):
+            continue
+        for target in _list_target_types(reference, values):
+            yield _normalise_type_name(target), value
+
+
 def _normalise_type_name(name: str) -> str:
     return name.strip().lower()
 

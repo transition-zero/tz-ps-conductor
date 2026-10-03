@@ -9,8 +9,9 @@ info:
     power system modelling lifecycle:
 
       * **Networks** — create and inspect modelling networks.
-      * **Components** — create and list network components with
-        strongly typed, per-type request and response schemas.
+      * **Components** — create, list, read, update, rename and delete
+        network components, one at a time or as a batch saved in one
+        version, with strongly typed, per-type request and response schemas.
       * **Component types** — discover at runtime which component types
         a deployment accepts.
       * **Runs** — submit asynchronous optimisation runs, track their
@@ -492,9 +493,18 @@ components:
           description: The value the warning is about.
         message: {type: string}
 
+    RemovedComponent:
+      type: object
+      required: [type, name]
+      properties:
+        type:
+          type: string
+          description: The component type's url token, as in an item path (`buses`).
+        name: {type: string}
+
     ComponentWrite:
       type: object
-      required: [version_id, component, warnings]
+      required: [version_id, component, warnings, removed]
       properties:
         version_id:
           type: string
@@ -517,6 +527,13 @@ components:
             `unresolved-advisory-reference`, located as
             `<component_type>.<name>.<attribute>`, whichever component holds
             it.
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/RemovedComponent'}
+          description: >-
+            The components the write deleted: for a delete, the component
+            named first, then, with `cascade=true`, each component that
+            required it, by type and name. Empty for any other write.
 
     ComponentOperation:
       type: object
@@ -1983,14 +2000,23 @@ paths:
         network's results are dropped and it reports `not_run`, as for any
         other edit. The body's `component` is null.
 
-        Refused while a required reference of another component names it,
-        such as a generator's `bus` or a link's `bus2`: delete or change those
-        components first. A reference whose framework only warns when it names
-        nothing, such as a `carrier`, does not stop the delete; it is listed
-        in `warnings`, as every write lists the network's advisory references
-        that name nothing.
+        Without `cascade=true`, refused while a required reference of another
+        component names it, such as a generator's `bus` or a link's `bus2`:
+        delete or change those components first. With `cascade=true`, every
+        component that requires it, directly or through another component
+        that does, is deleted with it in the same version, titled
+        `delete {type} {name} and {n} referrers`, all or none; `removed`
+        lists each one. A reference whose framework only warns when it names
+        nothing, such as a `carrier`, does not stop the delete and is never
+        cascaded; it is listed in `warnings`, as every write lists the
+        network's advisory references that name nothing.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
+        - name: cascade
+          in: query
+          required: false
+          schema: {type: boolean, default: false}
+          description: Delete every component that requires this one with it.
       responses:
         '200':
           description: The version the delete saved, and what it warned about.
@@ -2009,7 +2035,7 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            A required reference names the component
+            A required reference names the component and `cascade` is not true
             (`/problems/component-has-referrers`), with one `errors` entry per
             referrer, located as `<component_type>.<name>.<attribute>`, e.g.
             `Generator.gas.bus`. Or another request changed the network while
@@ -2027,7 +2053,8 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The `If-Match` is not one strong entity-tag (`validation-failed`).
+            The `If-Match` is not one strong entity-tag, or `cascade` is not a
+            boolean (`validation-failed`).
             The `{type}` segment is not a component type of the network's
             framework, or that framework is not registered in this deployment.
             The network already holds a required reference, elsewhere, that
