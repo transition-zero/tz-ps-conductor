@@ -14,11 +14,11 @@ from tz_ps_composer.logging_config import LoggingConfig
 _REPOSITORY = Path(__file__).resolve().parents[2]
 _DEPLOY = _REPOSITORY / "deploy"
 
-# Stands in for the console script: records each invocation's process id and arguments,
-# one line per call, and fails the command named in FAKE_FAILS.
-_FAKE_COMPOSER = """#!/bin/sh
-echo "$$ $*" >> "$FAKE_CALLS"
-[ "$1" != "$FAKE_FAILS" ]
+# Stands in for both console scripts: records each invocation's process id, program and
+# arguments, one line per call, and fails the command named in FAKE_FAILS.
+_FAKE_SCRIPT = """#!/bin/sh
+echo "$$ ${0##*/} $*" >> "$FAKE_CALLS"
+[ -z "$FAKE_FAILS" ] || [ "$1" != "$FAKE_FAILS" ]
 """
 
 
@@ -85,19 +85,22 @@ class _EntrypointRun:
         self.returncode = process.returncode
         self.stderr = stderr
         lines = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
-        self.calls = [tuple(line.split(" ", 1)) for line in lines]
+        self.calls = [tuple(line.rstrip().split(" ", 1)) for line in lines]
 
     @property
     def commands(self) -> list[str]:
         return [command for _, command in self.calls]
 
 
-def _run_entrypoint(tmp_path: Path, *, seed: str | None, fails: str = "") -> _EntrypointRun:
+def _run_entrypoint(
+    tmp_path: Path, *, seed: str | None, mode: str | None = None, fails: str = ""
+) -> _EntrypointRun:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    fake = bin_dir / "tz-ps-composer"
-    fake.write_text(_FAKE_COMPOSER, encoding="utf-8")
-    fake.chmod(0o755)
+    for program in ("tz-ps-composer", "tz-ps-http"):
+        fake = bin_dir / program
+        fake.write_text(_FAKE_SCRIPT, encoding="utf-8")
+        fake.chmod(0o755)
     calls = tmp_path / "calls"
     environment = {
         "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
@@ -106,6 +109,8 @@ def _run_entrypoint(tmp_path: Path, *, seed: str | None, fails: str = "") -> _En
     }
     if seed is not None:
         environment["TZ_PS_COMPOSER_SEED"] = seed
+    if mode is not None:
+        environment["TZ_PS_COMPOSER_MODE"] = mode
     process = subprocess.Popen(
         ["/bin/sh", str(_DEPLOY / "entrypoint.sh")],
         env=environment,
@@ -122,7 +127,7 @@ def test_the_entrypoint_seeds_before_it_serves_when_asked(tmp_path: Path) -> Non
 
     # Assert
     assert run.returncode == 0, run.stderr
-    assert run.commands == ["seed", "serve --no-open"]
+    assert run.commands == ["tz-ps-composer seed", "tz-ps-composer serve --no-open"]
 
 
 @pytest.mark.parametrize("seed", [None, ""], ids=["unset", "empty"])
@@ -134,7 +139,7 @@ def test_the_entrypoint_serves_without_seeding_unless_asked(
 
     # Assert
     assert run.returncode == 0, run.stderr
-    assert run.commands == ["serve --no-open"]
+    assert run.commands == ["tz-ps-composer serve --no-open"]
 
 
 def test_the_entrypoint_does_not_serve_when_seeding_fails(tmp_path: Path) -> None:
@@ -143,7 +148,7 @@ def test_the_entrypoint_does_not_serve_when_seeding_fails(tmp_path: Path) -> Non
 
     # Assert
     assert run.returncode != 0
-    assert run.commands == ["seed"]
+    assert run.commands == ["tz-ps-composer seed"]
 
 
 def test_serve_takes_over_the_entrypoint_process_so_it_receives_the_stop_signal(
@@ -153,4 +158,36 @@ def test_serve_takes_over_the_entrypoint_process_so_it_receives_the_stop_signal(
     run = _run_entrypoint(tmp_path, seed=None)
 
     # Assert
-    assert run.calls == [(str(run.pid), "serve --no-open")]
+    assert run.calls == [(str(run.pid), "tz-ps-composer serve --no-open")]
+
+
+@pytest.mark.parametrize("mode", [None, "", "app"], ids=["unset", "empty", "app"])
+def test_the_entrypoint_serves_the_app_and_its_api_unless_told_otherwise(
+    tmp_path: Path, mode: str | None
+) -> None:
+    # Act
+    run = _run_entrypoint(tmp_path, seed=None, mode=mode)
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    assert run.commands == ["tz-ps-composer serve --no-open"]
+
+
+def test_the_entrypoint_serves_the_api_alone_in_api_mode(tmp_path: Path) -> None:
+    # Act
+    run = _run_entrypoint(tmp_path, seed="1", mode="api")
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    assert run.commands == ["tz-ps-composer seed", "tz-ps-http"]
+    assert run.calls[-1][0] == str(run.pid)
+
+
+def test_the_entrypoint_refuses_a_mode_it_does_not_know(tmp_path: Path) -> None:
+    # Act
+    run = _run_entrypoint(tmp_path, seed="1", mode="frontend")
+
+    # Assert
+    assert run.returncode != 0
+    assert run.commands == []
+    assert "TZ_PS_COMPOSER_MODE" in run.stderr

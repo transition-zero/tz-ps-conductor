@@ -204,6 +204,13 @@ object store and the logs (`/data/logs`), so a container can be replaced and sta
 again on the same storage. Without a mount, Docker makes an anonymous volume, which
 `--rm` deletes with the container.
 
+**Frontend and API, or the API alone:** by default the container serves the frontend
+and its API on one port (`tz-ps-composer serve`). Set `TZ_PS_COMPOSER_MODE=api` to serve
+the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
+example behind a frontend hosted elsewhere. A frontend on another origin also needs that
+origin in `http_server.allowed_origins`, so pass a config that names it. Any other value
+of `TZ_PS_COMPOSER_MODE` stops the container before it seeds or serves.
+
 It builds the frontend, assembles the release wheel as `make release` does (versioned
 `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs that wheel
 alone, so a submitted run is solved for real. `TZ_PS_COMPOSER_SEED` set to anything

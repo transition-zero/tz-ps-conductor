@@ -334,7 +334,10 @@ on the instance's own disk, and the console log is what Cloud Run collects. The
 entrypoint runs `tz-ps-composer seed` before `serve` when `TZ_PS_COMPOSER_SEED` is set;
 seeding is safe to repeat, so a scale-to-zero restart, which wipes the disk, comes back
 seeded too. Another config, such as the non-versioned warehouse, is a whole document in
-`TZ_PS_COMPOSER_CONFIG`.
+`TZ_PS_COMPOSER_CONFIG`. `TZ_PS_COMPOSER_MODE` chooses what the container serves
+(owner, 2026-10-03): `app`, the default, runs `tz-ps-composer serve` for the frontend
+and its API; `api` runs `tz-ps-http` for the API alone, under the same `/api` paths. The
+entrypoint checks the value before it seeds, so a mistyped mode changes nothing.
 
 **On `labeled` or `synchronize` with the label present:**
 
