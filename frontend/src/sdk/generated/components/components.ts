@@ -73,6 +73,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  ComponentBatch,
+  ComponentBatchWrite,
   ComponentInput,
   ComponentPage,
   ComponentUpdate,
@@ -295,7 +297,119 @@ export function useListAllComponentsSuspense<TData = Awaited<ReturnType<typeof l
 
 
 
-export const getListComponentsUrl = (project: string,
+export const getEditComponentsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components:batch`
+}
+
+/**
+ * Applies the operations in order to the network as it stands, and saves
+ * them as one version titled `edit {n} components`: all of them or none.
+ * A failing operation writes nothing, and the problem names it: `detail`
+ * starts with `operations[<n>]`, and each `errors` entry is located as
+ * `operations[<n>].<field>`.
+ *
+ * An operation may name a component that a later one creates, renames or
+ * deletes, because the references are checked once, after the last
+ * operation. A required reference left naming no component refuses the
+ * batch, located at the operation that last wrote the component holding
+ * it, or at `<component_type>.<name>.<attribute>` when no operation did.
+ * So one batch can mend a network an import left with a dangling
+ * reference. A delete is refused while a required reference still names
+ * the component once every operation has applied, so a bus and the
+ * generators on it can be deleted together.
+ *
+ * A create and an update follow the rules of their item routes: a body
+ * carries no series, an update's body is a JSON Merge Patch, and a `name`
+ * in it renames the component and rewrites what refers to it. A batch
+ * that changes nothing writes nothing, and the body reports the current
+ * version, whatever `If-Match` names. On a file-backed warehouse, which
+ * keeps one version, a batch is one write.
+ * @summary Create, change and delete several components in one version.
+ */
+export const editComponents = async (project: string,
+    name: string,
+    componentBatch: ComponentBatch, options?: Parameters<typeof customFetch>[1]): Promise<ComponentBatchWrite> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ComponentBatchWrite>(getEditComponentsUrl(project,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(componentBatch)
+  }
+);}
+
+
+
+
+
+export const getEditComponentsMutationKey = () => ['editComponents'] as const;
+
+export const getEditComponentsMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editComponents>>, TError,EditComponentsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof editComponents>>, TError,EditComponentsMutationVariables, TContext> => {
+
+const mutationKey = getEditComponentsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof editComponents>>, EditComponentsMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  editComponents(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EditComponentsMutationResult = NonNullable<Awaited<ReturnType<typeof editComponents>>>
+    export type EditComponentsMutationBody = ComponentBatch
+    export type EditComponentsMutationError = ErrorType<Error>
+    export type EditComponentsMutationVariables = {project: string;name: string;data: ComponentBatch}
+
+    /**
+ * @summary Create, change and delete several components in one version.
+ */
+export const useEditComponents = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editComponents>>, TError,EditComponentsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof editComponents>>,
+        TError,
+        EditComponentsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEditComponentsMutationOptions(options), queryClient);
+    }
+    export const getListComponentsUrl = (project: string,
     name: string,
     type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
     params?: ListComponentsParams,) => {

@@ -58,6 +58,7 @@ import type {
 } from 'msw';
 
 import type {
+  ComponentBatchWrite,
   ComponentPage,
   ComponentWrite,
   NetworkComponents,
@@ -67,13 +68,14 @@ import type {
 import {
   getCreateComponentResponseMock,
   getDeleteComponentResponseMock,
+  getEditComponentsResponseMock,
   getGetComponentResponseMock,
   getListAllComponentsResponseMock,
   getListComponentsResponseMock,
   getUpdateComponentResponseMock
 } from './components.faker.ts';
 
-export { getListAllComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock, getGetComponentResponseMock, getUpdateComponentResponseMock, getDeleteComponentResponseMock } from './components.faker.ts';
+export { getListAllComponentsResponseMock, getEditComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock, getGetComponentResponseMock, getUpdateComponentResponseMock, getDeleteComponentResponseMock } from './components.faker.ts';
 
 
 export const getListAllComponentsMockHandler = (overrideResponse?: NetworkComponents | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkComponents> | NetworkComponents), options?: RequestHandlerOptions) => {
@@ -83,6 +85,18 @@ export const getListAllComponentsMockHandler = (overrideResponse?: NetworkCompon
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getListAllComponentsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getEditComponentsMockHandler = (overrideResponse?: ComponentBatchWrite | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ComponentBatchWrite> | ComponentBatchWrite), options?: RequestHandlerOptions) => {
+  return http.post('*/projects/:project/networks/:name/components\\:batch', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getEditComponentsResponseMock(),
       { status: 200
       })
   }, options)
@@ -149,6 +163,7 @@ export const getDeleteComponentMockHandler = (overrideResponse?: ComponentWrite 
 }
 export const getComponentsMock = () => [
   getListAllComponentsMockHandler(),
+  getEditComponentsMockHandler(),
   getListComponentsMockHandler(),
   getCreateComponentMockHandler(),
   getGetComponentMockHandler(),

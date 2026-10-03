@@ -280,6 +280,32 @@ class ComponentUpdate(_ComponentAttributes):
     name: TrimmedName | None = None
 
 
+class ComponentOperationKind(StrEnum):
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
+
+
+class ComponentOperation(BaseModel):
+    """``type`` is the url token, as in an item route's path, and ``body`` is that route's
+    body: a create's attributes, or an update's merge patch."""
+
+    op: ComponentOperationKind
+    type: str = Field(min_length=1)
+    name: TrimmedName
+    body: ComponentUpdate | None = None
+
+    @model_validator(mode="after")
+    def _validate_no_delete_body(self) -> ComponentOperation:
+        if self.op is ComponentOperationKind.DELETE and self.body is not None:
+            raise ValueError("a delete carries no body")
+        return self
+
+
+class ComponentBatch(BaseModel):
+    operations: list[ComponentOperation] = Field(min_length=1)
+
+
 class ComponentPage(BaseModel):
     version_id: str
     items: list[ComponentBody]
@@ -299,6 +325,15 @@ class WriteWarning(BaseModel):
 class ComponentWrite(BaseModel):
     version_id: str
     component: ComponentBody | None
+    warnings: list[WriteWarning]
+
+
+class ComponentBatchWrite(BaseModel):
+    version_id: str
+    components: list[ComponentBody | None]
+    """One per operation, in order: the component as that operation left it, or None for
+    a delete."""
+
     warnings: list[WriteWarning]
 
 
