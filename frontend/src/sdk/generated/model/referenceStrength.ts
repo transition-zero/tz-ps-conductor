@@ -51,7 +51,7 @@
  */
 
 /**
- * What the framework does when the named component is absent: `required` fails a solve, `advisory` only warns. Nothing on write checks either.
+ * What the framework does when the named component is absent: `required` fails a solve, `advisory` only warns. Nothing on write checks either. An empty value names nothing, so neither applies to it; whether the field may be empty is the field's own `required`.
  */
 export type ReferenceStrength = typeof ReferenceStrength[keyof typeof ReferenceStrength];
 

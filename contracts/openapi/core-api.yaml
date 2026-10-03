@@ -590,10 +590,15 @@ components:
       description: >-
         What the framework does when the named component is absent:
         `required` fails a solve, `advisory` only warns. Nothing on write
-        checks either.
+        checks either. An empty value names nothing, so neither applies to
+        it; whether the field may be empty is the field's own `required`.
 
     FieldReference:
       type: object
+      description: >-
+        What a string field's value names. An empty value names nothing, for
+        every reference; whether the field may be empty is the field's own
+        `required`.
       required:
         - kind
         - component_types
@@ -681,8 +686,10 @@ components:
             - $ref: '#/components/schemas/FieldReference'
             - type: 'null'
           description: >-
-            What the field's value names, or null where it names nothing. The
-            value is the target's `name`.
+            What the field's value names, or null where it names nothing. For
+            a `component` reference the value is the target component's
+            `name`; for an `attribute` reference it is an attribute's name,
+            e.g. `co2_emissions`.
 
     RunNetwork:
       type: object
