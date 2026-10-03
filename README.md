@@ -170,7 +170,11 @@ docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-
 ```
 
 **Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
-(`-v "$PWD/data:/data"`). It holds the git-versioned warehouse, the run store, the
+(`-v "$PWD/data:/data"`). The server runs as the unprivileged user `10001:10001`, never
+as root. A named volume works as it is. A host folder must be writable for UID 10001
+(`mkdir data && sudo chown 10001:10001 data`), or run the container as the folder's
+owner (`--user "$(id -u):$(id -g)"`); otherwise it stops at start with a permission error
+naming the folder. It holds the git-versioned warehouse, the run store, the
 object store and the logs (`/data/logs`), so a container can be replaced and started
 again on the same storage. Without a mount, Docker makes an anonymous volume, which
 `--rm` deletes with the container.
