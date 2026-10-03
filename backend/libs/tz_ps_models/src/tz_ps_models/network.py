@@ -492,7 +492,9 @@ class NetworkModel(NamedModel):
 
     def set_component(self, key: ComponentKey, component: ComponentModel) -> None:
         """Put ``component`` in the place of the one held under ``key``, under its own
-        key, so a component given a new name keeps its position in insertion order.
+        key, so a component given a new name keeps its position in memory. A saved
+        network holds its components in key order, so after a save it reads back at its
+        new name's place.
         Raises ``ValueError`` when another component already holds that key."""
         held = self._components.get(key)
         components = [

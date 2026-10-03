@@ -409,7 +409,8 @@ repeated here.
 - **A different `name` in the merge patch renames the component.**
   `Network.update_component` passes it to the same path as
   `Network.update_component_name(type, name, new_name)`: the component is rebuilt under the
-  new name with its series, put in the old one's place in insertion order, and every
+  new name with its series, put in the old one's place in memory (a saved network lists
+  its components by name, so it reads back at its new name's place), and every
   referrer `Network.list_referrers` answers is rewritten in the same version. A name its
   type already holds is `DuplicateComponentError`, 409 `component-exists`; a `null` name is
   422 at `body.name`, and `.` or `..` is 422 `component-name-reserved`. A rename is titled

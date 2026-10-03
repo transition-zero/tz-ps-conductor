@@ -564,9 +564,9 @@ class Network:
     def update_component_name(
         self, component_type: str, name: str, new_name: str
     ) -> ComponentModel:
-        """Re-key the component under ``new_name``, keeping its series and its position,
-        and rewrite every reference that named it, by the references the framework
-        declares. Raises ``DuplicateComponentError`` when its type already holds the name.
+        """Re-key the component under ``new_name``, keeping its series, and rewrite every
+        reference that named it, by the references the framework declares. Raises
+        ``DuplicateComponentError`` when its type already holds the name.
         """
         return self.update_component(component_type, name, set={"name": new_name})
 
