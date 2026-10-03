@@ -166,19 +166,25 @@ The root `Dockerfile` builds the whole app:
 
 ```bash
 docker build -t tz-ps-composer .
-docker run --rm -p 8080:8080 -e TZ_PS_COMPOSER_SEED=1 tz-ps-composer
+docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-composer
 ```
+
+**Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
+(`-v "$PWD/data:/data"`). It holds the git-versioned warehouse, the run store, the
+object store and the logs (`/data/logs`), so a container can be replaced and started
+again on the same storage. Without a mount, Docker makes an anonymous volume, which
+`--rm` deletes with the container.
 
 It builds the frontend, assembles the release wheel as `make -C backend release` does
 (versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
 that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
-anything non-empty runs `tz-ps-composer seed` before `serve`. The image ships its own
-config, `deploy/config.json`: storage under `/data`, non-versioned, listening on
-`0.0.0.0:8080`, and logs to the console alone. To change it, mount a replacement and
-point `TZ_PS_COMPOSER_CONFIG` at it
-(`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`).
-`/data` goes with the container, so mount a volume there (`-v composer-data:/data`) to
-keep it.
+anything non-empty runs `tz-ps-composer seed` before `serve`; seeding is safe to repeat
+on the same storage. The image ships its own config, `deploy/config.json`: storage under
+`/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
+console and to `/data/logs/tz-ps-composer.log`. To change the config, for example to the
+non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
+(`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
+or pass the JSON itself in that variable.
 
 ## Previews
 
