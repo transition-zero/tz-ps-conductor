@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,11 @@ from tz_ps_composer.logging_config import LoggingConfig
 
 _REPOSITORY = Path(__file__).resolve().parents[2]
 _DEPLOY = _REPOSITORY / "deploy"
+
+_POSIX_ONLY = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the entrypoint is a POSIX shell script that only ever runs in the Linux image",
+)
 
 # Stands in for both console scripts: records each invocation's process id, program and
 # arguments, one line per call, and fails the command named in FAKE_FAILS.
@@ -137,6 +143,7 @@ def _run_entrypoint(
     return _EntrypointRun(process, stderr, calls)
 
 
+@_POSIX_ONLY
 def test_the_entrypoint_seeds_before_it_serves_when_asked(tmp_path: Path) -> None:
     # Act
     run = _run_entrypoint(tmp_path, seed="1")
@@ -146,6 +153,7 @@ def test_the_entrypoint_seeds_before_it_serves_when_asked(tmp_path: Path) -> Non
     assert run.commands == ["tz-ps-composer seed", "tz-ps-composer serve --no-open"]
 
 
+@_POSIX_ONLY
 @pytest.mark.parametrize("seed", [None, ""], ids=["unset", "empty"])
 def test_the_entrypoint_serves_without_seeding_unless_asked(
     tmp_path: Path, seed: str | None
@@ -158,6 +166,7 @@ def test_the_entrypoint_serves_without_seeding_unless_asked(
     assert run.commands == ["tz-ps-composer serve --no-open"]
 
 
+@_POSIX_ONLY
 def test_the_entrypoint_does_not_serve_when_seeding_fails(tmp_path: Path) -> None:
     # Act
     run = _run_entrypoint(tmp_path, seed="1", fails="seed")
@@ -167,6 +176,7 @@ def test_the_entrypoint_does_not_serve_when_seeding_fails(tmp_path: Path) -> Non
     assert run.commands == ["tz-ps-composer seed"]
 
 
+@_POSIX_ONLY
 def test_serve_takes_over_the_entrypoint_process_so_it_receives_the_stop_signal(
     tmp_path: Path,
 ) -> None:
@@ -177,6 +187,7 @@ def test_serve_takes_over_the_entrypoint_process_so_it_receives_the_stop_signal(
     assert run.calls == [(str(run.pid), "tz-ps-composer serve --no-open")]
 
 
+@_POSIX_ONLY
 @pytest.mark.parametrize("mode", [None, "", "app"], ids=["unset", "empty", "app"])
 def test_the_entrypoint_serves_the_app_and_its_api_unless_told_otherwise(
     tmp_path: Path, mode: str | None
@@ -189,6 +200,7 @@ def test_the_entrypoint_serves_the_app_and_its_api_unless_told_otherwise(
     assert run.commands == ["tz-ps-composer serve --no-open"]
 
 
+@_POSIX_ONLY
 def test_the_entrypoint_serves_the_api_alone_in_api_mode(tmp_path: Path) -> None:
     # Act
     run = _run_entrypoint(tmp_path, seed="1", mode="api")
@@ -199,6 +211,7 @@ def test_the_entrypoint_serves_the_api_alone_in_api_mode(tmp_path: Path) -> None
     assert run.calls[-1][0] == str(run.pid)
 
 
+@_POSIX_ONLY
 def test_the_entrypoint_refuses_a_mode_it_does_not_know(tmp_path: Path) -> None:
     # Act
     run = _run_entrypoint(tmp_path, seed="1", mode="frontend")
