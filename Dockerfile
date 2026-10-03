@@ -37,9 +37,15 @@ FROM python:3.13-slim-trixie@sha256:8296499feed1c18bd8064c279d45e2a1b4b6be586f8b
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
-# A volume mounted from the host is usually owned by another user, and git refuses a
-# repository it does not own ("dubious ownership") unless told the directory is safe.
-RUN git config --system --add safe.directory '*'
+# The warehouse is a repository at /data itself, so both entries are needed. git refuses
+# a repository another user owns ("dubious ownership"), as a host folder can be.
+RUN git config --system --add safe.directory /data \
+    && git config --system --add safe.directory '/data/*'
+# A fixed UID, so a host folder mounted at /data can be given to it (chown 10001).
+RUN groupadd --system --gid 10001 composer \
+    && useradd --system --uid 10001 --gid 10001 --create-home composer \
+    && mkdir /data \
+    && chown 10001:10001 /data
 COPY --from=wheel /src/backend/build/release/dist/ /tmp/dist/
 RUN pip install --no-cache-dir --disable-pip-version-check /tmp/dist/*.whl \
     && rm -rf /tmp/dist
@@ -47,5 +53,6 @@ COPY deploy /app/deploy
 ENV TZ_PS_COMPOSER_CONFIG=/app/deploy/config.json \
     PYTHONUNBUFFERED=1
 VOLUME ["/data"]
+USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]

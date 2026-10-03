@@ -47,16 +47,32 @@ def test_the_image_keeps_every_version_under_data() -> None:
     assert storage.warehouse_kind is WarehouseKind.GIT
 
 
-def test_the_image_declares_data_a_volume_git_may_open_whoever_owns_it() -> None:
+def _read_runtime_instructions() -> list[str]:
+    lines = (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    last_stage = max(index for index, line in enumerate(lines) if line.startswith("FROM "))
+    return [line.strip() for line in lines[last_stage:]]
+
+
+def test_the_image_serves_as_an_unprivileged_user_that_owns_the_data_volume() -> None:
     # Act
-    instructions = [
-        line.strip()
-        for line in (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
-    ]
+    instructions = _read_runtime_instructions()
 
     # Assert
+    users = [line for line in instructions if line.startswith("USER ")]
+    assert users[-1] == "USER 10001:10001"
+    assert any("useradd" in line and "--uid 10001" in line for line in instructions)
+    assert any("chown 10001:10001 /data" in line for line in instructions)
     assert 'VOLUME ["/data"]' in instructions
-    assert any("safe.directory" in line and "'*'" in line for line in instructions)
+
+
+def test_git_trusts_the_data_volume_alone_whoever_owns_it() -> None:
+    # Act
+    trusted = [line for line in _read_runtime_instructions() if "safe.directory" in line]
+
+    # Assert
+    assert any("safe.directory /data" in line for line in trusted)
+    assert any("safe.directory '/data/*'" in line for line in trusted)
+    assert not any("'*'" in line for line in trusted)
 
 
 def test_the_image_listens_on_every_interface_at_8080_for_its_own_origin() -> None:
@@ -112,7 +128,7 @@ def _run_entrypoint(
     if mode is not None:
         environment["TZ_PS_COMPOSER_MODE"] = mode
     process = subprocess.Popen(
-        ["/bin/sh", str(_DEPLOY / "entrypoint.sh")],
+        [str(_DEPLOY / "entrypoint.sh")],
         env=environment,
         stderr=subprocess.PIPE,
         text=True,
