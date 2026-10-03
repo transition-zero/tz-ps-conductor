@@ -24,6 +24,7 @@ from tz_ps_models import (
     Parameter,
     ReferenceStrength,
     Referrer,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     get_series_fields,
@@ -164,8 +165,9 @@ class Network:
         current one, and raises VersionConflictError otherwise. Raises
         ProjectNotFoundError if self.project doesn't name an existing,
         created project. A network is validated before it is stored, so a
-        parameter whose kind contradicts the framework raises ValueKindError and
-        a wrong value count raises ValueCountError.
+        parameter whose kind contradicts the framework raises ValueKindError, a
+        wrong value count raises ValueCountError, and a required reference naming
+        no component raises InvalidNetworkValuesError.
         """
         self._model.validate_values()
         project = self.project
@@ -624,6 +626,11 @@ class Network:
             ComponentKey(name=name, component_type=component_type),
         )
 
+    def list_unresolved_references(self) -> list[UnresolvedReference]:
+        """Every reference of the network that names no component it holds. A save refuses
+        a required one, so after a save only advisory ones are left."""
+        return self._model.list_unresolved_references()
+
     def validate_no_required_referrers(self, component_type: str, name: str) -> None:
         """Raises ``ComponentHasReferrersError`` while a required reference names the
         component, since removing it would leave that reference naming nothing. An
@@ -733,9 +740,7 @@ class Network:
         JSON can. ``idempotency_key`` makes a retried submission return the first run
         instead of solving again; unlike a solve failure it does raise,
         IdempotencyConflictError, when the key was used for another request. It also
-        validates the network before anything is submitted, so a parameter whose
-        kind contradicts the framework raises ValueKindError and a wrong value
-        count raises ValueCountError."""
+        validates the network before anything is submitted, as save does."""
         self._model.validate_values()
         if self.version is None or self._model.model_dump_json() != self._saved_document:
             self._save_before_solving()

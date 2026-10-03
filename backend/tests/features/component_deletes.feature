@@ -63,6 +63,9 @@ Feature: Deleting a component
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline"
     When {"component_type": "Bus", "name": "b"} is posted to "buses" of "acme"/"baseline"
+    And {"component_type": "Bus", "name": "x"} is posted to "buses" of "acme"/"baseline"
+    And {"component_type": "Bus", "name": "y"} is posted to "buses" of "acme"/"baseline"
+    And {"component_type": "Line", "name": "b", "bus0": "x", "bus1": "y"} is posted to "lines" of "acme"/"baseline"
     And {"component_type": "Shape", "name": "s", "component": "Line", "idx": "b"} is posted to "shapes" of "acme"/"baseline"
     And "buses/b" of "acme"/"baseline" is deleted
     Then the API answers 200

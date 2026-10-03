@@ -922,9 +922,9 @@ export const useUpdateComponent = <TError = ErrorType<Error>,
  * Refused while a required reference of another component names it,
  * such as a generator's `bus` or a link's `bus2`: delete or change those
  * components first. A reference whose framework only warns when it names
- * nothing, such as a `carrier`, does not stop the delete; each one is
- * listed in `warnings` as `unresolved-advisory-reference`, located as
- * `<component_type>.<name>.<attribute>`.
+ * nothing, such as a `carrier`, does not stop the delete; it is listed
+ * in `warnings`, as every write lists the network's advisory references
+ * that name nothing.
  * @summary Delete a component.
  */
 export const deleteComponent = async (project: string,

@@ -57,6 +57,6 @@ export interface ComponentWrite {
   version_id: string;
   /** The component as the write left it, or null for a delete. */
   component: Component | null;
-  /** What the write saved but was warned about. A warning never stops a write. */
+  /** What the write saved but was warned about. A warning never stops a write. Each save checks the references of the whole network: a required reference that names no component refuses the write, and each advisory one, such as a `carrier`, is listed here as `unresolved-advisory-reference`, located as `<component_type>.<name>.<attribute>`, whichever component holds it. */
   warnings: WriteWarning[];
 }

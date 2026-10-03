@@ -26,7 +26,6 @@ from tz_ps_models import (
     ParameterType,
     ProjectRecord,
     ReferenceStrength,
-    Referrer,
     Run,
     ValueKind,
     VersionId,
@@ -592,7 +591,7 @@ def create_component(
     return schemas.ComponentWrite(
         version_id=info.version_id,
         component=_build_component_body(component, spellings),
-        warnings=[],
+        warnings=_list_reference_warnings(network),
     )
 
 
@@ -673,7 +672,7 @@ def update_component(
     return schemas.ComponentWrite(
         version_id=version_id,
         component=_build_component_body(updated, spellings),
-        warnings=[],
+        warnings=_list_reference_warnings(network),
     )
 
 
@@ -705,11 +704,6 @@ def delete_component(
     )
     _refuse_a_stale_if_match(network, if_match)
     network.validate_no_required_referrers(held.component_type, held.name)
-    advisory = [
-        referrer
-        for referrer in network.list_referrers(held.component_type, held.name)
-        if referrer.strength is ReferenceStrength.ADVISORY
-    ]
     network.remove_component_by_name(held.component_type, held.name)
     with _validate_if_match(if_match):
         info = network.save(
@@ -721,18 +715,20 @@ def delete_component(
     return schemas.ComponentWrite(
         version_id=info.version_id,
         component=None,
-        warnings=[_build_unresolved_reference_warning(referrer, held) for referrer in advisory],
+        warnings=_list_reference_warnings(network),
     )
 
 
-def _build_unresolved_reference_warning(
-    referrer: Referrer, removed: ComponentModel
-) -> schemas.WriteWarning:
-    return schemas.WriteWarning(
-        type="unresolved-advisory-reference",
-        location=referrer.location,
-        message=f"names {removed.component_type} {removed.name!r}, which is no longer held",
-    )
+def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
+    return [
+        schemas.WriteWarning(
+            type="unresolved-advisory-reference",
+            location=unresolved.location,
+            message=unresolved.message,
+        )
+        for unresolved in network.list_unresolved_references()
+        if unresolved.strength is ReferenceStrength.ADVISORY
+    ]
 
 
 @router.get(
