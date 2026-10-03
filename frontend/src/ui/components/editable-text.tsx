@@ -2,7 +2,13 @@
 // text, which the registry does not offer. `shadcn add` never touches it.
 import { CheckIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
+import {
+	type FocusEvent,
+	type KeyboardEvent,
+	type MouseEvent,
+	useRef,
+	useState,
+} from "react";
 
 export interface EditableTextProps {
 	value: string;
@@ -39,6 +45,7 @@ export function EditableText({
 	// Enter and Escape unmount the input, and a browser may fire blur on removal;
 	// the ref stops that blur from saving a second time or saving a cancelled edit.
 	const editing = useRef(false);
+	const editor = useRef<HTMLSpanElement>(null);
 
 	const start = () => {
 		editing.current = true;
@@ -75,15 +82,22 @@ export function EditableText({
 		}
 	};
 
+	// Focus moving between the input and its buttons is not leaving the editor.
+	const onBlur = (event: FocusEvent) => {
+		if (!editor.current?.contains(event.relatedTarget)) {
+			void finish(true);
+		}
+	};
+
 	if (draft !== undefined) {
 		return (
-			<span className="flex w-full min-w-0 items-center gap-1">
+			<span ref={editor} className="flex w-full min-w-0 items-center gap-1">
 				<input
 					aria-label={label}
 					ref={focusOnMount}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
-					onBlur={() => void finish(true)}
+					onBlur={onBlur}
 					onKeyDown={onKeyDown}
 					className={cn(
 						"min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-0.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
@@ -94,6 +108,7 @@ export function EditableText({
 					type="button"
 					aria-label="Save"
 					onMouseDown={keepFocus}
+					onBlur={onBlur}
 					onClick={() => void finish(true)}
 					className={actionClassName}
 				>
@@ -103,6 +118,7 @@ export function EditableText({
 					type="button"
 					aria-label="Cancel"
 					onMouseDown={keepFocus}
+					onBlur={onBlur}
 					onClick={() => void finish(false)}
 					className={actionClassName}
 				>

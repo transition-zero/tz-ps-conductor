@@ -35,7 +35,7 @@ test("blur commits the edited text", async () => {
 		screen.getByRole("textbox", { name: "Description" }),
 		"er",
 	);
-	await userEvent.tab();
+	await userEvent.click(document.body);
 
 	// Assert
 	expect(commit).toHaveBeenCalledExactlyOnceWith("Older");
@@ -74,6 +74,29 @@ test("Cancel discards the edited text without committing", async () => {
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(commit).not.toHaveBeenCalled();
+	expect(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	).toBeInTheDocument();
+});
+
+test("Cancel reached with Tab discards the edited text", async () => {
+	// Arrange
+	const commit = vi.fn().mockResolvedValue(undefined);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er");
+
+	// Act
+	await userEvent.tab();
+	await userEvent.tab();
+	await userEvent.keyboard("{Enter}");
 
 	// Assert
 	expect(commit).not.toHaveBeenCalled();
