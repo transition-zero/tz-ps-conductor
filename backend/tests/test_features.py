@@ -10,6 +10,7 @@ from tests.steps.api_problem_documents import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403
+from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
 from tests.steps.component_updates import *  # noqa: F401, F403
 from tests.steps.component_write_requirements import *  # noqa: F401, F403

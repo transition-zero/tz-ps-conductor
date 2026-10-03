@@ -175,6 +175,8 @@ export * from './networkUpdate.ts';
 export * from './networkVersion.ts';
 export * from './networkVersionPage.ts';
 export * from './networkVersionStatus.ts';
+export * from './pageLimitParameter.ts';
+export * from './pageOffsetParameter.ts';
 export * from './portFamily.ts';
 export * from './process.ts';
 export * from './processCapitalCost.ts';

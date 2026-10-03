@@ -393,6 +393,14 @@ repeated here.
   beside their items. The bare component is never the body, since the SDK cannot read
   the header. A component body carries no series: an array for any attribute is refused
   with 422 `invalid-component-attributes` at that attribute, before the network is read.
+- **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
+  and `offset` beside `items`,** as `list_projects` and `list_components` do: `limit` 1 to
+  200, default 50, and `offset` from 0, each out of range a 422 `validation-failed`. The
+  contract shares them as `components/parameters/PageLimit` and `PageOffset`. A list of one
+  component type is in the stored network's order, by name in code-point order
+  (`NetworkModel.components`), because no save keeps insertion order. `name_prefix`
+  narrows it case-sensitively, as component names are keys, before the page is taken, so
+  `total` counts what it kept. `GET …/components` is not paged.
 - **A component is changed with a JSON Merge Patch, `PATCH …/components/{type}/{name}`,
   sent as `application/merge-patch+json`.** Any other media type is 415, checked by a
   route dependency so it answers before the body is validated. An omitted key is carried

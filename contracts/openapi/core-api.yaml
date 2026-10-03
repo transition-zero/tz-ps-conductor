@@ -123,6 +123,20 @@ components:
         412 `precondition-failed` otherwise. Leave it out to write whatever the
         current version is. A weak tag, a list of tags, `*` and a tag starting with
         `@` are refused with 422.
+    PageLimit:
+      name: limit
+      in: query
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      description: The most items one page holds. Outside its bounds is a 422.
+    PageOffset:
+      name: offset
+      in: query
+      required: false
+      schema: {type: integer, minimum: 0, default: 0}
+      description: >-
+        How many items to skip before the page starts. Past the end, the page holds
+        no items and still reports `total`. Below zero is a 422.
     ComponentName:
       name: component_name
       in: path
@@ -440,7 +454,7 @@ components:
 
     ComponentPage:
       type: object
-      required: [version_id, items]
+      required: [version_id, items, total, limit, offset]
       properties:
         version_id:
           type: string
@@ -450,6 +464,11 @@ components:
           items:
             $ref: './components.gen.yaml#/Component'
           description: Concrete typed records for the requested {type}.
+        total:
+          type: integer
+          description: How many components the list holds after `name_prefix`, across every page.
+        limit: {type: integer}
+        offset: {type: integer}
 
     VersionedComponent:
       type: object
@@ -941,14 +960,8 @@ paths:
       operationId: list_projects
       summary: List the projects.
       parameters:
-        - name: limit
-          in: query
-          required: false
-          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
-        - name: offset
-          in: query
-          required: false
-          schema: {type: integer, minimum: 0, default: 0}
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageOffset'
       responses:
         '200':
           description: One page of projects, by name.
@@ -1680,9 +1693,21 @@ paths:
           description: >-
             List the components of this version rather than the latest, which is
             how a client reads the components a run solved.
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageOffset'
+        - name: name_prefix
+          in: query
+          required: false
+          schema: {type: string, default: ''}
+          description: >-
+            Keep only the components whose name starts with this, matched
+            case-sensitively. `total` counts what it keeps, and the page is taken
+            from those.
       responses:
         '200':
-          description: The components, as concrete typed records.
+          description: >-
+            One page of the components, as concrete typed records, by name in
+            code-point order.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
           content:
@@ -1697,7 +1722,7 @@ paths:
           description: |
             The `{type}` segment is not a component type of the network's
             framework, or that framework is not registered in this
-            deployment.
+            deployment, or a paging query is outside its bounds.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
