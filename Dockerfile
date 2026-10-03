@@ -37,11 +37,15 @@ FROM python:3.13-slim-trixie@sha256:8296499feed1c18bd8064c279d45e2a1b4b6be586f8b
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
+# A volume mounted from the host is usually owned by another user, and git refuses a
+# repository it does not own ("dubious ownership") unless told the directory is safe.
+RUN git config --system --add safe.directory '*'
 COPY --from=wheel /src/backend/build/release/dist/ /tmp/dist/
 RUN pip install --no-cache-dir --disable-pip-version-check /tmp/dist/*.whl \
     && rm -rf /tmp/dist
 COPY deploy /app/deploy
 ENV TZ_PS_COMPOSER_CONFIG=/app/deploy/config.json \
     PYTHONUNBUFFERED=1
+VOLUME ["/data"]
 EXPOSE 8080
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]

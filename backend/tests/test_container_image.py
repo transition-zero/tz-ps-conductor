@@ -11,7 +11,8 @@ from tz_ps_http.config import HttpServerConfig
 
 from tz_ps_composer.logging_config import LoggingConfig
 
-_DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+_REPOSITORY = Path(__file__).resolve().parents[2]
+_DEPLOY = _REPOSITORY / "deploy"
 
 # Stands in for the console script: records each invocation's process id and arguments,
 # one line per call, and fails the command named in FAKE_FAILS.
@@ -37,13 +38,25 @@ def test_the_image_config_names_only_keys_a_package_claims() -> None:
     assert set(document) == claimed
 
 
-def test_the_image_stores_one_version_under_data() -> None:
+def test_the_image_keeps_every_version_under_data() -> None:
     # Act
     storage = StorageConfig.model_validate(_read_deploy_config()["storage"])
 
     # Assert
     assert storage.root_path == "/data"
-    assert storage.warehouse_kind is WarehouseKind.NON_VERSIONED
+    assert storage.warehouse_kind is WarehouseKind.GIT
+
+
+def test_the_image_declares_data_a_volume_git_may_open_whoever_owns_it() -> None:
+    # Act
+    instructions = [
+        line.strip()
+        for line in (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    ]
+
+    # Assert
+    assert 'VOLUME ["/data"]' in instructions
+    assert any("safe.directory" in line and "'*'" in line for line in instructions)
 
 
 def test_the_image_listens_on_every_interface_at_8080_for_its_own_origin() -> None:
@@ -55,14 +68,15 @@ def test_the_image_listens_on_every_interface_at_8080_for_its_own_origin() -> No
     assert http_server.allowed_origins == []
 
 
-def test_the_image_logs_to_the_console_alone() -> None:
+def test_the_image_logs_to_the_console_and_to_a_file_on_the_volume() -> None:
     # Act
     logging = LoggingConfig.model_validate(_read_deploy_config()["logging"])
 
     # Assert
-    assert "file" in logging.model_fields_set
-    assert logging.file is None
     assert logging.console_level == "INFO"
+    assert logging.file is not None
+    assert logging.file.path == "/data/logs/tz-ps-composer.log"
+    assert logging.file.level == "INFO"
 
 
 class _EntrypointRun:

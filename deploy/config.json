@@ -1,5 +1,8 @@
 {
-  "storage": {"kind": "local", "root_path": "/data", "warehouse_kind": "NON_VERSIONED"},
+  "storage": {"kind": "local", "root_path": "/data", "warehouse_kind": "GIT"},
   "http_server": {"host": "0.0.0.0", "port": 8080},
-  "logging": {"console_level": "INFO", "file": null}
+  "logging": {
+    "console_level": "INFO",
+    "file": {"path": "/data/logs/tz-ps-composer.log", "level": "INFO"}
+  }
 }

@@ -299,8 +299,9 @@ repeated here.
   so `uvicorn tz_ps_http.app:app` never allows a cross-origin caller.
 - **`logging`:** with no `file`, the log goes to `<root>/logs/tz-ps-composer.log` at
   INFO, resolved in the composition root, and `"file": null` turns it off. The image's
-  `deploy/config.json` sets `"file": null` and `console_level` INFO, so a container logs
-  to its console alone.
+  `deploy/config.json` sets `console_level` INFO and a file at
+  `/data/logs/tz-ps-composer.log`, so a container logs to its console and to the storage
+  mounted at `/data`.
 - **Nothing below the composition root reads config.** The root reads it and hands
   values down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
   `SolverDependencies`.
