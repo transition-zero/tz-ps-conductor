@@ -276,21 +276,22 @@ with the same `build-wheel.yml` as a release, so the build and smoke test exist 
    each points at, and prints the plan:
    - the version `X.Y.Z+nightly.YYYYMMDD` and the tag `vX.Y.Z-nightly.YYYYMMDD`, from
      the UTC date. PEP 440 has no nightly segment, so the wheel takes a local version
-     and the tag a pre-release suffix. The wheel sorts after `X.Y.Z`, and pip never picks
-     it over a release unless asked;
+     and the tag a pre-release suffix. GitHub marks the nightly a pre-release, but the
+     wheel's local version sorts after `X.Y.Z`, so pip shown both picks the nightly;
    - `skip`, when the newest nightly (by date) already points at the commit the run is
      on, so a night when `main` has not moved builds, publishes and prunes nothing;
    - `prune`, the nightlies beyond the newest 7, counting tonight's. Only a tag of the
      nightly form can be named, so a plain `vX.Y.Z` is never touched.
 
    A second nightly for a date that already has one, at another commit, fails the plan.
-   That happens only on a dispatch after `main` moved the same day.
+   That happens only on a dispatch after `main` moved the same day. A dry run passes
+   `--dry-run`, which lifts that refusal, since it publishes nothing.
 2. **Build and smoke-test** with `build-wheel.yml` and the planned version, as a release
    does. The artifact is `tz-ps-composer-X.Y.Z+nightly.YYYYMMDD`.
-3. **Publish.** `gh release create vX.Y.Z-nightly.YYYYMMDD --draft --prerelease` with
-   the wheel and sdist, then the draft is published, as a release is. A pre-release is
-   never the repository's latest release, so `gh release download` with no tag still
-   answers the newest `vX.Y.Z`.
+3. **Publish.** `gh release create vX.Y.Z-nightly.YYYYMMDD --prerelease` with the wheel
+   and sdist, as a release is: no `--draft`, so a failed upload leaves no draft behind
+   and no tag. A pre-release is never the repository's latest release, so
+   `gh release download` with no tag still answers the newest `vX.Y.Z`.
 4. **Prune.** Once tonight's is published, each nightly in `prune` is deleted with
    `gh release delete --cleanup-tag`, which removes its tag too.
 

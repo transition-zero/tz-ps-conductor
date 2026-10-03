@@ -12,10 +12,11 @@ _OTHER = "b" * 40
 
 
 def _run(
-    lines: list[str], *, base: str = "0.1.0", date: str = "20261001"
+    lines: list[str], *, base: str = "0.1.0", date: str = "20261001", dry_run: bool = False
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(_SCRIPT), "--base", base, "--head", _HEAD, "--date", date],
+        [sys.executable, str(_SCRIPT), "--base", base, "--head", _HEAD, "--date", date]
+        + (["--dry-run"] if dry_run else []),
         input="".join(f"{line}\n" for line in lines),
         capture_output=True,
         text=True,
@@ -103,3 +104,10 @@ def test_a_second_nightly_on_one_date_is_refused(tag: str) -> None:
 
     assert completed.returncode != 0
     assert tag in completed.stderr
+
+
+def test_a_dry_run_on_a_date_that_already_has_a_nightly_is_built() -> None:
+    completed = _run([f"{_OTHER}\trefs/tags/v0.1.0-nightly.20261001"], dry_run=True)
+
+    assert completed.returncode == 0, completed.stderr
+    assert "skip=false" in completed.stdout.splitlines()

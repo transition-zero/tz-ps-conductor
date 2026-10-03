@@ -38,9 +38,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--base", required=True, help="the newest release, X.Y.Z")
     parser.add_argument("--head", required=True, help="the commit tonight's nightly is built from")
     parser.add_argument("--date", required=True, type=_parse_date, help="YYYYMMDD, in UTC")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="publishes nothing, so a nightly on --date is no bar"
+    )
     args = parser.parse_args(argv)
     try:
-        plan = build_nightly_plan(_parse_ls_remote(sys.stdin), args.base, args.head, args.date)
+        plan = build_nightly_plan(
+            _parse_ls_remote(sys.stdin), args.base, args.head, args.date, dry_run=args.dry_run
+        )
     except SameDateNightlyError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -52,7 +57,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def build_nightly_plan(
-    commits_by_tag: dict[str, str], base: str, head: str, date: str
+    commits_by_tag: dict[str, str], base: str, head: str, date: str, *, dry_run: bool = False
 ) -> NightlyPlan:
     nightlies = sorted(
         (tag for tag in commits_by_tag if _NIGHTLY_TAG.fullmatch(tag)), key=_nightly_order
@@ -60,7 +65,8 @@ def build_nightly_plan(
     version, tag = f"{base}+nightly.{date}", f"v{base}-nightly.{date}"
     if nightlies and commits_by_tag[nightlies[-1]] == head:
         return NightlyPlan(skip=True, version=version, tag=tag, prune=[])
-    _validate_no_nightly_on(date, nightlies)
+    if not dry_run:
+        _validate_no_nightly_on(date, nightlies)
     kept_after_tonight = KEEP - 1
     prune = nightlies[: max(len(nightlies) - kept_after_tonight, 0)]
     return NightlyPlan(skip=False, version=version, tag=tag, prune=prune)
