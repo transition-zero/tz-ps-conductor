@@ -193,28 +193,6 @@ non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` a
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
 
-## Previews
-
-A pull request carrying the `preview` label is deployed to its own Cloud Run service,
-`tz-ps-composer-pr-<number>`, built from the root `Dockerfile` at the PR's head commit and
-seeded with the sample project. Each push redeploys it, and removing the label or
-closing the PR deletes the service and its images.
-
-- **A preview is private.** The PR's sticky "Preview" comment gives the URL, the commit,
-  and a `gcloud run services proxy …` command. Run that command, then browse
-  http://localhost:8080/. It needs `gcloud` signed in to an account with
-  `roles/run.invoker` on the project.
-- **Its data does not last.** It lives on the instance's disk, which goes when the
-  service scales down to zero; the next start seeds the sample project again.
-- **A draft onto a branch other than `main` is not deployed** until it is marked ready
-  for review.
-- **Public access is off.** The repository variable `PREVIEW_PUBLIC` set to `true`
-  deploys previews that anyone with the URL can open, and the app has no authentication
-  of its own.
-
-The workflow is `.github/workflows/preview.yml`. It reaches Google Cloud only once the
-one-off setup in its header is done.
-
 ## Generated artefacts
 
 Two files are generated, committed, and never hand-edited:
