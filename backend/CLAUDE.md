@@ -55,12 +55,13 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
 Before committing, opening a PR, or reporting work finished, run the whole gate and show
 the output: `make lint`, `make test`, `make test-bdd`, `make openapi-check`,
-`make maintainability`. Never report a task done on reasoning alone: a scoped test run
-plus a grep is not evidence that nothing else broke, because `src/` and `libs/` are
-imported widely.
+`make registry-check`, `make registry-narrowing-check`, `make maintainability`. Never
+report a task done on reasoning alone: a scoped test run plus a grep is not evidence that
+nothing else broke, because `src/` and `libs/` are imported widely.
 
-`make openapi-check` is the only thing that proves the HTTP schema did not move. It does
-**not** see message content, so a change to an error's `detail` passes it.
+`make openapi-check` proves only that the generated OpenAPI components match the
+generator's output. It does **not** see route-level schemas or message content, so a
+change to an error's `detail` passes it.
 
 ### Two things that will waste a round
 

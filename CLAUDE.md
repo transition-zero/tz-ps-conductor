@@ -247,8 +247,8 @@ points at a deleted file is worse than no comment.
 - For any risky or hard-to-reverse git operation (`reset`, `rebase`, force-push,
   discarding changes), if the desired end state isn't fully specified, ask before
   acting rather than guessing at scope.
-- **`git checkout -- <file>` is one of those operations.** It reverts the file to HEAD,
-  discarding *every* uncommitted change in it, not just the one you meant to undo. The
+- **`git checkout -- <file>` is one of those operations.** It restores the file from the
+  index, discarding *every* unstaged change, not just the one you meant to undo. The
   case that bites is reverting a deliberate temporary edit (a sabotage check, a debug
   print) in a file that also carries the fix you just wrote. Run `git status --short`
   first, and undo a temporary edit with its inverse rather than with `checkout`.
