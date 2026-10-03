@@ -67,8 +67,8 @@ in Phase 0.
 | Comment on an issue or PR | `gh api "$R/issues/<n>/comments" -F body=@<file>` |
 | Edit a comment (the checklist) | `gh api -X PATCH "$R/issues/comments/<id>" -F body=@<file>` |
 | List branches | `gh api --paginate "$R/branches?per_page=100" --jq '.[].name'` |
-| PRs merged lately | `gh api "$R/pulls?state=closed&sort=updated&direction=desc&per_page=100"`, keeping `merged_at` set |
-| An epic's sub-issues | `gh api "$R/issues/<n>/sub_issues"` |
+| PRs merged lately | `gh api --paginate "$R/pulls?state=closed&sort=updated&direction=desc&per_page=100"`, keeping those whose `merged_at` is within the last 30 days |
+| An epic's sub-issues | `gh api --paginate "$R/issues/<n>/sub_issues?per_page=100"` |
 | Add a label | `gh api -X POST "$R/issues/<n>/labels" -f "labels[]=<name>"` |
 | Remove a label | `gh api -X DELETE "$R/issues/<n>/labels/<name>"` |
 | Create an issue | `gh api "$R/issues" -f title=... -F body=@<file>` |
@@ -157,14 +157,19 @@ Labels and their meanings are in `labels.tsv`.
 
    Skip an issue labelled `hold`, one assigned to someone, or one an open PR already
    references (`#<n>` in a PR body or title). `agent:build` does not override `hold`.
-   Check again each issue an earlier digest reported as blocked: build it if its blocker
-   has gone, and otherwise leave it out of the digest unless its reason changed.
+   Check again each issue an earlier digest reported as blocked, against the whole queue
+   rule above (its labels, acceptance criteria, the skips and the cap): build it only if it
+   still qualifies and its blocker has gone, and otherwise leave it out of the digest unless
+   its reason changed.
 
    **Stacked builds.** An issue whose only blocker is unmerged work in one open PR of the
    owner's (its "Depends on" names that PR, or an issue that PR closes) is built anyway,
-   on that PR's branch: its base is the PR's head branch, not `main`. Never stack on a PR
-   that is not the owner's, nor on one labelled `hold`. Build the issues of one chain in
-   order, so a later one can stack on a draft opened earlier tonight.
+   on that PR's branch: its base is the PR's head branch, not `main`. The parent may be a
+   draft, so read the owner's open PRs with drafts included (the table's owner-PR call
+   leaves them out), and add each draft this run opens to that list before choosing the
+   next issue. Never stack on a PR that is not the owner's, nor on one labelled `hold`.
+   Build the issues of one chain in order, so a later one can stack on a draft opened
+   earlier tonight.
 2. **Build each** with a sub-agent: the Agent tool, `model: sonnet`,
    `isolation: worktree`, and the brief in `build-brief.md` filled in for the issue, with
    its base branch (`main`, or the stacked PR's branch).
@@ -204,6 +209,9 @@ Each run:
 - adds tonight's new tasks: screenshots for a UI build, a build that failed review, a
   decision a build needs, the Phase 3 findings, the pin request;
 - keeps the rest, unchanged, with the date each was added.
+
+Read the checklist again immediately before the edit, and build the new body from that
+read, so a line the owner ticked or edited during the run is not overwritten.
 
 **2. The digest.** Post one comment on the pinned issue with
 `gh api "$R/issues/<n>/comments" -F body=@<file>`, in this shape. It reports only what

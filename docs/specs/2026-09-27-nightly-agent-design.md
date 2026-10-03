@@ -110,8 +110,8 @@ It never stacks on someone else's PR or on one labelled `hold`.
    change is marked "screenshots needed" and listed in the checklist.
 
 **A build stops and reports instead of guessing** when it would add a dependency, choose a
-convention the repo has not recorded (the Decisions rule in `CLAUDE.md`), change CI, hooks
-or a `CLAUDE.md`, or touch more than the issue asks. It may change the OpenAPI contract,
+convention the repo has not recorded (the Decisions rule in `CLAUDE.md`), change CI, hooks,
+a skill or a `CLAUDE.md`, or touch more than the issue asks. It may change the OpenAPI contract,
 and then regenerates the SDK.
 
 ## The digest

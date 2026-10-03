@@ -49,7 +49,8 @@ and the Decisions rule.
 - add a dependency;
 - choose a convention the repo has not recorded (how config is read, which error type,
   how a dependency is reached);
-- change `.github/`, `ci_scripts/`, `.pre-commit-config.yaml` or any `CLAUDE.md`;
+- change `.github/`, `ci_scripts/`, `.pre-commit-config.yaml`, `.claude/skills/` or any
+  `CLAUDE.md`;
 - need more than the issue describes, or turn out bigger than its `size:` label
   (`<size label>`).
 
