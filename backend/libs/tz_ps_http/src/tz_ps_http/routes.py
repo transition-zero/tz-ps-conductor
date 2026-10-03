@@ -745,7 +745,9 @@ def delete_component(
 
 def _build_delete_title(url_token: str, component_name: str, referrers: int) -> str:
     title = f"delete {url_token} {component_name}"
-    return f"{title} and {referrers} referrers" if referrers else title
+    if not referrers:
+        return title
+    return f"{title} and {referrers} referrer{'' if referrers == 1 else 's'}"
 
 
 def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:

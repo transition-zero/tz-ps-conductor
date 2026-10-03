@@ -445,8 +445,8 @@ repeated here.
   network), and keeps every `advisory` referrer, left dangling and warned about. A Line
   whose `type` names a deleted LineType is a dependent even when the catalogue holds that
   name, because the Line would otherwise silently take the catalogue's values. It is one
-  version, titled `delete {token} {name} and {n} referrers`, or the plain title when
-  nothing required it. `ComponentWrite.removed` lists each component deleted as
+  version, titled `delete {token} {name} and {n} referrers` (`and 1 referrer` for one),
+  or the plain title when nothing required it. `ComponentWrite.removed` lists each component deleted as
   `{type, name}`, `type` the url token, the named one first; every other write answers it
   empty. A batch delete operation takes no `cascade`.
 - **Every save checks the references of the whole network, in Python as over HTTP.**

@@ -179,6 +179,18 @@ Feature: Deleting a component
     When "shapes/s" of "acme"/"baseline" is read
     Then the API answers 200
 
+  Scenario: A cascade that takes one referrer names it in the singular
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline"
+    When {"component_type": "Bus", "name": "b"} is posted to "buses" of "acme"/"baseline"
+    And {"component_type": "Generator", "name": "g", "bus": "b"} is posted to "generators" of "acme"/"baseline"
+    And "buses/b" of "acme"/"baseline" is deleted with cascade
+    Then the API answers 200
+    And the delete removed "buses/b", "generators/g"
+    When the version the body reports is remembered as "cascaded"
+    And version "cascaded" of network "baseline" of "acme" is read
+    Then the version body is titled "delete buses b and 1 referrer"
+
   Scenario: A cascade that finds nothing requiring the component is titled as a plain delete
     Given a running API against an empty git-backed warehouse
     And project "acme" holds network "baseline" with the dispatch components

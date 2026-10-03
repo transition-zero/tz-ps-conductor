@@ -2005,7 +2005,8 @@ paths:
         delete or change those components first. With `cascade=true`, every
         component that requires it, directly or through another component
         that does, is deleted with it in the same version, titled
-        `delete {type} {name} and {n} referrers`, all or none; `removed`
+        `delete {type} {name} and {n} referrers` (`and 1 referrer` for one),
+        all or none; `removed`
         lists each one. A reference whose framework only warns when it names
         nothing, such as a `carrier`, does not stop the delete and is never
         cascaded; it is listed in `warnings`, as every write lists the
