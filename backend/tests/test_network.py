@@ -676,6 +676,35 @@ class TestReferencesOnSave:
         with pytest.raises(InvalidNetworkValuesError):
             network.solve()
 
+    def test_a_line_type_naming_a_shipped_standard_type_saves(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component_by_name("Bus", "x")
+        network.add_component_by_name("Bus", "y")
+        network.add_component_by_name(
+            "Line", "l", bus0="x", bus1="y", type="Al/St 240/40 2-bundle 220.0"
+        )
+
+        # Act
+        info = network.save(title="v1")
+
+        # Assert
+        assert info.version_number == 1
+
+    def test_a_line_type_naming_neither_a_standard_type_nor_a_line_type_is_refused(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component_by_name("Bus", "x")
+        network.add_component_by_name("Bus", "y")
+        network.add_component_by_name("Line", "l", bus0="x", bus1="y", type="no such type")
+
+        # Act
+        with pytest.raises(InvalidNetworkValuesError) as refused:
+            network.save(title="v1")
+
+        # Assert
+        assert [unresolved.location for unresolved in refused.value.unresolved] == ["Line.l.type"]
+
     def test_an_advisory_reference_naming_nothing_saves_and_is_listed(self) -> None:
         # Arrange
         network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)

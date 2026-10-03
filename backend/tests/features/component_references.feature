@@ -76,8 +76,7 @@ Feature: References on write
     Then the API answers 201
     And the write warns "unresolved-advisory-reference" at "GlobalConstraint.co2.bus"
 
-  # Until the framework's standard-type catalogue is served, a line's type is not checked.
-  Scenario: A line's type that names no line type is saved
+  Scenario: A line's type that names a standard type the framework ships is saved
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline"
     When {"component_type": "Bus", "name": "x"} is posted to "buses" of "acme"/"baseline"
@@ -85,6 +84,36 @@ Feature: References on write
     And {"component_type": "Line", "name": "l", "bus0": "x", "bus1": "y", "type": "Al/St 240/40 2-bundle 220.0"} is sent to "lines" of "acme"/"baseline"
     Then the API answers 201
     And the write answers no warnings
+
+  Scenario: A line's type that names a line type the network holds is saved
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When {"component_type": "Bus", "name": "x"} is posted to "buses" of "acme"/"baseline"
+    And {"component_type": "Bus", "name": "y"} is posted to "buses" of "acme"/"baseline"
+    And {"component_type": "LineType", "name": "own"} is posted to "line_types" of "acme"/"baseline"
+    And {"component_type": "Line", "name": "l", "bus0": "x", "bus1": "y", "type": "own"} is sent to "lines" of "acme"/"baseline"
+    Then the API answers 201
+    And the write answers no warnings
+
+  Scenario: A line's type that names neither a shipped standard type nor a line type is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When {"component_type": "Bus", "name": "x"} is posted to "buses" of "acme"/"baseline"
+    And {"component_type": "Bus", "name": "y"} is posted to "buses" of "acme"/"baseline"
+    And {"component_type": "Line", "name": "l", "bus0": "x", "bus1": "y", "type": "no such type"} is sent to "lines" of "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "Line.l.type"
+
+  Scenario: A transformer's type that names neither a shipped standard type nor a transformer type is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When {"component_type": "Bus", "name": "x"} is posted to "buses" of "acme"/"baseline"
+    And {"component_type": "Bus", "name": "y"} is posted to "buses" of "acme"/"baseline"
+    And {"component_type": "Transformer", "name": "t", "bus0": "x", "bus1": "y", "type": "no such type"} is sent to "transformers" of "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "Transformer.t.type"
 
   Scenario: A patch that moves a generator onto a missing bus is refused, and nothing is written
     Given a running API against an empty warehouse

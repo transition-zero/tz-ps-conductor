@@ -16,8 +16,10 @@ from tz_ps_models import (
     NetworkModel,
     ParameterType,
     ReferenceKind,
+    StandardType,
     ValueType,
 )
+from tz_ps_pypsa.registry import load_registry_document
 
 from tests.steps.api_lifecycle import LifecycleContext
 
@@ -34,6 +36,7 @@ class _StubFramework(Framework):
     def __init__(self, name: str, declared: tuple[ComponentType, ...]) -> None:
         self._name = name
         self.declared = declared
+        self.catalogue: dict[str, tuple[StandardType, ...]] = {}
 
     @property
     def name(self) -> str:
@@ -42,6 +45,9 @@ class _StubFramework(Framework):
     @property
     def component_types(self) -> tuple[ComponentType, ...]:
         return self.declared
+
+    def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
+        return self.catalogue.get(self.get_component_type(component_type).name, ())
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         raise NotImplementedError("`build_component` not implemented")
@@ -165,13 +171,18 @@ def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkRead
     assert _response(lifecycle_context).headers["ETag"] == _first_etag(framework_read_context)
 
 
-_TYPE_READ = r'(?P<read>the component type list|component type "[^"]+")'
+_TYPE_READ = (
+    r'(?P<read>the component type list|component type "[^"]+"|the standard types of "[^"]+")'
+)
 
 
 def _build_type_url(read: str, framework: str) -> str:
     listing = f"{FRAMEWORKS_URL}/{framework}/component-types"
     if read == "the component type list":
         return listing
+    if read.startswith("the standard types of "):
+        segment = read.removeprefix("the standard types of ").strip(chr(34))
+        return f"{listing}/{segment}/standard-types"
     return f"{listing}/{read.removeprefix('component type ').strip(chr(34))}"
 
 
@@ -265,7 +276,7 @@ def _(framework_read_context: FrameworkReadContext, field: str) -> None:
     )
 
 
-@when(parsers.re(_TYPE_READ + r' of framework "(?P<framework>[^"]+)" is read'))
+@when(parsers.re(_TYPE_READ + r' of framework "(?P<framework>[^"]+)" (?:is|are) read'))
 def _(
     lifecycle_context: LifecycleContext,
     framework_read_context: FrameworkReadContext,
@@ -277,7 +288,7 @@ def _(
 
 @when(
     parsers.re(
-        _TYPE_READ + r' of framework "(?P<framework>[^"]+)" is read again with the '
+        _TYPE_READ + r' of framework "(?P<framework>[^"]+)" (?:is|are) read again with the '
         r"(?P<form>strong|weak) ETag it was served"
     )
 )
@@ -499,3 +510,47 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then(parsers.re(r"the type's referrers are exactly (?P<referrers>\"[^\"]+\"(?:, \"[^\"]+\")*)$"))
 def _(lifecycle_context: LifecycleContext, referrers: str) -> None:
     assert _list_referrers(lifecycle_context) == re.findall(r'"([^"]+)"', referrers)
+
+
+@when(parsers.parse('the stub framework ships a standard type "{name}" for "{component_type}"'))
+def _(framework_read_context: FrameworkReadContext, name: str, component_type: str) -> None:
+    stub = framework_read_context.stub
+    assert stub is not None, "no stub framework was installed"
+    stub.catalogue[component_type] = (StandardType(name=name, values={"f_nom": 50.0}),)
+
+
+def _list_standard_types(context: LifecycleContext) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = _response(context).json()["items"]
+    return items
+
+
+@then(parsers.parse('the standard types listed are the "{table}" the framework ships, by name'))
+def _(lifecycle_context: LifecycleContext, table: str) -> None:
+    shipped = [row["name"] for row in load_registry_document()["standard_types"][table]]
+    listed = [item["name"] for item in _list_standard_types(lifecycle_context)]
+    assert shipped
+    assert listed == sorted(shipped), listed
+
+
+@then(
+    parsers.parse(
+        'standard type "{name}" has "r_per_length" {r_per_length:g}, "f_nom" {f_nom:g} '
+        'and "mounting" "{mounting}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    name: str,
+    r_per_length: float,
+    f_nom: float,
+    mounting: str,
+) -> None:
+    entries = {item["name"]: item for item in _list_standard_types(lifecycle_context)}
+    values = entries[name]["values"]
+    expected = {"r_per_length": r_per_length, "f_nom": f_nom, "mounting": mounting}
+    assert {key: values[key] for key in expected} == expected, entries[name]
+
+
+@then("no standard types are listed")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _list_standard_types(lifecycle_context) == []

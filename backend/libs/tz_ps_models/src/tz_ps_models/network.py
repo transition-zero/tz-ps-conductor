@@ -566,7 +566,17 @@ class NetworkModel(NamedModel):
     def list_unresolved_references(self) -> list[UnresolvedReference]:
         if not Framework.is_registered(self.framework_name):
             return []
-        return list_unresolved_references(self._components.values(), self.framework.component_types)
+        framework = self.framework
+        standard_types = {
+            component_type.name: [
+                standard_type.name
+                for standard_type in framework.list_standard_types(component_type.name)
+            ]
+            for component_type in framework.component_types
+        }
+        return list_unresolved_references(
+            self._components.values(), framework.component_types, standard_types
+        )
 
     def validate_values(self) -> None:
         """Check every held parameter against what its framework declares, and every

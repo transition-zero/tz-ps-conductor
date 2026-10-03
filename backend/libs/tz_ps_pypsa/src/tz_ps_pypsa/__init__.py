@@ -1,6 +1,7 @@
+from functools import cache
 from typing import Any
 
-from tz_ps_models import ComponentModel, ComponentType, NetworkModel
+from tz_ps_models import ComponentModel, ComponentType, NetworkModel, StandardType
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
 
@@ -24,6 +25,9 @@ class PyPSAFramework(Framework):
         from tz_ps_pypsa.registry import read_registry_version
 
         return read_registry_version()
+
+    def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
+        return _list_standard_types(self.get_component_type(component_type).name)
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         component_type = data.get("component_type")
@@ -51,6 +55,17 @@ class PyPSAFramework(Framework):
         from tz_ps_pypsa.statics import import_pypsa_network
 
         return import_pypsa_network(network)
+
+
+@cache
+def _list_standard_types(component_type: str) -> tuple[StandardType, ...]:
+    from tz_ps_pypsa.registry import build_standard_type_table
+
+    table = build_standard_type_table(component_type).to_dict(orient="index")
+    rows = {
+        str(name): {str(key): value for key, value in row.items()} for name, row in table.items()
+    }
+    return tuple(StandardType(name=name, values=rows[name]) for name in sorted(rows))
 
 
 Framework.register(PyPSAFramework())

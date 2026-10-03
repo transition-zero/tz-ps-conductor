@@ -4,6 +4,7 @@ from tz_ps_models.component import (
     ComponentModelType,
     ComponentType,
     PortFamily,
+    StandardType,
 )
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
@@ -115,6 +116,7 @@ __all__ = [
     "Parameter",
     "ParameterType",
     "PortFamily",
+    "StandardType",
     "IncomingReference",
     "ReferenceKind",
     "Referrer",

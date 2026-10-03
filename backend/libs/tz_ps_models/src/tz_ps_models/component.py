@@ -791,6 +791,16 @@ class PortFamily(BaseModel):
     references: FieldReference | None = None
 
 
+class StandardType(BaseModel):
+    """An entry of a framework's shipped catalogue for a type such as LineType, which an
+    ``also_catalogue`` reference may name in place of a component."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    values: dict[str, MetadataValue]
+
+
 class ComponentType(NamedModel):
     """a type of component within a Framework"""
 
