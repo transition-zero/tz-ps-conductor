@@ -250,9 +250,10 @@ When the PR's findings are all answered:
 3. Reply on each finding's thread naming the suggestion, but leave the workflow threads
    unresolved. Add `needs owner`, and post one comment: "Commit the suggested changes on
    `<file>`: the routine's token cannot push workflow files." Do not add `coderabbit done`.
-4. **A later run** that finds every suggestion's lines in the head (the owner committed
-   them) resolves those threads, removes `needs owner`, adds `coderabbit done`, and
-   cascades up the stack. Until then, the PR is skipped like any `needs owner` PR.
+4. **A later run** that finds in the head the replacement lines of every suggestion and of
+   every `diff` block posted in step 2 (the owner committed them) resolves those threads,
+   removes `needs owner`, adds `coderabbit done`, and cascades up the stack. Until then,
+   the PR is skipped like any `needs owner` PR.
 
 ### 5. People's comments
 
