@@ -130,16 +130,31 @@ def test_the_committed_manifest_carries_no_version() -> None:
 
 
 def test_staging_stamps_the_version_beside_every_package(tmp_path: Path) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+
     # Act
-    gen.main(["--stage", str(tmp_path), "--version", "1.2.3"])
+    gen.main(["--stage", str(destination), "--version", "1.2.3"])
 
     # Assert
-    staged = tomllib.loads((tmp_path / "pyproject.toml").read_text("utf-8"))
+    staged = tomllib.loads((destination / "pyproject.toml").read_text("utf-8"))
     assert staged["project"].pop("version") == "1.2.3"
     assert staged == _committed()
     packages = staged["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
-    assert all((tmp_path / package / "__init__.py").is_file() for package in packages)
-    assert not list(tmp_path.rglob("__pycache__"))
+    assert all((destination / package / "__init__.py").is_file() for package in packages)
+    assert not list(destination.rglob("__pycache__"))
+
+
+def test_staging_refuses_a_destination_that_is_not_empty(tmp_path: Path) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+    destination.mkdir()
+    (destination / "stale.py").write_text("", encoding="utf-8")
+
+    # Act / Assert
+    with pytest.raises(FileExistsError):
+        gen.main(["--stage", str(destination), "--version", "1.2.3"])
+    assert not (destination / "pyproject.toml").exists()
 
 
 def test_the_drift_check_runs_in_ci() -> None:

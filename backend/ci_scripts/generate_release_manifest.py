@@ -175,6 +175,8 @@ def stage(destination: Path, version: str) -> None:
     manifest = _load(MANIFEST)
     project = manifest["project"]
     manifest["project"] = {"name": project.pop("name"), "version": version, **project}
+    if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
+        raise FileExistsError(f"stage destination is not empty: {destination}")
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "pyproject.toml").write_text(render(manifest), encoding="utf-8")
     for package in manifest["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]:
