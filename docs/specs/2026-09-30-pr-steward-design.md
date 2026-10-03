@@ -77,7 +77,8 @@ the run.
    does a "Review finished" notice. For each such PR:
    - **Minor or nitpick:** fix it test-first, or decide and carry on. A decision is recorded
      under "Decided by the routine" in the PR body, with the options rejected, and the PR
-     gets `decided-by-bot`.
+     gets `decided-by-bot`. The run also posts one PR comment listing that run's
+     decisions, so the owner can review and answer them in one place.
    - **Major or Critical that needs a design choice:** post the options as one PR comment,
      add `needs owner`, and skip the PR until you answer on it. A Major finding with one
      clear fix is simply fixed.
@@ -167,6 +168,10 @@ The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
   (`mcp__github__*`), which it does not ask about. No tool deletes a comment or re-requests
   a reviewer, so the lock is released by an edit and a reviewer is asked by a mention. A
   `git push` is still a shell write; a refused one is reported.
+- The routine's token has no `workflow` scope, so GitHub refuses any push that changes a
+  file under `.github/workflows/`. The run pushes the rest of a fix and posts the workflow
+  lines as suggested changes on the PR, with `needs owner`. The owner commits them from
+  GitHub, under their own credentials, and the next run finishes the PR.
 - `gh` is installed pinned and checksum-verified by the nightly setup script, which the
   skill reuses, and so is TruffleHog.
 - There is no Windows. The run proves a fix with the Linux suite, and CI proves Windows.
