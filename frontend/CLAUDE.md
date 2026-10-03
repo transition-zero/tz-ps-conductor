@@ -2,7 +2,8 @@
 
 A React SPA for Composer. Static build output, meant to reach the browser from the
 same origin as the API: in dev through Vite's proxy, and otherwise from `tz_ps_app`,
-which serves the build that `make bundle` copied in beside the API under `/api`. No
+which serves the build that `make bundle` copied in at `/` and the SPA's paths, beside
+the API under `/api`. No
 authentication, no tenancy, no user concept.
 
 See the root `CLAUDE.md` for what spans both subprojects — CI layout, pre-commit,

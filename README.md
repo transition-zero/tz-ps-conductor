@@ -50,8 +50,10 @@ into a virtualenv works too.
 
 `tz-ps-composer serve` serves http://127.0.0.1:8080/ and opens it in the browser.
 `--no-open` leaves the browser alone, `--port N` takes another port, and `--root PATH`
-keeps the data somewhere else for that run. `tz-ps-composer seed` adds a `sample`
-project holding one small network to solve, and leaves an existing one alone.
+keeps the data somewhere else for that run; neither flag can be used while
+`TZ_PS_COMPOSER_CONFIG` is set, so set them in that document instead.
+`tz-ps-composer seed` adds a `sample` project holding one small network to solve, and
+leaves an existing one alone.
 
 Everything is kept under `~/tz-ps-composer`:
 
@@ -64,8 +66,10 @@ Everything is kept under `~/tz-ps-composer`:
 | `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
 | `config.json` | Optional, and never written by Composer. See [Configuration](backend/README.md#configuration). |
 
-Versions are kept in git when `git` is on the path. Without it, Composer still starts:
-it keeps one version of each network, has no `.git/`, and logs a warning saying so.
+Versions are kept in git when `git` is on the path. Without it, and with
+`storage.warehouse_kind` unset, Composer still starts: it keeps one version of each
+network, has no `.git/`, and logs a warning saying so. A config that sets
+`warehouse_kind` to `GIT` needs git, and Composer will not start without it.
 Install git and restart to keep versions from then on; the projects and networks already
 stored are taken into git on that start.
 
@@ -170,10 +174,11 @@ docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-
 ```
 
 **Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
-(`-v "$PWD/data:/data"`). The server runs as the unprivileged user `10001:10001`, never
-as root. A named volume works as it is. A host folder must be writable for UID 10001
+(`-v "$PWD/data:/data"`). By default the server runs as the unprivileged user
+`10001:10001`. A named volume works as it is. A host folder must be writable for UID 10001
 (`mkdir data && sudo chown 10001:10001 data`), or run the container as the folder's
-owner (`--user "$(id -u):$(id -g)"`); otherwise it stops at start with a permission error
+owner (`--user "$(id -u):$(id -g)"`, which runs it as root when that owner is root);
+otherwise it stops at start with a permission error
 naming the folder. It holds the git-versioned warehouse, the run store, the
 object store and the logs (`/data/logs`), so a container can be replaced and started
 again on the same storage. Without a mount, Docker makes an anonymous volume, which

@@ -203,8 +203,9 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 
 `tz-ps-composer seed` stores a `sample` project holding a network named `dispatch`. It
 seeds the root `TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when the variable is
-unset, so export the variable above first to seed the root `make serve` uses. Seed, start
-a server, then:
+unset, so export the variable above first to seed the root `make serve` uses. A store
+that already has a `sample` project is left as it is, even one without `dispatch`, and the
+POST below then answers 404. Seed, start a server, then:
 
 ```bash
 curl -s localhost:8080/api/runs                               # []
@@ -218,7 +219,9 @@ or the API's project and network routes.
 A run is the solve itself, not one attempt at it, so a retried attempt reports under
 the same id and its results attach to the run. A run records the network and version
 it ran, and the version its results were written as (`output_version_id`), so
-`GET /api/runs/{id}` reports both.
+`GET /api/runs/{id}` reports both. `output_version_id` can be null on a finished run whose
+completion was redelivered; `GET /api/runs/{id}/results` still finds its results by the
+version the run authored.
 
 ## Layout
 
