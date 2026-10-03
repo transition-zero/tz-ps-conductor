@@ -48,6 +48,7 @@ jobs:
             | python3 backend/ci_scripts/next_version.py --bump none)
           python3 backend/ci_scripts/nightly_release.py \
             --base "$base" --head "$GITHUB_SHA" --date "$(date -u +%Y%m%d)" \
+            ${{ inputs.dry_run && '--dry-run' || '' }} \
             < "$RUNNER_TEMP/tags" > "$RUNNER_TEMP/plan"
           cat "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
           {
@@ -76,14 +77,16 @@ jobs:
           name: tz-ps-composer-${{ needs.plan.outputs.version }}
           path: dist
 
+      # With assets, gh creates a draft, uploads, then publishes, so the tag appears only
+      # once every asset is attached. It deletes the draft on a failed upload; --draft
+      # would leave it behind, and a retry could not create the same tag.
       - name: Tag the commit and publish the wheel and sdist as a pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          gh release create "$TAG" dist/* --draft --prerelease --target "$GITHUB_SHA" --title "$TAG" --generate-notes
-          gh release edit "$TAG" --draft=false
+          gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" --title "$TAG" --generate-notes
 
   prune:
     needs: [plan, publish]

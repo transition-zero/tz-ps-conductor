@@ -147,10 +147,15 @@ def test_a_nightly_is_published_as_a_pre_release_once_its_assets_are_attached() 
     create = next(line for line in runs.splitlines() if "gh release create" in line)
 
     assert "--prerelease" in create
-    assert "--draft" in create
+    assert "--draft" not in runs
     assert "dist/*" in create
-    assert runs.index("gh release edit") > runs.index("gh release create")
-    assert "--draft=false" in runs
+
+
+def test_only_a_dry_run_plans_past_a_nightly_already_on_the_date() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    runs = _runs(jobs[_job_running(jobs, "ci_scripts/nightly_release.py")])
+
+    assert "${{ inputs.dry_run && '--dry-run' || '' }}" in runs
 
 
 def test_older_nightlies_are_pruned_with_their_tags_only_after_tonights_is_published() -> None:
