@@ -296,7 +296,9 @@ class WriteWarning(BaseModel):
     message: str
 
 
-class ComponentWrite(VersionedComponent):
+class ComponentWrite(BaseModel):
+    version_id: str
+    component: ComponentBody | None
     warnings: list[WriteWarning]
 
 
@@ -361,6 +363,7 @@ class PortFamily(BaseModel):
 class IncomingReference(BaseModel):
     component_type: str
     field: str
+    port_family: bool
 
 
 class ComponentTypeDescription(BaseModel):

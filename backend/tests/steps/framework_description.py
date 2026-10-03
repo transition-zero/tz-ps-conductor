@@ -441,7 +441,23 @@ def _list_referrers(context: LifecycleContext) -> list[str]:
     return [
         f"{referrer['component_type']}.{referrer['field']}"
         for referrer in _response(context).json()["referenced_by"]
+        if not referrer["port_family"]
     ]
+
+
+@then(
+    parsers.parse(
+        'the type is referenced by the "{family}" port family of "{first}" and "{second}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, family: str, first: str, second: str) -> None:
+    listed = _response(lifecycle_context).json()["referenced_by"]
+    families = [
+        referrer["component_type"]
+        for referrer in listed
+        if referrer["port_family"] and referrer["field"] == family
+    ]
+    assert families == [first, second], listed
 
 
 @then(parsers.re(r'the type is referenced by (?P<referrers>"[^"]+"(?:, "[^"]+")*)$'))
@@ -467,14 +483,16 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     framework = Framework.get("pypsa")
 
-    def rank(referrer: str) -> tuple[str, int]:
-        component_type, field = referrer.split(".")
-        declared = framework.get_component_type(component_type)
+    def rank(referrer: dict[str, Any]) -> tuple[str, int]:
+        declared = framework.get_component_type(referrer["component_type"])
         names = [parameter_type.name for parameter_type in declared.parameter_types]
-        return declared.url_token, names.index(field)
+        if referrer["port_family"]:
+            families = [family.name for family in declared.port_families]
+            return declared.url_token, len(names) + families.index(referrer["field"])
+        return declared.url_token, names.index(referrer["field"])
 
-    listed = _list_referrers(lifecycle_context)
-    assert len(listed) > 1
+    listed = _response(lifecycle_context).json()["referenced_by"]
+    assert any(referrer["port_family"] for referrer in listed), listed
     assert listed == sorted(listed, key=rank)
 
 

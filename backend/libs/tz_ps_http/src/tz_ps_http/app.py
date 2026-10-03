@@ -36,6 +36,7 @@ from tz_ps_models import (
 from tz_ps_runner import RunNotFinishedError
 
 from tz_ps_composer import (
+    ComponentHasReferrersError,
     ComponentNotFoundError,
     CurrentVersionCannotBeDeletedError,
     DuplicateComponentError,
@@ -188,6 +189,18 @@ def _build_refused_series(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_required_referrers(exc: Exception) -> dict[str, Any]:
+    refused = cast(ComponentHasReferrersError, exc)
+    errors = [
+        LocatedError(
+            location=referrer.location,
+            message=f"requires {refused.component.component_type} {refused.component.name!r}",
+        )
+        for referrer in refused.referrers
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 @dataclass(frozen=True)
 class Problem:
     """How one kind of error is reported to the client, as an RFC 9457 problem document.
@@ -239,6 +252,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ComponentNotFoundError: Problem(404, "component-not-found", "Component not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     DuplicateComponentError: Problem(409, "component-exists", "Component already exists"),
+    ComponentHasReferrersError: Problem(
+        409,
+        "component-has-referrers",
+        "Component is still required",
+        members=_build_required_referrers,
+    ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
     ProjectHasNetworksError: Problem(409, "project-has-networks", "Project still has networks"),

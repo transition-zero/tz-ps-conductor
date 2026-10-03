@@ -22,6 +22,7 @@ from tz_ps_composer.dependencies import (
     get_warehouse,
 )
 from tz_ps_composer.errors import (
+    ComponentHasReferrersError,
     ComponentNotFoundError,
     ComposerError,
     DuplicateComponentError,
@@ -60,6 +61,7 @@ __all__ = [
     "MalformedSeriesChangeError",
     "NetworkNotSolvedError",
     "ProjectMismatchError",
+    "ComponentHasReferrersError",
     "ComponentNotFoundError",
     "CurrentVersionCannotBeDeletedError",
     "LastVersionError",

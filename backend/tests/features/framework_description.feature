@@ -195,6 +195,26 @@ Feature: Describing the installed frameworks over HTTP
       | carriers   | "Bus.carrier", "Generator.carrier", "Line.carrier", "Link.carrier", "Load.carrier", "Store.carrier" |
       | line_types | "Line.type"                                                                                        |
 
+  # Link's bus2, bus3 and on, and Process's, each name a bus, as bus1 does.
+  Scenario: A port family whose members name the type is listed among its referrers
+    Given a running API against an empty warehouse
+    When component type "buses" of framework "pypsa" is read
+    Then the API answers 200
+    And the type is referenced by the "bus" port family of "Link" and "Process"
+
+  # A Shape's idx names a component of whichever type its own component field holds, so
+  # it can name a component of any type.
+  Scenario Outline: A Shape's idx is listed among the referrers of every type
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And the type is referenced by "Shape.idx"
+
+    Examples:
+      | url_token |
+      | buses     |
+      | lines     |
+
   Scenario: A type's referrers are listed by url token, then in declared order
     Given a running API against an empty warehouse
     When component type "buses" of framework "pypsa" is read
@@ -208,24 +228,18 @@ Feature: Describing the installed frameworks over HTTP
     Then the API answers 200
     And the type's referrers are exactly "Generator.bus", "Load.bus"
 
-  # Neither names a component of the type: carrier_attribute names one of a Carrier's
-  # attributes, and a Shape's idx names whatever type its own component field holds.
-  Scenario Outline: A field naming an attribute, or a type another field chooses, is not a referrer
+  # carrier_attribute names one of a Carrier's attributes, not a Carrier.
+  Scenario: A field naming an attribute is not a referrer
     Given a running API against an empty warehouse
-    When component type "<url_token>" of framework "pypsa" is read
+    When component type "carriers" of framework "pypsa" is read
     Then the API answers 200
-    And the type is not referenced by "<referrer>"
+    And the type is not referenced by "GlobalConstraint.carrier_attribute"
 
-    Examples:
-      | url_token | referrer                           |
-      | carriers  | GlobalConstraint.carrier_attribute |
-      | buses     | Shape.idx                          |
-
-  Scenario: A type no field names is referenced by no field
+  Scenario: A type no field names is referenced by a Shape's idx alone
     Given a running API against an empty warehouse
     When component type "generators" of framework "pypsa" is read
     Then the API answers 200
-    And the type is referenced by no field
+    And the type's referrers are exactly "Shape.idx"
 
   Scenario Outline: A component type the framework does not declare is refused
     Given a running API against an empty warehouse

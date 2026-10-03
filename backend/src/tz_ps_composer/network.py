@@ -22,9 +22,12 @@ from tz_ps_models import (
     NetworkRef,
     NetworkStatus,
     Parameter,
+    ReferenceStrength,
+    Referrer,
     VersionId,
     VersionInfo,
     get_series_fields,
+    list_referrers,
 )
 from tz_ps_models.parameter import ValueKind
 from tz_ps_runner import Runner, SolveRun
@@ -32,6 +35,7 @@ from tz_ps_runner import Runner, SolveRun
 from tz_ps_composer.dependencies import get_file_loader, get_runner
 from tz_ps_composer.errors import (
     AttributeFailure,
+    ComponentHasReferrersError,
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
@@ -607,6 +611,32 @@ class Network:
             if parameter.attribute not in named and parameter.value_kind is not ValueKind.CURVE:
                 rebuilt.set_parameter(parameter, check_capability=False)
         return rebuilt
+
+    def list_referrers(self, component_type: str, name: str) -> list[Referrer]:
+        """Every attribute of another component whose value names this one, by the
+        references the framework declares. A network whose framework is not registered
+        declares none, so answers none."""
+        if not self.has_registered_framework:
+            return []
+        return list_referrers(
+            self.components,
+            self.framework.component_types,
+            ComponentKey(name=name, component_type=component_type),
+        )
+
+    def validate_no_required_referrers(self, component_type: str, name: str) -> None:
+        """Raises ``ComponentHasReferrersError`` while a required reference names the
+        component, since removing it would leave that reference naming nothing. An
+        advisory referrer does not stop it."""
+        required = tuple(
+            referrer
+            for referrer in self.list_referrers(component_type, name)
+            if referrer.strength is ReferenceStrength.REQUIRED
+        )
+        if required:
+            raise ComponentHasReferrersError(
+                ComponentKey(name=name, component_type=component_type), required
+            )
 
     def remove_component_by_name(self, component_type: str, name: str) -> ComponentModel:
         """Detach and return the component of that type and name.

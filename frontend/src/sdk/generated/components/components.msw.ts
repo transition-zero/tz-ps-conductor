@@ -66,13 +66,14 @@ import type {
 
 import {
   getCreateComponentResponseMock,
+  getDeleteComponentResponseMock,
   getGetComponentResponseMock,
   getListAllComponentsResponseMock,
   getListComponentsResponseMock,
   getUpdateComponentResponseMock
 } from './components.faker.ts';
 
-export { getListAllComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock, getGetComponentResponseMock, getUpdateComponentResponseMock } from './components.faker.ts';
+export { getListAllComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock, getGetComponentResponseMock, getUpdateComponentResponseMock, getDeleteComponentResponseMock } from './components.faker.ts';
 
 
 export const getListAllComponentsMockHandler = (overrideResponse?: NetworkComponents | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkComponents> | NetworkComponents), options?: RequestHandlerOptions) => {
@@ -134,10 +135,23 @@ export const getUpdateComponentMockHandler = (overrideResponse?: ComponentWrite 
       })
   }, options)
 }
+
+export const getDeleteComponentMockHandler = (overrideResponse?: ComponentWrite | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<ComponentWrite> | ComponentWrite), options?: RequestHandlerOptions) => {
+  return http.delete('*/projects/:project/networks/:name/components/:type/:componentName', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getDeleteComponentResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getComponentsMock = () => [
   getListAllComponentsMockHandler(),
   getListComponentsMockHandler(),
   getCreateComponentMockHandler(),
   getGetComponentMockHandler(),
-  getUpdateComponentMockHandler()
+  getUpdateComponentMockHandler(),
+  getDeleteComponentMockHandler()
 ]

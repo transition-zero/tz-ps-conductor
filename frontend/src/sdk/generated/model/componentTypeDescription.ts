@@ -63,6 +63,6 @@ export interface ComponentTypeDescription {
   fields: FieldDescription[];
   /** The families of fields the type grows one numbered member of per port beyond the base, e.g. `bus2` on a Link. Empty for a type with fixed ports. */
   port_families: PortFamily[];
-  /** The fields, of any type in the framework, whose value names a component of this type: in `url_token` order, then in declared order. A reference whose type another field chooses, such as a Shape's `idx`, is not listed, nor one that names an attribute. */
+  /** The fields and port families, of any type in the framework, whose value can name a component of this type: in `url_token` order, then each type's fields in declared order before its port families. A reference whose type another field chooses, such as a Shape's `idx`, can name a component of any type, so it is listed for every type. A reference that names an attribute is not listed. */
   referenced_by: IncomingReference[];
 }

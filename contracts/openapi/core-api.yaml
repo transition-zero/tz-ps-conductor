@@ -483,7 +483,10 @@ components:
             The version the write saved, which an `If-Match` on the next write
             repeats.
         component:
-          $ref: './components.gen.yaml#/Component'
+          oneOf:
+            - $ref: './components.gen.yaml#/Component'
+            - type: 'null'
+          description: The component as the write left it, or null for a delete.
         warnings:
           type: array
           items: {$ref: '#/components/schemas/WriteWarning'}
@@ -571,22 +574,30 @@ components:
         referenced_by:
           type: array
           description: >-
-            The fields, of any type in the framework, whose value names a
-            component of this type: in `url_token` order, then in declared
-            order. A reference whose type another field chooses, such as a
-            Shape's `idx`, is not listed, nor one that names an attribute.
+            The fields and port families, of any type in the framework, whose
+            value can name a component of this type: in `url_token` order, then
+            each type's fields in declared order before its port families. A
+            reference whose type another field chooses, such as a Shape's `idx`,
+            can name a component of any type, so it is listed for every type. A
+            reference that names an attribute is not listed.
           items: {$ref: '#/components/schemas/IncomingReference'}
 
     IncomingReference:
       type: object
-      required: [component_type, field]
+      required: [component_type, field, port_family]
       properties:
         component_type:
           type: string
           description: The singular name of the type declaring the field, e.g. `Generator`.
         field:
           type: string
-          description: The field whose value names the component, e.g. `bus`.
+          description: >-
+            The field whose value names the component, e.g. `bus`, or the name of
+            the port family whose members do, e.g. `bus` for Link's `bus2`, `bus3`
+            and on.
+        port_family:
+          type: boolean
+          description: Whether `field` names a port family rather than one field.
 
     PortFamily:
       type: object
@@ -1730,6 +1741,70 @@ paths:
             component type of the network's framework. A well-formed body
             whose values the framework cannot build a model from is refused
             as `/problems/invalid-network-values`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    delete:
+      tags: [components]
+      operationId: delete_component
+      summary: Delete a component.
+      description: |
+        Removes the component and its series, saving a new version, so the
+        network's results are dropped and it reports `not_run`, as for any
+        other edit. The body's `component` is null.
+
+        Refused while a required reference of another component names it,
+        such as a generator's `bus` or a link's `bus2`: delete or change those
+        components first. A reference whose framework only warns when it names
+        nothing, such as a `carrier`, does not stop the delete; each one is
+        listed in `warnings` as `unresolved-advisory-reference`, located as
+        `<component_type>.<name>.<attribute>`.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: The version the delete saved, and what it warned about.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentWrite'}
+        '404':
+          description: >-
+            Project, network or component not found (`project-not-found`,
+            `network-not-found`, `component-not-found`). A component that is
+            already gone is not found, not a delete that did nothing.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A required reference names the component
+            (`/problems/component-has-referrers`), with one `errors` entry per
+            referrer, located as `<component_type>.<name>.<attribute>`, e.g.
+            `Generator.gas.bus`. Or another request changed the network while
+            this one was being written (`/problems/version-conflict`); read the
+            network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The `If-Match` is not one strong entity-tag (`validation-failed`).
+            The `{type}` segment is not a component type of the network's
+            framework, or that framework is not registered in this deployment.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

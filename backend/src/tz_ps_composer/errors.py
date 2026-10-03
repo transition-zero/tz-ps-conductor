@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from tz_ps_models import NetworkKey
+from tz_ps_models import ComponentKey, NetworkKey, Referrer
 
 
 class ComposerError(ValueError): ...
@@ -39,6 +39,16 @@ class TelemetryConfigConflictError(ComposerError): ...
 
 
 class ComponentNotFoundError(ComposerError): ...
+
+
+class ComponentHasReferrersError(ComposerError):
+    def __init__(self, component: ComponentKey, referrers: tuple[Referrer, ...]) -> None:
+        super().__init__(
+            f"{component.component_type} {component.name!r} is still required by "
+            + ", ".join(referrer.location for referrer in referrers)
+        )
+        self.component = component
+        self.referrers = referrers
 
 
 class ProjectMismatchError(ComposerError): ...
