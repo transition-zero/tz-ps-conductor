@@ -1,3 +1,5 @@
+// shadcn CLI output with one hand edit: EmptyTitle defaults to text-2xl, the app's
+// empty-state title size, not the CLI's text-sm. `--overwrite` discards it.
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 

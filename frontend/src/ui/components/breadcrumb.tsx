@@ -1,4 +1,5 @@
-// Hand edit: BreadcrumbLink defaults to the app's link colour and padding. `shadcn add --overwrite` discards it.
+// shadcn CLI output with one hand edit: BreadcrumbLink defaults to the app's link
+// colour and padding. `--overwrite` discards it.
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { CaretRightIcon, DotsThreeIcon } from "@phosphor-icons/react";
