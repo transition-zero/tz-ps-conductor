@@ -14,11 +14,12 @@ jq -r '
 	    | select(names | index("coderabbit done") | not)
 	    | select(.number as $n | $reviewed | index($n) | not)] | length) as $inflight
 	| [.pulls[] | select(names | index("coderabbit done")) | .head.ref] as $done
+	| [.pulls[] | .head.ref] as $heads
 	| if $inflight > 0 then empty else
 		[$mine[] | select(.draft)
 		 | select(names | index("PR Ready"))
 		 | select((names | index("hold")) or (names | index("needs owner")) or (names | index("steward:promote")) | not)
 		 | select(.number as $n | $blocked | index($n) | not)
-		 | select(.base.ref == "main" or (.base.ref as $b | $done | index($b)))]
+		 | select(.base.ref == "main" or (.base.ref as $b | ($done | index($b)) or ($heads | index($b) | not)))]
 		| sort_by(.created_at) | first | .number // empty
 	end end'

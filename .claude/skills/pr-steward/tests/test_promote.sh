@@ -32,3 +32,5 @@ assert_eq 12 "$( { pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; pr 12 tr
 assert_eq 31 "$( { pr 21 true 'PR Ready' b20 b21 2026-09-29T10:00:00Z; pr 20 false 'coderabbit done' main b20 2026-09-28T10:00:00Z; pr 31 true 'PR Ready' main b31 2026-09-30T10:00:00Z; } | promote_past '[20]' '[21]')" "promote: a blocked rung lets another stack's draft go"
 assert_eq "" "$( { pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; } | promote_past '[]' '[11]')" "promote: nothing when every candidate is blocked"
 assert_eq "" "$( { pr 21 true 'PR Ready' b11 b21 2026-09-30T10:00:00Z; pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; } | promote_past '[]' '[11]')" "promote: a blocked draft's child still waits for it"
+assert_eq 50 "$( { pr 50 true 'PR Ready' combined b50 2026-09-29T10:00:00Z; } | promote '[]')" "promote: a stack on a branch with no open PR goes to review"
+assert_eq "" "$( { pr 51 true 'PR Ready' b50 b51 2026-09-30T10:00:00Z; pr 50 false 'PR Ready' combined b50 2026-09-29T10:00:00Z; } | promote '[]')" "promote: a rung above it still waits for its parent's coderabbit done"
