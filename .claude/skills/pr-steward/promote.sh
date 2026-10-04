@@ -13,8 +13,9 @@ jq -r '
 	    | select((names | index("hold")) or (names | index("needs owner")) | not)
 	    | select(names | index("coderabbit done") | not)
 	    | select(.number as $n | $reviewed | index($n) | not)] | length) as $inflight
-	| [.pulls[] | select(names | index("coderabbit done")) | .head.ref] as $done
-	| [.pulls[] | .head.ref] as $heads
+	| [.pulls[] | select(.head.repo.full_name == .base.repo.full_name)] as $local
+	| [$local[] | select(names | index("coderabbit done")) | .head.ref] as $done
+	| [$local[] | .head.ref] as $heads
 	| if $inflight > 0 then empty else
 		[$mine[] | select(.draft)
 		 | select(names | index("PR Ready"))
