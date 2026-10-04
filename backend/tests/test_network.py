@@ -740,6 +740,18 @@ class TestRename:
         assert series is not None
         assert series.values == (0.1, 0.2)
 
+    def test_a_component_naming_itself_names_its_new_name(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        network.add_component_by_name("Shape", "t", component="Shape", idx="t")
+
+        # Act
+        network.update_component_name("Shape", "t", "u")
+
+        # Assert
+        assert _read_metadata(network, "Shape", "u", "idx") == "u"
+        assert network.list_unresolved_references() == []
+
     def test_a_renamed_carrier_is_still_named(self) -> None:
         # Arrange
         network = _network_around_bus_b()

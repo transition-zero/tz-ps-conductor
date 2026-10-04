@@ -590,8 +590,9 @@ class Network:
         return new_name
 
     def _replace_under_new_name(self, held: ComponentModel, renamed: ComponentModel) -> None:
-        referrers = self.list_referrers(held.component_type, held.name)
         self._model.set_component(held.component_key, renamed)
+        # After the swap, so a reference of the renamed component to itself is found too.
+        referrers = self.list_referrers(held.component_type, held.name)
         for referrer in referrers:
             component = self._get_component(referrer.component_type, referrer.name)
             setattr(component, referrer.attribute, renamed.name)
