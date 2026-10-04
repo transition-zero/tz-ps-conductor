@@ -57,6 +57,7 @@ class PyPSAFramework(Framework):
         return import_pypsa_network(network)
 
 
+# Cached: every caller shares each StandardType's values dict, so none may mutate it.
 @cache
 def _list_standard_types(component_type: str) -> tuple[StandardType, ...]:
     from tz_ps_pypsa.registry import build_standard_type_table
