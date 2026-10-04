@@ -57,7 +57,7 @@ export function ShellNotFound({ data }: NotFoundRouteProps) {
 	return (
 		<Empty className="absolute inset-0">
 			<EmptyHeader>
-				<EmptyTitle className="text-2xl">
+				<EmptyTitle>
 					{missing ? TITLES[missing.kind] : "Page not found"}
 				</EmptyTitle>
 				{missing && (

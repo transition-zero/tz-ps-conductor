@@ -41,7 +41,7 @@ export function ShellError({ error }: ErrorComponentProps) {
 	return (
 		<Empty className="absolute inset-0">
 			<EmptyHeader>
-				<EmptyTitle className="text-2xl">Something went wrong</EmptyTitle>
+				<EmptyTitle>Something went wrong</EmptyTitle>
 				<EmptyDescription>{describe(error)}</EmptyDescription>
 			</EmptyHeader>
 			{import.meta.env.DEV && (
