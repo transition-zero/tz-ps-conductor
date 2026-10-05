@@ -59,6 +59,9 @@ required check pending forever.
   still reading as declared. `versions` is in it because the drift job `needs` it, and
   a job whose `needs` is skipped is skipped with it. `backend/tests/test_release_manifest.py`
   pins the same for the drift job's `release-manifest-check` step.
+- **`release.yml` runs only on dispatch, and `build-wheel.yml` only when a workflow
+  calls it**, so neither carries the draft guard. A real release refuses to start off
+  `main`; a dry run may start from any branch.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
   backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would
