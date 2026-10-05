@@ -57,8 +57,8 @@ TruffleHog, the HiGHS solver) is fetched by `make install` or on first use.
   uses 22) and [**pnpm**](https://pnpm.io/) 12 — the frontend's runtime and package
   manager. The root `make install` and `make dev` need them; only a backend-only
   setup run through `make -C backend` does without.
-- [**Docker**](https://www.docker.com/) — optional, only to build and run the service
-  image from `backend/Dockerfile`.
+- [**Docker**](https://www.docker.com/) — optional, only to build and run the
+  full-stack image from the root `Dockerfile`.
 
 ### Getting started
 

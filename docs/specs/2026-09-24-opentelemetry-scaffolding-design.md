@@ -186,6 +186,6 @@ The scenarios that require a process with no backend provider, or where the SDK 
 
 - Enable DBOS export and bridge Python `logging` to OTLP as part of runner-stack and NetCDF-import logging.
 - Add HTTP request spans after deciding how trace IDs and correlation IDs relate.
-- Bound shutdown time for an unreachable endpoint. The appropriate limit depends on the container runtime's shutdown grace period, and `backend/Dockerfile` currently defines none. Each signal with pending data may wait for its exporter timeout.
+- Bound shutdown time for an unreachable endpoint. The appropriate limit depends on the container runtime's shutdown grace period, and the root `Dockerfile` does not set one. Each signal with pending data may wait for its exporter timeout.
 - Decide how to route OpenTelemetry SDK warnings. Export failures currently go to the `opentelemetry` logger, which `logging_config.py` does not configure, and therefore appear on plain stderr.
 - Define what application data telemetry may contain. The first change that emits a real span or log record must establish this policy, because telemetry introduces a new path by which data leaves the process.

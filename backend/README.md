@@ -38,7 +38,7 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
 file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
 Individual environment variables do not override it; the Docker image ships its own
-(`deploy/config.json`). Each top-level key belongs to one package, which owns its schema
+(the repository's `deploy/config.json`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
@@ -189,17 +189,42 @@ uv run uvicorn tz_ps_http.app:app --host 0.0.0.0 --port 8080
 
 ### Run it in Docker
 
-Build and run from this `backend/` directory (the workspace root):
+The image is the whole app, built from the `Dockerfile` at the repository root, not
+from this directory:
 
 ```bash
-docker build -t tz-ps-http .
-docker run --rm -p 8080:8080 tz-ps-http
+cd ..
+docker build -t tz-ps-composer .
+docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-composer
 ```
 
-The image installs the HTTP adapter plus the PyPSA solver and its runtime, so a
-submitted run is solved for real. It ships its own config at `deploy/config.json`;
-to change the bind address, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at
-it (`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`).
+**Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
+(`-v "$PWD/data:/data"`). The server runs as the unprivileged user `10001:10001`, never
+as root. A named volume works as it is. A host folder must be writable for UID 10001
+(`mkdir data && sudo chown 10001:10001 data`), or run the container as the folder's
+owner (`--user "$(id -u):$(id -g)"`); otherwise it stops at start with a permission error
+naming the folder. It holds the git-versioned warehouse, the run store, the
+object store and the logs (`/data/logs`), so a container can be replaced and started
+again on the same storage. Without a mount, Docker makes an anonymous volume, which
+`--rm` deletes with the container.
+
+**Frontend and API, or the API alone:** by default the container serves the frontend
+and its API on one port (`tz-ps-composer serve`). Set `TZ_PS_COMPOSER_MODE=api` to serve
+the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
+example behind a frontend hosted elsewhere. A frontend on another origin also needs that
+origin in `http_server.allowed_origins`, so pass a config that names it. Any other value
+of `TZ_PS_COMPOSER_MODE` stops the container before it seeds or serves.
+
+It builds the frontend, assembles the release wheel as `make release` does (versioned
+`0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs that wheel
+alone, so a submitted run is solved for real. `TZ_PS_COMPOSER_SEED` set to anything
+non-empty runs `tz-ps-composer seed` before `serve`. It ships its own config at
+`deploy/config.json`: storage under `/data` with every version kept in git, and logs
+to the console and to `/data/logs/tz-ps-composer.log`. Seeding is safe to repeat on the
+same storage: it leaves an existing sample project as it is. To change the config, for
+example to the non-versioned warehouse, mount a replacement and point
+`TZ_PS_COMPOSER_CONFIG` at it (`-v ./my-config.json:/app/my-config.json -e
+TZ_PS_COMPOSER_CONFIG=/app/my-config.json`), or pass the JSON itself in that variable.
 
 ### Try it
 

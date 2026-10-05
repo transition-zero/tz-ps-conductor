@@ -11,6 +11,8 @@ tz-ps-composer/
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
                  # and the frontend generates its client from it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
+  deploy/        # the image's config.json and entrypoint.sh
+  Dockerfile     # the full-stack image: frontend, release wheel, slim runtime
   ci_scripts/    # repo-wide hook scripts (check_action_pins.sh, trufflehog.sh)
   .github/
     workflows/   # CI lives here — see below.

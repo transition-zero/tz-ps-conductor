@@ -319,13 +319,29 @@ unlabeled PR runs nothing and costs nothing.
 1. a Node stage runs `make -C frontend install` and `make -C frontend build`;
 2. a uv stage assembles the wheel exactly as the release does, with the version
    `0.0.0+pr<number>.<sha>`;
-3. a slim runtime stage installs that wheel and nothing else.
+3. a slim runtime stage installs that wheel and nothing else but `git`, without which a
+   config that leaves `warehouse_kind` unset falls back to the non-versioned warehouse
+   with only a warning.
 
 `deploy/config.json`, moved from `backend/deploy/`, sets host `0.0.0.0`, root `/data`
-and `warehouse_kind: non_versioned`, because git history is worthless on a disk that
-vanishes and the non-versioned adapter is the cheaper write. The entrypoint runs
-`tz-ps-composer seed` before `serve` when `TZ_PS_COMPOSER_SEED` is set, so a
-scale-to-zero restart, which wipes the disk, comes back seeded too.
+and `warehouse_kind: GIT`, and the Dockerfile declares `VOLUME ["/data"]`, so one image
+is hosted anywhere by mounting storage at `/data` (owner, 2026-10-03). Everything the
+app keeps is under that root: the warehouse, the run store, the object store and the
+logs. The server runs as an unprivileged user with a fixed UID and GID, `10001:10001`
+(owner, 2026-10-03, strict from the start), which owns `/data` in the image, so a named
+volume works as it is. A host folder must be owned by, or writable for, UID 10001, or the
+container is run with `--user` matching the folder's owner; otherwise start-up stops
+with a permission error naming the folder. git trusts `/data` and the directories below
+it whoever owns them, and nothing else. It logs to the console at INFO and to
+`/data/logs/tz-ps-composer.log`. A preview on Cloud Run runs the same config: git works
+on the instance's own disk, and the console log is what Cloud Run collects. The
+entrypoint runs `tz-ps-composer seed` before `serve` when `TZ_PS_COMPOSER_SEED` is set;
+seeding is safe to repeat, so a scale-to-zero restart, which wipes the disk, comes back
+seeded too. Another config, such as the non-versioned warehouse, is a whole document in
+`TZ_PS_COMPOSER_CONFIG`. `TZ_PS_COMPOSER_MODE` chooses what the container serves
+(owner, 2026-10-03): `app`, the default, runs `tz-ps-composer serve` for the frontend
+and its API; `api` runs `tz-ps-http` for the API alone, under the same `/api` paths. The
+entrypoint checks the value before it seeds, so a mistyped mode changes nothing.
 
 **On `labeled` or `synchronize` with the label present:**
 
@@ -474,5 +490,5 @@ can follow any of them.
 - The release manifest (#351) must carry `tz_ps_app`'s hatch `artifacts` entry for
   `static/`, or the wheel ships without a frontend and shows the `make bundle` hint to
   someone who installed a release.
-- The container (#353) must decide whether it logs to a file at all, since file
-  logging is now on by default and `deploy/config.json` has no `logging` section.
+- The container (#353) logs to the console and to `/data/logs`, on the mounted
+  storage.
