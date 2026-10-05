@@ -161,6 +161,23 @@ Feature: Several component edits in one version
     And the network body is at version "current"
     And the ETag names the version the body reports
 
+  Scenario: A batch that creates a component and deletes it again writes nothing
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "delete", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the network body is at version "before"
+
+  Scenario: A batch whose later update undoes an earlier one writes nothing
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 30.0}}, {"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the network body is at version "before"
+
   Scenario: A batch with a stale If-Match is refused, and nothing is written
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
