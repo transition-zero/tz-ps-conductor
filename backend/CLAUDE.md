@@ -42,9 +42,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
-| `make openapi` | Project the PyPSA registry into the OpenAPI component schemas. |
-| `make openapi-check` | Verify the committed schemas match the registry (CI drift check). |
-| `make models` | Project the same registry into the generated `tz_ps_pypsa` models. |
+| `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
@@ -57,14 +55,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 ### The gate
 
 Before committing, opening a PR, or reporting work finished, run the whole gate and show
-the output: `make lint`, `make test`, `make test-bdd`, `make openapi-check`,
+the output: `make lint`, `make test`, `make test-bdd`,
 `make registry-check`, `make registry-narrowing-check`, `make maintainability`. Never
 report a task done on reasoning alone: a scoped test run plus a grep is not evidence that
 nothing else broke, because `src/` and `libs/` are imported widely.
-
-`make openapi-check` proves only that the generated OpenAPI components match the
-generator's output. It does **not** see route-level schemas or message content, so a
-change to an error's `detail` passes it.
 
 ### Two things that will waste a round
 
