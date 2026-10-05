@@ -113,6 +113,50 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("table", "name"),
+    [
+        ('[project.entry-points."tz_ps_runner.solvers"]', "pypsa"),
+        ("[project.scripts]", "tz-ps-http"),
+    ],
+)
+def test_a_name_two_members_point_at_different_targets_fails_the_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, table: str, name: str
+) -> None:
+    # Arrange
+    workspace = _copy_workspace(tmp_path)
+    member = workspace / "libs" / "tz_ps_models" / "pyproject.toml"
+    member.write_text(
+        member.read_text("utf-8") + f'\n{table}\n{name} = "tz_ps_models:Elsewhere"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gen, "BACKEND_DIR", workspace)
+
+    # Act / Assert
+    with pytest.raises(ValueError, match=name):
+        gen.build_manifest(workspace)
+
+
+def test_a_name_two_members_point_at_the_same_target_is_kept_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    workspace = _copy_workspace(tmp_path)
+    member = workspace / "libs" / "tz_ps_models" / "pyproject.toml"
+    member.write_text(
+        member.read_text("utf-8")
+        + '\n[project.entry-points."tz_ps_runner.solvers"]\n'
+        + 'pypsa = "tz_ps_solver_pypsa:PyPSASolver"\n',
+        encoding="utf-8",
+    )
+
+    # Act
+    manifest = gen.build_manifest(workspace)
+
+    # Assert
+    assert manifest["project"]["entry-points"] == _committed()["project"]["entry-points"]
+
+
 def test_the_wheel_holds_every_shipped_package_and_the_frontend() -> None:
     hatch = _committed()["tool"]["hatch"]["build"]
     shipped = sorted(
@@ -143,6 +187,37 @@ def test_staging_stamps_the_version_beside_every_package(tmp_path: Path) -> None
     packages = staged["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
     assert all((destination / package / "__init__.py").is_file() for package in packages)
     assert not list(destination.rglob("__pycache__"))
+
+
+@pytest.mark.parametrize("version", ["1 2", "1.2", "v1.2.3", "1.2.3-rc1", "1.2.3+", "$(rm)"])
+def test_staging_refuses_a_version_the_release_flow_does_not_make(
+    tmp_path: Path, version: str
+) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+
+    # Act / Assert
+    with pytest.raises(SystemExit):
+        gen.main(["--stage", str(destination), "--version", version])
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("version", ["1.2.3", "0.1.0+nightly.20261005", "0.0.0+pr459.596f3f9"])
+def test_the_version_check_accepts_every_version_the_release_flow_makes(version: str) -> None:
+    assert gen.main(["--validate-version", version]) == 0
+
+
+def test_the_version_check_refuses_a_bad_version_before_the_stage_is_removed() -> None:
+    recipe = (_BACKEND / "Makefile").read_text("utf-8").split("\nrelease:\n", 1)[1]
+    lines = [line.strip() for line in recipe.splitlines()]
+
+    assert lines.index(
+        "uv run python ci_scripts/generate_release_manifest.py --validate-version '$(VERSION)'"
+    ) < lines.index("rm -rf build/release")
+    assert (
+        "uv run python ci_scripts/generate_release_manifest.py"
+        " --stage build/release --version '$(VERSION)'"
+    ) in lines
 
 
 def test_staging_refuses_a_destination_that_is_not_empty(tmp_path: Path) -> None:
