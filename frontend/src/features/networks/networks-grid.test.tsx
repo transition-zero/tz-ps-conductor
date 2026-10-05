@@ -10,6 +10,7 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
+import { tree } from "#/test/explorer";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
 import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
@@ -55,10 +56,6 @@ async function deleteFromRow(name: string) {
 			name: "Delete",
 		}),
 	);
-}
-
-function tree() {
-	return within(screen.getByRole("navigation", { name: "Projects" }));
 }
 
 test("deleting a network from its row takes it out of the grid and the tree", async () => {

@@ -20,7 +20,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -49,10 +49,20 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { FieldDescription } from './fieldDescription.ts';
+import type { IncomingReference } from './incomingReference.ts';
+import type { PortFamily } from './portFamily.ts';
 
-export type ComponentTypesResponseComponentTypesItem = {
-  /** The plural `{type}` path segment, e.g. `links`. */
-  url_token: string;
-  /** The singular value a request body carries, e.g. `Link`. */
+export interface ComponentTypeDescription {
+  /** The singular name a component body carries, e.g. `Generator`. */
   component_type: string;
-};
+  /** The plural `{type}` path segment, e.g. `generators`. */
+  url_token: string;
+  description: string;
+  /** In the order the framework declares them. */
+  fields: FieldDescription[];
+  /** The families of fields the type grows one numbered member of per port beyond the base, e.g. `bus2` on a Link. Empty for a type with fixed ports. */
+  port_families: PortFamily[];
+  /** The fields, of any type in the framework, whose value names a component of this type: in `url_token` order, then in declared order. A reference whose type another field chooses, such as a Shape's `idx`, is not listed, nor one that names an attribute. */
+  referenced_by: IncomingReference[];
+}

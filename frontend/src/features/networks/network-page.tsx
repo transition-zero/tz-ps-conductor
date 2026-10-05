@@ -3,6 +3,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useRef } from "react";
 import { toast } from "sonner";
 import { problemSlug, readProblem } from "#/features/projects/problem";
@@ -20,6 +21,7 @@ import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { EditableText } from "#/ui/components/editable-text";
 import {
+	PageBody,
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
@@ -112,12 +114,22 @@ export function NetworkPage({
 	};
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
+		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading className="grow">
 					<PageHeaderTitle>{network.name}</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex items-center gap-2">
-						<Badge variant="outline">{network.framework}</Badge>
+						<Badge
+							variant="outline"
+							render={
+								<Link
+									to="/frameworks/$framework"
+									params={{ framework: network.framework }}
+								/>
+							}
+						>
+							{network.framework}
+						</Badge>
 						<NetworkVersion network={network} />
 					</PageHeaderSubtitle>
 					<PageHeaderSubtitle>
@@ -146,6 +158,6 @@ export function NetworkPage({
 					/>
 				</PageHeaderActions>
 			</PageHeader>
-		</div>
+		</PageBody>
 	);
 }

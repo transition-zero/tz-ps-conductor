@@ -1,5 +1,12 @@
+import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
+import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
+import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { Framework } from "#/sdk/generated/model/framework";
+import type { FrameworkPage } from "#/sdk/generated/model/frameworkPage";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkPage } from "#/sdk/generated/model/networkPage";
+import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Project } from "#/sdk/generated/model/project";
 import type { ProjectPage } from "#/sdk/generated/model/projectPage";
 
@@ -45,4 +52,91 @@ export function network(
 
 export function networkPage(items: Network[]): NetworkPage {
 	return { items };
+}
+
+export function framework(
+	name: string,
+	overrides: Partial<Framework> = {},
+): Framework {
+	return {
+		name,
+		version: "1.3.0",
+		revision: `sha256:${name.toLowerCase()}`,
+		component_type_count: 15,
+		...overrides,
+	};
+}
+
+export function frameworkPage(items: Framework[]): FrameworkPage {
+	return { items };
+}
+
+export function componentTypeSummary(
+	componentType: string,
+	urlToken: string,
+	overrides: Partial<ComponentTypeSummary> = {},
+): ComponentTypeSummary {
+	return {
+		component_type: componentType,
+		url_token: urlToken,
+		description: "",
+		field_count: 0,
+		...overrides,
+	};
+}
+
+export function componentTypeSummaryPage(
+	items: ComponentTypeSummary[],
+): ComponentTypeSummaryPage {
+	return { items };
+}
+
+export function field(
+	name: string,
+	overrides: Partial<FieldDescription> = {},
+): FieldDescription {
+	return {
+		name,
+		display_name: name,
+		description: "",
+		value_type: "float",
+		unit: null,
+		default: null,
+		required: null,
+		series_support: "none",
+		is_output: false,
+		curve: null,
+		references: null,
+		...overrides,
+	};
+}
+
+export function componentTypeDescription(
+	componentType: string,
+	urlToken: string,
+	overrides: Partial<ComponentTypeDescription> = {},
+): ComponentTypeDescription {
+	return {
+		component_type: componentType,
+		url_token: urlToken,
+		description: "",
+		fields: [],
+		port_families: [],
+		referenced_by: [],
+		...overrides,
+	};
+}
+
+export function version(
+	versionNumber: number,
+	title: string,
+	overrides: Partial<NetworkVersion> = {},
+): NetworkVersion {
+	return {
+		version_id: `v-${versionNumber}`,
+		version_number: versionNumber,
+		title,
+		created_at: "2026-08-11T09:00:00Z",
+		...overrides,
+	};
 }

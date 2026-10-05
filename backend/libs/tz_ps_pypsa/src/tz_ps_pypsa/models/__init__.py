@@ -11,8 +11,16 @@ from __future__ import annotations
 from typing import Annotated, Any, TypeAlias
 
 from pydantic import Field, TypeAdapter
-from tz_ps_models import ComponentModel, ComponentType
-from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
+from tz_ps_models import ComponentModel, ComponentType, PortFamily
+from tz_ps_models.parameter import (
+    CurveSupport,
+    FieldReference,
+    ParameterType,
+    ReferenceKind,
+    ReferenceStrength,
+    SeriesSupport,
+    ValueType,
+)
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models.bus import Bus
@@ -70,8 +78,11 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="V Nom",
-                description="Nominal voltage [kV]",
+                description="Nominal voltage",
                 is_output_field=False,
+                unit="kV",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="type",
@@ -80,6 +91,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for bus type. Not implemented.",
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="x",
@@ -90,6 +102,8 @@ component_types = (
                     "Longitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`."
                 ),
                 is_output_field=False,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="y",
@@ -100,6 +114,8 @@ component_types = (
                     "Latitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`."
                 ),
                 is_output_field=False,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="carrier",
@@ -108,6 +124,13 @@ component_types = (
                 display_name="Carrier",
                 description='Carrier, such as "AC", "DC", "heat" or "gas".',
                 is_output_field=False,
+                default="AC",
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="unit",
@@ -120,6 +143,7 @@ component_types = (
                     "influence any PyPSA functions."
                 ),
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="location",
@@ -131,6 +155,7 @@ component_types = (
                     "but can be used for aggregation with `n.statistics`."
                 ),
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="v_mag_pu_set",
@@ -138,12 +163,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="V Mag Pu Set",
                 description=(
-                    "Voltage magnitude set point, per unit of `v_nom`. [per unit] A "
-                    "static scalar, or a per-timestep series with one value per "
-                    "timestep."
+                    "Voltage magnitude set point, per unit of `v_nom`. A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="v_mag_pu_min",
@@ -152,9 +179,12 @@ component_types = (
                 display_name="V Mag Pu Min",
                 description=(
                     "Minimum desired voltage, per unit of `v_nom`. Placeholder "
-                    "attribute not currently used by any functions. [per unit]"
+                    "attribute not currently used by any functions."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="v_mag_pu_max",
@@ -163,9 +193,12 @@ component_types = (
                 display_name="V Mag Pu Max",
                 description=(
                     "Maximum desired voltage, per unit of `v_nom`.  Placeholder "
-                    "attribute not currently used by any functions. [per unit]"
+                    "attribute not currently used by any functions."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="control",
@@ -179,6 +212,8 @@ component_types = (
                     "by hand."
                 ),
                 is_output_field=True,
+                default="PQ",
+                required=False,
             ),
             ParameterType(
                 name="generator",
@@ -187,6 +222,7 @@ component_types = (
                 display_name="Generator",
                 description="Name of slack generator attached to slack bus.",
                 is_output_field=True,
+                required=False,
             ),
             ParameterType(
                 name="sub_network",
@@ -199,51 +235,67 @@ component_types = (
                     "by hand."
                 ),
                 is_output_field=True,
+                required=False,
             ),
             ParameterType(
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P",
-                description="active power at bus (positive if net generation at bus) [MW]",
+                description="active power at bus (positive if net generation at bus)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="q",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Q",
-                description="reactive power (positive if net generation at bus) [MVar]",
+                description="reactive power (positive if net generation at bus)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MVar",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="v_mag_pu",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="V Mag Pu",
-                description="Voltage magnitude, per unit of `v_nom` [per unit]",
+                description="Voltage magnitude, per unit of `v_nom`",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="per unit",
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="v_ang",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="V Ang",
-                description="Voltage angle [radians]",
+                description="Voltage angle",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="radians",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_price",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Price",
-                description="Shadow price from energy balance constraint [currency/MWh]",
+                description="Shadow price from energy balance constraint",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
             ),
         ),
     ),
@@ -260,9 +312,12 @@ component_types = (
                 display_name="Co2 Emissions",
                 description=(
                     "Emissions in tCO~2~ per MWh of primary energy (e.g. methane has "
-                    "0.2 tCO~2~/MWh~thermal~). [tonnes/MWh]"
+                    "0.2 tCO~2~/MWh~thermal~)."
                 ),
                 is_output_field=False,
+                unit="tonnes/MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="color",
@@ -275,6 +330,7 @@ component_types = (
                     'or hexadecimal color codes like "#AB9812")'
                 ),
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="nice_name",
@@ -286,14 +342,18 @@ component_types = (
                     '"Natural Gas" for carrier `gas`)'
                 ),
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="max_growth",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Max Growth",
-                description="Maximum new installed capacity per investment period [MW]",
+                description="Maximum new installed capacity per investment period",
                 is_output_field=False,
+                unit="MW",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="max_relative_growth",
@@ -301,9 +361,11 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Max Relative Growth",
                 description=(
-                    "Maximum capacity ratio for new installed capacity per investment period [nan]"
+                    "Maximum capacity ratio for new installed capacity per investment period"
                 ),
                 is_output_field=False,
+                default=0,
+                required=False,
             ),
         ),
     ),
@@ -320,6 +382,12 @@ component_types = (
                 display_name="Bus",
                 description="Name of bus to which generator is attached",
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="control",
@@ -331,6 +399,8 @@ component_types = (
                     '"Slack". Only relevant for "AC" and "DC" buses.'
                 ),
                 is_output_field=False,
+                default="PQ",
+                required=False,
             ),
             ParameterType(
                 name="type",
@@ -339,6 +409,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for generator type. Not implemented.",
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="p_nom",
@@ -347,9 +418,12 @@ component_types = (
                 display_name="P Nom",
                 description=(
                     "Nominal power for limits  on `p` in optimization. Ignored if "
-                    "`p_nom_extendable=True`. [MW]"
+                    "`p_nom_extendable=True`."
                 ),
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_mod",
@@ -358,9 +432,12 @@ component_types = (
                 display_name="P Nom Mod",
                 description=(
                     "Nominal power of the generator module (e.g. fixed unit size of a "
-                    "nuclear power plant). Introduces integer variables if set. [MW]"
+                    "nuclear power plant). Introduces integer variables if set."
                 ),
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_extendable",
@@ -369,16 +446,19 @@ component_types = (
                 display_name="P Nom Extendable",
                 description=("Switch to allow capacity `p_nom` to be extended in optimization."),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_min",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Min",
-                description=(
-                    "If `p_nom` is extendable in optimization, set its minimum value. [MW]"
-                ),
+                description=("If `p_nom` is extendable in optimization, set its minimum value."),
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_max",
@@ -387,17 +467,22 @@ component_types = (
                 display_name="P Nom Max",
                 description=(
                     "If `p_nom` is extendable in optimization, set its maximum value "
-                    "(e.g. limited by technical potential). [MW]"
+                    "(e.g. limited by technical potential)."
                 ),
                 is_output_field=False,
+                unit="MW",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="p_nom_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Set",
-                description="If `p_nom` is extendable in optimization, set its value. [MW]",
+                description="If `p_nom` is extendable in optimization, set its value.",
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="p_min_pu",
@@ -408,12 +493,14 @@ component_types = (
                     "The minimum output for each snapshot per unit of `p_nom` for the "
                     "optimization (e.g. a minimal dispatch level for conventional "
                     "power plants). Note that if `committable=False` and "
-                    "`p_min_pu>0`, this represents a must-run condition. [per unit] A "
-                    "static scalar, or a per-timestep series with one value per "
-                    "timestep."
+                    "`p_min_pu>0`, this represents a must-run condition. A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="p_max_pu",
@@ -424,11 +511,14 @@ component_types = (
                     "The maximum output for each snapshot per unit of `p_nom` for the "
                     "optimization (e.g. changing availability of renewable generators "
                     "due to weather conditions or a de-rating of conventional power "
-                    "plants). [per unit] A static scalar, or a per-timestep series "
-                    "with one value per timestep."
+                    "plants). A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="p_set",
@@ -436,12 +526,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P Set",
                 description=(
-                    "Active power set point (for optimisation and power flow) [MW] A "
+                    "Active power set point (for optimisation and power flow) A "
                     "static scalar, or a per-timestep series with one value per "
                     "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="p_init",
@@ -450,9 +542,11 @@ component_types = (
                 display_name="P Init",
                 description=(
                     "Active power used as a starting point for limiting the ramp in "
-                    "the very first snapshot (for optimisation) [MW]"
+                    "the very first snapshot (for optimisation)"
                 ),
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="e_sum_min",
@@ -460,9 +554,12 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="E Sum Min",
                 description=(
-                    "The minimum total energy produced during a single optimization horizon. [MWh]"
+                    "The minimum total energy produced during a single optimization horizon."
                 ),
                 is_output_field=False,
+                unit="MWh",
+                default="-Infinity",
+                required=False,
             ),
             ParameterType(
                 name="e_sum_max",
@@ -470,9 +567,12 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="E Sum Max",
                 description=(
-                    "The maximum total energy produced during a single optimization horizon. [MWh]"
+                    "The maximum total energy produced during a single optimization horizon."
                 ),
                 is_output_field=False,
+                unit="MWh",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="q_set",
@@ -480,11 +580,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Q Set",
                 description=(
-                    "Reactive power set point (for power flow) [MVar] A static "
-                    "scalar, or a per-timestep series with one value per timestep."
+                    "Reactive power set point (for power flow) A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MVar",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="sign",
@@ -496,6 +599,8 @@ component_types = (
                     "positive for generation, negative for consumption)."
                 ),
                 is_output_field=False,
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="carrier",
@@ -508,6 +613,12 @@ component_types = (
                     "optimisation"
                 ),
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="marginal_cost",
@@ -515,11 +626,15 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost",
                 description=(
-                    "Marginal cost of production of 1 MWh. [currency/MWh] A static "
-                    "scalar, or a per-timestep series with one value per timestep."
+                    "Marginal cost of production of 1 MWh. A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom"),
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -527,12 +642,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Quadratic",
                 description=(
-                    "Quadratic marginal cost of production of 1 MWh. [currency/MWh] A "
-                    "static scalar, or a per-timestep series with one value per "
-                    "timestep."
+                    "Quadratic marginal cost of production of 1 MWh. A static scalar, "
+                    "or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="active",
@@ -541,22 +658,30 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimization or not",
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
             ParameterType(
                 name="build_year",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.INT,
                 display_name="Build Year",
-                description="Build year of the generator. [year]",
+                description="Build year of the generator.",
                 is_output_field=False,
+                unit="year",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="lifetime",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Lifetime",
-                description="Lifetime of the generator. [years]",
+                description="Lifetime of the generator.",
                 is_output_field=False,
+                unit="years",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="capital_cost",
@@ -566,9 +691,13 @@ component_types = (
                 description=(
                     "Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized "
                     "investment costs). Used directly in optimization unless "
-                    "`overnight_cost` is specified. [currency/MW]"
+                    "`overnight_cost` is specified."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default=0,
+                required=False,
+                curve=CurveSupport(x="p_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -578,9 +707,12 @@ component_types = (
                 description=(
                     "Overnight (upfront) investment cost per MW. If specified, PyPSA "
                     "calculates annuity using `discount_rate` and `lifetime`. Takes "
-                    "precedence over `capital_cost`. [currency/MW]"
+                    "precedence over `capital_cost`."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="discount_rate",
@@ -589,10 +721,12 @@ component_types = (
                 display_name="Discount Rate",
                 description=(
                     "Discount rate for annuity calculation when using "
-                    "`overnight_cost`. Supports 0% rate (simple depreciation). [per "
-                    "unit]"
+                    "`overnight_cost`. Supports 0% rate (simple depreciation)."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="fom_cost",
@@ -601,9 +735,12 @@ component_types = (
                 display_name="Fom Cost",
                 description=(
                     "Fixed period operation and maintenance costs per MW, added to "
-                    "annuitized investment cost. [currency/MW]"
+                    "annuitized investment cost."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="efficiency",
@@ -613,11 +750,15 @@ component_types = (
                 description=(
                     "Ratio output and primary energy carrier input (e.g. 0.4 "
                     "MWh~elec~/MWh~fuel~). This is required for global constraints on "
-                    "primary energy in optimization. [per unit] A static scalar, or a "
+                    "primary energy in optimization. A static scalar, or a "
                     "per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
             ),
             ParameterType(
                 name="committable",
@@ -626,6 +767,8 @@ component_types = (
                 display_name="Committable",
                 description="Apply unit commitment constraints.",
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="maintainable",
@@ -634,6 +777,8 @@ component_types = (
                 display_name="Maintainable",
                 description="Apply maintenance scheduling constraints.",
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_duration",
@@ -643,9 +788,12 @@ component_types = (
                 description=(
                     "Elapsed time per maintenance event. Each event covers "
                     "consecutive snapshots whose weightings sum to at least this "
-                    "value. Only if `maintainable=True`. [hours]"
+                    "value. Only if `maintainable=True`."
                 ),
                 is_output_field=False,
+                unit="hours",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_pu",
@@ -654,9 +802,12 @@ component_types = (
                 display_name="Maintenance Pu",
                 description=(
                     "Fraction of capacity unavailable during maintenance (0-1). Only "
-                    "if `maintainable=True`. [per unit]"
+                    "if `maintainable=True`."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_events",
@@ -668,26 +819,30 @@ component_types = (
                     "Only if `maintainable=True`."
                 ),
                 is_output_field=False,
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="start_up_cost",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Start Up Cost",
-                description=(
-                    "Cost to start up the generator. Only used if `committable=True`. [currency]"
-                ),
+                description=("Cost to start up the generator. Only used if `committable=True`."),
                 is_output_field=False,
+                unit="currency",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="shut_down_cost",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Shut Down Cost",
-                description=(
-                    "Cost to shut down the generator. Only used if `committable=True`. [currency]"
-                ),
+                description=("Cost to shut down the generator. Only used if `committable=True`."),
                 is_output_field=False,
+                unit="currency",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="stand_by_cost",
@@ -697,11 +852,14 @@ component_types = (
                 description=(
                     "Stand-by cost for running the generator. This cost is incurred "
                     "whenever the status is 1 (including when the dispatch decision "
-                    "is zero). [currency/h] A static scalar, or a per-timestep series "
-                    "with one value per timestep."
+                    "is zero). A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/h",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="min_up_time",
@@ -710,10 +868,12 @@ component_types = (
                 display_name="Min Up Time",
                 description=(
                     "Minimum number of snapshots for status to be 1. Only used if "
-                    "`committable=True`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="min_down_time",
@@ -722,10 +882,12 @@ component_types = (
                 display_name="Min Down Time",
                 description=(
                     "Minimum number of snapshots for status to be 0. Only used if "
-                    "`committable=True`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="up_time_before",
@@ -735,10 +897,12 @@ component_types = (
                 description=(
                     "Number of snapshots that the generator was online before "
                     "`n.snapshots` start. Only used if `committable=True` and "
-                    "`min_up_time>0`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`min_up_time>0`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="down_time_before",
@@ -748,10 +912,12 @@ component_types = (
                 description=(
                     "Number of snapshots that the generator was offline before "
                     "`n.snapshots` start. Only used if `committable=True` and "
-                    "`min_down_time>0`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`min_down_time>0`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_up",
@@ -761,11 +927,14 @@ component_types = (
                 description=(
                     "Maximum active power increase from one snapshot to the next, per "
                     "unit of the nominal power. Ignored if NaN. Does not consider "
-                    "snapshot weightings. [per unit] A static scalar, or a "
-                    "per-timestep series with one value per timestep."
+                    "snapshot weightings. A static scalar, or a per-timestep series "
+                    "with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_down",
@@ -775,11 +944,14 @@ component_types = (
                 description=(
                     "Maximum active power decrease from one snapshot to the next, per "
                     "unit of the nominal power. Ignored if NaN. Does not consider "
-                    "snapshot weightings. [per unit] A static scalar, or a "
-                    "per-timestep series with one value per timestep."
+                    "snapshot weightings. A static scalar, or a per-timestep series "
+                    "with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_start_up",
@@ -788,10 +960,12 @@ component_types = (
                 display_name="Ramp Limit Start Up",
                 description=(
                     "Maximum active power increase at start up, per unit of the "
-                    "nominal power. Only used if `committable=True`. Ignored if NaN. "
-                    "[per unit]"
+                    "nominal power. Only used if `committable=True`. Ignored if NaN."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_shut_down",
@@ -800,10 +974,12 @@ component_types = (
                 display_name="Ramp Limit Shut Down",
                 description=(
                     "Maximum active power decrease at shut down, per unit of the "
-                    "nominal power. Only used if `committable=True`. Ignored if NaN. "
-                    "[per unit]"
+                    "nominal power. Only used if `committable=True`. Ignored if NaN."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="weight",
@@ -812,32 +988,43 @@ component_types = (
                 display_name="Weight",
                 description="Weighting of a generator. Only used for network clustering.",
                 is_output_field=False,
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P",
-                description="Active power at bus (positive if net generation) [MW]",
+                description="Active power at bus (positive if net generation)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="q",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Q",
-                description="Reactive power (positive if net generation) [MVar]",
+                description="Reactive power (positive if net generation)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MVar",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Opt",
-                description="Optimised nominal capacity. [MW]",
+                description="Optimised nominal capacity.",
                 is_output_field=True,
+                unit="MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="status",
@@ -850,6 +1037,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="start_up",
@@ -862,6 +1051,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="shut_down",
@@ -874,6 +1065,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance",
@@ -885,6 +1078,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_start",
@@ -897,72 +1092,86 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="mu_upper",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
-                description="Shadow price of upper `p_nom` limit [currency/MWh]",
+                description="Shadow price of upper `p_nom` limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_lower",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
-                description="Shadow price of lower `p_nom` limit [currency/MWh]",
+                description="Shadow price of lower `p_nom` limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_p_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu P Set",
-                description="Shadow price of fixed power generation `p_set` [currency/MWh]",
+                description="Shadow price of fixed power generation `p_set`",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_ramp_limit_up",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Up",
-                description="Shadow price of upper ramp up limit [currency/MWh]",
+                description="Shadow price of upper ramp up limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_ramp_limit_down",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Down",
-                description="Shadow price of lower ramp down limit [currency/MWh]",
+                description="Shadow price of lower ramp down limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="capital_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Capital Cost Piecewise Opt",
-                description=(
-                    "Optimised capital cost when using piecewise linearisation. [currency/MW]"
-                ),
+                description="Optimised capital cost when using piecewise linearisation.",
                 is_output_field=True,
+                unit="currency/MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Piecewise Opt",
-                description=(
-                    "Optimised marginal cost when using piecewise linearisation. [currency/MWh]"
-                ),
+                description="Optimised marginal cost when using piecewise linearisation.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
             ),
         ),
     ),
@@ -984,6 +1193,8 @@ component_types = (
                     '"transmission_expansion_cost_limit")'
                 ),
                 is_output_field=False,
+                default="primary_energy",
+                required=False,
             ),
             ParameterType(
                 name="investment_period",
@@ -996,6 +1207,8 @@ component_types = (
                     "together."
                 ),
                 is_output_field=False,
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="bus",
@@ -1008,6 +1221,12 @@ component_types = (
                     "applies to all buses."
                 ),
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="carrier_attribute",
@@ -1020,6 +1239,9 @@ component_types = (
                     "`n.carriers`."
                 ),
                 is_output_field=False,
+                default="co2_emissions",
+                required=False,
+                references=FieldReference(kind=ReferenceKind.ATTRIBUTE, component_type="Carrier"),
             ),
             ParameterType(
                 name="sense",
@@ -1028,6 +1250,8 @@ component_types = (
                 display_name="Sense",
                 description="Constraint sense; must be one of <=, == or >=",
                 is_output_field=False,
+                default="==",
+                required=False,
             ),
             ParameterType(
                 name="constant",
@@ -1039,14 +1263,19 @@ component_types = (
                     "period. For a CO~2~ constraint, this would be tonnes of CO~2~."
                 ),
                 is_output_field=False,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="mu",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu",
-                description="Shadow price of global constraint [currency/constant]",
+                description="Shadow price of global constraint",
                 is_output_field=True,
+                unit="currency/constant",
+                default=0,
+                required=False,
             ),
         ),
     ),
@@ -1063,6 +1292,12 @@ component_types = (
                 display_name="Bus0",
                 description="Name of origin bus to which branch is attached.",
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="bus1",
@@ -1071,6 +1306,12 @@ component_types = (
                 display_name="Bus1",
                 description="Name of destination bus to which branch is attached.",
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -1086,6 +1327,13 @@ component_types = (
                     "`r`, `x`, etc. are taken."
                 ),
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("LineType",),
+                    strength=ReferenceStrength.REQUIRED,
+                    also_catalogue=True,
+                ),
             ),
             ParameterType(
                 name="x",
@@ -1097,10 +1345,12 @@ component_types = (
                     "power flow equations. If the line has series inductance $L$ in "
                     "Henries then $x = 2\\\\pi f L$ where $f$ is the frequency in "
                     "Hertz. Series impedance $z = r + jx$ must be non-zero for "
-                    "non-linear power flow calculations. Ignored if `type` defined. "
-                    "[Ohm]"
+                    "non-linear power flow calculations. Ignored if `type` defined."
                 ),
                 is_output_field=False,
+                unit="Ohm",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="r",
@@ -1111,17 +1361,23 @@ component_types = (
                     "Series resistance, must be non-zero for DC branch for linearised "
                     "power flow equations. Series impedance $z = r + jx$ must be "
                     "non-zero for the non-linear power flow. Ignored if `type` "
-                    "defined. [Ohm]"
+                    "defined."
                 ),
                 is_output_field=False,
+                unit="Ohm",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="g",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="G",
-                description=("Shunt conductivity. Shunt admittance is $y = g + jb$. [Siemens]"),
+                description="Shunt conductivity. Shunt admittance is $y = g + jb$.",
                 is_output_field=False,
+                unit="Siemens",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="b",
@@ -1131,10 +1387,12 @@ component_types = (
                 description=(
                     "Shunt susceptance. If the line has shunt capacitance $C$ in "
                     "Farads then $b = 2\\\\pi f C$ where $f$ is the frequency in Hertz. "
-                    "Shunt admittance is $y = g + jb$. Ignored if `type` defined. "
-                    "[Siemens]"
+                    "Shunt admittance is $y = g + jb$. Ignored if `type` defined."
                 ),
                 is_output_field=False,
+                unit="Siemens",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom",
@@ -1143,9 +1401,12 @@ component_types = (
                 display_name="S Nom",
                 description=(
                     "Limit of apparent power which can pass through branch in either "
-                    "direction. Ignored if `s_nom_extendable=True`. [MVA]"
+                    "direction. Ignored if `s_nom_extendable=True`."
                 ),
                 is_output_field=False,
+                unit="MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom_mod",
@@ -1154,9 +1415,12 @@ component_types = (
                 display_name="S Nom Mod",
                 description=(
                     "Modular unit size of line expansion of `s_nom` (e.g. fixed "
-                    "rating of added circuit). Introduces integer variables. [MVA]"
+                    "rating of added circuit). Introduces integer variables."
                 ),
                 is_output_field=False,
+                unit="MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom_extendable",
@@ -1165,26 +1429,30 @@ component_types = (
                 display_name="S Nom Extendable",
                 description=("Switch to allow capacity `s_nom` to be extended in optimisation."),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="s_nom_min",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="S Nom Min",
-                description=(
-                    "If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`. [MVA]"
-                ),
+                description=("If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`."),
                 is_output_field=False,
+                unit="MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom_max",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="S Nom Max",
-                description=(
-                    "If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`. [MVA]"
-                ),
+                description=("If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`."),
                 is_output_field=False,
+                unit="MVA",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="s_nom_set",
@@ -1192,9 +1460,11 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="S Nom Set",
                 description=(
-                    "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`. [MVA]"
+                    "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`."
                 ),
                 is_output_field=False,
+                unit="MVA",
+                required=False,
             ),
             ParameterType(
                 name="s_max_pu",
@@ -1206,11 +1476,14 @@ component_types = (
                     "`s_nom` for the optimisation (e.g. can set `s_max_pu<1` to "
                     "approximate $N-1$ contingency factor, or can be time-varying to "
                     "represent weather-dependent dynamic line rating for overhead "
-                    "lines). [per unit] A static scalar, or a per-timestep series "
-                    "with one value per timestep."
+                    "lines). A static scalar, or a per-timestep series with one value "
+                    "per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="capital_cost",
@@ -1221,9 +1494,13 @@ component_types = (
                     "Fixed period costs of extending `s_nom` by 1 MVA (e.g. "
                     "annuitized investment costs). Used directly unless "
                     "`overnight_cost` is specified. Any `length` factor must already "
-                    "be included. [currency/MVA]"
+                    "be included."
                 ),
                 is_output_field=False,
+                unit="currency/MVA",
+                default=0,
+                required=False,
+                curve=CurveSupport(x="s_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -1233,9 +1510,12 @@ component_types = (
                 description=(
                     "Overnight (upfront) investment cost per MVA. If specified, PyPSA "
                     "calculates annuity using `discount_rate` and `lifetime`. Takes "
-                    "precedence over `capital_cost`. [currency/MVA]"
+                    "precedence over `capital_cost`."
                 ),
                 is_output_field=False,
+                unit="currency/MVA",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="discount_rate",
@@ -1244,10 +1524,12 @@ component_types = (
                 display_name="Discount Rate",
                 description=(
                     "Discount rate for annuity calculation when using "
-                    "`overnight_cost`. Supports 0% rate (simple depreciation). [per "
-                    "unit]"
+                    "`overnight_cost`. Supports 0% rate (simple depreciation)."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="fom_cost",
@@ -1256,9 +1538,12 @@ component_types = (
                 display_name="Fom Cost",
                 description=(
                     "Fixed period operation and maintenance cost per MVA, added to "
-                    "annuitized investment cost. [currency/MVA]"
+                    "annuitized investment cost."
                 ),
                 is_output_field=False,
+                unit="currency/MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="active",
@@ -1267,22 +1552,30 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimisation or not",
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
             ParameterType(
                 name="build_year",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.INT,
                 display_name="Build Year",
-                description="Build year of line. [year]",
+                description="Build year of line.",
                 is_output_field=False,
+                unit="year",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="lifetime",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Lifetime",
-                description="Lifetime of line. [years]",
+                description="Lifetime of line.",
                 is_output_field=False,
+                unit="years",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="length",
@@ -1291,9 +1584,12 @@ component_types = (
                 display_name="Length",
                 description=(
                     "Length of line used when `type` is set. Also useful for "
-                    "calculating `capital_cost`. [km]"
+                    "calculating `capital_cost`."
                 ),
                 is_output_field=False,
+                unit="km",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="carrier",
@@ -1302,6 +1598,12 @@ component_types = (
                 display_name="Carrier",
                 description='Type of current. "AC" is the only valid value for lines.',
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="terrain_factor",
@@ -1309,10 +1611,12 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Terrain Factor",
                 description=(
-                    "Terrain factor for increasing `length` for `capital_cost` "
-                    "calculation. [per unit]"
+                    "Terrain factor for increasing `length` for `capital_cost` calculation."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="num_parallel",
@@ -1324,6 +1628,8 @@ component_types = (
                     'also be fractional. If `type` is empty "" this value is ignored.'
                 ),
                 is_output_field=False,
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="v_ang_min",
@@ -1332,9 +1638,12 @@ component_types = (
                 display_name="V Ang Min",
                 description=(
                     "Minimum voltage angle difference across the line.  Placeholder "
-                    "attribute not currently used. [degrees]"
+                    "attribute not currently used."
                 ),
                 is_output_field=False,
+                unit="degrees",
+                default="-Infinity",
+                required=False,
             ),
             ParameterType(
                 name="v_ang_max",
@@ -1343,9 +1652,12 @@ component_types = (
                 display_name="V Ang Max",
                 description=(
                     "Maximum voltage angle difference across the line. Placeholder "
-                    "attribute not currently used. [degrees]"
+                    "attribute not currently used."
                 ),
                 is_output_field=False,
+                unit="degrees",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="sub_network",
@@ -1357,6 +1669,7 @@ component_types = (
                     "`n.determine_network_topology()`. Do not set by hand."
                 ),
                 is_output_field=True,
+                required=False,
             ),
             ParameterType(
                 name="p0",
@@ -1364,11 +1677,13 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P0",
                 description=(
-                    "Active power at `bus0` (positive if branch is withdrawing power "
-                    "from `bus0`). [MW]"
+                    "Active power at `bus0` (positive if branch is withdrawing power from `bus0`)."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="q0",
@@ -1377,10 +1692,13 @@ component_types = (
                 display_name="Q0",
                 description=(
                     "Reactive power at `bus0` (positive if branch is withdrawing "
-                    "power from `bus0`). [MVar]"
+                    "power from `bus0`)."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MVar",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p1",
@@ -1388,11 +1706,13 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P1",
                 description=(
-                    "Active power at `bus1` (positive if branch is withdrawing power "
-                    "from `bus1`). [MW]"
+                    "Active power at `bus1` (positive if branch is withdrawing power from `bus1`)."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="q1",
@@ -1401,10 +1721,13 @@ component_types = (
                 display_name="Q1",
                 description=(
                     "Reactive power at `bus1` (positive if branch is withdrawing "
-                    "power from `bus1`). [MVar]"
+                    "power from `bus1`)."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MVar",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="x_pu",
@@ -1413,10 +1736,12 @@ component_types = (
                 display_name="X Pu",
                 description=(
                     "Per unit series reactance calculated by "
-                    "`n.calculate_dependent_values()` from `x` and `n.buses.v_nom`. "
-                    "[per unit]"
+                    "`n.calculate_dependent_values()` from `x` and `n.buses.v_nom`."
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="r_pu",
@@ -1425,10 +1750,12 @@ component_types = (
                 display_name="R Pu",
                 description=(
                     "Per unit series resistance calculated by "
-                    "`n.calculate_dependent_values()` from `r` and `n.buses.v_nom`. "
-                    "[per unit]"
+                    "`n.calculate_dependent_values()` from `r` and `n.buses.v_nom`."
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="g_pu",
@@ -1437,10 +1764,12 @@ component_types = (
                 display_name="G Pu",
                 description=(
                     "Per unit shunt conductivity calculated by "
-                    "`n.calculate_dependent_values()` from `g` and `n.buses.v_nom`. "
-                    "[per unit]"
+                    "`n.calculate_dependent_values()` from `g` and `n.buses.v_nom`."
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="b_pu",
@@ -1449,10 +1778,12 @@ component_types = (
                 display_name="B Pu",
                 description=(
                     "Per unit shunt susceptance calculated by "
-                    "`n.calculate_dependent_values()` from `b` and `n.buses.v_nom`. "
-                    "[per unit]"
+                    "`n.calculate_dependent_values()` from `b` and `n.buses.v_nom`."
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="x_pu_eff",
@@ -1462,9 +1793,12 @@ component_types = (
                 description=(
                     "Effective per unit series reactance for linear power flow, "
                     "calculated by `n.calculate_dependent_values()` from `x` and "
-                    "`n.buses.v_nom` [per unit]"
+                    "`n.buses.v_nom`"
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="r_pu_eff",
@@ -1474,17 +1808,23 @@ component_types = (
                 description=(
                     "Effective per unit series resistance for linear power flow, "
                     "calculated by `n.calculate_dependent_values()` from `r` and "
-                    "`n.buses.v_nom` [per unit]"
+                    "`n.buses.v_nom`"
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="S Nom Opt",
-                description="Optimised nominal capacity for apparent power. [MVA]",
+                description="Optimised nominal capacity for apparent power.",
                 is_output_field=True,
+                unit="MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="mu_lower",
@@ -1492,11 +1832,13 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
                 description=(
-                    "Shadow price of lower `s_nom` limit $-F \\\\leq f$. Always "
-                    "non-negative. [currency/MVA]"
+                    "Shadow price of lower `s_nom` limit $-F \\\\leq f$. Always non-negative."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="mu_upper",
@@ -1504,21 +1846,24 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
                 description=(
-                    "Shadow price of upper `s_nom` limit $f \\\\leq F$. Always "
-                    "non-negative. [currency/MVA]"
+                    "Shadow price of upper `s_nom` limit $f \\\\leq F$. Always non-negative."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="capital_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Capital Cost Piecewise Opt",
-                description=(
-                    "Optimised capital cost when using piecewise linearisation. [currency/MVA]"
-                ),
+                description="Optimised capital cost when using piecewise linearisation.",
                 is_output_field=True,
+                unit="currency/MVA",
+                default=0.0,
+                required=False,
             ),
         ),
     ),
@@ -1533,40 +1878,55 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="F Nom",
-                description="Nominal frequency [Hz]",
+                description="Nominal frequency",
                 is_output_field=False,
+                unit="Hz",
+                default=50.0,
+                required=False,
             ),
             ParameterType(
                 name="r_per_length",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="R Per Length",
-                description="Series resistance per length [Ohm per km]",
+                description="Series resistance per length",
                 is_output_field=False,
+                unit="Ohm per km",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="x_per_length",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="X Per Length",
-                description="Series reactance per length [Ohm per km]",
+                description="Series reactance per length",
                 is_output_field=False,
+                unit="Ohm per km",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="c_per_length",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="C Per Length",
-                description="Shunt capacitance per length [nF per km]",
+                description="Shunt capacitance per length",
                 is_output_field=False,
+                unit="nF per km",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="i_nom",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="I Nom",
-                description="Nominal current [kA]",
+                description="Nominal current",
                 is_output_field=False,
+                unit="kA",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="mounting",
@@ -1575,14 +1935,19 @@ component_types = (
                 display_name="Mounting",
                 description='Can be "ol" for overhead line or "cs" for cable',
                 is_output_field=False,
+                default="ol",
+                required=False,
             ),
             ParameterType(
                 name="cross_section",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Cross Section",
-                description="Wire cross-section [mm2]",
+                description="Wire cross-section",
                 is_output_field=False,
+                unit="mm2",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="references",
@@ -1591,6 +1956,7 @@ component_types = (
                 display_name="References",
                 description="References for electrical parameters",
                 is_output_field=False,
+                required=False,
             ),
         ),
     ),
@@ -1600,6 +1966,22 @@ component_types = (
         url_token="links",
         description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
+        port_families=(
+            PortFamily(
+                name="bus",
+                base="bus1",
+                input=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
+            ),
+            PortFamily(name="delay", base="delay", input=True),
+            PortFamily(name="cyclic_delay", base="cyclic_delay", input=True),
+            PortFamily(name="efficiency", base="efficiency", input=True),
+            PortFamily(name="p", base="p1", input=False),
+        ),
         parameter_types=(
             ParameterType(
                 name="bus0",
@@ -1608,6 +1990,12 @@ component_types = (
                 display_name="Bus0",
                 description="Name of origin bus to which link is attached.",
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="bus1",
@@ -1620,6 +2008,12 @@ component_types = (
                     "expanded as needed."
                 ),
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -1628,6 +2022,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for link type. Not implemented.",
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="carrier",
@@ -1639,6 +2034,12 @@ component_types = (
                     "electrolyser, HVDC link)."
                 ),
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="efficiency",
@@ -1650,11 +2051,15 @@ component_types = (
                     "time-dependent (e.g. to represent temperature-dependent heat "
                     "pump COP).  Further efficiency attributes for further buses "
                     "(e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed "
-                    "(e.g. `efficiency2`, `efficiency3`, etc.). [per unit] A static "
-                    "scalar, or a per-timestep series with one value per timestep."
+                    "(e.g. `efficiency2`, `efficiency3`, etc.). A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
             ),
             ParameterType(
                 name="active",
@@ -1663,22 +2068,30 @@ component_types = (
                 display_name="Active",
                 description=("Whether to consider the component in basic functionality or not"),
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
             ParameterType(
                 name="build_year",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.INT,
                 display_name="Build Year",
-                description="Build year [year]",
+                description="Build year",
                 is_output_field=False,
+                unit="year",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="lifetime",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Lifetime",
-                description="Lifetime [years]",
+                description="Lifetime",
                 is_output_field=False,
+                unit="years",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="p_nom",
@@ -1687,17 +2100,23 @@ component_types = (
                 display_name="P Nom",
                 description=(
                     "Limit of power which can pass through link (in units of `bus0`). "
-                    "Ignored if `p_nom_extendable=True`. [MW]"
+                    "Ignored if `p_nom_extendable=True`."
                 ),
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_mod",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Mod",
-                description="Unit size of link module (e.g. fixed blocks of 100 MW). [MW]",
+                description="Unit size of link module (e.g. fixed blocks of 100 MW).",
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_extendable",
@@ -1706,30 +2125,40 @@ component_types = (
                 display_name="P Nom Extendable",
                 description="Switch to allow capacity `p_nom` to be extended.",
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_min",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Min",
-                description="If `p_nom_extendable=True`, set its minimum value. [MW]",
+                description="If `p_nom_extendable=True`, set its minimum value.",
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_max",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Max",
-                description="If `p_nom_extendable=True`, set its maximum value. [MW]",
+                description="If `p_nom_extendable=True`, set its maximum value.",
                 is_output_field=False,
+                unit="MW",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="p_nom_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Set",
-                description="If `p_nom` is extendable in optimization, set its value. [MW]",
+                description="If `p_nom` is extendable in optimization, set its value.",
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="p_set",
@@ -1738,11 +2167,13 @@ component_types = (
                 display_name="P Set",
                 description=(
                     "The dispatch set point for `p0` of the link (for optimisation "
-                    "and power flow). [MW] A static scalar, or a per-timestep series "
-                    "with one value per timestep."
+                    "and power flow). A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="p_init",
@@ -1751,9 +2182,11 @@ component_types = (
                 display_name="P Init",
                 description=(
                     "Active power used as a starting point for limiting the ramp in "
-                    "the very first snapshot (for optimisation) [MW]"
+                    "the very first snapshot (for optimisation)"
                 ),
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="p_min_pu",
@@ -1762,11 +2195,14 @@ component_types = (
                 display_name="P Min Pu",
                 description=(
                     "Minimal dispatch per unit of `p_nom` for the link. Can also be "
-                    "negative. [per unit of p_nom] A static scalar, or a per-timestep "
-                    "series with one value per timestep."
+                    "negative. A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit of p_nom",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="p_max_pu",
@@ -1775,11 +2211,14 @@ component_types = (
                 display_name="P Max Pu",
                 description=(
                     "Maximal dispatch per unit of `p_nom` for the link. Can also be "
-                    "negative. [per unit of p_nom] A static scalar, or a per-timestep "
-                    "series with one value per timestep."
+                    "negative. A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit of p_nom",
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="capital_cost",
@@ -1790,9 +2229,13 @@ component_types = (
                     "Fixed period costs of extending `p_nom` by 1 MW (unit of `bus0`, "
                     "e.g. annuitized investment costs). Used directly unless "
                     "`overnight_cost` is specified. Any `length` factor must already "
-                    "be included. [currency/MW]"
+                    "be included."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default=0,
+                required=False,
+                curve=CurveSupport(x="p_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -1802,9 +2245,12 @@ component_types = (
                 description=(
                     "Overnight (upfront) investment cost per MW (unit of `bus0`). If "
                     "specified, PyPSA calculates annuity using `discount_rate` and "
-                    "`lifetime`. Takes precedence over `capital_cost`. [currency/MW]"
+                    "`lifetime`. Takes precedence over `capital_cost`."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="discount_rate",
@@ -1813,10 +2259,12 @@ component_types = (
                 display_name="Discount Rate",
                 description=(
                     "Discount rate for annuity calculation when using "
-                    "`overnight_cost`. Supports 0% rate (simple depreciation). [per "
-                    "unit]"
+                    "`overnight_cost`. Supports 0% rate (simple depreciation)."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="fom_cost",
@@ -1825,9 +2273,12 @@ component_types = (
                 display_name="Fom Cost",
                 description=(
                     "Fixed period operation and maintenance costs per MW (unit of "
-                    "`bus0`), added to annuitized investment cost. [currency/MW]"
+                    "`bus0`), added to annuitized investment cost."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost",
@@ -1837,11 +2288,15 @@ component_types = (
                 description=(
                     "Marginal cost of 1 MWh consumption from `bus0` (e.g. including "
                     "variable operation and maintenance costs of an electrolyser but "
-                    "excluding electricity costs). [currency/MWh] A static scalar, or "
-                    "a per-timestep series with one value per timestep."
+                    "excluding electricity costs). A static scalar, or a per-timestep "
+                    "series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom"),
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -1849,12 +2304,15 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Quadratic",
                 description=(
-                    "Quadratic marginal cost for 1 MWh of consumption from `bus0`. "
-                    "[currency/MWh] A static scalar, or a per-timestep series with "
-                    "one value per timestep."
+                    "Quadratic marginal cost for 1 MWh of consumption from `bus0`. A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="stand_by_cost",
@@ -1864,11 +2322,14 @@ component_types = (
                 description=(
                     "Stand-by cost for operating the link. This cost is incurred "
                     "whenever the status is 1 (including when dispatch decision is "
-                    "zero). [currency/h] A static scalar, or a per-timestep series "
-                    "with one value per timestep."
+                    "zero). A static scalar, or a per-timestep series with one value "
+                    "per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/h",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="length",
@@ -1877,9 +2338,12 @@ component_types = (
                 display_name="Length",
                 description=(
                     "Length of the link. Useful for calculating `capital_cost` for "
-                    "HVDC connections. [km]"
+                    "HVDC connections."
                 ),
                 is_output_field=False,
+                unit="km",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="terrain_factor",
@@ -1887,10 +2351,12 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Terrain Factor",
                 description=(
-                    "Terrain factor for increasing `capital_cost` calculated from "
-                    "`length`. [per unit]"
+                    "Terrain factor for increasing `capital_cost` calculated from `length`."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="committable",
@@ -1899,6 +2365,8 @@ component_types = (
                 display_name="Committable",
                 description="Apply unit commitment constraints.",
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="maintainable",
@@ -1907,6 +2375,8 @@ component_types = (
                 display_name="Maintainable",
                 description="Apply maintenance scheduling constraints.",
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_duration",
@@ -1916,9 +2386,12 @@ component_types = (
                 description=(
                     "Elapsed time per maintenance event. Each event covers "
                     "consecutive snapshots whose weightings sum to at least this "
-                    "value. Only if `maintainable=True`. [hours]"
+                    "value. Only if `maintainable=True`."
                 ),
                 is_output_field=False,
+                unit="hours",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_pu",
@@ -1927,9 +2400,12 @@ component_types = (
                 display_name="Maintenance Pu",
                 description=(
                     "Fraction of capacity unavailable during maintenance (0-1). Only "
-                    "if `maintainable=True`. [per unit]"
+                    "if `maintainable=True`."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_events",
@@ -1941,26 +2417,30 @@ component_types = (
                     "Only if `maintainable=True`."
                 ),
                 is_output_field=False,
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="start_up_cost",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Start Up Cost",
-                description=(
-                    "Cost to start up the link. Only used if `committable=True`. [currency]"
-                ),
+                description="Cost to start up the link. Only used if `committable=True`.",
                 is_output_field=False,
+                unit="currency",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="shut_down_cost",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Shut Down Cost",
-                description=(
-                    "Cost to shut down the link. Only used if `committable=True`. [currency]"
-                ),
+                description="Cost to shut down the link. Only used if `committable=True`.",
                 is_output_field=False,
+                unit="currency",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="min_up_time",
@@ -1969,10 +2449,12 @@ component_types = (
                 display_name="Min Up Time",
                 description=(
                     "Minimum number of snapshots for status to be 1.  Only used if "
-                    "`committable=True`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="min_down_time",
@@ -1981,10 +2463,12 @@ component_types = (
                 display_name="Min Down Time",
                 description=(
                     "Minimum number of snapshots for status to be 0.  Only used if "
-                    "`committable=True`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="up_time_before",
@@ -1994,10 +2478,12 @@ component_types = (
                 description=(
                     "Number of snapshots that the link was online before "
                     "network.snapshots start. Only read if `committable=True` and "
-                    "`min_up_time>0`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`min_up_time>0`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="down_time_before",
@@ -2007,10 +2493,12 @@ component_types = (
                 description=(
                     "Number of snapshots that the link was offline before "
                     "network.snapshots start. Only read if `committable=True` and "
-                    "`min_down_time>0`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`min_down_time>0`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_up",
@@ -2020,11 +2508,14 @@ component_types = (
                 description=(
                     "Maximum increase from one snapshot to the next, per unit of "
                     "`p_nom`. Ignored if NaN. Does not consider snapshot weightings. "
-                    "[per unit] A static scalar, or a per-timestep series with one "
-                    "value per timestep."
+                    "A static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_down",
@@ -2034,11 +2525,14 @@ component_types = (
                 description=(
                     "Maximum decrease from one snapshot to the next, per unit of "
                     "`p_nom`. Ignored if NaN. Does not consider snapshot weightings. "
-                    "[per unit] A static scalar, or a per-timestep series with one "
-                    "value per timestep."
+                    "A static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_start_up",
@@ -2047,9 +2541,12 @@ component_types = (
                 display_name="Ramp Limit Start Up",
                 description=(
                     "Maximum increase at start up, per unit of `p_nom`. Only used if "
-                    "`committable=True`. Ignored if NaN. [per unit]"
+                    "`committable=True`. Ignored if NaN."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_shut_down",
@@ -2058,9 +2555,12 @@ component_types = (
                 display_name="Ramp Limit Shut Down",
                 description=(
                     "Maximum decrease at shut down, per unit of `p_nom`. Only used if "
-                    "`committable=True`. Ignored if NaN. [per unit]"
+                    "`committable=True`. Ignored if NaN."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="delay",
@@ -2072,10 +2572,12 @@ component_types = (
                     "`n.snapshot_weightings.generators`. Energy withdrawn from `bus0` "
                     "at snapshot `t` arrives at the first snapshot whose cumulative "
                     "generator weighting start is at least `delay` units later. "
-                    "Auto-expanded as `delay2`, `delay3`, etc. for additional ports. "
-                    "[snapshot weighting units]"
+                    "Auto-expanded as `delay2`, `delay3`, etc. for additional ports."
                 ),
                 is_output_field=False,
+                unit="snapshot weighting units",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="cyclic_delay",
@@ -2090,41 +2592,55 @@ component_types = (
                     "additional ports."
                 ),
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
             ParameterType(
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P",
-                description=("Internal power (positive if link is withdrawing from `bus0`). [MW]"),
+                description="Internal power (positive if link is withdrawing from `bus0`).",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="p0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P0",
-                description=("Power at `bus0` (positive if link is withdrawing from `bus0`). [MW]"),
+                description=("Power at `bus0` (positive if link is withdrawing from `bus0`)."),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="p1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P1",
-                description=("Power at `bus1` (positive if link is withdrawing from `bus1`). [MW]"),
+                description=("Power at `bus1` (positive if link is withdrawing from `bus1`)."),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Opt",
-                description="Optimised nominal capacity. [MW]",
+                description="Optimised nominal capacity.",
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="status",
@@ -2137,6 +2653,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="start_up",
@@ -2149,6 +2667,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="shut_down",
@@ -2161,6 +2681,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance",
@@ -2172,6 +2694,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_start",
@@ -2184,6 +2708,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="mu_lower",
@@ -2191,11 +2717,12 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
                 description=(
-                    "Shadow price of lower `p_nom` limit  $-F \\\\leq f$. Always "
-                    "non-negative. [currency/MW]"
+                    "Shadow price of lower `p_nom` limit  $-F \\\\leq f$. Always non-negative."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MW",
+                required=False,
             ),
             ParameterType(
                 name="mu_upper",
@@ -2203,59 +2730,68 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
                 description=(
-                    "Shadow price of upper `p_nom` limit $f \\\\leq F$. Always "
-                    "non-negative. [currency/MW]"
+                    "Shadow price of upper `p_nom` limit $f \\\\leq F$. Always non-negative."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MW",
+                required=False,
             ),
             ParameterType(
                 name="mu_p_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu P Set",
-                description="Shadow price of fixed dispatch `p_set` [currency/MWh]",
+                description="Shadow price of fixed dispatch `p_set`",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_ramp_limit_up",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Up",
-                description="Shadow price of upper ramp up limit [currency/MWh]",
+                description="Shadow price of upper ramp up limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_ramp_limit_down",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Down",
-                description="Shadow price of lower ramp down limit [currency/MWh]",
+                description="Shadow price of lower ramp down limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="capital_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Capital Cost Piecewise Opt",
-                description=(
-                    "Optimised capital cost when using piecewise linearisation. [currency/MW]"
-                ),
+                description="Optimised capital cost when using piecewise linearisation.",
                 is_output_field=True,
+                unit="currency/MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Piecewise Opt",
-                description=(
-                    "Optimised marginal cost when using piecewise linearisation. [currency/MWh]"
-                ),
+                description="Optimised marginal cost when using piecewise linearisation.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
             ),
         ),
     ),
@@ -2272,6 +2808,12 @@ component_types = (
                 display_name="Bus",
                 description="Name of bus to which load is attached.",
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="carrier",
@@ -2280,6 +2822,12 @@ component_types = (
                 display_name="Carrier",
                 description="Carrier of the load.",
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -2288,6 +2836,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for load type. Not implemented.",
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="p_set",
@@ -2296,11 +2845,14 @@ component_types = (
                 display_name="P Set",
                 description=(
                     "Active power consumption (positive if the load is consuming "
-                    "power). [MW] A static scalar, or a per-timestep series with one "
-                    "value per timestep."
+                    "power). A static scalar, or a per-timestep series with one value "
+                    "per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="q_set",
@@ -2309,11 +2861,14 @@ component_types = (
                 display_name="Q Set",
                 description=(
                     "Reactive power consumption (positive if the load is inductive). "
-                    "[MVar] A static scalar, or a per-timestep series with one value "
-                    "per timestep."
+                    "A static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MVar",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="sign",
@@ -2322,24 +2877,32 @@ component_types = (
                 display_name="Sign",
                 description="Sign (opposite sign to generator)",
                 is_output_field=False,
+                default=-1,
+                required=False,
             ),
             ParameterType(
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P",
-                description="Active power at bus (positive if net load) [MW]",
+                description="Active power at bus (positive if net load)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="q",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Q",
-                description="Reactive power (positive if net load) [MVar]",
+                description="Reactive power (positive if net load)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MVar",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="active",
@@ -2348,6 +2911,8 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimisation or not.",
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
         ),
     ),
@@ -2357,6 +2922,22 @@ component_types = (
         url_token="processes",
         description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
+        port_families=(
+            PortFamily(
+                name="bus",
+                base="bus1",
+                input=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
+            ),
+            PortFamily(name="delay", base="delay1", input=True),
+            PortFamily(name="cyclic_delay", base="cyclic_delay1", input=True),
+            PortFamily(name="rate", base="rate1", input=True),
+            PortFamily(name="p", base="p1", input=False),
+        ),
         parameter_types=(
             ParameterType(
                 name="bus0",
@@ -2365,6 +2946,12 @@ component_types = (
                 display_name="Bus0",
                 description="Name of first bus to which process is attached.",
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="bus1",
@@ -2376,6 +2963,12 @@ component_types = (
                     "(`bus2`, `bus3`, etc.) are automatically expanded as needed."
                 ),
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -2384,6 +2977,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for process type. Not implemented.",
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="carrier",
@@ -2395,6 +2989,12 @@ component_types = (
                     "boiler, electrolyser, HVDC process)."
                 ),
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="rate0",
@@ -2406,11 +3006,15 @@ component_types = (
                     "`p`. Can be time-dependent (e.g. to represent "
                     "temperature-dependent heat pump COP).  `Rate`s for further buses "
                     "(e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed "
-                    "(e.g. `rate2`, `rate3`, etc.). [per unit] A static scalar, or a "
+                    "(e.g. `rate2`, `rate3`, etc.). A static scalar, or a "
                     "per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=-1,
+                required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
             ),
             ParameterType(
                 name="rate1",
@@ -2422,11 +3026,15 @@ component_types = (
                     "`p`. Can be time-dependent (e.g. to represent "
                     "temperature-dependent heat pump COP).  `Rate`s for further buses "
                     "(e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed "
-                    "(e.g. `rate2`, `rate3`, etc.). [per unit] A static scalar, or a "
+                    "(e.g. `rate2`, `rate3`, etc.). A static scalar, or a "
                     "per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
             ),
             ParameterType(
                 name="active",
@@ -2435,22 +3043,30 @@ component_types = (
                 display_name="Active",
                 description=("Whether to consider the component in basic functionality or not"),
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
             ParameterType(
                 name="build_year",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.INT,
                 display_name="Build Year",
-                description="Build year [year]",
+                description="Build year",
                 is_output_field=False,
+                unit="year",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="lifetime",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Lifetime",
-                description="Lifetime [years]",
+                description="Lifetime",
                 is_output_field=False,
+                unit="years",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="p_nom",
@@ -2461,17 +3077,23 @@ component_types = (
                     "Limit of internal power `p` which can pass through process (in "
                     "units of `p`, which equals the flow at any bus whose `rate` is "
                     "set to \u00b11; with the default `rate0=-1` this is the flow at "
-                    "`bus0`). Ignored if `p_nom_extendable=True`. [MW]"
+                    "`bus0`). Ignored if `p_nom_extendable=True`."
                 ),
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_mod",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Mod",
-                description=("Unit size of process module (e.g. fixed blocks of 100 MW). [MW]"),
+                description="Unit size of process module (e.g. fixed blocks of 100 MW).",
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_extendable",
@@ -2480,30 +3102,40 @@ component_types = (
                 display_name="P Nom Extendable",
                 description="Switch to allow capacity `p_nom` to be extended.",
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_min",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Min",
-                description="If `p_nom_extendable=True`, set its minimum value. [MW]",
+                description="If `p_nom_extendable=True`, set its minimum value.",
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_max",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Max",
-                description="If `p_nom_extendable=True`, set its maximum value. [MW]",
+                description="If `p_nom_extendable=True`, set its maximum value.",
                 is_output_field=False,
+                unit="MW",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="p_nom_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Set",
-                description="If `p_nom` is extendable in optimization, set its value. [MW]",
+                description="If `p_nom` is extendable in optimization, set its value.",
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="p_set",
@@ -2512,11 +3144,13 @@ component_types = (
                 display_name="P Set",
                 description=(
                     "The dispatch set point for `p0` of the process (for optimisation "
-                    "and power flow). [MW] A static scalar, or a per-timestep series "
-                    "with one value per timestep."
+                    "and power flow). A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="p_init",
@@ -2525,9 +3159,11 @@ component_types = (
                 display_name="P Init",
                 description=(
                     "Active power used as a starting point for limiting the ramp in "
-                    "the very first snapshot (for optimisation) [MW]"
+                    "the very first snapshot (for optimisation)"
                 ),
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="p_min_pu",
@@ -2536,11 +3172,14 @@ component_types = (
                 display_name="P Min Pu",
                 description=(
                     "Minimal dispatch per unit of `p_nom` for the process. Can also "
-                    "be negative. [per unit of p_nom] A static scalar, or a "
-                    "per-timestep series with one value per timestep."
+                    "be negative. A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit of p_nom",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="p_max_pu",
@@ -2549,11 +3188,14 @@ component_types = (
                 display_name="P Max Pu",
                 description=(
                     "Maximal dispatch per unit of `p_nom` for the process. Can also "
-                    "be negative. [per unit of p_nom] A static scalar, or a "
-                    "per-timestep series with one value per timestep."
+                    "be negative. A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit of p_nom",
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="capital_cost",
@@ -2564,9 +3206,13 @@ component_types = (
                     "Fixed period costs of extending `p_nom` by 1 MW (unit of "
                     "internal power `p`, e.g. annuitized investment costs). Used "
                     "directly unless `overnight_cost` is specified. Any `length` "
-                    "factor must already be included. [currency/MW]"
+                    "factor must already be included."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default=0,
+                required=False,
+                curve=CurveSupport(x="p_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -2577,9 +3223,12 @@ component_types = (
                     "Overnight (upfront) investment cost per MW (unit of internal "
                     "power `p`). If specified, PyPSA calculates annuity using "
                     "`discount_rate` and `lifetime`. Takes precedence over "
-                    "`capital_cost`. [currency/MW]"
+                    "`capital_cost`."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="discount_rate",
@@ -2588,10 +3237,12 @@ component_types = (
                 display_name="Discount Rate",
                 description=(
                     "Discount rate for annuity calculation when using "
-                    "`overnight_cost`. Supports 0% rate (simple depreciation). [per "
-                    "unit]"
+                    "`overnight_cost`. Supports 0% rate (simple depreciation)."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="fom_cost",
@@ -2600,10 +3251,12 @@ component_types = (
                 display_name="Fom Cost",
                 description=(
                     "Fixed period operation and maintenance costs per MW (unit of "
-                    "internal power `p`), added to annuitized investment cost. "
-                    "[currency/MW]"
+                    "internal power `p`), added to annuitized investment cost."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost",
@@ -2614,11 +3267,15 @@ component_types = (
                     "Marginal cost of 1 MWh of internal power `p` (e.g. including "
                     "variable operation and maintenance costs of an electrolyser but "
                     "excluding electricity costs). Equals the cost per MWh at `bus0` "
-                    "when `rate0=-1`. [currency/MWh] A static scalar, or a "
-                    "per-timestep series with one value per timestep."
+                    "when `rate0=-1`. A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="p_nom"),
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -2626,12 +3283,15 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Quadratic",
                 description=(
-                    "Quadratic marginal cost for 1 MWh of internal power `p`. "
-                    "[currency/MWh] A static scalar, or a per-timestep series with "
-                    "one value per timestep."
+                    "Quadratic marginal cost for 1 MWh of internal power `p`. A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="stand_by_cost",
@@ -2641,11 +3301,14 @@ component_types = (
                 description=(
                     "Stand-by cost for operating the process. This cost is incurred "
                     "whenever the status is 1 (including when dispatch decision is "
-                    "zero). [currency/h] A static scalar, or a per-timestep series "
-                    "with one value per timestep."
+                    "zero). A static scalar, or a per-timestep series with one value "
+                    "per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/h",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="length",
@@ -2654,9 +3317,12 @@ component_types = (
                 display_name="Length",
                 description=(
                     "Length of the process. Useful for calculating `capital_cost` for "
-                    "HVDC connections. [km]"
+                    "HVDC connections."
                 ),
                 is_output_field=False,
+                unit="km",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="terrain_factor",
@@ -2664,10 +3330,12 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Terrain Factor",
                 description=(
-                    "Terrain factor for increasing `capital_cost` calculated from "
-                    "`length`. [per unit]"
+                    "Terrain factor for increasing `capital_cost` calculated from `length`."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="committable",
@@ -2676,26 +3344,30 @@ component_types = (
                 display_name="Committable",
                 description="Apply unit commitment constraints.",
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="start_up_cost",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Start Up Cost",
-                description=(
-                    "Cost to start up the process. Only used if `committable=True`. [currency]"
-                ),
+                description=("Cost to start up the process. Only used if `committable=True`."),
                 is_output_field=False,
+                unit="currency",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="shut_down_cost",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Shut Down Cost",
-                description=(
-                    "Cost to shut down the process. Only used if `committable=True`. [currency]"
-                ),
+                description=("Cost to shut down the process. Only used if `committable=True`."),
                 is_output_field=False,
+                unit="currency",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="min_up_time",
@@ -2704,10 +3376,12 @@ component_types = (
                 display_name="Min Up Time",
                 description=(
                     "Minimum number of snapshots for status to be 1.  Only used if "
-                    "`committable=True`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="min_down_time",
@@ -2716,10 +3390,12 @@ component_types = (
                 display_name="Min Down Time",
                 description=(
                     "Minimum number of snapshots for status to be 0.  Only used if "
-                    "`committable=True`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="up_time_before",
@@ -2729,10 +3405,12 @@ component_types = (
                 description=(
                     "Number of snapshots that the process was online before "
                     "network.snapshots start. Only read if `committable=True` and "
-                    "`min_up_time>0`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`min_up_time>0`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="down_time_before",
@@ -2742,10 +3420,12 @@ component_types = (
                 description=(
                     "Number of snapshots that the process was offline before "
                     "network.snapshots start. Only read if `committable=True` and "
-                    "`min_down_time>0`. Does not consider snapshot weightings. "
-                    "[snapshots]"
+                    "`min_down_time>0`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
+                unit="snapshots",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_up",
@@ -2755,11 +3435,14 @@ component_types = (
                 description=(
                     "Maximum increase from one snapshot to the next, per unit of "
                     "`p_nom`. Ignored if NaN. Does not consider snapshot weightings. "
-                    "[per unit] A static scalar, or a per-timestep series with one "
-                    "value per timestep."
+                    "A static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_down",
@@ -2769,11 +3452,14 @@ component_types = (
                 description=(
                     "Maximum decrease from one snapshot to the next, per unit of "
                     "`p_nom`. Ignored if NaN. Does not consider snapshot weightings. "
-                    "[per unit] A static scalar, or a per-timestep series with one "
-                    "value per timestep."
+                    "A static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_start_up",
@@ -2782,9 +3468,12 @@ component_types = (
                 display_name="Ramp Limit Start Up",
                 description=(
                     "Maximum increase at start up, per unit of `p_nom`. Only used if "
-                    "`committable=True`. Ignored if NaN. [per unit]"
+                    "`committable=True`. Ignored if NaN."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="ramp_limit_shut_down",
@@ -2793,9 +3482,12 @@ component_types = (
                 display_name="Ramp Limit Shut Down",
                 description=(
                     "Maximum decrease at shut down, per unit of `p_nom`. Only used if "
-                    "`committable=True`. Ignored if NaN. [per unit]"
+                    "`committable=True`. Ignored if NaN."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="maintainable",
@@ -2804,6 +3496,8 @@ component_types = (
                 display_name="Maintainable",
                 description="Apply maintenance scheduling constraints.",
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_duration",
@@ -2813,9 +3507,12 @@ component_types = (
                 description=(
                     "Elapsed time per maintenance event. Each event covers "
                     "consecutive snapshots whose weightings sum to at least this "
-                    "value. Only if `maintainable=True`. [hours]"
+                    "value. Only if `maintainable=True`."
                 ),
                 is_output_field=False,
+                unit="hours",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_pu",
@@ -2824,9 +3521,12 @@ component_types = (
                 display_name="Maintenance Pu",
                 description=(
                     "Fraction of capacity unavailable during maintenance (0-1). Only "
-                    "if `maintainable=True`. [per unit]"
+                    "if `maintainable=True`."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_events",
@@ -2838,6 +3538,8 @@ component_types = (
                     "Only if `maintainable=True`."
                 ),
                 is_output_field=False,
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="delay0",
@@ -2849,10 +3551,12 @@ component_types = (
                     "`n.snapshot_weightings.generators`. Energy withdrawn at snapshot "
                     "`t` arrives at the first snapshot whose cumulative generator "
                     "weighting start is at least `delay0` units later. Auto-expanded "
-                    "as `delay2`, `delay3`, etc. for additional ports. [snapshot "
-                    "weighting units]"
+                    "as `delay2`, `delay3`, etc. for additional ports."
                 ),
                 is_output_field=False,
+                unit="snapshot weighting units",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="cyclic_delay0",
@@ -2867,6 +3571,8 @@ component_types = (
                     "additional ports."
                 ),
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
             ParameterType(
                 name="delay1",
@@ -2878,10 +3584,12 @@ component_types = (
                     "`n.snapshot_weightings.generators`. Energy withdrawn at snapshot "
                     "`t` arrives at the first snapshot whose cumulative generator "
                     "weighting start is at least `delay1` units later. Auto-expanded "
-                    "as `delay2`, `delay3`, etc. for additional ports. [snapshot "
-                    "weighting units]"
+                    "as `delay2`, `delay3`, etc. for additional ports."
                 ),
                 is_output_field=False,
+                unit="snapshot weighting units",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="cyclic_delay1",
@@ -2896,45 +3604,55 @@ component_types = (
                     "additional ports."
                 ),
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
             ParameterType(
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P",
-                description="Power in component. [MW]",
+                description="Power in component.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="p0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P0",
-                description=(
-                    "Power at `bus0` (positive if process is withdrawing from `bus0`). [MW]"
-                ),
+                description=("Power at `bus0` (positive if process is withdrawing from `bus0`)."),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="p1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P1",
-                description=(
-                    "Power at `bus1` (positive if process is withdrawing from `bus1`). [MW]"
-                ),
+                description=("Power at `bus1` (positive if process is withdrawing from `bus1`)."),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Opt",
-                description="Optimised nominal capacity. [MW]",
+                description="Optimised nominal capacity.",
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="status",
@@ -2947,6 +3665,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="start_up",
@@ -2959,6 +3679,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="shut_down",
@@ -2971,6 +3693,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=1.0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance",
@@ -2982,6 +3706,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="maintenance_start",
@@ -2994,6 +3720,8 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="mu_lower",
@@ -3001,11 +3729,12 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
                 description=(
-                    "Shadow price of lower `p_nom` limit  $-F \\\\leq f$. Always "
-                    "non-negative. [currency/MW]"
+                    "Shadow price of lower `p_nom` limit  $-F \\\\leq f$. Always non-negative."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MW",
+                required=False,
             ),
             ParameterType(
                 name="mu_upper",
@@ -3013,59 +3742,68 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
                 description=(
-                    "Shadow price of upper `p_nom` limit $f \\\\leq F$. Always "
-                    "non-negative. [currency/MW]"
+                    "Shadow price of upper `p_nom` limit $f \\\\leq F$. Always non-negative."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MW",
+                required=False,
             ),
             ParameterType(
                 name="mu_p_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu P Set",
-                description="Shadow price of fixed dispatch `p_set` [currency/MWh]",
+                description="Shadow price of fixed dispatch `p_set`",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_ramp_limit_up",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Up",
-                description="Shadow price of upper ramp up limit [currency/MWh]",
+                description="Shadow price of upper ramp up limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_ramp_limit_down",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Ramp Limit Down",
-                description="Shadow price of lower ramp down limit [currency/MWh]",
+                description="Shadow price of lower ramp down limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="capital_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Capital Cost Piecewise Opt",
-                description=(
-                    "Optimised capital cost when using piecewise linearisation. [currency/MW]"
-                ),
+                description="Optimised capital cost when using piecewise linearisation.",
                 is_output_field=True,
+                unit="currency/MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Piecewise Opt",
-                description=(
-                    "Optimised marginal cost when using piecewise linearisation. [currency/MWh]"
-                ),
+                description="Optimised marginal cost when using piecewise linearisation.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
             ),
         ),
     ),
@@ -3082,6 +3820,7 @@ component_types = (
                 display_name="Geometry",
                 description="Geometry WKT geometry string.",
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="component",
@@ -3090,6 +3829,7 @@ component_types = (
                 display_name="Component",
                 description="Component type",
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="idx",
@@ -3098,6 +3838,12 @@ component_types = (
                 display_name="Idx",
                 description="Name of the component in index.",
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    type_from_field="component",
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -3106,6 +3852,7 @@ component_types = (
                 display_name="Type",
                 description="Type of geometry",
                 is_output_field=False,
+                required=False,
             ),
         ),
     ),
@@ -3122,22 +3869,34 @@ component_types = (
                 display_name="Bus",
                 description="Name of bus to which shunt impedance is attached.",
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="g",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="G",
-                description="Shunt conductivity. [Siemens]",
+                description="Shunt conductivity.",
                 is_output_field=False,
+                unit="Siemens",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="b",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="B",
-                description="Shunt susceptance. [Siemens]",
+                description="Shunt susceptance.",
                 is_output_field=False,
+                unit="Siemens",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="sign",
@@ -3146,40 +3905,54 @@ component_types = (
                 display_name="Sign",
                 description=("Power sign (sign convention so that `g>0` withdraws `p` from bus)"),
                 is_output_field=False,
+                default=-1.0,
+                required=False,
             ),
             ParameterType(
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P",
-                description="Active power at bus (positive if net load) [MW]",
+                description="Active power at bus (positive if net load)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="q",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Q",
-                description="Reactive power (positive if net generation) [MVar]",
+                description="Reactive power (positive if net generation)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MVar",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="g_pu",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="G Pu",
-                description="Calculated from `g` and `n.buses.v_nom` [per unit]",
+                description="Calculated from `g` and `n.buses.v_nom`",
                 is_output_field=True,
+                unit="per unit",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="b_pu",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="B Pu",
-                description="Calculated from `b` and `n.buses.v_nom` [per unit]",
+                description="Calculated from `b` and `n.buses.v_nom`",
                 is_output_field=True,
+                unit="per unit",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="active",
@@ -3188,6 +3961,8 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component as active component or not",
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
         ),
     ),
@@ -3204,6 +3979,12 @@ component_types = (
                 display_name="Bus",
                 description="Name of bus to which storage unit is attached.",
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="control",
@@ -3212,6 +3993,8 @@ component_types = (
                 display_name="Control",
                 description=('P,Q,V control strategy for PF, must be "PQ", "PV" or "Slack".'),
                 is_output_field=False,
+                default="PQ",
+                required=False,
             ),
             ParameterType(
                 name="type",
@@ -3220,6 +4003,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for storage unit type. Not yet implemented.",
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="p_nom",
@@ -3228,9 +4012,12 @@ component_types = (
                 display_name="P Nom",
                 description=(
                     "Nominal power for limits on `p` in optimisation. Ignored if "
-                    "`p_nom_extendable=True`. [MW]"
+                    "`p_nom_extendable=True`."
                 ),
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_mod",
@@ -3238,10 +4025,12 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Mod",
                 description=(
-                    "Nominal power of the storage unit module. Introduces integer "
-                    "variables if set. [MW]"
+                    "Nominal power of the storage unit module. Introduces integer variables if set."
                 ),
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_extendable",
@@ -3250,34 +4039,40 @@ component_types = (
                 display_name="P Nom Extendable",
                 description=("Switch to allow capacity `p_nom` to be extended in optimisation."),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_min",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Min",
-                description=(
-                    "If `p_nom_extendable=True`, set the minimum value of `p_nom_opt`. [MW]"
-                ),
+                description=("If `p_nom_extendable=True`, set the minimum value of `p_nom_opt`."),
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_max",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Max",
-                description=(
-                    "If `p_nom_extendable=True`, set the maximum value of `p_nom_opt`. [MW]"
-                ),
+                description=("If `p_nom_extendable=True`, set the maximum value of `p_nom_opt`."),
                 is_output_field=False,
+                unit="MW",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="p_nom_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Set",
-                description=("If `p_nom_extendable=True`, set the value of `p_nom_opt`. [MW]"),
+                description="If `p_nom_extendable=True`, set the value of `p_nom_opt`.",
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="p_min_pu",
@@ -3287,11 +4082,14 @@ component_types = (
                 description=(
                     "The minimum output for each snapshot per unit of `p_nom` for the "
                     "optimisation. Negative sign implies storing mode withdrawing "
-                    "power from bus. [per unit] A static scalar, or a per-timestep "
-                    "series with one value per timestep."
+                    "power from bus. A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=-1,
+                required=False,
             ),
             ParameterType(
                 name="p_max_pu",
@@ -3301,11 +4099,14 @@ component_types = (
                 description=(
                     "The maximum output for each snapshot per unit of `p_nom` for the "
                     "optimisation. Positive sign implies discharging mode injecting "
-                    "power into bus. [per unit] A static scalar, or a per-timestep "
-                    "series with one value per timestep."
+                    "power into bus. A static scalar, or a per-timestep series with "
+                    "one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="p_set",
@@ -3314,12 +4115,14 @@ component_types = (
                 display_name="P Set",
                 description=(
                     "Active power set point. Sets p directly in power flow. In LOPF "
-                    "optimisation constrains net power (p_dispatch - p_store) [MW] A "
+                    "optimisation constrains net power (p_dispatch - p_store) A "
                     "static scalar, or a per-timestep series with one value per "
                     "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="q_set",
@@ -3327,11 +4130,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Q Set",
                 description=(
-                    "Reactive power set point (for power flow only) [MVar] A static "
-                    "scalar, or a per-timestep series with one value per timestep."
+                    "Reactive power set point (for power flow only) A static scalar, "
+                    "or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MVar",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_dispatch_set",
@@ -3339,12 +4145,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P Dispatch Set",
                 description=(
-                    "Active power dispatch set point (for optimisation only) [MW] A "
-                    "static scalar, or a per-timestep series with one value per "
-                    "timestep."
+                    "Active power dispatch set point (for optimisation only) A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MW",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="p_store_set",
@@ -3352,12 +4160,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P Store Set",
                 description=(
-                    "Active power charging set point (for optimisation only) [MW] A "
-                    "static scalar, or a per-timestep series with one value per "
-                    "timestep."
+                    "Active power charging set point (for optimisation only) A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MW",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="sign",
@@ -3366,6 +4176,8 @@ component_types = (
                 display_name="Sign",
                 description="Sign denoting the orientation of the dispatch variable.",
                 is_output_field=False,
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="carrier",
@@ -3378,6 +4190,12 @@ component_types = (
                     "optimisation"
                 ),
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="spill_cost",
@@ -3385,11 +4203,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Spill Cost",
                 description=(
-                    "Cost of spilling 1 MWh [currency/MWh] A static scalar, or a "
-                    "per-timestep series with one value per timestep."
+                    "Cost of spilling 1 MWh A static scalar, or a per-timestep series "
+                    "with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost",
@@ -3397,12 +4218,15 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost",
                 description=(
-                    "Marginal cost of production (discharge) of 1 MWh. [currency/MWh] "
-                    "A static scalar, or a per-timestep series with one value per "
-                    "timestep."
+                    "Marginal cost of production (discharge) of 1 MWh. A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0,
+                required=False,
+                curve=CurveSupport(x="p_dispatch_pu", scaled_by="p_nom"),
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -3410,12 +4234,15 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Quadratic",
                 description=(
-                    "Quadratic marginal cost of production (discharge) of 1 MWh. "
-                    "[currency/MWh] A static scalar, or a per-timestep series with "
-                    "one value per timestep."
+                    "Quadratic marginal cost of production (discharge) of 1 MWh. A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost_storage",
@@ -3423,12 +4250,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Storage",
                 description=(
-                    "Marginal cost of energy storage of 1 MWh for one hour. "
-                    "[currency/MWh/h] A static scalar, or a per-timestep series with "
-                    "one value per timestep."
+                    "Marginal cost of energy storage of 1 MWh for one hour. A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh/h",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="capital_cost",
@@ -3438,9 +4267,13 @@ component_types = (
                 description=(
                     "Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized "
                     "investment costs). Used directly unless `overnight_cost` is "
-                    "specified. [currency/MW]"
+                    "specified."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default=0,
+                required=False,
+                curve=CurveSupport(x="p_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -3450,9 +4283,12 @@ component_types = (
                 description=(
                     "Overnight (upfront) investment cost per MW. If specified, PyPSA "
                     "calculates annuity using `discount_rate` and `lifetime`. Takes "
-                    "precedence over `capital_cost`. [currency/MW]"
+                    "precedence over `capital_cost`."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="discount_rate",
@@ -3461,10 +4297,12 @@ component_types = (
                 display_name="Discount Rate",
                 description=(
                     "Discount rate for annuity calculation when using "
-                    "`overnight_cost`. Supports 0% rate (simple depreciation). [per "
-                    "unit]"
+                    "`overnight_cost`. Supports 0% rate (simple depreciation)."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="fom_cost",
@@ -3473,9 +4311,12 @@ component_types = (
                 display_name="Fom Cost",
                 description=(
                     "Fixed period operation and maintenance costs per MW, added to "
-                    "annuitized investment cost. [currency/MW]"
+                    "annuitized investment cost."
                 ),
                 is_output_field=False,
+                unit="currency/MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="active",
@@ -3484,30 +4325,41 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimisation or not",
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
             ParameterType(
                 name="build_year",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.INT,
                 display_name="Build Year",
-                description="Build year [year]",
+                description="Build year",
                 is_output_field=False,
+                unit="year",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="lifetime",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Lifetime",
-                description="Lifetime [years]",
+                description="Lifetime",
                 is_output_field=False,
+                unit="years",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="state_of_charge_initial",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="State Of Charge Initial",
-                description=("State of charge before the snapshots in the optimisation. [MWh]"),
+                description="State of charge before the snapshots in the optimisation.",
                 is_output_field=False,
+                unit="MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="state_of_charge_initial_per_period",
@@ -3519,6 +4371,8 @@ component_types = (
                     "investment period is set to `state_of_charge_initial`."
                 ),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="state_of_charge_set",
@@ -3526,12 +4380,15 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="State Of Charge Set",
                 description=(
-                    "State of charge set points for snapshots in the optimisation. "
-                    "[MWh] A static scalar, or a per-timestep series with one value "
-                    "per timestep."
+                    "State of charge set points for snapshots in the optimisation. A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MWh",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="cyclic_state_of_charge",
@@ -3545,6 +4402,8 @@ component_types = (
                     "soc[len(snapshots)-1]`)."
                 ),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="cyclic_state_of_charge_per_period",
@@ -3556,6 +4415,8 @@ component_types = (
                     "investment period separately."
                 ),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="max_hours",
@@ -3564,9 +4425,12 @@ component_types = (
                 display_name="Max Hours",
                 description=(
                     "Maximum state of charge capacity in terms of hours at full "
-                    "output power capacity `p_nom` [hours]"
+                    "output power capacity `p_nom`"
                 ),
                 is_output_field=False,
+                unit="hours",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="efficiency_store",
@@ -3574,12 +4438,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Efficiency Store",
                 description=(
-                    "Efficiency of storage on the way into the storage. [per unit] A "
-                    "static scalar, or a per-timestep series with one value per "
-                    "timestep."
+                    "Efficiency of storage on the way into the storage. A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="efficiency_dispatch",
@@ -3587,12 +4453,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Efficiency Dispatch",
                 description=(
-                    "Efficiency of storage on the way out of the storage. [per unit] "
-                    "A static scalar, or a per-timestep series with one value per "
-                    "timestep."
+                    "Efficiency of storage on the way out of the storage. A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="standing_loss",
@@ -3600,11 +4468,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Standing Loss",
                 description=(
-                    "Losses per hour to state of charge. [per unit] A static scalar, "
-                    "or a per-timestep series with one value per timestep."
+                    "Losses per hour to state of charge. A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="inflow",
@@ -3613,56 +4484,74 @@ component_types = (
                 display_name="Inflow",
                 description=(
                     "Inflow to the state of charge (e.g. due to river inflow in hydro "
-                    "reservoir). [MW] A static scalar, or a per-timestep series with "
-                    "one value per timestep."
+                    "reservoir). A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P",
-                description="Active power at bus (positive if net generation) [MW]",
+                description="Active power at bus (positive if net generation)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_dispatch",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Dispatch",
-                description="Active power dispatch at bus [MW]",
+                description="Active power dispatch at bus",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_store",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Store",
-                description="Active power charging at bus [MW]",
+                description="Active power charging at bus",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="q",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Q",
-                description="Reactive power (positive if net generation) [MVar]",
+                description="Reactive power (positive if net generation)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MVar",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="state_of_charge",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="State Of Charge",
-                description="State of charge as calculated by the optimisation. [MWh]",
+                description="State of charge as calculated by the optimisation.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MWh",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="spill",
@@ -3671,77 +4560,91 @@ component_types = (
                 display_name="Spill",
                 description=(
                     "Spillage for each snapshot (e.g. hydro-dam letting water flow "
-                    "over the spillway without generating electricity). [MW]"
+                    "over the spillway without generating electricity)."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p_nom_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P Nom Opt",
-                description="Optimised nominal power. [MW]",
+                description="Optimised nominal power.",
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="mu_upper",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
-                description="Shadow price of upper p_nom limit [currency/MWh]",
+                description="Shadow price of upper p_nom limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_lower",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
-                description="Shadow price of lower p_nom limit [currency/MWh]",
+                description="Shadow price of lower p_nom limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_state_of_charge_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu State Of Charge Set",
-                description=(
-                    "Shadow price of fixed state of charge state_of_charge_set [currency/MWh]"
-                ),
+                description="Shadow price of fixed state of charge state_of_charge_set",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_energy_balance",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Energy Balance",
-                description="Shadow price of storage consistency equations [currency/MWh]",
+                description="Shadow price of storage consistency equations",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="capital_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Capital Cost Piecewise Opt",
-                description=(
-                    "Optimised capital cost when using piecewise linearisation. [currency/MW]"
-                ),
+                description="Optimised capital cost when using piecewise linearisation.",
                 is_output_field=True,
+                unit="currency/MW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Piecewise Opt",
-                description=(
-                    "Optimised marginal cost when using piecewise linearisation. [currency/MWh]"
-                ),
+                description="Optimised marginal cost when using piecewise linearisation.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
             ),
         ),
     ),
@@ -3758,6 +4661,12 @@ component_types = (
                 display_name="Bus",
                 description="Name of bus to which store is attached.",
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -3766,6 +4675,7 @@ component_types = (
                 display_name="Type",
                 description="Placeholder for store type. Not yet implemented.",
                 is_output_field=False,
+                required=False,
             ),
             ParameterType(
                 name="carrier",
@@ -3774,6 +4684,12 @@ component_types = (
                 display_name="Carrier",
                 description="Carrier of the store.",
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="e_nom",
@@ -3782,9 +4698,12 @@ component_types = (
                 display_name="E Nom",
                 description=(
                     "Nominal energy capacity (i.e. limit on `e`). Ignored if "
-                    "`e_nom_extendable=True`. [MWh]"
+                    "`e_nom_extendable=True`."
                 ),
                 is_output_field=False,
+                unit="MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="e_nom_mod",
@@ -3793,9 +4712,12 @@ component_types = (
                 display_name="E Nom Mod",
                 description=(
                     "Nominal energy capacity of the store module. Introduces integer "
-                    "variables if set. [MWh]"
+                    "variables if set."
                 ),
                 is_output_field=False,
+                unit="MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="e_nom_extendable",
@@ -3804,34 +4726,40 @@ component_types = (
                 display_name="E Nom Extendable",
                 description=("Switch to allow capacity `e_nom` to be extended in optimisation."),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="e_nom_min",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="E Nom Min",
-                description=(
-                    "If `e_nom_extendable=True`, set the minimum value of `e_nom_opt`. [MWh]"
-                ),
+                description=("If `e_nom_extendable=True`, set the minimum value of `e_nom_opt`."),
                 is_output_field=False,
+                unit="MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="e_nom_max",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="E Nom Max",
-                description=(
-                    "If `e_nom_extendable=True`, set the maximum value of `e_nom_opt`. [MWh]"
-                ),
+                description=("If `e_nom_extendable=True`, set the maximum value of `e_nom_opt`."),
                 is_output_field=False,
+                unit="MWh",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="e_nom_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="E Nom Set",
-                description=("If `e_nom_extendable=True`, set the value of `e_nom_opt`. [MWh]"),
+                description="If `e_nom_extendable=True`, set the value of `e_nom_opt`.",
                 is_output_field=False,
+                unit="MWh",
+                required=False,
             ),
             ParameterType(
                 name="e_min_pu",
@@ -3839,12 +4767,15 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="E Min Pu",
                 description=(
-                    "Minimal value of `e` relative to `e_nom` for the optimisation. "
-                    "[per unit] A static scalar, or a per-timestep series with one "
-                    "value per timestep."
+                    "Minimal value of `e` relative to `e_nom` for the optimisation. A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="e_max_pu",
@@ -3852,20 +4783,26 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="E Max Pu",
                 description=(
-                    "Maximal value of `e` relative to `e_nom` for the optimisation. "
-                    "[per unit] A static scalar, or a per-timestep series with one "
-                    "value per timestep."
+                    "Maximal value of `e` relative to `e_nom` for the optimisation. A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="e_initial",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="E Initial",
-                description="Energy before the snapshots in the optimisation. [MWh]",
+                description="Energy before the snapshots in the optimisation.",
                 is_output_field=False,
+                unit="MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="e_initial_per_period",
@@ -3877,6 +4814,8 @@ component_types = (
                     "`e` is set to `e_initial`."
                 ),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="e_cyclic",
@@ -3889,6 +4828,8 @@ component_types = (
                     "the optimisation."
                 ),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="e_cyclic_per_period",
@@ -3900,6 +4841,8 @@ component_types = (
                     "investment period separately."
                 ),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="p_set",
@@ -3907,12 +4850,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P Set",
                 description=(
-                    "Active power set point (for optimisation and power flow) [MW] A "
+                    "Active power set point (for optimisation and power flow) A "
                     "static scalar, or a per-timestep series with one value per "
                     "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MW",
+                required=False,
             ),
             ParameterType(
                 name="q_set",
@@ -3920,11 +4865,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Q Set",
                 description=(
-                    "Reactive power set point (for power flow only) [MVar] A static "
-                    "scalar, or a per-timestep series with one value per timestep."
+                    "Reactive power set point (for power flow only) A static scalar, "
+                    "or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MVar",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="e_set",
@@ -3932,12 +4880,15 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="E Set",
                 description=(
-                    "Fixed energy filling level set point (for optimisation only) "
-                    "[MWh] A static scalar, or a per-timestep series with one value "
-                    "per timestep."
+                    "Fixed energy filling level set point (for optimisation only) A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="MWh",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="sign",
@@ -3946,6 +4897,8 @@ component_types = (
                 display_name="Sign",
                 description="Sign denoting orientation of the energy variable (`e`).",
                 is_output_field=False,
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost",
@@ -3954,11 +4907,15 @@ component_types = (
                 display_name="Marginal Cost",
                 description=(
                     "Marginal cost of net dispatch of 1 MWh (positive `p` incurs "
-                    "cost; negative `p` is credited). [currency/MWh] A static scalar, "
-                    "or a per-timestep series with one value per timestep."
+                    "cost; negative `p` is credited). A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0,
+                required=False,
+                curve=CurveSupport(x="p_pu", scaled_by="e_nom"),
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -3966,12 +4923,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Quadratic",
                 description=(
-                    "Quadratic marginal cost of net dispatch of 1 MWh. [currency/MWh] "
-                    "A static scalar, or a per-timestep series with one value per "
-                    "timestep."
+                    "Quadratic marginal cost of net dispatch of 1 MWh. A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost_storage",
@@ -3979,12 +4938,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Storage",
                 description=(
-                    "Marginal cost of energy storage of 1 MWh for one hour. "
-                    "[currency/MWh/h] A static scalar, or a per-timestep series with "
-                    "one value per timestep."
+                    "Marginal cost of energy storage of 1 MWh for one hour. A static "
+                    "scalar, or a per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="currency/MWh/h",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="capital_cost",
@@ -3994,9 +4955,13 @@ component_types = (
                 description=(
                     "Fixed period costs of extending `e_nom` by 1 MWh (e.g. "
                     "annuitized investment costs). Used directly unless "
-                    "`overnight_cost` is specified. [currency/MWh]"
+                    "`overnight_cost` is specified."
                 ),
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0,
+                required=False,
+                curve=CurveSupport(x="e_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -4006,9 +4971,12 @@ component_types = (
                 description=(
                     "Overnight (upfront) investment cost per MWh. If specified, PyPSA "
                     "calculates annuity using `discount_rate` and `lifetime`. Takes "
-                    "precedence over `capital_cost`. [currency/MWh]"
+                    "precedence over `capital_cost`."
                 ),
                 is_output_field=False,
+                unit="currency/MWh",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="discount_rate",
@@ -4017,10 +4985,12 @@ component_types = (
                 display_name="Discount Rate",
                 description=(
                     "Discount rate for annuity calculation when using "
-                    "`overnight_cost`. Supports 0% rate (simple depreciation). [per "
-                    "unit]"
+                    "`overnight_cost`. Supports 0% rate (simple depreciation)."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="fom_cost",
@@ -4029,9 +4999,12 @@ component_types = (
                 display_name="Fom Cost",
                 description=(
                     "Fixed period operation and maintenance costs per MWh, added to "
-                    "annuitized investment cost. [currency/MWh]"
+                    "annuitized investment cost."
                 ),
                 is_output_field=False,
+                unit="currency/MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="standing_loss",
@@ -4039,11 +5012,14 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Standing Loss",
                 description=(
-                    "Losses per hour to energy level. [per unit] A static scalar, or "
-                    "a per-timestep series with one value per timestep."
+                    "Losses per hour to energy level. A static scalar, or a "
+                    "per-timestep series with one value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="active",
@@ -4052,108 +5028,133 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimisation or not",
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
             ParameterType(
                 name="build_year",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.INT,
                 display_name="Build Year",
-                description="Build year [year]",
+                description="Build year",
                 is_output_field=False,
+                unit="year",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="lifetime",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Lifetime",
-                description="Lifetime [years]",
+                description="Lifetime",
                 is_output_field=False,
+                unit="years",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="P",
-                description="Power at bus (positive if net supply) [MW]",
+                description="Power at bus (positive if net supply)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="q",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Q",
-                description="Reactive power (positive if net supply) [MVar]",
+                description="Reactive power (positive if net supply)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MVar",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="e",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="E",
-                description=("Energy level of store as calculated by the optimisation. [MWh]"),
+                description="Energy level of store as calculated by the optimisation.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="e_nom_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="E Nom Opt",
-                description=("Optimised nominal energy capacity outputed by optimisation. [MWh]"),
+                description="Optimised nominal energy capacity outputed by optimisation.",
                 is_output_field=True,
+                unit="MWh",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="mu_upper",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
-                description="Shadow price of upper `e_nom` limit [currency/MWh]",
+                description="Shadow price of upper `e_nom` limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_lower",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
-                description="Shadow price of lower `e_nom` limit [currency/MWh]",
+                description="Shadow price of lower `e_nom` limit",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="mu_energy_balance",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Energy Balance",
-                description=(
-                    "Shadow price of storage consistency equations (i.e. water "
-                    "values) [currency/MWh]"
-                ),
+                description=("Shadow price of storage consistency equations (i.e. water values)"),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                required=False,
             ),
             ParameterType(
                 name="capital_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Capital Cost Piecewise Opt",
-                description=(
-                    "Optimised capital cost when using piecewise linearisation. [currency/MWh]"
-                ),
+                description="Optimised capital cost when using piecewise linearisation.",
                 is_output_field=True,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="marginal_cost_piecewise_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Marginal Cost Piecewise Opt",
-                description=(
-                    "Optimised marginal cost when using piecewise linearisation. [currency/MWh]"
-                ),
+                description="Optimised marginal cost when using piecewise linearisation.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MWh",
+                default=0.0,
+                required=False,
             ),
         ),
     ),
@@ -4173,6 +5174,12 @@ component_types = (
                     "transformer is attached."
                 ),
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="bus1",
@@ -4184,6 +5191,12 @@ component_types = (
                     "transformer is attached."
                 ),
                 is_output_field=False,
+                required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -4199,6 +5212,13 @@ component_types = (
                     "empty, values manually provided for `r`, `x`, etc. are taken."
                 ),
                 is_output_field=False,
+                required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("TransformerType",),
+                    strength=ReferenceStrength.REQUIRED,
+                    also_catalogue=True,
+                ),
             ),
             ParameterType(
                 name="model",
@@ -4210,6 +5230,8 @@ component_types = (
                     'to "t" following physics and DIgSILENT PowerFactory'
                 ),
                 is_output_field=False,
+                default="t",
+                required=False,
             ),
             ParameterType(
                 name="x",
@@ -4220,10 +5242,12 @@ component_types = (
                     "Series reactance (per unit, using `s_nom` as base power and "
                     "`v_nom` as base voltage); must be non-zero for AC branch in "
                     "linear power flow. Series impedance $z = r + jx$ must be "
-                    "non-zero for the non-linear power flow. Ignored if type defined. "
-                    "[per unit]"
+                    "non-zero for the non-linear power flow. Ignored if type defined."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="r",
@@ -4234,10 +5258,12 @@ component_types = (
                     "Series resistance (per unit, using `s_nom` as base power and "
                     "`v_nom` as base voltage); must be non-zero for DC branch in "
                     "linear power flow. Series impedance $z = r + jx$ must be "
-                    "non-zero for the non-linear power flow. Ignored if type defined. "
-                    "[per unit]"
+                    "non-zero for the non-linear power flow. Ignored if type defined."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="g",
@@ -4246,9 +5272,12 @@ component_types = (
                 display_name="G",
                 description=(
                     "Shunt conductivity (per unit, using `s_nom` as base power and "
-                    "`v_nom` as base voltage). Ignored if type defined. [per unit]"
+                    "`v_nom` as base voltage). Ignored if type defined."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="b",
@@ -4257,9 +5286,12 @@ component_types = (
                 display_name="B",
                 description=(
                     "Shunt susceptance (per unit, using `s_nom` as base power and "
-                    "`v_nom` as base voltage). Ignored if type defined. [per unit]"
+                    "`v_nom` as base voltage). Ignored if type defined."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom",
@@ -4268,9 +5300,12 @@ component_types = (
                 display_name="S Nom",
                 description=(
                     "Limit of apparent power which can pass through branch in either "
-                    "direction. Ignored if `s_nom_extendable=True`. [MVA]"
+                    "direction. Ignored if `s_nom_extendable=True`."
                 ),
                 is_output_field=False,
+                unit="MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom_mod",
@@ -4279,9 +5314,12 @@ component_types = (
                 display_name="S Nom Mod",
                 description=(
                     "Modular unit size of transformer expansion of `s_nom`. "
-                    "Introduces integer variables. [MVA]"
+                    "Introduces integer variables."
                 ),
                 is_output_field=False,
+                unit="MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom_extendable",
@@ -4290,26 +5328,30 @@ component_types = (
                 display_name="S Nom Extendable",
                 description=("Switch to allow capacity `s_nom` to be extended in optimisation."),
                 is_output_field=False,
+                default=False,
+                required=False,
             ),
             ParameterType(
                 name="s_nom_min",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="S Nom Min",
-                description=(
-                    "If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`. [MVA]"
-                ),
+                description=("If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`."),
                 is_output_field=False,
+                unit="MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom_max",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="S Nom Max",
-                description=(
-                    "If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`. [MVA]"
-                ),
+                description=("If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`."),
                 is_output_field=False,
+                unit="MVA",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="s_nom_set",
@@ -4317,9 +5359,11 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="S Nom Set",
                 description=(
-                    "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`. [MVA]"
+                    "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`."
                 ),
                 is_output_field=False,
+                unit="MVA",
+                required=False,
             ),
             ParameterType(
                 name="s_max_pu",
@@ -4328,11 +5372,14 @@ component_types = (
                 display_name="S Max Pu",
                 description=(
                     "The maximum allowed absolute flow per unit of `s_nom` for the "
-                    "oprimisation. [per unit] A static scalar, or a per-timestep "
-                    "series with one value per timestep."
+                    "oprimisation. A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="capital_cost",
@@ -4342,9 +5389,13 @@ component_types = (
                 description=(
                     "Fixed period costs of extending `s_nom` by 1 MVA (e.g. "
                     "annuitized investment costs). Used directly unless "
-                    "`overnight_cost` is specified. [currency/MVA]"
+                    "`overnight_cost` is specified."
                 ),
                 is_output_field=False,
+                unit="currency/MVA",
+                default=0,
+                required=False,
+                curve=CurveSupport(x="s_nom"),
             ),
             ParameterType(
                 name="overnight_cost",
@@ -4354,9 +5405,12 @@ component_types = (
                 description=(
                     "Overnight (upfront) investment cost per MVA. If specified, PyPSA "
                     "calculates annuity using `discount_rate` and `lifetime`. Takes "
-                    "precedence over `capital_cost`. [currency/MVA]"
+                    "precedence over `capital_cost`."
                 ),
                 is_output_field=False,
+                unit="currency/MVA",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="discount_rate",
@@ -4365,10 +5419,12 @@ component_types = (
                 display_name="Discount Rate",
                 description=(
                     "Discount rate for annuity calculation when using "
-                    "`overnight_cost`. Supports 0% rate (simple depreciation). [per "
-                    "unit]"
+                    "`overnight_cost`. Supports 0% rate (simple depreciation)."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default="NaN",
+                required=False,
             ),
             ParameterType(
                 name="fom_cost",
@@ -4377,9 +5433,12 @@ component_types = (
                 display_name="Fom Cost",
                 description=(
                     "Fixed period operation and maintenance costs, added to "
-                    "annuitized investment cost. [currency/MVA]"
+                    "annuitized investment cost."
                 ),
                 is_output_field=False,
+                unit="currency/MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="num_parallel",
@@ -4392,6 +5451,8 @@ component_types = (
                     "ignored."
                 ),
                 is_output_field=False,
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="tap_ratio",
@@ -4400,9 +5461,12 @@ component_types = (
                 display_name="Tap Ratio",
                 description=(
                     "Ratio of per unit voltages at each bus for tap changed. Ignored "
-                    "if type defined. [per unit]"
+                    "if type defined."
                 ),
                 is_output_field=False,
+                unit="per unit",
+                default=1,
+                required=False,
             ),
             ParameterType(
                 name="tap_side",
@@ -4416,6 +5480,8 @@ component_types = (
                     "defined."
                 ),
                 is_output_field=False,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="tap_position",
@@ -4430,6 +5496,8 @@ component_types = (
                     "obtained when `tap_position == tap_neutral`."
                 ),
                 is_output_field=False,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="phase_shift",
@@ -4446,11 +5514,14 @@ component_types = (
                     "LOPF will diverge from `pf`/`lpf` (issue #1220). When "
                     "`phase_shift_min < phase_shift_max` the shift becomes a "
                     "per-snapshot decision variable instead and `phase_shift` is "
-                    "ignored. [Degrees] A static scalar, or a per-timestep series "
-                    "with one value per timestep."
+                    "ignored. A static scalar, or a per-timestep series with one "
+                    "value per timestep."
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                unit="Degrees",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="phase_shift_min",
@@ -4462,9 +5533,12 @@ component_types = (
                     "`phase_shift_min < phase_shift_max` the shift is optimised as a "
                     "decision variable bounded by `phase_shift_min`/`phase_shift_max` "
                     "(e.g. a phase-shifting transformer whose tap the TSO optimises); "
-                    "otherwise the shift is fixed to `phase_shift`. [Degrees]"
+                    "otherwise the shift is fixed to `phase_shift`."
                 ),
                 is_output_field=False,
+                unit="Degrees",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="phase_shift_max",
@@ -4472,10 +5546,12 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="Phase Shift Max",
                 description=(
-                    "Upper bound (degrees) for the per-snapshot phase shift. See "
-                    "`phase_shift_min`. [Degrees]"
+                    "Upper bound (degrees) for the per-snapshot phase shift. See `phase_shift_min`."
                 ),
                 is_output_field=False,
+                unit="Degrees",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="active",
@@ -4484,22 +5560,30 @@ component_types = (
                 display_name="Active",
                 description="Whether to consider the component in optimisation or not",
                 is_output_field=False,
+                default=True,
+                required=False,
             ),
             ParameterType(
                 name="build_year",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.INT,
                 display_name="Build Year",
-                description="Build year of transformer. [year]",
+                description="Build year of transformer.",
                 is_output_field=False,
+                unit="year",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="lifetime",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Lifetime",
-                description="Lifetime of transformer. [years]",
+                description="Lifetime of transformer.",
                 is_output_field=False,
+                unit="years",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="v_ang_min",
@@ -4508,9 +5592,12 @@ component_types = (
                 display_name="V Ang Min",
                 description=(
                     "Minimum voltage angle difference across the "
-                    "transformer.Placeholder attribute not currently used. [Degrees]"
+                    "transformer.Placeholder attribute not currently used."
                 ),
                 is_output_field=False,
+                unit="Degrees",
+                default="-Infinity",
+                required=False,
             ),
             ParameterType(
                 name="v_ang_max",
@@ -4519,9 +5606,12 @@ component_types = (
                 display_name="V Ang Max",
                 description=(
                     "Maximum voltage angle difference across the "
-                    "transformer.Placeholder attribute not currently used. [Degrees]"
+                    "transformer.Placeholder attribute not currently used."
                 ),
                 is_output_field=False,
+                unit="Degrees",
+                default="Infinity",
+                required=False,
             ),
             ParameterType(
                 name="sub_network",
@@ -4534,6 +5624,7 @@ component_types = (
                     "hand."
                 ),
                 is_output_field=True,
+                required=False,
             ),
             ParameterType(
                 name="p0",
@@ -4541,11 +5632,13 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P0",
                 description=(
-                    "Active power at `bus0` (positive if branch is withdrawing power "
-                    "from `bus0`). [MW]"
+                    "Active power at `bus0` (positive if branch is withdrawing power from `bus0`)."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="q0",
@@ -4554,10 +5647,13 @@ component_types = (
                 display_name="Q0",
                 description=(
                     "Reactive power at `bus0` (positive if branch is withdrawing "
-                    "power from `bus0`). [MVar]"
+                    "power from `bus0`)."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MVar",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="p1",
@@ -4565,11 +5661,13 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="P1",
                 description=(
-                    "Active power at `bus1` (positive if branch is withdrawing power "
-                    "from `bus1`). [MW]"
+                    "Active power at `bus1` (positive if branch is withdrawing power from `bus1`)."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MW",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="q1",
@@ -4578,10 +5676,13 @@ component_types = (
                 display_name="Q1",
                 description=(
                     "Reactive power at `bus1` (positive if branch is withdrawing "
-                    "power from `bus1`). [MVar]"
+                    "power from `bus1`)."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="MVar",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="x_pu",
@@ -4591,9 +5692,12 @@ component_types = (
                 description=(
                     "Per unit series reactance rescaled to a 1 MVA base power by "
                     "`n.calculate_dependent_values()` from `x` via `x_pu = x / "
-                    "s_nom`. [per unit]"
+                    "s_nom`."
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="r_pu",
@@ -4603,9 +5707,12 @@ component_types = (
                 description=(
                     "Per unit series resistance rescaled to a 1 MVA base power by "
                     "`n.calculate_dependent_values()` from `r` via `r_pu = r / "
-                    "s_nom`. [per unit]"
+                    "s_nom`."
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="g_pu",
@@ -4615,9 +5722,12 @@ component_types = (
                 description=(
                     "Per unit shunt conductivity rescaled to a 1 MVA base power by "
                     "`n.calculate_dependent_values()` from `g` via `g_pu = g * "
-                    "s_nom`. [per unit]"
+                    "s_nom`."
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="b_pu",
@@ -4627,9 +5737,12 @@ component_types = (
                 description=(
                     "Per unit shunt susceptance rescaled to a 1 MVA base power by "
                     "`n.calculate_dependent_values()` from `b` via `b_pu = b * "
-                    "s_nom`. [per unit]"
+                    "s_nom`."
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="x_pu_eff",
@@ -4639,9 +5752,12 @@ component_types = (
                 description=(
                     "Effective per unit series reactance for linear power flow, "
                     "calculated by `n.calculate_dependent_values()` from `x_pu` and "
-                    "`tap_ratio` via `x_pu_eff = x_pu * tap_ratio`. [per unit]"
+                    "`tap_ratio` via `x_pu_eff = x_pu * tap_ratio`."
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="r_pu_eff",
@@ -4651,39 +5767,47 @@ component_types = (
                 description=(
                     "Effective per unit series resistance for linear power flow, "
                     "calculated by `n.calculate_dependent_values()` from `r_pu` and "
-                    "`tap_ratio` via `r_pu_eff = r_pu * tap_ratio`. [per unit]"
+                    "`tap_ratio` via `r_pu_eff = r_pu * tap_ratio`."
                 ),
                 is_output_field=True,
+                unit="per unit",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="S Nom Opt",
-                description="Optimised nominal capacity for apparent power. [MVA]",
+                description="Optimised nominal capacity for apparent power.",
                 is_output_field=True,
+                unit="MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="mu_lower",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Lower",
-                description=(
-                    "Shadow price of lower `s_nom` limit. Always non-negative. [currency/MVA]"
-                ),
+                description="Shadow price of lower `s_nom` limit. Always non-negative.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="mu_upper",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Mu Upper",
-                description=(
-                    "Shadow price of upper `s_nom` limit. Always non-negative. [currency/MVA]"
-                ),
+                description="Shadow price of upper `s_nom` limit. Always non-negative.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="currency/MVA",
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="phase_shift_opt",
@@ -4694,10 +5818,13 @@ component_types = (
                     "Realised per-snapshot voltage phase angle shift. Equals "
                     "`phase_shift` for fixed transformers; for optimised transformers "
                     "(`phase_shift_min < phase_shift_max`) it holds the value chosen "
-                    "by `n.optimize()`. [Degrees]"
+                    "by `n.optimize()`."
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
+                unit="Degrees",
+                default=0,
+                required=False,
             ),
         ),
     ),
@@ -4712,72 +5839,99 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="F Nom",
-                description="Nominal frequency [Hz]",
+                description="Nominal frequency",
                 is_output_field=False,
+                unit="Hz",
+                default=50.0,
+                required=False,
             ),
             ParameterType(
                 name="s_nom",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="S Nom",
-                description="Rated apparent power [MVA]",
+                description="Rated apparent power",
                 is_output_field=False,
+                unit="MVA",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="v_nom_0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="V Nom 0",
-                description="Nominal voltage on high voltage side [kV]",
+                description="Nominal voltage on high voltage side",
                 is_output_field=False,
+                unit="kV",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="v_nom_1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="V Nom 1",
-                description="Nominal voltage on low voltage side [kV]",
+                description="Nominal voltage on low voltage side",
                 is_output_field=False,
+                unit="kV",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="vsc",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Vsc",
-                description="Short circuit voltage [Percent]",
+                description="Short circuit voltage",
                 is_output_field=False,
+                unit="Percent",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="vscr",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Vscr",
-                description="Real part of short circuit voltage [Percent]",
+                description="Real part of short circuit voltage",
                 is_output_field=False,
+                unit="Percent",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="pfe",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Pfe",
-                description="No load (open circuit) iron losses [kW]",
+                description="No load (open circuit) iron losses",
                 is_output_field=False,
+                unit="kW",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="i0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="I0",
-                description="No load (open circuit) current [Percent]",
+                description="No load (open circuit) current",
                 is_output_field=False,
+                unit="Percent",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="phase_shift",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Phase Shift",
-                description="Phase shift angle [Degrees]",
+                description="Phase shift angle",
                 is_output_field=False,
+                unit="Degrees",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="tap_side",
@@ -4790,6 +5944,8 @@ component_types = (
                     "voltage) (must be 0 or 1, defaults to 0)"
                 ),
                 is_output_field=False,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="tap_neutral",
@@ -4801,6 +5957,8 @@ component_types = (
                     "corresponds to the ratio of the rated voltages"
                 ),
                 is_output_field=False,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="tap_min",
@@ -4809,6 +5967,8 @@ component_types = (
                 display_name="Tap Min",
                 description="Minimum tap position",
                 is_output_field=False,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="tap_max",
@@ -4817,14 +5977,19 @@ component_types = (
                 display_name="Tap Max",
                 description="Maximum tap position",
                 is_output_field=False,
+                default=0,
+                required=False,
             ),
             ParameterType(
                 name="tap_step",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Tap Step",
-                description="Tap step size in percentage of voltage change [Percent]",
+                description="Tap step size in percentage of voltage change",
                 is_output_field=False,
+                unit="Percent",
+                default=0.0,
+                required=False,
             ),
             ParameterType(
                 name="references",
@@ -4833,6 +5998,7 @@ component_types = (
                 display_name="References",
                 description="References for electrical parameters",
                 is_output_field=False,
+                required=False,
             ),
         ),
     ),

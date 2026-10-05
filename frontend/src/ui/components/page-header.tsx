@@ -3,6 +3,19 @@
 import { cn } from "cn";
 import type { ComponentProps } from "react";
 
+function PageBody({ className, ...props }: ComponentProps<"div">) {
+	return (
+		<div
+			data-slot="page-body"
+			className={cn(
+				"flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5",
+				className,
+			)}
+			{...props}
+		/>
+	);
+}
+
 function PageHeader({ className, ...props }: ComponentProps<"div">) {
 	return (
 		<div
@@ -60,6 +73,7 @@ function PageHeaderActions({ className, ...props }: ComponentProps<"div">) {
 }
 
 export {
+	PageBody,
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,

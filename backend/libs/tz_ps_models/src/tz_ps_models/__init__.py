@@ -3,6 +3,7 @@ from tz_ps_models.component import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    PortFamily,
 )
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
@@ -36,7 +37,17 @@ from tz_ps_models.network import (
     list_output_parameters,
 )
 from tz_ps_models.object_key import ObjectKey
-from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind, ValueType
+from tz_ps_models.parameter import (
+    CurveSupport,
+    FieldReference,
+    Parameter,
+    ParameterType,
+    ReferenceKind,
+    ReferenceStrength,
+    SeriesSupport,
+    ValueKind,
+    ValueType,
+)
 from tz_ps_models.project import (
     UNASSIGNED_PROJECT_TOKEN,
     ProjectAlias,
@@ -78,6 +89,8 @@ __all__ = [
     "ComponentKey",
     "Config",
     "ComponentType",
+    "CurveSupport",
+    "FieldReference",
     "InvalidObjectKeyError",
     "MalformedParameterError",
     "ModelsError",
@@ -89,6 +102,9 @@ __all__ = [
     "ValueKindError",
     "Parameter",
     "ParameterType",
+    "PortFamily",
+    "ReferenceKind",
+    "ReferenceStrength",
     "SeriesSupport",
     "ValueKind",
     "ValueType",

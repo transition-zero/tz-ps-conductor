@@ -1,7 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { listNetworks } from "#/sdk/generated/networks/networks";
-import { useListComponentTypes } from "#/sdk/generated/registry/registry";
+import { useListFrameworks } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import { renderWithQuery, renderWithRouter, screen } from "./render";
 import { server } from "./server";
@@ -15,16 +15,16 @@ test("renders a shadcn component", async () => {
 });
 
 test("a generated query hook resolves against the generated MSW handlers", async () => {
-	function ComponentTypes() {
-		const { data, isPending } = useListComponentTypes();
+	function Frameworks() {
+		const { data, isPending } = useListFrameworks();
 		return (
-			<p>{isPending ? "loading" : `types: ${data ? "loaded" : "none"}`}</p>
+			<p>{isPending ? "loading" : `frameworks: ${data ? "loaded" : "none"}`}</p>
 		);
 	}
 
-	renderWithQuery(<ComponentTypes />);
+	renderWithQuery(<Frameworks />);
 
-	expect(await screen.findByText("types: loaded")).toBeInTheDocument();
+	expect(await screen.findByText("frameworks: loaded")).toBeInTheDocument();
 });
 
 test("a failed request rejects with the problem document the hooks declare", async () => {
