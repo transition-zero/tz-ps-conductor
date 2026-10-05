@@ -51,6 +51,7 @@ from tz_ps_pypsa.registry.vocabulary import (
     Attribute,
     FieldType,
     parse_attributes,
+    parse_curve_axes,
     parse_curve_capacities,
     parse_curve_fields,
     parse_default,
@@ -256,7 +257,7 @@ def _parameter_description_lines(description: str) -> list[str]:
     return ["    description=(", *body, "    ),"]
 
 
-def _parameter_type_literal(attr: Attribute) -> str:
+def _parameter_type_literal(attr: Attribute, curve: str | None = None) -> str:
     """One ParameterType(...) entry for an attribute of a component type.
 
     ``is_output_field`` marks a solver output (known to the metamodel but never
@@ -290,11 +291,30 @@ def _parameter_type_literal(attr: Attribute) -> str:
     default = parse_default(attr.default)
     if default is not UNSET:
         lines.append(f"    default={_literal(default)},")
-    lines += [
-        f"    required={attr.is_required_input},",
-        ")",
-    ]
+    lines.append(f"    required={attr.is_required_input},")
+    if curve is not None:
+        lines.append(f"    curve={curve},")
+    lines.append(")")
     return "\n".join(lines)
+
+
+def _curve_support_literals(
+    component: dict[str, Any], attributes: list[Attribute]
+) -> dict[str, str]:
+    """A ``CurveSupport(...)`` per field that takes a curve, naming ``scaled_by`` and
+    ``one_sign`` only where the registry states them."""
+    capable = parse_curve_fields(component, attributes)
+    scaled_by = parse_curve_capacities(component, capable)
+    one_sign = parse_one_sign_curves(component, capable)
+    literals: dict[str, str] = {}
+    for field, axis in parse_curve_axes(component, capable).items():
+        arguments = [f"x={_literal(axis)}"]
+        if field in scaled_by:
+            arguments.append(f"scaled_by={_literal(scaled_by[field])}")
+        if field in one_sign:
+            arguments.append("one_sign=True")
+        literals[field] = f"CurveSupport({', '.join(arguments)})"
+    return literals
 
 
 _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile({pattern!r})
@@ -641,6 +661,14 @@ def _component_type_literal(
     pattern = _expanded_output_pattern(expansion)
     if pattern is not None:
         lines.append(f"    expanded_output_pattern={pattern!r},")
+    if expansion is not None:
+        lines.append("    port_families=(")
+        lines += [
+            f"        PortFamily(name={_literal(family['name'])}, "
+            f"base={_literal(family['base'])}, input={family['input']}),"
+            for family in expansion["families"]
+        ]
+        lines.append("    ),")
     if parameter_types:
         lines.append("    parameter_types=(")
         for literal in parameter_types:
@@ -658,6 +686,11 @@ def _init_module(
     expansions: dict[str, dict[str, Any] | None],
 ) -> str:
     """Emit the models package __init__ with the discriminated union."""
+    uses_curves = any(
+        "curve=CurveSupport(" in literal
+        for literals in parameter_types_by_stem.values()
+        for literal in literals
+    )
     lines = [
         header,
         '"""Generated component models and their discriminated union."""',
@@ -666,8 +699,11 @@ def _init_module(
         "from typing import Annotated, Any, TypeAlias",
         "",
         "from pydantic import Field, TypeAdapter",
-        "from tz_ps_models import ComponentModel, ComponentType",
-        "from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType",
+        "from tz_ps_models import ComponentModel, ComponentType"
+        + (", PortFamily" if any(expansions.values()) else ""),
+        "from tz_ps_models.parameter import "
+        + ("CurveSupport, " if uses_curves else "")
+        + "ParameterType, SeriesSupport, ValueType",
         "",
         "from tz_ps_pypsa._constants import FRAMEWORK_NAME",
     ]
@@ -742,15 +778,16 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
 
         stems[stem] = list_name
         expansions[stem] = component.get("port_expansion")
+        capable = parse_curve_fields(component, attributes)
         files[f"{_snake(stem)}.py"] = _model_module(
             stem,
             list_name,
             attributes,
             header,
             expansions[stem],
-            sorted(parse_curve_fields(component, attributes)),
-            parse_curve_capacities(component, parse_curve_fields(component, attributes)),
-            parse_one_sign_curves(component, parse_curve_fields(component, attributes)),
+            sorted(capable),
+            parse_curve_capacities(component, capable),
+            parse_one_sign_curves(component, capable),
         )
         descriptions[stem] = component["description"]
         parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]
@@ -765,7 +802,10 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                     f"conflicting value type for {attr.name!r} across component "
                     f"types: {existing} != {spec}"
                 )
-        parameter_types_by_stem[stem] = [_parameter_type_literal(a) for a in parameter_attributes]
+        curves = _curve_support_literals(component, attributes)
+        parameter_types_by_stem[stem] = [
+            _parameter_type_literal(a, curves.get(a.name)) for a in parameter_attributes
+        ]
     files["__init__.py"] = _init_module(
         stems, header, descriptions, parameter_types_by_stem, expansions
     )

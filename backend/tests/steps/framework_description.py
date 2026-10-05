@@ -164,7 +164,7 @@ def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkRead
 
 
 _TYPE_READ = r'(?P<read>the component type list|component type "[^"]+")'
-_LATER_FACTS = ("curve", "references")
+_LATER_FACTS = ("references",)
 
 
 def _build_type_url(read: str, framework: str) -> str:
@@ -303,6 +303,7 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
             "required": parameter_type.required,
             "series_support": parameter_type.series_support.value,
             "is_output": parameter_type.is_output_field,
+            "curve": None if parameter_type.curve is None else parameter_type.curve.model_dump(),
         }
         for parameter_type in declared
     ]
@@ -316,7 +317,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
         assert f"[{field['unit']}]" not in field["description"], field
 
 
-@then("no field carries a curve or reference yet")
+@then("no field carries a reference yet")
 def _(lifecycle_context: LifecycleContext) -> None:
     fields = _response(lifecycle_context).json()["fields"]
     assert fields
@@ -343,3 +344,44 @@ def _(lifecycle_context: LifecycleContext, framework: str) -> None:
 @then("the ETag is not the one the first read was served")
 def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkReadContext) -> None:
     assert _response(lifecycle_context).headers["ETag"] != _first_etag(framework_read_context)
+
+
+def _find_field(context: LifecycleContext, name: str) -> dict[str, Any]:
+    fields: dict[str, dict[str, Any]] = {
+        field["name"]: field for field in _response(context).json()["fields"]
+    }
+    return fields[name]
+
+
+@then(parsers.parse('field "{name}" has curve {curve}'))
+def _(lifecycle_context: LifecycleContext, name: str, curve: str) -> None:
+    field = _find_field(lifecycle_context, name)
+    assert field["curve"] == json.loads(curve), field
+
+
+def _port_families(context: LifecycleContext) -> list[dict[str, Any]]:
+    families: list[dict[str, Any]] = _response(context).json()["port_families"]
+    return families
+
+
+@then(parsers.parse("the type's port families are the {component_type}'s"))
+def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
+    declared = Framework.get("pypsa").get_component_type(component_type).port_families
+    assert declared
+    assert _port_families(lifecycle_context) == [family.model_dump() for family in declared]
+
+
+@then(
+    parsers.re(
+        r'it has the (?P<direction>input|output) port family "(?P<name>[^"]+)" '
+        r'based on "(?P<base>[^"]+)"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, direction: str, name: str, base: str) -> None:
+    expected = {"name": name, "base": base, "input": direction == "input"}
+    assert expected in _port_families(lifecycle_context), _port_families(lifecycle_context)
+
+
+@then("the type has no port families")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _port_families(lifecycle_context) == []
