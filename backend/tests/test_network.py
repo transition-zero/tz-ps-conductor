@@ -811,3 +811,64 @@ def test_a_badly_typed_port_is_named_in_the_attribute_failure(port: str) -> None
 
     assert [failure.attribute for failure in excinfo.value.failures] == [port]
     assert network.find_component("Link", "l3") is None
+
+
+class TestUpdateComponent:
+    @staticmethod
+    def _with_a_load_series() -> Network:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ["s0", "s1", "s2"]
+        network.add_component_by_name("Bus", "zone_1")
+        network.add_component_by_name("Load", "demand", bus="zone_1")
+        load = network.find_component("Load", "demand")
+        assert isinstance(load, Load)
+        load.p_set = [1.0, 2.0, 3.0]
+        return network
+
+    def test_setting_a_series_attribute_replaces_the_series_with_a_constant(self) -> None:
+        # Arrange
+        network = self._with_a_load_series()
+
+        # Act
+        updated = network.update_component("Load", "demand", set={"p_set": 5.0})
+
+        # Assert
+        assert isinstance(updated, Load)
+        assert updated.p_set == 5.0
+        assert updated.parameters == ()
+
+    def test_clearing_a_series_attribute_deletes_the_series(self) -> None:
+        # Arrange
+        network = self._with_a_load_series()
+
+        # Act
+        updated = network.update_component("Load", "demand", clear=["p_set"])
+
+        # Assert
+        assert isinstance(updated, Load)
+        assert updated.p_set is None
+        assert updated.parameters == ()
+
+    def test_an_update_of_the_component_type_is_refused(self) -> None:
+        # Arrange
+        network = self._with_a_load_series()
+
+        # Act
+        with pytest.raises(InvalidComponentAttributesError) as excinfo:
+            network.update_component("Load", "demand", set={"component_type": "Generator"})
+
+        # Assert
+        assert [failure.attribute for failure in excinfo.value.failures] == ["component_type"]
+
+    def test_an_attribute_both_set_and_cleared_is_refused(self) -> None:
+        # Arrange
+        network = self._with_a_load_series()
+
+        # Act
+        with pytest.raises(InvalidComponentAttributesError) as excinfo:
+            network.update_component("Load", "demand", set={"p_set": 5.0}, clear=["p_set"])
+
+        # Assert
+        assert [(failure.attribute, failure.message) for failure in excinfo.value.failures] == [
+            ("p_set", "both set and cleared")
+        ]
