@@ -13,7 +13,13 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import {
+	network,
+	networkPage,
+	project,
+	projectPage,
+	version,
+} from "#/test/fixtures";
 import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
 import {
@@ -34,14 +40,7 @@ test("the network page shows its name, framework and version", async () => {
 			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
 		),
 		getListNetworkVersionsMockHandler({
-			items: [
-				{
-					version_id: "v-7",
-					version_number: 7,
-					title: "Battery cost -18%",
-					created_at: "2026-08-11T09:00:00Z",
-				},
-			],
+			items: [version(7, "Battery cost -18%")],
 		}),
 	);
 
@@ -56,6 +55,22 @@ test("the network page shows its name, framework and version", async () => {
 	).toBeInTheDocument();
 	expect(screen.getByText("PyPSA")).toBeInTheDocument();
 	expect(await screen.findByText("Battery cost -18%")).toBeInTheDocument();
+});
+
+test("the network page's framework links to that framework's component types", async () => {
+	// Arrange
+	server.use(getGetNetworkMockHandler(network("Iberia 2035", "iberia-base")));
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
+		"href",
+		"/frameworks/PyPSA",
+	);
 });
 
 test("a missing network renders the not-found state naming it", async () => {
@@ -103,14 +118,7 @@ test("a version listing without the network's version says the version is unknow
 			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
 		),
 		getListNetworkVersionsMockHandler({
-			items: [
-				{
-					version_id: "v-6",
-					version_number: 6,
-					title: "Baseline",
-					created_at: "2026-08-10T09:00:00Z",
-				},
-			],
+			items: [version(6, "Baseline")],
 		}),
 	);
 

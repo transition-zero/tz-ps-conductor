@@ -88,9 +88,8 @@ def read_registry_version() -> str:
     """The upstream version the shipped artefact was generated from, e.g. ``1.3.0``.
 
     Read from the artefact rather than recorded a second time in Python, so there is
-    nothing to keep in step with it. Read lazily and cached: the only caller is the
-    warning raised when a component type is missing from the registry, so a normal
-    import never opens the file.
+    nothing to keep in step with it. Read lazily and cached, so a normal import never
+    opens the file.
     """
     return str(_load_artefact()["source"]["pypsa_version"])
 

@@ -97,44 +97,6 @@ def test_a_stored_name_differing_only_by_case_resolves_to_the_declared_type(
     assert vocabulary.get_declared_type("bus").url_token == "buses"
 
 
-def test_a_type_name_two_url_tokens_address_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The mirror of one token naming two types. A client building a type name to url
-    # token map would keep whichever framework registered last.
-    one = _StubFramework("one", (_component_type("Bus", "buses"),))
-    two = _StubFramework("two", (_component_type("Bus", "nodes"),))
-    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
-
-    from tz_ps_composer.component_type_spellings import list_component_type_spellings
-    from tz_ps_composer.errors import AmbiguousComponentTypeError
-
-    with pytest.raises(AmbiguousComponentTypeError) as raised:
-        list_component_type_spellings()
-
-    assert "Bus" in str(raised.value)
-    assert "buses" in str(raised.value) and "nodes" in str(raised.value)
-
-
-def test_one_framework_declaring_a_clash_is_reported_without_naming_a_second(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # A single framework can declare the clash, so the message must not send the reader
-    # looking for a framework that does not exist.
-    solo = _StubFramework(
-        "solo", (_component_type("Bus", "buses"), _component_type("Node", "buses"))
-    )
-    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"solo": solo})
-
-    from tz_ps_composer.component_type_spellings import list_component_type_spellings
-    from tz_ps_composer.errors import AmbiguousComponentTypeError
-
-    with pytest.raises(AmbiguousComponentTypeError) as raised:
-        list_component_type_spellings()
-
-    message = str(raised.value)
-    assert "Bus" in message and "Node" in message
-    assert "framework" not in message and "solo" not in message
-
-
 def test_an_unregistered_framework_is_refused_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
     with pytest.raises(UnknownFrameworkError, match="nobody-registered"):
@@ -156,33 +118,6 @@ def test_of_registered_answers_the_vocabulary_for_a_registered_one(
     ) == ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
 
 
-def test_every_spelling_spans_the_registered_frameworks(monkeypatch: pytest.MonkeyPatch) -> None:
-    one = _StubFramework("one", (_component_type("Bus", "buses"),))
-    two = _StubFramework("two", (_component_type("Load", "loads"),))
-    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
-
-    from tz_ps_composer.component_type_spellings import list_component_type_spellings
-
-    assert list_component_type_spellings() == [("buses", "Bus"), ("loads", "Load")]
-
-
-def test_one_url_token_naming_two_types_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Two frameworks sharing a url token for different types cannot collapse: one name
-    # would be dropped, and which one depended on registration order.
-    one = _StubFramework("one", (_component_type("Bus", "buses"),))
-    two = _StubFramework("two", (_component_type("Node", "buses"),))
-    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
-
-    from tz_ps_composer.component_type_spellings import list_component_type_spellings
-    from tz_ps_composer.errors import AmbiguousComponentTypeError
-
-    with pytest.raises(AmbiguousComponentTypeError) as raised:
-        list_component_type_spellings()
-
-    assert "buses" in str(raised.value)
-    assert "Bus" in str(raised.value) and "Node" in str(raised.value)
-
-
 def test_a_body_carries_the_declared_spelling_not_the_stored_one(
     registered: _StubFramework,
 ) -> None:
@@ -199,80 +134,3 @@ def test_a_body_carries_the_declared_spelling_not_the_stored_one(
 
     assert body["component_type"] == "Bus"
     assert component.serialize_write_body()["component_type"] == "bus"
-
-
-def test_the_revision_changes_when_a_type_name_changes() -> None:
-    # Clients cache on this, so a catalogue that changed while the digest did not would
-    # leave them holding a stale vocabulary indefinitely.
-    from tz_ps_http.routes import _hash_catalogue
-
-    assert _hash_catalogue([("buses", "Bus")]) != _hash_catalogue([("buses", "Node")])
-
-
-def test_the_revision_changes_when_a_type_is_added() -> None:
-    from tz_ps_http.routes import _hash_catalogue
-
-    assert _hash_catalogue([("buses", "Bus")]) != _hash_catalogue(
-        [("buses", "Bus"), ("loads", "Load")]
-    )
-
-
-def test_the_revision_is_stable_for_the_same_catalogue() -> None:
-    from tz_ps_http.routes import _hash_catalogue
-
-    assert _hash_catalogue([("buses", "Bus")]) == _hash_catalogue([("buses", "Bus")])
-
-
-def test_a_clash_differing_only_by_case_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The lookup matches type names lowercased, so a guard comparing them raw would let
-    # `bus` and `Bus` past and leave a client's map decided by registration order.
-    one = _StubFramework("one", (_component_type("Bus", "buses"),))
-    two = _StubFramework("two", (_component_type("bus", "nodes"),))
-    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
-
-    from tz_ps_composer.component_type_spellings import list_component_type_spellings
-    from tz_ps_composer.errors import AmbiguousComponentTypeError
-
-    with pytest.raises(AmbiguousComponentTypeError):
-        list_component_type_spellings()
-
-
-def test_one_token_named_in_two_casings_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The wire spelling has to be exact: `create_component` compares the discriminator
-    # to the declared name with ==. Two frameworks spelling one type `Bus` and `bus`
-    # are not interchangeable, so publishing either would hand some clients a value the
-    # write path rejects, chosen by whichever framework registered last.
-    one = _StubFramework("one", (_component_type("Bus", "buses"),))
-    two = _StubFramework("two", (_component_type("bus", "buses"),))
-    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
-
-    from tz_ps_composer.component_type_spellings import list_component_type_spellings
-    from tz_ps_composer.errors import AmbiguousComponentTypeError
-
-    with pytest.raises(AmbiguousComponentTypeError):
-        list_component_type_spellings()
-
-
-def test_one_type_addressed_by_two_token_casings_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    one = _StubFramework("one", (_component_type("Bus", "buses"),))
-    two = _StubFramework("two", (_component_type("Bus", "Buses"),))
-    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
-
-    from tz_ps_composer.component_type_spellings import list_component_type_spellings
-    from tz_ps_composer.errors import AmbiguousComponentTypeError
-
-    with pytest.raises(AmbiguousComponentTypeError):
-        list_component_type_spellings()
-
-
-def test_the_same_type_declared_twice_is_not_ambiguous(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Two frameworks agreeing on both spellings is a duplicate, not a conflict.
-    one = _StubFramework("one", (_component_type("Bus", "buses"),))
-    two = _StubFramework("two", (_component_type("Bus", "buses"),))
-    monkeypatch.setattr("tz_ps_models.framework._frameworks", {"one": one, "two": two})
-
-    from tz_ps_composer.component_type_spellings import list_component_type_spellings
-
-    assert list_component_type_spellings() == [("buses", "Bus")]

@@ -1,0 +1,102 @@
+name: Deploy Pages
+
+# Builds the frontend for GitHub Pages and deploys it. `release.yml` calls it once a
+# release is published; a person can dispatch it to redeploy.
+#
+# Dormant until the repository variable PAGES_API_BASE_URL is set: the site is built
+# and kept as the `github-pages` artifact, the job summary says why nothing was
+# deployed, and the run succeeds. A Pages site is public even from a private
+# repository on the Team plan, so set the variable only once a backend is hosted
+# behind authentication.
+#
+# PAGES_API_BASE_URL is the API's full base URL, `/api` included
+# (https://composer.example.org/api). That backend must name the Pages origin,
+# https://transition-zero.github.io, in `http_server.allowed_origins`.
+#
+# One-off manual step before the first deploy: Settings -> Pages -> Build and
+# deployment -> Source: "GitHub Actions".
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 12
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install the frontend's dependencies
+        run: make -C frontend install
+
+      # An unset variable arrives as an empty string, which Vite would bake in as the
+      # API's base URL in place of the `/api` default.
+      - name: Build the site under the repository's path
+        env:
+          VITE_BASE_PATH: /tz-ps-composer/
+          PAGES_API_BASE_URL: ${{ vars.PAGES_API_BASE_URL }}
+        run: |
+          if [ -n "$PAGES_API_BASE_URL" ]; then
+            export VITE_API_BASE_URL="$PAGES_API_BASE_URL"
+          fi
+          make -C frontend build
+
+      - name: Serve the app for every unknown path, so a deep-route reload reaches the router
+        run: cp dist/index.html dist/404.html
+        working-directory: frontend
+
+      - name: Keep the site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: frontend/dist/
+
+      - name: Say why nothing is deployed
+        if: ${{ vars.PAGES_API_BASE_URL == '' }}
+        run: |
+          {
+            echo "### Pages not deployed"
+            echo
+            echo "The repository variable \`PAGES_API_BASE_URL\` is not set, so no backend"
+            echo "is hosted for the site to call. The site was built and kept as the"
+            echo "\`github-pages\` artifact. See the header of \`deploy-pages.yml\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: build
+    if: ${{ vars.PAGES_API_BASE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the site
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

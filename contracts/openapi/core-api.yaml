@@ -23,7 +23,7 @@ info:
     different type is rejected with 422. The available
     component types and their fields are defined by the modelling
     framework this deployment is configured with — discover them at
-    runtime via `GET /component-types`.
+    runtime via `GET /frameworks/{framework}/component-types`.
 
     ### Conventions
 
@@ -132,8 +132,32 @@ components:
       description: |
         The plural path segment for a component type, e.g. `links`. Discover
         the accepted set at runtime via
-        GET /component-types. Tokens admitted by the schema but not
-        enabled in a deployment are rejected with 422.
+        GET /frameworks/{framework}/component-types. Tokens admitted by the
+        schema but not enabled in a deployment are rejected with 422.
+    FrameworkName:
+      name: framework
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        A framework's registered name, matched ignoring case and surrounding
+        spaces. The body names it in its declared spelling.
+    FrameworkComponentType:
+      name: type
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        A component type's `url_token`, e.g. `generators`, matched exactly.
+        A token the framework does not define is rejected with 422.
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      schema: {type: string}
+      description: >-
+        The ETag a previous response carried. While it is still current the
+        answer is 304 with no body. Compared weakly, so a `W/` form matches.
     RunId:
       name: id
       in: path
@@ -414,47 +438,271 @@ components:
             $ref: './components.gen.yaml#/Component'
           description: Concrete typed records for the requested {type}.
 
-    ComponentTypesResponse:
+    Framework:
       type: object
-      description: |
-        The component types this deployment accepts. This is the runtime
-        set, assembled from every registered framework, so it is a superset
-        of the component schemas in this document whenever a deployment
-        registers more than one framework. Do not validate entries against
-        those schemas.
-      required: [registry_revision, component_types]
+      required: [name, version, revision, component_type_count]
       properties:
-        registry_revision:
+        name:
           type: string
-          description: |
-            Opaque revision identifier for the component-type catalogue.
-            Changes only when the deployment is upgraded; suitable as a
-            cache key.
+          description: The framework's declared spelling, e.g. `PyPSA`.
+        version:
+          type: [string, 'null']
+          description: >-
+            The version of the framework this deployment describes, e.g.
+            `1.3.0`, or null for a framework that declares none.
+        revision:
+          type: string
+          description: >-
+            Opaque, and changes whenever anything this framework describes does.
+            The ETag of the framework's own response is this value, quoted.
+        component_type_count:
+          type: integer
+          minimum: 0
+          description: How many component types the framework defines.
+
+    FrameworkPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Framework'}
+
+    ComponentTypeSummary:
+      type: object
+      required: [component_type, url_token, description, field_count]
+      properties:
+        component_type:
+          type: string
+          description: The singular name a component body carries, e.g. `Generator`.
+        url_token:
+          type: string
+          description: The plural `{type}` path segment, e.g. `generators`.
+        description: {type: string}
+        field_count:
+          type: integer
+          minimum: 0
+          description: How many fields the component type defines.
+
+    ComponentTypeSummaryPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: In `url_token` order.
+          items: {$ref: '#/components/schemas/ComponentTypeSummary'}
+
+    ComponentTypeDescription:
+      type: object
+      required: [component_type, url_token, description, fields, port_families, referenced_by]
+      properties:
+        component_type:
+          type: string
+          description: The singular name a component body carries, e.g. `Generator`.
+        url_token:
+          type: string
+          description: The plural `{type}` path segment, e.g. `generators`.
+        description: {type: string}
+        fields:
+          type: array
+          description: In the order the framework declares them.
+          items: {$ref: '#/components/schemas/FieldDescription'}
+        port_families:
+          type: array
+          description: >-
+            The families of fields the type grows one numbered member of per
+            port beyond the base, e.g. `bus2` on a Link. Empty for a type with
+            fixed ports.
+          items: {$ref: '#/components/schemas/PortFamily'}
+        referenced_by:
+          type: array
+          description: >-
+            The fields, of any type in the framework, whose value names a
+            component of this type: in `url_token` order, then in declared
+            order. A reference whose type another field chooses, such as a
+            Shape's `idx`, is not listed, nor one that names an attribute.
+          items: {$ref: '#/components/schemas/IncomingReference'}
+
+    IncomingReference:
+      type: object
+      required: [component_type, field]
+      properties:
+        component_type:
+          type: string
+          description: The singular name of the type declaring the field, e.g. `Generator`.
+        field:
+          type: string
+          description: The field whose value names the component, e.g. `bus`.
+
+    PortFamily:
+      type: object
+      required: [name, base, input, references]
+      properties:
+        name:
+          type: string
+          description: The prefix each member carries, e.g. `bus`.
+        base:
+          type: string
+          description: >-
+            The declared field the members expand from, e.g. `bus1`. A member
+            follows the base's facts, so `bus2` is described as `bus1` is.
+        input:
+          type: boolean
+          description: >-
+            Whether a client writes the members. False for a solved flow such
+            as `p2`.
+        references:
+          oneOf:
+            - $ref: '#/components/schemas/FieldReference'
+            - type: 'null'
+          description: >-
+            What each member's value names, e.g. a Bus for `bus2`, or null
+            where it names nothing.
+
+    CurveSupport:
+      type: object
+      required: [x, scaled_by, one_sign]
+      properties:
+        x:
+          type: string
+          description: >-
+            The quantity a breakpoint measures, e.g. `p_pu` for output as a
+            fraction of capacity, or `p_nom` for capacity.
+        scaled_by:
+          type: [string, 'null']
+          description: >-
+            The capacity that scales a per-unit `x`, e.g. `p_nom`, or null
+            where `x` is not per unit.
+        one_sign:
+          type: boolean
+          description: Whether the curve's values may not cross zero.
+
+    ValueType:
+      type: string
+      enum: [bool, int, float, string]
+      description: The scalar type of the field's value.
+
+    SeriesSupport:
+      type: string
+      enum: [none, optional, required]
+      description: >-
+        Whether the field refuses a per-timestep series, permits one, or
+        accepts nothing else.
+
+    ReferenceKind:
+      type: string
+      enum: [component, attribute]
+      description: >-
+        Whether the value names a component, or an attribute of a component
+        type.
+
+    ReferenceStrength:
+      type: string
+      enum: [required, advisory]
+      description: >-
+        What the framework does when the named component is absent:
+        `required` fails a solve, `advisory` only warns. Nothing on write
+        checks either. An empty value names nothing, so neither applies to
+        it; whether the field may be empty is the field's own `required`.
+
+    FieldReference:
+      type: object
+      description: >-
+        What a string field's value names. An empty value names nothing, for
+        every reference; whether the field may be empty is the field's own
+        `required`.
+      required:
+        - kind
+        - component_types
+        - type_from_field
+        - component_type
+        - strength
+        - also_catalogue
+      properties:
+        kind: {$ref: '#/components/schemas/ReferenceKind'}
         component_types:
           type: array
-          description: |
-            Each entry carries both spellings of a component type. PyPSA's own
-            pairs happen to follow one rule, snake_case the type name and
-            pluralise it, but that is PyPSA's business rather than the API's: a
-            framework may pair them any way it likes, and a client must not have
-            to implement a pluralisation rule to address a collection.
-            `url_token` is the plural `{type}` path segment, and
-            `component_type` is the singular value a request body carries.
-          items:
-            type: object
-            required: [url_token, component_type]
-            additionalProperties: false
-            properties:
-              # Open strings, not the enums in components.gen.yaml: those are
-              # generated at build time from one framework's registry, and this
-              # catalogue is assembled at runtime. Discovering that set is what
-              # this endpoint is for; constraining it to build time defeats it.
-              url_token:
-                type: string
-                description: The plural `{type}` path segment, e.g. `links`.
-              component_type:
-                type: string
-                description: The singular value a request body carries, e.g. `Link`.
+          description: >-
+            For a `component` reference, the types whose component the value
+            may name, e.g. `[Bus]`. Empty where `type_from_field` decides it,
+            and for an `attribute` reference.
+          items: {type: string}
+        type_from_field:
+          type: [string, 'null']
+          description: >-
+            The field of the same component that holds the type the value
+            names, e.g. a Shape's `component`, or null.
+        component_type:
+          type: [string, 'null']
+          description: >-
+            For an `attribute` reference, the type whose attribute the value
+            names, e.g. `Carrier`, or null.
+        strength:
+          oneOf:
+            - $ref: '#/components/schemas/ReferenceStrength'
+            - type: 'null'
+          description: Null where the framework does not say.
+        also_catalogue:
+          type: boolean
+          description: >-
+            Whether the value may instead name a standard type the framework
+            ships, e.g. a line type.
+
+    FieldDescription:
+      type: object
+      required:
+        - name
+        - display_name
+        - description
+        - value_type
+        - unit
+        - default
+        - required
+        - series_support
+        - is_output
+        - curve
+        - references
+      properties:
+        name:
+          type: string
+          description: The attribute a component body carries, e.g. `p_nom`.
+        display_name: {type: string}
+        description: {type: string}
+        value_type: {$ref: '#/components/schemas/ValueType'}
+        unit:
+          type: [string, 'null']
+          description: The field's unit, or null where the framework states none.
+        default:
+          type: [string, number, boolean, 'null']
+          description: >-
+            The value the framework uses when a component sets none, or null
+            where the framework states none.
+        required:
+          type: [boolean, 'null']
+          description: >-
+            Whether a component must set the field, or null where the
+            framework does not say.
+        series_support: {$ref: '#/components/schemas/SeriesSupport'}
+        is_output:
+          type: boolean
+          description: Whether a solve writes the field, rather than a client.
+        curve:
+          oneOf:
+            - $ref: '#/components/schemas/CurveSupport'
+            - type: 'null'
+          description: >-
+            The piecewise curve the field can hold in place of a value, or
+            null where it holds none.
+        references:
+          oneOf:
+            - $ref: '#/components/schemas/FieldReference'
+            - type: 'null'
+          description: >-
+            What the field's value names, or null where it names nothing. For
+            a `component` reference the value is the target component's
+            `name`; for an `attribute` reference it is an attribute's name,
+            e.g. `co2_emissions`.
 
     RunNetwork:
       type: object
@@ -1285,22 +1533,150 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
-  /component-types:
+  /frameworks:
     get:
       tags: [registry]
-      operationId: list_component_types
-      summary: List the component types this deployment accepts.
+      operationId: list_frameworks
+      summary: List the frameworks this deployment has installed.
       description: |
-        Runtime discovery of the `{type}` vocabulary — useful for
-        clients that build requests dynamically, such as form builders
-        and generic UIs. Independent of any network, and stable for the
-        lifetime of a deployment; cache on `registry_revision`.
+        By name. Installing or upgrading a framework is a redeploy, so the
+        listing changes only then; revalidate with `If-None-Match`.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The available component types.
+          description: Every installed framework.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: Changes whenever any listed framework's revision does.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/ComponentTypesResponse'}
+              schema: {$ref: '#/components/schemas/FrameworkPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+
+  /frameworks/{framework}:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: get_framework
+      summary: Read one installed framework.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The framework.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Framework'}
+        '304':
+          description: The framework named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '422':
+          description: >-
+            This deployment has installed no framework of that name
+            (`/problems/unknown-framework`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/component-types:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: list_framework_component_types
+      summary: List the component types a framework defines.
+      description: |
+        By `url_token`. Each entry carries both spellings of a component
+        type: `url_token` addresses the collection and `component_type` is
+        what a body carries. No one rule turns either into the other, so a
+        client must not derive one from the other.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every component type the framework defines.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentTypeSummaryPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '422':
+          description: >-
+            This deployment has installed no framework of that name
+            (`/problems/unknown-framework`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/component-types/{type}:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+      - $ref: '#/components/parameters/FrameworkComponentType'
+    get:
+      tags: [registry]
+      operationId: get_framework_component_type
+      summary: Read one component type a framework defines, with its fields.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The component type.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentTypeDescription'}
+        '304':
+          description: The component type named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '422':
+          description: >-
+            This deployment has installed no framework of that name
+            (`/problems/unknown-framework`), or the framework defines no
+            component type at that token (`/problems/unknown-component-type`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/runs:
     parameters:

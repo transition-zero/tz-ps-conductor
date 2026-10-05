@@ -20,7 +20,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -67,14 +67,20 @@ export * from './carrierUpdateComponentType.ts';
 export * from './component.ts';
 export * from './componentInput.ts';
 export * from './componentPage.ts';
+export * from './componentTypeDescription.ts';
 export * from './componentTypeDiscriminator.ts';
-export * from './componentTypesResponse.ts';
-export * from './componentTypesResponseComponentTypesItem.ts';
+export * from './componentTypeSummary.ts';
+export * from './componentTypeSummaryPage.ts';
 export * from './componentTypeUrlSegment.ts';
 export * from './componentUpdate.ts';
+export * from './curveSupport.ts';
 export * from './error.ts';
 export * from './errorErrorsItem.ts';
 export * from './extendedFloat.ts';
+export * from './fieldDescription.ts';
+export * from './fieldReference.ts';
+export * from './framework.ts';
+export * from './frameworkPage.ts';
 export * from './generator.ts';
 export * from './generatorCapitalCost.ts';
 export * from './generatorComponentType.ts';
@@ -102,6 +108,8 @@ export * from './globalConstraintUpdate.ts';
 export * from './globalConstraintUpdateComponentType.ts';
 export * from './idempotencyKeyParameter.ts';
 export * from './ifMatchParameter.ts';
+export * from './ifNoneMatchParameter.ts';
+export * from './incomingReference.ts';
 export * from './line.ts';
 export * from './lineCapitalCost.ts';
 export * from './lineComponentType.ts';
@@ -161,6 +169,7 @@ export * from './networkUpdate.ts';
 export * from './networkVersion.ts';
 export * from './networkVersionPage.ts';
 export * from './networkVersionStatus.ts';
+export * from './portFamily.ts';
 export * from './process.ts';
 export * from './processCapitalCost.ts';
 export * from './processComponentType.ts';
@@ -184,12 +193,15 @@ export * from './project.ts';
 export * from './projectCreate.ts';
 export * from './projectPage.ts';
 export * from './projectUpdate.ts';
+export * from './referenceKind.ts';
+export * from './referenceStrength.ts';
 export * from './run.ts';
 export * from './runNetwork.ts';
 export * from './runResults.ts';
 export * from './runResultsOutputs.ts';
 export * from './runStatus.ts';
 export * from './seriesPatch.ts';
+export * from './seriesSupport.ts';
 export * from './shape.ts';
 export * from './shapeComponentType.ts';
 export * from './shapeInput.ts';
@@ -247,3 +259,4 @@ export * from './transformerUnmapped.ts';
 export * from './transformerUpdate.ts';
 export * from './transformerUpdateCapitalCost.ts';
 export * from './transformerUpdateComponentType.ts';
+export * from './valueType.ts';

@@ -77,7 +77,8 @@ the run.
    does a "Review finished" notice. For each such PR:
    - **Minor or nitpick:** fix it test-first, or decide and carry on. A decision is recorded
      under "Decided by the routine" in the PR body, with the options rejected, and the PR
-     gets `decided-by-bot`.
+     gets `decided-by-bot`. The run also posts one PR comment listing that run's
+     decisions, so the owner can review and answer them in one place.
    - **Major or Critical that needs a design choice:** post the options as one PR comment,
      add `needs owner`, and skip the PR until you answer on it. A Major finding with one
      clear fix is simply fixed.
@@ -117,7 +118,11 @@ the run.
    it onto `main`, and the merge check blocks it until then. First, though, a ready `PR Ready` PR
    whose review was rate-limited and never came gets one `@coderabbitai review` per expired
    notice, and `needs owner` after three. The oldest goes first. A stacked draft
-   goes only once its parent has `coderabbit done`.
+   goes only once its parent has `coderabbit done`. A stack based on a branch that no open
+   PR heads, such as a combined branch of several stacks, is promoted too, so its rungs get
+   their CodeRabbit review while that branch waits to land. It never merges: the merge
+   check only takes PRs based on `main`, and the owner moves its bottom rung onto `main`
+   once the branch's work has landed there.
 8. **Report.** Replace the tracker's status comment with what this run did, what each open
    PR waits for and on whom, and anything refused. Then release the marker by editing it
    to `pr-steward:released`.
@@ -167,6 +172,10 @@ The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
   (`mcp__github__*`), which it does not ask about. No tool deletes a comment or re-requests
   a reviewer, so the lock is released by an edit and a reviewer is asked by a mention. A
   `git push` is still a shell write; a refused one is reported.
+- The routine's token has no `workflow` scope, so GitHub refuses any push that changes a
+  file under `.github/workflows/`. The run pushes the rest of a fix and posts the workflow
+  lines as suggested changes on the PR, with `needs owner`. The owner commits them from
+  GitHub, under their own credentials, and the next run finishes the PR.
 - `gh` is installed pinned and checksum-verified by the nightly setup script, which the
   skill reuses, and so is TruffleHog.
 - There is no Windows. The run proves a fix with the Linux suite, and CI proves Windows.

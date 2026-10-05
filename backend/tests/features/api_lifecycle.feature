@@ -91,13 +91,6 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the listing names "gas" with component_type "Generator"
 
-  Scenario: The catalogue gives both spellings of every component type
-    Given a running API against an empty warehouse
-    When the component types are listed
-    Then the API answers 200
-    And every entry carries a url_token and a component_type
-    And the entry for "buses" names its component type "Bus"
-
   Scenario: A body naming its type in the singular is accepted
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline"
@@ -236,13 +229,6 @@ Feature: Driving a solve over the HTTP API
     And the networks of "acme" are listed
     Then the API answers 200
     And the listing is in the order it was remembered in
-
-  Scenario: The component-type vocabulary is the plural URI spelling
-    Given a running API against an empty warehouse
-    When the component types are listed
-    Then the API answers 200
-    And the vocabulary holds "buses", "generators" and "loads"
-    And the registry revision is a sha256 digest
 
   Scenario: A solved value that is not a finite number is left out of the outputs
     Given a running API whose solver reports generator "gas" with a p of "NaN"
