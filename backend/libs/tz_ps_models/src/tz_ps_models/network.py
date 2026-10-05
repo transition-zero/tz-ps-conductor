@@ -30,9 +30,15 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
-from tz_ps_models.errors import MalformedParameterError, ValueCountError, ValueKindError
+from tz_ps_models.errors import (
+    InvalidNetworkValuesError,
+    MalformedParameterError,
+    ValueCountError,
+    ValueKindError,
+)
 from tz_ps_models.framework import Framework, find_declared_kind
-from tz_ps_models.parameter import Parameter, ValueKind
+from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
+from tz_ps_models.references import UnresolvedReference, list_unresolved_references
 from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.types import (
     ExtendedFloat,
@@ -535,17 +541,23 @@ class NetworkModel(NamedModel):
 
     # -- parameters ---------------------------------------------------------
 
-    def validate_values(self) -> None:
-        """Check every held parameter against what its framework declares.
+    def list_unresolved_references(self) -> list[UnresolvedReference]:
+        if not Framework.is_registered(self.framework_name):
+            return []
+        return list_unresolved_references(self._components.values(), self.framework.component_types)
 
-        Three things: that a parameter's kind matches the framework's - a
+    def validate_values(self) -> None:
+        """Check every held parameter against what its framework declares, and every
+        required reference against the components held.
+
+        Three things of a parameter: that its kind matches the framework's - a
         constant on an attribute that varies loses the axis; that a constant
         holds exactly one value; and that a series holds one per timestep.
 
-        Called explicitly, and by save and solve. Not called when a parameter is
-        attached: a component does not know the network's timesteps, so
-        validating there would force callers to set them before adding anything
-        that carries values.
+        Called explicitly, and by save and solve. Not called when a parameter or a
+        component is attached: a component does not know the network's timesteps,
+        and a network may be built in any order, so a reference need not resolve
+        until then.
         """
         for key, component in self._components.items():
             for parameter in component.parameters:
@@ -569,6 +581,13 @@ class NetworkModel(NamedModel):
                 if len(parameter.values) == expected:
                     continue
                 raise ValueCountError(self._describe_value_count(key, parameter, expected))
+        required = tuple(
+            unresolved
+            for unresolved in self.list_unresolved_references()
+            if unresolved.strength is ReferenceStrength.REQUIRED
+        )
+        if required:
+            raise InvalidNetworkValuesError(required)
 
     @staticmethod
     def _validate_a_curve_can_be_solved(

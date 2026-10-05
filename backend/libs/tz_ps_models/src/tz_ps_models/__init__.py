@@ -7,6 +7,7 @@ from tz_ps_models.component import (
 )
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
+    InvalidNetworkValuesError,
     InvalidObjectKeyError,
     MalformedParameterError,
     ModelsError,
@@ -57,8 +58,10 @@ from tz_ps_models.project import (
 from tz_ps_models.references import (
     IncomingReference,
     Referrer,
+    UnresolvedReference,
     list_incoming_references,
     list_referrers,
+    list_unresolved_references,
 )
 from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunView
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
@@ -97,6 +100,7 @@ __all__ = [
     "ComponentType",
     "CurveSupport",
     "FieldReference",
+    "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "MalformedParameterError",
     "ModelsError",
@@ -112,6 +116,7 @@ __all__ = [
     "IncomingReference",
     "ReferenceKind",
     "Referrer",
+    "UnresolvedReference",
     "ReferenceStrength",
     "SeriesSupport",
     "ValueKind",
@@ -139,4 +144,5 @@ __all__ = [
     "get_series_fields",
     "list_incoming_references",
     "list_referrers",
+    "list_unresolved_references",
 ]

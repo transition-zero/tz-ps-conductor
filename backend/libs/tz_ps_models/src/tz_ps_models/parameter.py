@@ -111,8 +111,9 @@ class ReferenceKind(StrEnum):
 class ReferenceStrength(StrEnum):
     """What the framework does with a reference whose target is absent.
 
-    ``REQUIRED``: a solve fails. ``ADVISORY``: the framework only warns. Neither
-    applies to an empty value, which names nothing.
+    ``REQUIRED``: a solve fails, so a save refuses it. ``ADVISORY``: the framework only
+    warns, so a save keeps it and reports it. Neither applies to an empty value, which
+    names nothing.
     """
 
     REQUIRED = "required"
@@ -120,7 +121,7 @@ class ReferenceStrength(StrEnum):
 
 
 class FieldReference(BaseModel):
-    """What a string field's value names. Nothing on write enforces it.
+    """What a string field's value names. A save checks it by ``strength``.
 
     A ``COMPONENT`` reference names a component of one of ``component_types``, or,
     where ``type_from_field`` is set, of the type that other field of the same

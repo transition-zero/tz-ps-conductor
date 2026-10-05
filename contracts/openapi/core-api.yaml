@@ -492,7 +492,12 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: >-
             What the write saved but was warned about. A warning never stops a
-            write.
+            write. Each save checks the references of the whole network: a
+            required reference that names no component refuses the write, and
+            each advisory one, such as a `carrier`, is listed here as
+            `unresolved-advisory-reference`, located as
+            `<component_type>.<name>.<attribute>`, whichever component holds
+            it.
 
     Framework:
       type: object
@@ -666,9 +671,10 @@ components:
       enum: [required, advisory]
       description: >-
         What the framework does when the named component is absent:
-        `required` fails a solve, `advisory` only warns. Nothing on write
-        checks either. An empty value names nothing, so neither applies to
-        it; whether the field may be empty is the field's own `required`.
+        `required` fails a solve, so a save refuses it; `advisory` only
+        warns, so a save keeps it and reports it in `warnings`. An empty value
+        names nothing, so neither applies to it; whether the field may be
+        empty is the field's own `required`.
 
     FieldReference:
       type: object
@@ -1586,8 +1592,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            Name conflict, a referenced component does not exist, or another
-            request changed the network while this one was being written
+            A component of that type and name exists
+            (`/problems/component-exists`), or another request changed the
+            network while this one was being written
             (`/problems/version-conflict`). Read the network again and retry.
           content:
             application/problem+json:
@@ -1609,7 +1616,10 @@ paths:
             `/problems/component-name-reserved`.
             A well-formed body whose values the framework cannot build
             a model from is refused here too
-            (`/problems/invalid-network-values`). An `If-Match` that is not
+            (`/problems/invalid-network-values`), as is a network left with a
+            required reference that names no component, with one `errors`
+            entry per reference, located as
+            `<component_type>.<name>.<attribute>`. An `If-Match` that is not
             one strong entity-tag is refused here too. A piecewise curve must
             not start above 0; one along a fraction of a capacity must
             also reach 1, and that capacity must be a fixed positive
@@ -1741,8 +1751,9 @@ paths:
             which renames nothing (`invalid-component-attributes`, with one
             `errors` entry per attribute). The `{type}` segment is not a
             component type of the network's framework. A well-formed body
-            whose values the framework cannot build a model from is refused
-            as `/problems/invalid-network-values`.
+            whose values the framework cannot build a model from, or that
+            leaves the network with a required reference that names no
+            component, is refused as `/problems/invalid-network-values`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1763,9 +1774,9 @@ paths:
         Refused while a required reference of another component names it,
         such as a generator's `bus` or a link's `bus2`: delete or change those
         components first. A reference whose framework only warns when it names
-        nothing, such as a `carrier`, does not stop the delete; each one is
-        listed in `warnings` as `unresolved-advisory-reference`, located as
-        `<component_type>.<name>.<attribute>`.
+        nothing, such as a `carrier`, does not stop the delete; it is listed
+        in `warnings`, as every write lists the network's advisory references
+        that name nothing.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       responses:
@@ -1807,6 +1818,8 @@ paths:
             The `If-Match` is not one strong entity-tag (`validation-failed`).
             The `{type}` segment is not a component type of the network's
             framework, or that framework is not registered in this deployment.
+            The network already holds a required reference, elsewhere, that
+            names no component (`/problems/invalid-network-values`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

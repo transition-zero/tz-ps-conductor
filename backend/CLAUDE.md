@@ -457,9 +457,19 @@ repeated here.
   client named it. While a `required` reference of another component names it,
   `Network.validate_no_required_referrers` raises `ComponentHasReferrersError`, 409
   `component-has-referrers`, with one `errors` entry per referrer located as
-  `Generator.gas.bus`. An `advisory` referrer does not block it and comes back as an
-  `unresolved-advisory-reference` warning at the same location. The route never searches
-  for referrers itself: `Network.list_referrers` does, below the transport.
+  `Generator.gas.bus`. An `advisory` referrer does not block it and comes back as a
+  warning, as every write's do. The route never searches for referrers itself:
+  `Network.list_referrers` does, below the transport.
+- **Every save checks the references of the whole network, in Python as over HTTP.**
+  `NetworkModel.validate_values`, which save and solve call, raises
+  `InvalidNetworkValuesError` for each `required` reference that names no component held,
+  422 `invalid-network-values` with one `errors` entry per reference located as
+  `Generator.g.bus`. An unrelated edit to a network already holding one is refused too.
+  An `advisory` one is saved: `Network.list_unresolved_references` answers it, and every
+  component write lists the network's in `ComponentWrite.warnings` as
+  `unresolved-advisory-reference`. Not checked: a reference with no `strength`, an empty
+  value, and an `also_catalogue` field, until the standard-type catalogue is served. Adding
+  a component never checks, so a network may be built in any order.
 - **A URL addresses the collection in the plural, a body names the type in the
   singular.** The `{type}` segment is the component type's `url_token` (`buses`, the
   registry's `list_name`); a body's
@@ -673,9 +683,8 @@ repeated here.
   `PortFamily.references`; a key naming a component type wins over one that does not.
   `tests/test_generate_pydantic_models.py` fails when an input string field named
   `bus<n>` or `carrier`, or the `bus` port family, has no entry, so a registry bump adding
-  one stops until it is named. Nothing on write reads a reference: `strength` is for a
-  client to show. `referenced_by` on the type description is worked out per request, and
-  lists only references whose `component_types` name the type.
+  one stops until it is named. `strength` decides what a save does with a reference
+  that names nothing. `referenced_by` on the type description is worked out per request.
 - **A registry bump may loosen what an attribute accepts, never narrow it.**
   `make registry-narrowing-check` refuses a lost shape, a removed input, one newly
   required with no default, a dropped port-expansion family or standard type, and an

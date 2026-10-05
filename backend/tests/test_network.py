@@ -9,7 +9,9 @@ from tz_ps_datawarehouse import ProjectNotFoundError
 from tz_ps_models import (
     ComponentModel,
     Framework,
+    InvalidNetworkValuesError,
     NamedModel,
+    ReferenceStrength,
     UnknownComponentTypeError,
     UnknownFrameworkError,
 )
@@ -631,6 +633,58 @@ class TestValidationOnSaveAndSolve:
 
         with pytest.raises(ValueCountError, match="2 values.*3 timesteps"):
             self._misaligned().solve()
+
+
+class TestReferencesOnSave:
+    def test_a_required_reference_naming_nothing_is_added_but_refused_on_save(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component_by_name("Generator", "g", bus="b")
+
+        # Act
+        with pytest.raises(InvalidNetworkValuesError) as refused:
+            network.save(title="v1")
+
+        # Assert
+        assert [unresolved.location for unresolved in refused.value.unresolved] == [
+            "Generator.g.bus"
+        ]
+
+    def test_a_required_reference_added_before_its_target_saves(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component_by_name("Generator", "g", bus="b")
+        network.add_component_by_name("Bus", "b")
+
+        # Act
+        info = network.save(title="v1")
+
+        # Assert
+        assert info.version_number == 1
+
+    def test_solving_refuses_a_required_reference_naming_nothing(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component_by_name("Generator", "g", bus="b")
+
+        # Act / Assert
+        with pytest.raises(InvalidNetworkValuesError):
+            network.solve()
+
+    def test_an_advisory_reference_naming_nothing_saves_and_is_listed(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component_by_name("Bus", "b")
+        network.add_component_by_name("Generator", "g", bus="b", carrier="wind")
+        network.save(title="v1")
+
+        # Act
+        unresolved = network.list_unresolved_references()
+
+        # Assert
+        assert [(each.location, each.strength) for each in unresolved] == [
+            ("Generator.g.carrier", ReferenceStrength.ADVISORY)
+        ]
 
 
 class TestSetParameterClearsTheResults:

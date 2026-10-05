@@ -5,6 +5,7 @@ from typing import NamedTuple
 
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.parameter import FieldReference, ReferenceKind, ReferenceStrength
+from tz_ps_models.values import MetadataValue
 
 
 class IncomingReference(NamedTuple):
@@ -94,3 +95,78 @@ def _iterate_referrers(
 
 def _normalise_type_name(name: str) -> str:
     return name.strip().lower()
+
+
+class UnresolvedReference(NamedTuple):
+    component_type: str
+    name: str
+    attribute: str
+    value: str
+    target_types: tuple[str, ...]
+    strength: ReferenceStrength
+
+    @property
+    def location(self) -> str:
+        return f"{self.component_type}.{self.name}.{self.attribute}"
+
+    @property
+    def message(self) -> str:
+        return (
+            f"names {' or '.join(self.target_types)} {self.value!r}, "
+            "which the network does not hold"
+        )
+
+
+def list_unresolved_references(
+    components: Iterable[ComponentModel], declared: Iterable[ComponentType]
+) -> list[UnresolvedReference]:
+    """Every attribute of ``components`` whose reference, by the references ``declared``
+    states, names no component of ``components``, sorted. A reference with no strength,
+    an empty value, and one that may name a catalogue entry are not checked."""
+    held = list(components)
+    by_type = {
+        _normalise_type_name(component_type.name): component_type for component_type in declared
+    }
+    keys = {(_normalise_type_name(component.component_type), component.name) for component in held}
+    return sorted(
+        unresolved
+        for component in held
+        if (component_type := by_type.get(_normalise_type_name(component.component_type)))
+        for unresolved in _iterate_unresolved_references(component, component_type, keys)
+    )
+
+
+def _iterate_unresolved_references(
+    component: ComponentModel, component_type: ComponentType, keys: set[tuple[str, str]]
+) -> Iterator[UnresolvedReference]:
+    values = component.metadata
+    for attribute, value in values.items():
+        if not isinstance(value, str) or not value:
+            continue
+        reference = component_type.find_reference(attribute)
+        if (
+            reference is None
+            or reference.kind is not ReferenceKind.COMPONENT
+            or reference.strength is None
+            or reference.also_catalogue
+        ):
+            continue
+        targets = _list_target_types(reference, values)
+        if targets and not any((_normalise_type_name(t), value) in keys for t in targets):
+            yield UnresolvedReference(
+                component_type.name,
+                component.name,
+                attribute,
+                value,
+                targets,
+                reference.strength,
+            )
+
+
+def _list_target_types(
+    reference: FieldReference, values: dict[str, MetadataValue]
+) -> tuple[str, ...]:
+    if reference.type_from_field is None:
+        return reference.component_types
+    chosen = values.get(reference.type_from_field)
+    return (chosen,) if isinstance(chosen, str) and chosen else ()

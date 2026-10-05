@@ -29,6 +29,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
+    InvalidNetworkValuesError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueCountError,
@@ -202,6 +203,14 @@ def _build_required_referrers(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_unresolved_references(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(location=unresolved.location, message=unresolved.message)
+        for unresolved in cast(InvalidNetworkValuesError, exc).unresolved
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 @dataclass(frozen=True)
 class Problem:
     """How one kind of error is reported to the client, as an RFC 9457 problem document.
@@ -300,10 +309,16 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     # The body was well formed and the network it would make is not: a value whose
-    # kind or length the framework refuses, or a curve it cannot build a model from.
-    # Reported per value, so both share one problem type.
+    # kind or length the framework refuses, a curve it cannot build a model from, or a
+    # required reference naming nothing. Reported per value, so all share one type.
     ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
     ValueCountError: Problem(422, "invalid-network-values", "Invalid network values"),
+    InvalidNetworkValuesError: Problem(
+        422,
+        "invalid-network-values",
+        "Invalid network values",
+        members=_build_unresolved_references,
+    ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
     CorruptRecordError: Problem(
         500,

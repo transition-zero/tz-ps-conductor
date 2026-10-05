@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from tz_ps_models.references import UnresolvedReference
+
 
 class ModelsError(ValueError): ...
 
@@ -38,3 +43,12 @@ class InvalidObjectKeyError(ModelsError): ...
 
 
 class MalformedParameterError(ModelsError): ...
+
+
+class InvalidNetworkValuesError(ModelsError):
+    def __init__(self, unresolved: tuple[UnresolvedReference, ...]) -> None:
+        super().__init__(
+            "required references name nothing: "
+            + ", ".join(f"{each.location} {each.message}" for each in unresolved)
+        )
+        self.unresolved = unresolved
