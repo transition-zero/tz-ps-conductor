@@ -217,6 +217,13 @@ Feature: Changing a component with a merge patch
     Then the API answers 415
     And the problem is a "unsupported-media-type"
 
+  Scenario: A patch that is not JSON is refused as invalid, whatever its media type
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "generators/gas" of "acme"/"baseline" is patched as "application/json" with {bad
+    Then the API answers 422
+    And the problem is a "validation-failed"
+
   Scenario Outline: A patch that is not a JSON object is refused
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
