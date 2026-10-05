@@ -166,3 +166,82 @@ def test_older_nightlies_are_pruned_with_their_tags_only_after_tonights_is_publi
 
     assert publish in _ancestors(jobs, prune)
     assert "--cleanup-tag" in delete
+
+
+_DEPLOY_PAGES = "./.github/workflows/deploy-pages.yml"
+
+
+def _steps_using(job: dict[str, Any], action: str) -> list[dict[str, Any]]:
+    return [step for step in job.get("steps", []) if str(step.get("uses", "")).startswith(action)]
+
+
+def _site_build(jobs: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    name = _job_running(jobs, "make -C frontend build")
+    steps = jobs[name]["steps"]
+    index = next(
+        i for i, step in enumerate(steps) if "make -C frontend build" in step.get("run", "")
+    )
+    return jobs[name], index
+
+
+def test_pages_are_deployed_by_hand_or_by_a_workflow_that_calls_them() -> None:
+    triggers = _triggers(_load("deploy-pages.yml"))
+
+    assert set(triggers) == {"workflow_call", "workflow_dispatch"}
+
+
+def test_pages_are_deployed_only_after_a_release_is_published() -> None:
+    jobs = _load("release.yml")["jobs"]
+    deployers = [name for name, job in jobs.items() if job.get("uses") == _DEPLOY_PAGES]
+    publish = _job_running(jobs, "gh release create")
+
+    assert len(deployers) == 1
+    assert publish in _ancestors(jobs, deployers[0])
+    assert "!inputs.dry_run" in _compact(jobs[deployers[0]].get("if"))
+    assert {"pages": "write", "id-token": "write"}.items() <= jobs[deployers[0]][
+        "permissions"
+    ].items()
+
+
+def test_a_nightly_never_deploys_pages() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+
+    assert all(job.get("uses") != _DEPLOY_PAGES for job in jobs.values())
+
+
+def test_the_site_is_built_under_the_repository_path_against_the_configured_api() -> None:
+    job, index = _site_build(_load("deploy-pages.yml")["jobs"])
+    build = job["steps"][index]
+
+    assert build["env"]["VITE_BASE_PATH"] == "/tz-ps-composer/"
+    assert _compact(build["env"]["PAGES_API_BASE_URL"]) == "${{vars.PAGES_API_BASE_URL}}"
+    assert 'VITE_API_BASE_URL="$PAGES_API_BASE_URL"' in build["run"]
+
+
+def test_a_deep_route_reload_lands_in_the_router() -> None:
+    job, index = _site_build(_load("deploy-pages.yml")["jobs"])
+    later = [str(step.get("run", "")) for step in job["steps"][index + 1 :]]
+    upload = _steps_using(job, "actions/upload-pages-artifact")
+
+    assert any("cp dist/index.html dist/404.html" in run for run in later)
+    assert [step["with"]["path"] for step in upload] == ["frontend/dist/"]
+    assert job["steps"].index(upload[0]) > next(
+        i for i, step in enumerate(job["steps"]) if "404.html" in str(step.get("run", ""))
+    )
+
+
+def test_nothing_is_deployed_while_the_api_variable_is_unset() -> None:
+    jobs = _load("deploy-pages.yml")["jobs"]
+    deployers = [name for name, job in jobs.items() if _steps_using(job, "actions/deploy-pages")]
+    build, _ = _site_build(jobs)
+    summaries = [
+        step
+        for step in build["steps"]
+        if "GITHUB_STEP_SUMMARY" in str(step.get("run", ""))
+        and _compact(step.get("if")) == "${{vars.PAGES_API_BASE_URL==''}}"
+    ]
+
+    assert deployers
+    for name in deployers:
+        assert _compact(jobs[name].get("if")) == "${{vars.PAGES_API_BASE_URL!=''}}"
+    assert summaries, "no step says in the job summary why the site was not deployed"

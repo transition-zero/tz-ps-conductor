@@ -24,8 +24,8 @@ This design gives three things:
 2. **One preview.** A pull request that carries the `preview` label gets its own
    instance on Cloud Run, seeded with sample data, with the URL posted on the PR.
 3. **One image for a live release later.** The same image that serves a preview can
-   serve a live backend with a persistent git warehouse, with the frontend on GitHub
-   Pages. That shape is designed here and built later.
+   serve a live backend with a persistent git warehouse, with the frontend served by it
+   or from GitHub Pages. The knobs both need are built here; the hosting is #458's.
 
 ## Scope
 
@@ -38,7 +38,7 @@ Out, and where it goes:
 
 | Not here | Because | Owner |
 | --- | --- | --- |
-| Hosting the live release | Needs authentication first; see **A live release** | a later design, after the auth decision |
+| Hosting the live release | Needs authentication first; see **A live release** | #458, after the auth decision |
 | Authentication and tenancy | The app has neither; a public API with neither is not a product | its own design |
 | Per-lib publishing | One distribution is the decision; see **Rulings** | not planned |
 | Publishing to PyPI | Publishing there makes the package open source; see **Rulings** | later, as one more step of the release workflow |
@@ -348,34 +348,55 @@ region are workflow variables, not secrets.
 
 ## A live release
 
-The live shape is the frontend as a static site on GitHub Pages and the backend as the
-same image, with a git-versioned warehouse on a disk that persists. Nothing above
-stands in its way, and two build-time knobs plus one config key are all the code needs.
-Those three land in this epic; the hosting does not.
+The live shape is the backend as the release image, with a git-versioned warehouse on a
+disk that persists. The frontend reaches the browser one of two ways: from that backend
+on one origin, as `tz-ps-composer serve` already does, or as a static site on GitHub
+Pages calling the backend cross-origin. Which one, and where the backend runs, is
+#458's decision. This epic builds what either needs, and deploys nothing.
 
-- **Frontend on Pages.** The release workflow builds the SPA a second time with
+- **Frontend on Pages.** `.github/workflows/deploy-pages.yml` builds the SPA with
   `VITE_BASE_PATH=/tz-ps-composer/`, because Pages serves a project site under the
-  repository name, and `VITE_API_BASE_URL` set to the backend's origin plus `/api`.
-  `VITE_BASE_PATH` feeds Vite's `base` and the router's `basepath`, which are unset
-  today; `VITE_API_BASE_URL` already exists. A `deploy-pages` job publishes that build,
-  with `404.html` a copy of `index.html` so a deep-route reload lands in the router.
-- **Backend as the image.** The release workflow pushes the preview image tagged with
-  the release version too, so a live backend is a version pin rather than a separate
-  build. Calls are cross-origin here, so `HttpServerConfig` gains `allowed_origins`, an
-  empty list by default, and only a non-empty list adds CORS middleware. Local and
-  preview deployments stay same-origin and never enable it.
-- **Where it runs.** A git warehouse needs a real filesystem: git on a GCS FUSE mount
-  is slow and the SQLite job store on one is unsafe, which is why previews use the
-  non-versioned adapter. The cheapest host with a persistent disk is one small
-  Compute Engine VM on Container-Optimized OS, running the declared container from
-  Artifact Registry with a persistent disk at `/data`. Cloud Run with a Filestore
-  volume also works at a much higher floor cost. Either is one instance, which the
-  SQLite stores require. Backups are a daily disk snapshot, and because the warehouse
-  is a git repository, `git clone` from the disk is a full export.
+  repository name, and with `VITE_API_BASE_URL` set from the repository variable
+  `PAGES_API_BASE_URL`, the API's full base URL with `/api`. `VITE_BASE_PATH` (default
+  `/`) is Vite's `base`, and the router's `basepath` reads it back as
+  `import.meta.env.BASE_URL`. The job copies `index.html` to `404.html`, so a reload on a
+  deep route lands in the router, and publishes with the official Pages actions.
+  - It runs as the `deploy-pages` job of `release.yml`, which `needs: release`, so a dry
+    run deploys nothing. A person can also dispatch it to redeploy. A nightly does not
+    deploy Pages: there is one site, and a nightly would replace the released frontend
+    every night with code ahead of the live backend.
+  - **It is dormant while `PAGES_API_BASE_URL` is unset.** It builds the site, keeps it
+    as the `github-pages` artifact, says in the job summary why nothing was deployed,
+    and succeeds. The variable stays unset until the backend is hosted behind
+    authentication, because a Pages site from a private repository on GitHub's Team
+    plan is public: access-controlled Pages needs Enterprise Cloud.
+  - One manual step comes before the first deploy, and the workflow's header records
+    it: enable Pages for the repository with "GitHub Actions" as the source.
+- **Backend as the image.** The release workflow can push the image tagged with the
+  release version too, so a live backend is a version pin rather than a separate
+  build. For a Pages frontend the calls are cross-origin, so `HttpServerConfig` has
+  `allowed_origins`, an empty list by default, and only a non-empty list adds CORS
+  middleware in `tz_ps_http.build_app`. A live backend behind Pages names
+  `https://transition-zero.github.io` there. Local, preview and same-origin live
+  deployments leave it empty.
+- **Same origin is the simpler live shape.** The backend already serves the SPA and the
+  API from one process, so one authentication layer covers both and no CORS is needed.
+  A cross-origin SPA behind an identity-aware proxy needs the proxy's session cookie sent
+  cross-site, preflight requests let through the proxy, and a way to follow the proxy's
+  sign-in redirect, which a `fetch` cannot. #458's research recommends this shape for the
+  first live release, with the Pages deploy left dormant.
+- **Where it runs.** A git warehouse needs a real filesystem with working file locks and
+  a local disk for the SQLite stores, and exactly one process. #458 weighs the hosts.
+  Two points from its research correct an earlier draft of this section:
+  - Compute Engine's "declared container" (`create-with-container`, konlet) shut down on
+    2026-07-31. A VM runs the image from cloud-init or a startup script instead.
+  - Cloud Run with a Filestore volume is not safe as the code stands. Cloud Run mounts
+    NFS without locks, SQLite does not support WAL on a network filesystem, and during
+    a rollout old and new revisions run side by side.
 - **What must land first.** The backend has no authentication and no tenancy, so a
-  public Pages site talking to a public API lets anyone create, solve and delete. The
-  live release has a hard prerequisite of an identity-aware proxy in front of the VM
-  or authentication in the app. That decision is its own design.
+  public site talking to a public API lets anyone create, solve and delete. The live
+  release has a hard prerequisite of an identity-aware proxy in front of the host or
+  authentication in the app. That decision is its own design.
 
 ## Tests
 
@@ -405,6 +426,13 @@ Those three land in this epic; the hosting does not.
   `test_release_workflow.py` pins the same release guarantees for
   `nightly-release.yml`, plus the skip, the pre-release and pruning only after
   publishing.
+- **The live-release knobs:** `frontend/src/router.test.tsx` renders the app under a
+  base path; `libs/tz_ps_http/tests/test_cors.py` pins that no origin gets CORS headers
+  by default and only a listed one does; the entry-point tests pin that both
+  `__main__`s pass the configured list; `test_release_workflow.py` pins that
+  `deploy-pages` follows a published release, never a nightly, builds under
+  `/tz-ps-composer/` with `404.html`, and deploys nothing while `PAGES_API_BASE_URL`
+  is unset. The deploy itself is exercised by a dispatch once it is on `main`.
 - **The preview:** the first PR to carry the label. The frontend stack open now is the
   candidate.
 
@@ -422,7 +450,8 @@ Those three land in this epic; the hosting does not.
 7. **The release workflow** with `bump` and `dry_run`, releasing to GitHub.
 8. **The image:** the root Dockerfile, `deploy/config.json`, the seeding entrypoint.
 9. **The preview workflow** and the Google Cloud setup.
-10. **Live-release preparation:** `VITE_BASE_PATH`, `allowed_origins`.
+10. **Live-release preparation:** `VITE_BASE_PATH`, `allowed_origins`, and the dormant
+    `deploy-pages` job.
 11. **Docs:** the README's getting-started for the installed package, the backend
     README's install and Docker sections, and its out-of-date results paragraph.
 

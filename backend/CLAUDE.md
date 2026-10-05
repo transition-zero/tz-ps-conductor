@@ -324,6 +324,11 @@ repeated here.
   variables stay live (`OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_HEADERS`,
   `OTEL_SDK_DISABLED`, batch sizes, the metric export interval), so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
+- **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
+  CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
+  config, because the module-level `app` is built at import, before
+  `tz-ps-composer serve` lays its flags over the document. The two `__main__`s pass it,
+  so `uvicorn tz_ps_http.app:app` never allows a cross-origin caller.
 - **`logging`:** with no `file`, the log goes to `<root>/logs/tz-ps-composer.log` at
   INFO, resolved in the composition root, and `"file": null` turns it off.
 - **Nothing below the composition root reads config.** The root reads it and hands
