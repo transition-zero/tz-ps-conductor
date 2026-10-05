@@ -17,6 +17,7 @@ import {
 	EmptyTitle,
 } from "#/ui/components/empty";
 import {
+	PageBody,
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
@@ -101,7 +102,7 @@ export function ProjectsHome() {
 	const empty = count === 0;
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
+		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading>
 					<PageHeaderTitle>Projects</PageHeaderTitle>
@@ -116,7 +117,7 @@ export function ProjectsHome() {
 			{empty ? (
 				<Empty>
 					<EmptyHeader>
-						<EmptyTitle className="text-2xl">No projects yet</EmptyTitle>
+						<EmptyTitle>No projects yet</EmptyTitle>
 						<EmptyDescription>
 							A project holds the networks you build and run. Create one to
 							start.
@@ -139,6 +140,6 @@ export function ProjectsHome() {
 					)}
 				/>
 			)}
-		</div>
+		</PageBody>
 	);
 }
