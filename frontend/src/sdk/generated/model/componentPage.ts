@@ -56,4 +56,8 @@ export interface ComponentPage {
   version_id: string;
   /** Concrete typed records for the requested {type}. */
   items: Component[];
+  /** How many components the list holds after `name_prefix`, across every page. */
+  total: number;
+  limit: number;
+  offset: number;
 }

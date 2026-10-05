@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import unicodedata
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Annotated, Any, TypeVar
@@ -124,6 +125,8 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 ComponentTypeSegment = Annotated[str, Path(alias="type")]
 ComponentNameSegment = Annotated[str, Path(min_length=1)]
 RunIdSegment = Annotated[str, Path(alias="id")]
+PageLimit = Annotated[int, Query(ge=1, le=200)]
+PageOffset = Annotated[int, Query(ge=0)]
 
 
 class _NamePathConvertor(PathConvertor):
@@ -170,8 +173,8 @@ def create_project(
 )
 def list_projects(
     projects: ProjectsDep,
-    limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    limit: PageLimit = 50,
+    offset: PageOffset = 0,
 ) -> schemas.ProjectPage:
     records = sorted(
         projects.list_project_records(),
@@ -934,6 +937,11 @@ def _locate_unresolved_references(written_by: Mapping[tuple[str, str], int]) -> 
     response_model=schemas.ComponentPage,
     responses=schemas.build_problem_responses(404, 422, 503),
     tags=["components"],
+    description=(
+        "One page of the components of one type, by name. `name_prefix` keeps the "
+        "components whose name starts with it, ignoring case and full- or half-width "
+        "forms (NFKC, then casefold), before paging."
+    ),
 )
 def list_components(
     project: ProjectSegment,
@@ -942,17 +950,31 @@ def list_components(
     projects: ProjectsDep,
     response: Response,
     version: VersionQuery = None,
+    limit: PageLimit = 50,
+    offset: PageOffset = 0,
+    name_prefix: str = "",
 ) -> schemas.ComponentPage:
     network = _get_network(project, name, projects, version)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    components = network.list_components(
-        spellings.get_component_type_by_url_token(component_type).name
-    )
+    prefix = _fold_name(name_prefix)
+    components = [
+        component
+        for component in network.list_components(
+            spellings.get_component_type_by_url_token(component_type).name
+        )
+        if _fold_name(component.name).startswith(prefix)
+    ]
     version_id = _get_version_id(network)
     _set_etag(response, version_id)
     return schemas.ComponentPage(
         version_id=version_id,
-        items=[_build_component_body(component, spellings) for component in components],
+        items=[
+            _build_component_body(component, spellings)
+            for component in components[offset : offset + limit]
+        ],
+        total=len(components),
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -1313,6 +1335,10 @@ def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> No
     see that refusal after re-reading."""
     if if_match is not None and if_match != _get_version_id(network):
         raise PreconditionFailedError(if_match, _get_version_id(network))
+
+
+def _fold_name(name: str) -> str:
+    return unicodedata.normalize("NFKC", name).casefold()
 
 
 def _get_version_id(network: Network) -> str:

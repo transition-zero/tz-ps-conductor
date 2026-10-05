@@ -309,6 +309,9 @@ class ComponentBatch(BaseModel):
 class ComponentPage(BaseModel):
     version_id: str
     items: list[ComponentBody]
+    total: int
+    limit: int
+    offset: int
 
 
 class VersionedComponent(BaseModel):

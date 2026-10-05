@@ -324,7 +324,7 @@ The problem types that already exist for components are `component-not-found` (4
 
 **Recommendation:** B.
 
-**Decided:** B. `limit`/`offset` and `total` on `GET …/components/{type}`, in insertion order, with `?name_prefix=`.
+**Decided:** B. `limit`/`offset` and `total` on `GET …/components/{type}`, with `?name_prefix=`. **Amended on review (owner, 2026-10-03):** the list is in name (code-point) order, not insertion order, because a saved network holds its components in key order and every read reloads it. `name_prefix` ignores case and full- or half-width forms (NFKC, then casefold), as #337 sets out for project and network names, while addressing a component stays exact.
 
 ### 12. The standard-type catalogue — **Decided** (owner, 2026-10-02)
 
