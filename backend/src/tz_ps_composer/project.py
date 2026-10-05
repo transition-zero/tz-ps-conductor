@@ -17,6 +17,7 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     ProjectRecord,
+    SeriesIndex,
     VersionId,
     VersionInfo,
 )
@@ -323,6 +324,28 @@ class Project:
         stop = None if limit is None else offset + limit
         start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
         return NetworkSeriesRead(record, staging, start, max(start, stop))
+
+    def get_series_index(
+        self,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        url_tokens: Collection[str] = (),
+        attributes: Collection[str] = (),
+        component_names: Collection[str] = (),
+    ) -> SeriesIndex:
+        """Read from the stored document without touching a number. It narrows as
+        ``read_series`` does and raises what it raises, but keeps a series whose component
+        type the framework no longer declares, which ``read_series`` leaves out."""
+        key = NetworkKey(project=self.name, name=name)
+        spellings = ComponentTypeSpellings.build_for_framework(
+            self._warehouse.networks.get_record(key).framework_name
+        )
+        return self._warehouse.networks.get_series_index(
+            key,
+            version_id=version_id,
+            selection=build_selection(spellings, url_tokens, attributes, component_names),
+        )
 
     def _build_staging(
         self, key: NetworkKey, staging_id: str | None, *, version_id: VersionId | None = None

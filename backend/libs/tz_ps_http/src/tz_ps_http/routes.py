@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import itertools
 import unicodedata
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
@@ -22,6 +22,7 @@ from tz_ps_models import (
     CurveSupport,
     FieldReference,
     Framework,
+    HeldSeries,
     InvalidNetworkValuesError,
     Job,
     JobStatus,
@@ -425,6 +426,60 @@ def get_network_series(
         # A response that never starts never runs the iterator's own discard.
         background=BackgroundTask(read.discard),
     )
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/series:index",
+    operation_id="get_network_series_index",
+    response_model=schemas.NetworkSeriesIndex,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Which input series the network holds and how long each is, keyed as the series "
+        "read keys them, without reading any value. `type`, `attribute` and `component` "
+        "narrow it as they narrow the read."
+    ),
+)
+def get_network_series_index(
+    project: ProjectSegment,
+    name: str,
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+    component_type: Annotated[list[str] | None, Query(alias="type")] = None,
+    attribute: Annotated[list[str] | None, Query()] = None,
+    component: Annotated[list[str] | None, Query()] = None,
+) -> schemas.NetworkSeriesIndex:
+    index = projects.get(project).get_series_index(
+        name,
+        version_id=version,
+        url_tokens=component_type or (),
+        attributes=attribute or (),
+        component_names=component or (),
+    )
+    version_id = index.record.version.version_id
+    _set_etag(response, version_id)
+    return schemas.NetworkSeriesIndex(
+        version_id=version_id,
+        series=_build_lengths_by_token(
+            index.series, ComponentTypeSpellings.build_for_framework(index.record.framework_name)
+        ),
+    )
+
+
+def _build_lengths_by_token(
+    held: Iterable[HeldSeries], spellings: ComponentTypeSpellings
+) -> schemas.SeriesLengthsByType:
+    """A component type the framework does not declare has no url token, so its series
+    are left out, as the read leaves them out."""
+    nested: schemas.SeriesLengthsByType = {}
+    for (component_type, component_name, attribute), length in sorted(held):
+        declared = spellings.find_declared_type(component_type)
+        if declared is None:
+            continue
+        by_attribute = nested.setdefault(declared.url_token, {})
+        by_attribute.setdefault(attribute, {})[component_name] = length
+    return nested
 
 
 @router.patch(

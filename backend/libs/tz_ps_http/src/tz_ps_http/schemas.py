@@ -460,6 +460,15 @@ class NetworkSeries(BaseModel):
     series: InputSeriesByType
 
 
+SeriesLengthsByType = dict[str, dict[str, dict[str, int]]]
+"""Url token, then attribute, then component name, then the count of values held."""
+
+
+class NetworkSeriesIndex(BaseModel):
+    version_id: str
+    series: SeriesLengthsByType
+
+
 # Never validated: `update_network_series` reads its body as bytes. It exists so the
 # served description files the schema that route's body names.
 class SeriesPatch(RootModel[dict[str, dict[str, dict[str, list[ExtendedFloat] | None]]]]):

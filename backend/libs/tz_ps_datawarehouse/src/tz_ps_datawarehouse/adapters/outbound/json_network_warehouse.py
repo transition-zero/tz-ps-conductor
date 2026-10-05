@@ -41,6 +41,7 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     SeriesIdentity,
+    SeriesIndex,
     SeriesSelection,
     VersionId,
     VersionInfo,
@@ -55,7 +56,10 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
-from tz_ps_datawarehouse.adapters.outbound._input_series import write_input_series
+from tz_ps_datawarehouse.adapters.outbound._input_series import (
+    list_held_series,
+    write_input_series,
+)
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     SERIES_DIRECTORY,
     build_fresh_series_name,
@@ -447,6 +451,24 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
         return record if record.key == key else record.model_copy(update={"key": key})
+
+    def get_series_index(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesIndex:
+        with self._hold_existing_record(key) as path:
+            record = self._read_record(path)
+            if version_id is not None and version_id != record.version.version_id:
+                raise_logged(logger, VersionNotFoundError(key, version_id))
+            document = self._build_document(StoredNetwork.payload_in(path), path)
+        held = list_held_series(document, selection)
+        logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
+        return SeriesIndex(
+            record if record.key == key else record.model_copy(update={"key": key}), tuple(held)
+        )
 
     def _build_document(self, payload: dict[str, Any], path: Path) -> dict[str, Any]:
         try:

@@ -598,6 +598,14 @@ repeated here.
   `tests/test_series_read_memory.py` fails if the peak grows with the count of numbers. The
   staged object is discarded when the stream ends, and by the response's background task
   for a stream that never started.
+- **`GET …/series:index` lists which input series a network holds and how long each
+  is,** keyed as the read keys them with the count in place of the values, narrowed and
+  versioned as the read is, with the version as the `ETag`. `Project.get_series_index`
+  answers a `SeriesIndex` from `NetworkWarehouse.get_series_index`, which reads the
+  stored document's `form`, `length` and inline `values` tags alone: **an implementer
+  must not extract a series or decode a partition to answer it.**
+  `tests/test_series_index.py` refuses `duckdb.connect`, `StoredSeries.read` and
+  `_git.extract_series` while it lists.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
   `RunResult`'s result parameters into `OutputSeries` values and nests them into the
   wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
@@ -1691,6 +1699,8 @@ belongs to a different step of that path. The qualifier says which step.
 | One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
 | Which series a read keeps, by type, attribute and component | `SeriesSelection` | `tz_ps_models` |
 | A network's input series staged for a read, streamed out as JSON | `NetworkSeriesRead` | `tz_ps_composer` |
+| One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |
+| Every input series one version holds, with that version's record | `SeriesIndex` | `tz_ps_models` |
 
 Each noun reuses a word this backend already uses. `StoredSeries` matches
 `StoredNetwork`. `OutputSeries` matches the wire alias `OutputsByType`.

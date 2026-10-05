@@ -446,6 +446,27 @@ components:
                 type: array
                 items: {$ref: '#/components/schemas/ExtendedFloat'}
 
+    NetworkSeriesIndex:
+      type: object
+      required: [version_id, series]
+      properties:
+        version_id:
+          type: string
+          description: The version the series were listed at, as the `ETag` repeats it.
+        series:
+          type: object
+          description: |
+            The network's input series, keyed as `NetworkSeries` keys them: url
+            token, then attribute, then component name, then the count of values
+            the series holds, which is the network's timestep count.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties:
+                type: integer
+                minimum: 1
+
     NetworkCreate:
       type: object
       required: [name, framework]
@@ -1646,6 +1667,91 @@ paths:
           description: |
             A stored network cannot be read by this deployment's model, or the
             body is too large to parse within the server's DuckDB memory limit.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/series:index:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_series_index
+      summary: List which series a network holds, and how long each is.
+      description: |
+        Every input series `GET /projects/{project}/networks/{name}/series` would
+        answer, keyed the same way, with the count of values it holds in place of
+        the values. No value is read, so this is cheap whatever the network's size.
+        No series a solve wrote is listed.
+
+        `type`, `attribute` and `component` narrow it as they narrow the read, and
+        may each be repeated; the three AND together.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: List this version's series rather than the latest's.
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            Keep the series of the component types this url token addresses. A token
+            the framework does not declare is refused with 422
+            `unknown-component-type`.
+        - name: attribute
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of these attributes.
+        - name: component
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of the components with these names.
+      responses:
+        '200':
+          description: The series held, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A `type` names no component type the framework declares
+            (`unknown-component-type`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

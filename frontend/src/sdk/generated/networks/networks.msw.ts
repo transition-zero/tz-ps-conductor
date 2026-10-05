@@ -64,6 +64,7 @@ import type {
   NetworkPage,
   NetworkResults,
   NetworkSeries,
+  NetworkSeriesIndex,
   NetworkVersion,
   NetworkVersionPage
 } from '../model';
@@ -72,6 +73,7 @@ import {
   getCreateNetworkResponseMock,
   getGetNetworkResponseMock,
   getGetNetworkResultsResponseMock,
+  getGetNetworkSeriesIndexResponseMock,
   getGetNetworkSeriesResponseMock,
   getGetNetworkVersionResponseMock,
   getListNetworkVersionsResponseMock,
@@ -80,7 +82,7 @@ import {
   getUpdateNetworkSeriesResponseMock
 } from './networks.faker.ts';
 
-export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getGetNetworkSeriesResponseMock, getUpdateNetworkSeriesResponseMock, getListNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getGetNetworkResultsResponseMock } from './networks.faker.ts';
+export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getGetNetworkSeriesResponseMock, getUpdateNetworkSeriesResponseMock, getGetNetworkSeriesIndexResponseMock, getListNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getGetNetworkResultsResponseMock } from './networks.faker.ts';
 
 
 export const getListNetworksMockHandler = (overrideResponse?: NetworkPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkPage> | NetworkPage), options?: RequestHandlerOptions) => {
@@ -165,6 +167,18 @@ export const getUpdateNetworkSeriesMockHandler = (overrideResponse?: NetworkVers
   }, options)
 }
 
+export const getGetNetworkSeriesIndexMockHandler = (overrideResponse?: NetworkSeriesIndex | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkSeriesIndex> | NetworkSeriesIndex), options?: RequestHandlerOptions) => {
+  return http.get('*/projects/:project/networks/:name/series\\:index', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetNetworkSeriesIndexResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getListNetworkVersionsMockHandler = (overrideResponse?: NetworkVersionPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkVersionPage> | NetworkVersionPage), options?: RequestHandlerOptions) => {
   return http.get('*/projects/:project/networks/:name/versions', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
 
@@ -218,6 +232,7 @@ export const getNetworksMock = () => [
   getDeleteNetworkMockHandler(),
   getGetNetworkSeriesMockHandler(),
   getUpdateNetworkSeriesMockHandler(),
+  getGetNetworkSeriesIndexMockHandler(),
   getListNetworkVersionsMockHandler(),
   getGetNetworkVersionMockHandler(),
   getDeleteNetworkVersionMockHandler(),

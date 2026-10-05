@@ -7,6 +7,7 @@ from typing import Any
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import (
     SERIES_COLUMNS,
+    HeldSeries,
     SeriesIdentity,
     SeriesSelection,
     document_without_results,
@@ -15,12 +16,17 @@ from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    _FORM,
+    _LENGTH,
+    _PARQUET,
+    _VALUES,
     _WANTED_FROM_THE_PREVIOUS_VERSION,
     StoredSeries,
     _build_column_declarations,
     _build_previous_version_rows_query,
     _create_wanted_table,
     _encode_sql_literal,
+    _is_a_series,
     _open_connection,
     build_version_to_write,
 )
@@ -64,6 +70,25 @@ def write_input_series(
     except Exception:
         target.discard()
         raise
+
+
+def list_held_series(
+    document: dict[str, Any], selection: SeriesSelection | None
+) -> list[HeldSeries]:
+    """A series with no value is left out, because ``write_input_series`` copies no row
+    for it."""
+    held = (
+        HeldSeries(_build_identity(parameter), _read_length(parameter))
+        for parameter in _select_inputs(document, selection).get("parameters", [])
+        if _is_a_series(parameter)
+    )
+    return [series for series in held if series.length]
+
+
+def _read_length(parameter: dict[str, Any]) -> int:
+    if parameter.get(_FORM) == _PARQUET:
+        return int(parameter[_LENGTH])
+    return len(parameter.get(_VALUES) or [])
 
 
 def _select_inputs(document: dict[str, Any], selection: SeriesSelection | None) -> dict[str, Any]:
