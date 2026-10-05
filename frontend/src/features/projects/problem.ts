@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { ApiError } from "#/sdk/client";
 import type { Error as Problem } from "#/sdk/generated/model/error";
 import type { ErrorErrorsItem } from "#/sdk/generated/model/errorErrorsItem";
@@ -16,6 +17,10 @@ export function readProblem(error: unknown): Problem | undefined {
 	return problem.errors === undefined || isValidationList(problem.errors)
 		? problem
 		: { ...problem, errors: undefined };
+}
+
+export function toastProblem(error: unknown, fallback: string) {
+	toast.error(readProblem(error)?.detail ?? fallback);
 }
 
 function isValidationList(errors: unknown): boolean {

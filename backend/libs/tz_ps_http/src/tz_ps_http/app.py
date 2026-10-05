@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -418,7 +419,9 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     await asyncio.to_thread(stop_telemetry)
 
 
-def build_app() -> FastAPI:
+def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
+    """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
+    is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version="0.1.0",
@@ -429,6 +432,13 @@ def build_app() -> FastAPI:
         swagger_ui_oauth2_redirect_url=f"{API_PREFIX}/docs/oauth2-redirect",
     )
     app.add_middleware(CorrelationIdMiddleware)
+    if allowed_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(allowed_origins),
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
     app.include_router(router, prefix=API_PREFIX)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
         app.add_exception_handler(error_type, problem.build_handler())
