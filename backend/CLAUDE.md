@@ -615,6 +615,15 @@ repeated here.
   member, never mapped onto an existing one.** `vocabulary.py` is the single place a
   raw row becomes typed; where two tokens mean the same thing, `SERIES_CAPABLE_TYPES`
   says so once.
+- **What a field names is a hand-kept table, because the registry declares no
+  references.** `FIELD_REFERENCES` and `PORT_FAMILY_REFERENCES` in
+  `generate_pydantic_models.py` fill `ParameterType.references` and
+  `PortFamily.references`; a key naming a component type wins over one that does not.
+  `tests/test_generate_pydantic_models.py` fails when an input string field named
+  `bus<n>` or `carrier`, or the `bus` port family, has no entry, so a registry bump adding
+  one stops until it is named. Nothing on write reads a reference: `strength` is for a
+  client to show. `referenced_by` on the type description is worked out per request, and
+  lists only references whose `component_types` name the type.
 - **A registry bump may loosen what an attribute accepts, never narrow it.**
   `make registry-narrowing-check` refuses a lost shape, a removed input, one newly
   required with no default, a dropped port-expansion family or standard type, and an

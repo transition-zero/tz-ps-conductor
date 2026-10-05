@@ -78,7 +78,6 @@ Feature: Describing the installed frameworks over HTTP
     And the body describes "Generator" at url token "generators"
     And its fields are the Generator's parameter types, in declared order
     And no field's description carries its unit
-    And no field carries a reference yet
 
   # Required means a write must set the field: PyPSA's required `model` has a default
   # it fills itself, so a write may omit it. Units of `n/a` and `nan` mean none.
@@ -96,14 +95,16 @@ Feature: Describing the installed frameworks over HTTP
       | transformers | model               | null | "t"        | false    |
       | carriers     | max_relative_growth | null | 0          | false    |
 
-  Scenario: A field whose framework states no unit, default, requirement or curve carries nulls
+  Scenario: A field whose framework states no unit, default, requirement, curve or reference carries nulls
     Given a running API against an empty warehouse
     And a stub framework "stub-fw" declaring a "Bus" at "buses" with a field "v_nom"
     When component type "buses" of framework "stub-fw" is read
     Then the API answers 200
     And field "v_nom" has unit null, default null and required null
     And field "v_nom" has curve null
+    And field "v_nom" has references null
     And the type has no port families
+    And the type is referenced by no field
 
   # A curve's x is the quantity its breakpoints measure, which is not always the capacity
   # that scales it: a Store's marginal cost varies against p_pu but is scaled by e_nom.
@@ -144,6 +145,87 @@ Feature: Describing the installed frameworks over HTTP
     When component type "generators" of framework "pypsa" is read
     Then the API answers 200
     And the type has no port families
+
+  # A reference's value is the name of a component of the target type. Required: PyPSA
+  # refuses a solve when that component is absent. Advisory: it only warns. A line's type
+  # may instead name a standard type from the framework's shipped catalogue.
+  Scenario Outline: A field that names another component says which type it names
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And field "<field>" has references <references>
+
+    Examples:
+      | url_token          | field             | references                                                                                                                                                  |
+      | generators         | bus               | {"kind": "component", "component_types": ["Bus"], "type_from_field": null, "component_type": null, "strength": "required", "also_catalogue": false}         |
+      | lines              | bus0              | {"kind": "component", "component_types": ["Bus"], "type_from_field": null, "component_type": null, "strength": "required", "also_catalogue": false}         |
+      | links              | bus1              | {"kind": "component", "component_types": ["Bus"], "type_from_field": null, "component_type": null, "strength": "required", "also_catalogue": false}         |
+      | global_constraints | bus               | {"kind": "component", "component_types": ["Bus"], "type_from_field": null, "component_type": null, "strength": "advisory", "also_catalogue": false}         |
+      | generators         | carrier           | {"kind": "component", "component_types": ["Carrier"], "type_from_field": null, "component_type": null, "strength": "advisory", "also_catalogue": false}     |
+      | lines              | type              | {"kind": "component", "component_types": ["LineType"], "type_from_field": null, "component_type": null, "strength": "required", "also_catalogue": true}     |
+      | transformers       | type              | {"kind": "component", "component_types": ["TransformerType"], "type_from_field": null, "component_type": null, "strength": "required", "also_catalogue": true} |
+      | shapes             | idx               | {"kind": "component", "component_types": [], "type_from_field": "component", "component_type": null, "strength": "advisory", "also_catalogue": false}      |
+      | global_constraints | carrier_attribute | {"kind": "attribute", "component_types": [], "type_from_field": null, "component_type": "Carrier", "strength": null, "also_catalogue": false}               |
+      | generators         | p_nom             | null                                                                                                                                                        |
+      | generators         | type              | null                                                                                                                                                        |
+
+  # Every member of the bus family, bus2 and on, names a bus as bus1 does.
+  Scenario Outline: A port family that names another component says which type it names
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And port family "<family>" has references <references>
+
+    Examples:
+      | url_token | family     | references                                                                                                                                          |
+      | links     | bus        | {"kind": "component", "component_types": ["Bus"], "type_from_field": null, "component_type": null, "strength": "required", "also_catalogue": false} |
+      | processes | bus        | {"kind": "component", "component_types": ["Bus"], "type_from_field": null, "component_type": null, "strength": "required", "also_catalogue": false} |
+      | links     | efficiency | null                                                                                                                                                |
+      | links     | p          | null                                                                                                                                                |
+
+  Scenario Outline: A component type lists the fields that name it
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And the type is referenced by <referrers>
+
+    Examples:
+      | url_token  | referrers                                                                                          |
+      | buses      | "Generator.bus", "Line.bus0", "Line.bus1", "Link.bus0", "Link.bus1", "GlobalConstraint.bus"        |
+      | carriers   | "Bus.carrier", "Generator.carrier", "Line.carrier", "Link.carrier", "Load.carrier", "Store.carrier" |
+      | line_types | "Line.type"                                                                                        |
+
+  Scenario: A type's referrers are listed by url token, then in declared order
+    Given a running API against an empty warehouse
+    When component type "buses" of framework "pypsa" is read
+    Then the API answers 200
+    And the type's referrers are in url token order, then in declared order
+
+  Scenario: A type's referrers are in url token order whatever order the framework declares them in
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring "Load" at "loads", then "Generator" at "generators", each naming a "Bus" at "buses"
+    When component type "buses" of framework "stub-fw" is read
+    Then the API answers 200
+    And the type's referrers are exactly "Generator.bus", "Load.bus"
+
+  # Neither names a component of the type: carrier_attribute names one of a Carrier's
+  # attributes, and a Shape's idx names whatever type its own component field holds.
+  Scenario Outline: A field naming an attribute, or a type another field chooses, is not a referrer
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And the type is not referenced by "<referrer>"
+
+    Examples:
+      | url_token | referrer                           |
+      | carriers  | GlobalConstraint.carrier_attribute |
+      | buses     | Shape.idx                          |
+
+  Scenario: A type no field names is referenced by no field
+    Given a running API against an empty warehouse
+    When component type "generators" of framework "pypsa" is read
+    Then the API answers 200
+    And the type is referenced by no field
 
   Scenario Outline: A component type the framework does not declare is refused
     Given a running API against an empty warehouse

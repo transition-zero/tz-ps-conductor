@@ -39,8 +39,11 @@ from tz_ps_models.network import (
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.parameter import (
     CurveSupport,
+    FieldReference,
     Parameter,
     ParameterType,
+    ReferenceKind,
+    ReferenceStrength,
     SeriesSupport,
     ValueKind,
     ValueType,
@@ -87,6 +90,7 @@ __all__ = [
     "Config",
     "ComponentType",
     "CurveSupport",
+    "FieldReference",
     "InvalidObjectKeyError",
     "MalformedParameterError",
     "ModelsError",
@@ -99,6 +103,8 @@ __all__ = [
     "Parameter",
     "ParameterType",
     "PortFamily",
+    "ReferenceKind",
+    "ReferenceStrength",
     "SeriesSupport",
     "ValueKind",
     "ValueType",

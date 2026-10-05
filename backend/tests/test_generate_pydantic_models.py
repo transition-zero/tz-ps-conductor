@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+from tz_ps_pypsa.registry.vocabulary import FieldType
 
 
 def _load_generator() -> ModuleType:
@@ -63,3 +65,72 @@ def test_a_map_entry_no_base_field_declares_stops_generation(
 
     with pytest.raises(ValueError, match="gone"):
         gen.build(_committed_registry())
+
+
+_NAMES_A_COMPONENT = re.compile(r"^bus\d*$|^carrier$")
+
+
+def _served_components() -> dict[str, list[Any]]:
+    components = _committed_registry()["components"]
+    served = {stem: gen.parse_attributes(stem, component) for stem, component in components.items()}
+    return {stem: attrs for stem, attrs in served.items() if any(a.is_input for a in attrs)}
+
+
+def test_every_bus_and_carrier_input_declares_a_reference() -> None:
+    # Arrange
+    candidates = [
+        (stem, attr.name)
+        for stem, attributes in _served_components().items()
+        for attr in attributes
+        if attr.is_input and attr.type is FieldType.STRING and _NAMES_A_COMPONENT.match(attr.name)
+    ]
+
+    # Act
+    missing = [
+        candidate for candidate in candidates if gen.find_field_reference(*candidate) is None
+    ]
+
+    # Assert
+    assert len(candidates) > 20
+    assert missing == []
+
+
+def test_every_bus_port_family_declares_a_reference() -> None:
+    # Arrange
+    components = _committed_registry()["components"]
+    candidates = [
+        (stem, family["name"])
+        for stem, component in components.items()
+        for family in (component.get("port_expansion") or {}).get("families", ())
+        if family["input"] and _NAMES_A_COMPONENT.match(family["name"])
+    ]
+
+    # Act
+    missing = [
+        candidate for candidate in candidates if gen.find_port_family_reference(*candidate) is None
+    ]
+
+    # Assert
+    assert len(candidates) == 2
+    assert missing == []
+
+
+def test_every_reference_names_a_type_and_field_the_registry_declares() -> None:
+    # Arrange
+    served = _served_components()
+    entries = [*gen.FIELD_REFERENCES.items(), *gen.PORT_FAMILY_REFERENCES.items()]
+
+    # Act
+    unknown = [
+        (key, reference)
+        for key, reference in entries
+        if not set(reference.component_types) <= set(served)
+        or (reference.component_type is not None and reference.component_type not in served)
+        or (
+            reference.type_from_field is not None
+            and reference.type_from_field not in {attr.name for attr in served[key[0]]}
+        )
+    ]
+
+    # Assert
+    assert unknown == []

@@ -50,6 +50,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { FieldDescription } from './fieldDescription.ts';
+import type { IncomingReference } from './incomingReference.ts';
 import type { PortFamily } from './portFamily.ts';
 
 export interface ComponentTypeDescription {
@@ -62,4 +63,6 @@ export interface ComponentTypeDescription {
   fields: FieldDescription[];
   /** The families of fields the type grows one numbered member of per port beyond the base, e.g. `bus2` on a Link. Empty for a type with fixed ports. */
   port_families: PortFamily[];
+  /** The fields, of any type in the framework, whose value names a component of this type: in `url_token` order, then in declared order. A reference whose type another field chooses, such as a Shape's `idx`, is not listed, nor one that names an attribute. */
+  referenced_by: IncomingReference[];
 }

@@ -12,7 +12,15 @@ from typing import Annotated, Any, TypeAlias
 
 from pydantic import Field, TypeAdapter
 from tz_ps_models import ComponentModel, ComponentType, PortFamily
-from tz_ps_models.parameter import CurveSupport, ParameterType, SeriesSupport, ValueType
+from tz_ps_models.parameter import (
+    CurveSupport,
+    FieldReference,
+    ParameterType,
+    ReferenceKind,
+    ReferenceStrength,
+    SeriesSupport,
+    ValueType,
+)
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models.bus import Bus
@@ -118,6 +126,11 @@ component_types = (
                 is_output_field=False,
                 default="AC",
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="unit",
@@ -370,6 +383,11 @@ component_types = (
                 description="Name of bus to which generator is attached",
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="control",
@@ -596,6 +614,11 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="marginal_cost",
@@ -1199,6 +1222,11 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="carrier_attribute",
@@ -1213,6 +1241,7 @@ component_types = (
                 is_output_field=False,
                 default="co2_emissions",
                 required=False,
+                references=FieldReference(kind=ReferenceKind.ATTRIBUTE, component_type="Carrier"),
             ),
             ParameterType(
                 name="sense",
@@ -1264,6 +1293,11 @@ component_types = (
                 description="Name of origin bus to which branch is attached.",
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="bus1",
@@ -1273,6 +1307,11 @@ component_types = (
                 description="Name of destination bus to which branch is attached.",
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -1289,6 +1328,12 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("LineType",),
+                    strength=ReferenceStrength.REQUIRED,
+                    also_catalogue=True,
+                ),
             ),
             ParameterType(
                 name="x",
@@ -1554,6 +1599,11 @@ component_types = (
                 description='Type of current. "AC" is the only valid value for lines.',
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="terrain_factor",
@@ -1917,7 +1967,16 @@ component_types = (
         description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
         port_families=(
-            PortFamily(name="bus", base="bus1", input=True),
+            PortFamily(
+                name="bus",
+                base="bus1",
+                input=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
+            ),
             PortFamily(name="delay", base="delay", input=True),
             PortFamily(name="cyclic_delay", base="cyclic_delay", input=True),
             PortFamily(name="efficiency", base="efficiency", input=True),
@@ -1932,6 +1991,11 @@ component_types = (
                 description="Name of origin bus to which link is attached.",
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="bus1",
@@ -1945,6 +2009,11 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -1966,6 +2035,11 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="efficiency",
@@ -2735,6 +2809,11 @@ component_types = (
                 description="Name of bus to which load is attached.",
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="carrier",
@@ -2744,6 +2823,11 @@ component_types = (
                 description="Carrier of the load.",
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -2839,7 +2923,16 @@ component_types = (
         description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
         expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
         port_families=(
-            PortFamily(name="bus", base="bus1", input=True),
+            PortFamily(
+                name="bus",
+                base="bus1",
+                input=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
+            ),
             PortFamily(name="delay", base="delay1", input=True),
             PortFamily(name="cyclic_delay", base="cyclic_delay1", input=True),
             PortFamily(name="rate", base="rate1", input=True),
@@ -2854,6 +2947,11 @@ component_types = (
                 description="Name of first bus to which process is attached.",
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="bus1",
@@ -2866,6 +2964,11 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -2887,6 +2990,11 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="rate0",
@@ -3731,6 +3839,11 @@ component_types = (
                 description="Name of the component in index.",
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    type_from_field="component",
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -3757,6 +3870,11 @@ component_types = (
                 description="Name of bus to which shunt impedance is attached.",
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="g",
@@ -3862,6 +3980,11 @@ component_types = (
                 description="Name of bus to which storage unit is attached.",
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="control",
@@ -4068,6 +4191,11 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="spill_cost",
@@ -4534,6 +4662,11 @@ component_types = (
                 description="Name of bus to which store is attached.",
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -4552,6 +4685,11 @@ component_types = (
                 description="Carrier of the store.",
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Carrier",),
+                    strength=ReferenceStrength.ADVISORY,
+                ),
             ),
             ParameterType(
                 name="e_nom",
@@ -5037,6 +5175,11 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="bus1",
@@ -5049,6 +5192,11 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=True,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("Bus",),
+                    strength=ReferenceStrength.REQUIRED,
+                ),
             ),
             ParameterType(
                 name="type",
@@ -5065,6 +5213,12 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=False,
+                references=FieldReference(
+                    kind=ReferenceKind.COMPONENT,
+                    component_types=("TransformerType",),
+                    strength=ReferenceStrength.REQUIRED,
+                    also_catalogue=True,
+                ),
             ),
             ParameterType(
                 name="model",

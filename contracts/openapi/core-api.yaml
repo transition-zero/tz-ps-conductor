@@ -482,7 +482,7 @@ components:
 
     ComponentTypeDescription:
       type: object
-      required: [component_type, url_token, description, fields, port_families]
+      required: [component_type, url_token, description, fields, port_families, referenced_by]
       properties:
         component_type:
           type: string
@@ -502,10 +502,29 @@ components:
             port beyond the base, e.g. `bus2` on a Link. Empty for a type with
             fixed ports.
           items: {$ref: '#/components/schemas/PortFamily'}
+        referenced_by:
+          type: array
+          description: >-
+            The fields, of any type in the framework, whose value names a
+            component of this type: in `url_token` order, then in declared
+            order. A reference whose type another field chooses, such as a
+            Shape's `idx`, is not listed, nor one that names an attribute.
+          items: {$ref: '#/components/schemas/IncomingReference'}
+
+    IncomingReference:
+      type: object
+      required: [component_type, field]
+      properties:
+        component_type:
+          type: string
+          description: The singular name of the type declaring the field, e.g. `Generator`.
+        field:
+          type: string
+          description: The field whose value names the component, e.g. `bus`.
 
     PortFamily:
       type: object
-      required: [name, base, input]
+      required: [name, base, input, references]
       properties:
         name:
           type: string
@@ -520,6 +539,13 @@ components:
           description: >-
             Whether a client writes the members. False for a solved flow such
             as `p2`.
+        references:
+          oneOf:
+            - $ref: '#/components/schemas/FieldReference'
+            - type: 'null'
+          description: >-
+            What each member's value names, e.g. a Bus for `bus2`, or null
+            where it names nothing.
 
     CurveSupport:
       type: object
@@ -550,6 +576,65 @@ components:
       description: >-
         Whether the field refuses a per-timestep series, permits one, or
         accepts nothing else.
+
+    ReferenceKind:
+      type: string
+      enum: [component, attribute]
+      description: >-
+        Whether the value names a component, or an attribute of a component
+        type.
+
+    ReferenceStrength:
+      type: string
+      enum: [required, advisory]
+      description: >-
+        What the framework does when the named component is absent:
+        `required` fails a solve, `advisory` only warns. Nothing on write
+        checks either. An empty value names nothing, so neither applies to
+        it; whether the field may be empty is the field's own `required`.
+
+    FieldReference:
+      type: object
+      description: >-
+        What a string field's value names. An empty value names nothing, for
+        every reference; whether the field may be empty is the field's own
+        `required`.
+      required:
+        - kind
+        - component_types
+        - type_from_field
+        - component_type
+        - strength
+        - also_catalogue
+      properties:
+        kind: {$ref: '#/components/schemas/ReferenceKind'}
+        component_types:
+          type: array
+          description: >-
+            For a `component` reference, the types whose component the value
+            may name, e.g. `[Bus]`. Empty where `type_from_field` decides it,
+            and for an `attribute` reference.
+          items: {type: string}
+        type_from_field:
+          type: [string, 'null']
+          description: >-
+            The field of the same component that holds the type the value
+            names, e.g. a Shape's `component`, or null.
+        component_type:
+          type: [string, 'null']
+          description: >-
+            For an `attribute` reference, the type whose attribute the value
+            names, e.g. `Carrier`, or null.
+        strength:
+          oneOf:
+            - $ref: '#/components/schemas/ReferenceStrength'
+            - type: 'null'
+          description: Null where the framework does not say.
+        also_catalogue:
+          type: boolean
+          description: >-
+            Whether the value may instead name a standard type the framework
+            ships, e.g. a line type.
 
     FieldDescription:
       type: object
@@ -597,8 +682,14 @@ components:
             The piecewise curve the field can hold in place of a value, or
             null where it holds none.
         references:
-          type: 'null'
-          description: Reserved for the component type the field refers to. Null.
+          oneOf:
+            - $ref: '#/components/schemas/FieldReference'
+            - type: 'null'
+          description: >-
+            What the field's value names, or null where it names nothing. For
+            a `component` reference the value is the target component's
+            `name`; for an `attribute` reference it is an attribute's name,
+            e.g. `co2_emissions`.
 
     RunNetwork:
       type: object
