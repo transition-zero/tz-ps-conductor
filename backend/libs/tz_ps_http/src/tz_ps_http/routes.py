@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
+from starlette.convertors import PathConvertor, register_url_convertor
 from tz_ps_datawarehouse import VersionConflictError, Warehouse
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
@@ -126,6 +127,15 @@ ComponentNameSegment = Annotated[str, Path(min_length=1)]
 RunIdSegment = Annotated[str, Path(alias="id")]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]
+
+
+class _NamePathConvertor(PathConvertor):
+    regex = ".+"
+
+
+# Starlette's `path` also matches an empty name, which would take `…/components/buses/`
+# from the trailing-slash redirect to the list.
+register_url_convertor("name_path", _NamePathConvertor())
 
 # The contract's server URL, the frontend's base URL and its dev proxy name the same prefix.
 API_PREFIX = "/api"
@@ -604,7 +614,7 @@ def create_component(
 
 
 @router.get(
-    "/projects/{project}/networks/{name}/components/{type}/{component_name:path}",
+    "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
     operation_id="get_component",
     response_model=schemas.VersionedComponent,
     responses=schemas.build_problem_responses(404, 422, 503),
@@ -634,7 +644,7 @@ def get_component(
 
 
 @router.patch(
-    "/projects/{project}/networks/{name}/components/{type}/{component_name:path}",
+    "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
     operation_id="update_component",
     response_model=schemas.ComponentWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 503),
@@ -688,7 +698,7 @@ def update_component(
 
 
 @router.delete(
-    "/projects/{project}/networks/{name}/components/{type}/{component_name:path}",
+    "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
     operation_id="delete_component",
     response_model=schemas.ComponentWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
@@ -1364,8 +1374,9 @@ def _get_component(
 
 
 def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> None:
-    """Before any refusal that depends on the network's content, which a stale client
-    read at another version: re-reading may resolve it."""
+    """Raise 412 when `If-Match` names another version. Call this before any refusal that
+    depends on the network's content: a client that read an older version may no longer
+    see that refusal after re-reading."""
     if if_match is not None and if_match != _get_version_id(network):
         raise PreconditionFailedError(if_match, _get_version_id(network))
 

@@ -21,6 +21,25 @@ def _(lifecycle_context: LifecycleContext, path: str, project: str, network: str
 
 @when(
     parsers.parse(
+        '"{path}" of "{project}"/"{network}" is sent a {method} without following a redirect'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, path: str, project: str, network: str, method: str
+) -> None:
+    lifecycle_context.response = _client(lifecycle_context).request(
+        method, components_url(path, project, network), follow_redirects=False
+    )
+
+
+@then(parsers.parse('the Location header ends "{suffix}"'))
+def _(lifecycle_context: LifecycleContext, suffix: str) -> None:
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.headers["Location"].endswith(suffix)
+
+
+@when(
+    parsers.parse(
         'generator "{name}" on "{bus}" is posted with a p_max_pu of {first:g} then {second:g}'
     )
 )
