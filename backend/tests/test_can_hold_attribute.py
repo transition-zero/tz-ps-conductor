@@ -28,3 +28,8 @@ def test_an_expanded_port_is_held_by_a_multi_port_model() -> None:
     assert not Link.can_hold_attribute("efficiency2x")
     assert Process.can_hold_attribute("rate2")
     assert not Process.can_hold_attribute("bus02")
+
+
+def test_a_generic_component_holds_no_private_name() -> None:
+    assert not ComponentModel.can_hold_attribute("_explicit_parameters")
+    assert not ComponentModel.can_hold_attribute("_private")

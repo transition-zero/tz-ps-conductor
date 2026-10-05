@@ -155,11 +155,12 @@ class ComponentModel(NamedModel):
     def can_hold_attribute(cls, name: str) -> bool:
         """A subclass whose attributes cannot be enumerated overrides this, as
         ``can_hold_series`` is overridden. A model declaring no attribute is generic
-        and holds any name that is not one of ``NOT_ATTRIBUTES``.
+        and holds any name that is not one of ``NOT_ATTRIBUTES`` and does not start with
+        an underscore, which pydantic keeps as a private attribute outside the dump.
         """
         declared = set(cls.model_fields) - set(NOT_ATTRIBUTES)
         if not declared:
-            return name not in NOT_ATTRIBUTES
+            return name not in NOT_ATTRIBUTES and not name.startswith("_")
         return name in declared
 
     _explicit_parameters: dict[str, Parameter] = PrivateAttr(default_factory=dict)

@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import ComponentModel, NetworkStatus, ValueShapeError
+from tz_ps_models import ComponentModel, NetworkModel, NetworkStatus, ValueShapeError
 
 from tz_ps_composer import ComponentHandle
 from tz_ps_composer.network import Network
@@ -126,3 +126,14 @@ def test_set_reports_a_case_only_clash_beside_the_other_refusals() -> None:
 
     assert {failure.attribute for failure in refused.value.failures} == {"Foo", "bar"}
     assert handle.find_value("foo") == 1.0
+
+
+def test_set_refuses_a_private_name_on_a_generic_component_and_writes_nothing() -> None:
+    network = Network.parse_model(NetworkModel(name="n", framework_name="unregistered-framework"))
+    network.add_component(ComponentModel(component_type="Bus", name="b"))
+    handle = network.get_component_handle("Bus", "b")
+
+    with pytest.raises(ValueShapeError, match="_explicit_parameters - is not an attribute of Bus"):
+        handle.set(_explicit_parameters=1.0)
+
+    assert handle.component.model_dump() == {"name": "b", "component_type": "Bus", "unmapped": {}}
