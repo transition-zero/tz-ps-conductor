@@ -19,6 +19,8 @@ export interface EditableTextProps {
 	 * reporting the refusal is the caller's job.
 	 */
 	commit: (next: string) => Promise<unknown>;
+	/** Runs once when an edit opens, before the draft is taken from `value`. */
+	onStart?: () => void;
 	className?: string;
 }
 
@@ -36,6 +38,7 @@ export function EditableText({
 	label,
 	placeholder,
 	commit,
+	onStart,
 	className,
 }: EditableTextProps) {
 	const [draft, setDraft] = useState<string | undefined>(undefined);
@@ -47,6 +50,7 @@ export function EditableText({
 
 	const start = () => {
 		editing.current = true;
+		onStart?.();
 		setDraft(value);
 	};
 
