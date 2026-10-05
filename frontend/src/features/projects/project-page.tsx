@@ -24,6 +24,7 @@ import {
 } from "#/sdk/generated/projects/projects";
 import { EditableText } from "#/ui/components/editable-text";
 import {
+	PageBody,
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
@@ -139,7 +140,7 @@ export function ProjectPage({ project }: { project: string }) {
 	};
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
+		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading>
 					<PageHeaderTitle aria-label={projectLabel(project)}>
@@ -176,6 +177,6 @@ export function ProjectPage({ project }: { project: string }) {
 				</PageHeaderActions>
 			</PageHeader>
 			<NetworksGrid project={project} networks={networks.items} />
-		</div>
+		</PageBody>
 	);
 }

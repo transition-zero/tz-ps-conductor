@@ -17,10 +17,7 @@ export function ShellBreadcrumbs() {
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 text-sm">
 				<BreadcrumbItem>
-					<BreadcrumbLink
-						className="rounded-md px-2 py-1 text-primary dark:text-foreground"
-						render={<Link to="/projects" />}
-					>
+					<BreadcrumbLink render={<Link to="/projects" />}>
 						Projects
 					</BreadcrumbLink>
 				</BreadcrumbItem>
@@ -34,7 +31,6 @@ export function ShellBreadcrumbs() {
 								</BreadcrumbPage>
 							) : (
 								<BreadcrumbLink
-									className="rounded-md px-2 py-1 text-primary dark:text-foreground"
 									render={<Link to="/projects/$project" params={{ project }} />}
 								>
 									{projectLabel(project)}
