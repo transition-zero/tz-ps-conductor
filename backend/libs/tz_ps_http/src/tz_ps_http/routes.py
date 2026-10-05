@@ -634,7 +634,7 @@ def get_component(
 
 
 @router.patch(
-    "/projects/{project}/networks/{name}/components/{type}/{component_name:path}",
+    "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
     operation_id="update_component",
     response_model=schemas.ComponentWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 503),
