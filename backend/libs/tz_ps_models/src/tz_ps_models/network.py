@@ -420,6 +420,10 @@ class NetworkModel(NamedModel):
         # parameters with it, and replacing a component (same key, different
         # object) replaces its parameters with the replacement's own. Orphaning
         # is structurally impossible.
+        for component in self._components.values():
+            component._is_attached = False
+        for component in new_components.values():
+            component._is_attached = True
         self._components = new_components
 
     @field_serializer("components")
@@ -479,9 +483,27 @@ class NetworkModel(NamedModel):
         """
         key = component.component_key
         result = self._components.get(key)
+        if result is not None:
+            result._is_attached = False
         self._components[key] = component
+        component._is_attached = True
         self.clear_results_including(component)
         return result
+
+    def set_component(self, key: ComponentKey, component: ComponentModel) -> None:
+        """Put ``component`` in the place of the one held under ``key``, under its own
+        key, so a component given a new name keeps its position in memory. A saved
+        network holds its components in key order, so after a save it reads back at its
+        new name's place.
+        Raises ``ValueError`` when another component already holds that key."""
+        held = self._components.get(key)
+        components = [
+            component if stored is held else stored for stored in self._components.values()
+        ]
+        if held is None:
+            components.append(component)
+        self._install_components(components)
+        self.clear_results_including(component)
 
     # -- results ------------------------------------------------------------
 
@@ -764,6 +786,7 @@ class NetworkModel(NamedModel):
         """
         removed = self._components.pop(key, None)
         if removed is not None:
+            removed._is_attached = False
             self.clear_results()
         return removed
 

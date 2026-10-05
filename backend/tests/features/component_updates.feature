@@ -163,10 +163,10 @@ Feature: Changing a component with a merge patch
       | 25.0  |
       | null  |
 
-  Scenario: A patch that renames the component is refused at its name
+  Scenario: A patch that clears the name is refused at its name
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
-    When "generators/gas" of "acme"/"baseline" is patched with {"name": "coal"}
+    When "generators/gas" of "acme"/"baseline" is patched with {"name": null}
     Then the API answers 422
     And the problem is a "invalid-component-attributes"
     And the refusal locates "body.name"

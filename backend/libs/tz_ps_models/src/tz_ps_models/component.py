@@ -15,7 +15,11 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.errors import AttributeCollisionError, BreakpointOrderError
+from tz_ps_models.errors import (
+    AttachedComponentRenameError,
+    AttributeCollisionError,
+    BreakpointOrderError,
+)
 from tz_ps_models.parameter import (
     FieldReference,
     Parameter,
@@ -178,6 +182,10 @@ class ComponentModel(NamedModel):
     A series is encoded in its component field instead, and projected back into a
     ``Parameter`` on read."""
 
+    _is_attached: bool = PrivateAttr(default=False)
+    """Set while a ``NetworkModel`` holds the component under its key, which a new
+    ``name`` would leave stale."""
+
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         """A copy with its own parameter stores.
 
@@ -188,6 +196,7 @@ class ComponentModel(NamedModel):
         """
         copied = super().model_copy(deep=deep)
         copied._explicit_parameters = dict(self._explicit_parameters)
+        copied._is_attached = False
         # The update is applied by assignment rather than handed to pydantic:
         # __setattr__ is where an attribute's guards and its slot bookkeeping
         # live, and an update that skipped them could leave the copy holding two
@@ -258,6 +267,11 @@ class ComponentModel(NamedModel):
             self._release_explicit_slot(name)
             return
 
+        if name == "name" and self._is_attached:
+            raise AttachedComponentRenameError(
+                f"{self.component_type} {self.name!r} is held by a network under its name; "
+                "rename it through the network, which also rewrites what names it"
+            )
         # Assignment is the other write path into an attribute, and without this
         # a second spelling is accepted here, saved, and refused only on reload.
         if name not in ("name", "component_type"):

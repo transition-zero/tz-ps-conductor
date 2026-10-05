@@ -816,8 +816,15 @@ export const getUpdateComponentUrl = (project: string,
  * never shows one: change it with
  * `PATCH /projects/{project}/networks/{name}/series`.
  *
- * `component_type` and `name` may be sent, and must be the component's
- * own. A patch that leaves the component as it was writes nothing, and
+ * `component_type` may be sent, and must be the component's own. A
+ * `name` other than the component's own renames it: every reference of
+ * another component that named the old name (a `bus`, an expanded port
+ * such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
+ * one in the same version, and the component's series follow it. A
+ * rename may carry other changes, and is still one version. A `null`
+ * `name` is refused.
+ *
+ * A patch that leaves the component as it was writes nothing, and
  * the body reports the current version, whatever `If-Match` names. A
  * change saves a new version, so the network's results are dropped and
  * it reports `not_run`, as for any other edit.

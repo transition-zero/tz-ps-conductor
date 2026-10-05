@@ -7,6 +7,7 @@ from tz_ps_models.component import (
 )
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
+    AttachedComponentRenameError,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
     MalformedParameterError,
@@ -100,6 +101,7 @@ __all__ = [
     "ComponentType",
     "CurveSupport",
     "FieldReference",
+    "AttachedComponentRenameError",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "MalformedParameterError",

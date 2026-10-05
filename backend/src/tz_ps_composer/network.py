@@ -544,18 +544,59 @@ class Network:
         """Set the attributes ``set`` names and clear those ``clear`` names, carrying every
         other attribute and every series forward. The component is rebuilt and validated
         by the framework, and replaces the held one only when it differs, so a change that
-        changes nothing leaves the results in place. Answers the component held after.
+        changes nothing leaves the results in place. A ``name`` in ``set`` renames it, as
+        ``update_component_name`` does. Answers the component held after.
         """
+        held = self._get_component(component_type, name)
+        changed = dict(set or {})
+        requested = changed.pop("name", name)
+        self._validate_update(held, changed, clear)
+        new_name = name if requested == name else self._validate_new_name(held, requested)
+        rebuilt = self._build_updated_component(held, changed, clear, new_name)
+        if new_name != name:
+            self._replace_under_new_name(held, rebuilt)
+        elif rebuilt != held:
+            self._model.add_or_replace(rebuilt)
+        else:
+            return held
+        return rebuilt
+
+    def update_component_name(
+        self, component_type: str, name: str, new_name: str
+    ) -> ComponentModel:
+        """Re-key the component under ``new_name``, keeping its series, and rewrite every
+        reference that named it, by the references the framework declares. Raises
+        ``DuplicateComponentError`` when its type already holds the name.
+        """
+        return self.update_component(component_type, name, set={"name": new_name})
+
+    def _get_component(self, component_type: str, name: str) -> ComponentModel:
         held = self._model.find_component(ComponentKey(component_type=component_type, name=name))
         if held is None:
             raise ComponentNotFoundError(f"no component {name!r} of type {component_type!r}")
-        changed = dict(set or {})
-        self._validate_update(held, changed, clear)
-        rebuilt = self._build_updated_component(held, changed, clear)
-        if rebuilt == held:
-            return held
-        self._model.add_or_replace(rebuilt)
-        return rebuilt
+        return held
+
+    def _validate_new_name(self, held: ComponentModel, new_name: object) -> str:
+        if not isinstance(new_name, str):
+            failure = AttributeFailure("name", "a component's name is a string")
+            raise InvalidComponentAttributesError(
+                f"invalid update of {held.component_type} {held.name!r}: name - " + failure.message,
+                (failure,),
+            )
+        if self.find_component(held.component_type, new_name) is not None:
+            raise DuplicateComponentError(
+                f"duplicate component {new_name!r} of type {held.component_type!r}"
+            )
+        return new_name
+
+    def _replace_under_new_name(self, held: ComponentModel, renamed: ComponentModel) -> None:
+        self._model.set_component(held.component_key, renamed)
+        # After the swap, so a reference of the renamed component to itself is found too.
+        referrers = self.list_referrers(held.component_type, held.name)
+        for referrer in referrers:
+            component = self._get_component(referrer.component_type, referrer.name)
+            setattr(component, referrer.attribute, renamed.name)
+            self._model.clear_results_including(component)
 
     def _validate_update(
         self, held: ComponentModel, changed: Mapping[str, object], cleared: Collection[str]
@@ -563,7 +604,12 @@ class Network:
         failures = [
             AttributeFailure(attribute, "a component's identity is not changed by an update")
             for attribute in (*changed, *cleared)
-            if attribute in _IDENTITY_ATTRIBUTES
+            if attribute == "component_type"
+        ]
+        failures += [
+            AttributeFailure(attribute, "a component's name cannot be cleared")
+            for attribute in cleared
+            if attribute == "name"
         ]
         failures += [
             AttributeFailure(attribute, "both set and cleared")
@@ -594,7 +640,11 @@ class Network:
         )
 
     def _build_updated_component(
-        self, held: ComponentModel, changed: Mapping[str, object], cleared: Collection[str]
+        self,
+        held: ComponentModel,
+        changed: Mapping[str, object],
+        cleared: Collection[str],
+        name: str,
     ) -> ComponentModel:
         named = {*changed, *cleared}
         body = held.serialize_write_body()
@@ -604,7 +654,7 @@ class Network:
             for attribute, value in body.items()
             if attribute not in named and attribute not in _IDENTITY_ATTRIBUTES
         }
-        rebuilt = self._build_component(held.component_type, held.name, {**attributes, **changed})
+        rebuilt = self._build_component(held.component_type, name, {**attributes, **changed})
         if unmapped:
             rebuilt.unmapped = unmapped
         # A series and a constant held as a parameter are not in the write body, so they
