@@ -1,0 +1,141 @@
+# Bound to tests/steps/series_reads.py and run by tests/test_features.py.
+#
+# The read network is one bus "zone_1" with loads "demand" and "spare" and generators "gas"
+# and "wind". Writing its series gives each load a p_set, each generator a p_max_pu and
+# "gas" a p_min_pu as well, so a narrowing by attribute keeps a different set from a
+# narrowing by type. The p_set of "demand" holds "Infinity" at index 1 and "NaN" at index 2.
+#
+# 600 timesteps is past the 512 values a stored version keeps in its document, so that
+# network's series are read from parquet and the 3-timestep one's from the document.
+
+Feature: Reading a network's input series
+
+  Scenario Outline: A written series reads back as written, non-finite values included, over <count> timesteps
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over <count> timesteps
+    When every series of the read network is written
+    Then the API answers 200
+    When the series of the read network are read
+    Then the API answers 200
+    And the read holds every series as written
+    And the read's timesteps are the network's own
+    And the read names the network's current version, in its body and its ETag
+
+    Examples:
+      | count |
+      | 3     |
+      | 600   |
+
+  Scenario Outline: A read narrows by type, attribute and component on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the series of the read network are read with "<query>"
+    Then the API answers 200
+    And the read holds exactly "<held>"
+
+    Examples:
+      | backend     | query                                          | held                                                                 |
+      | git-backed  | type=loads                                     | loads.p_set.demand, loads.p_set.spare                                |
+      | git-backed  | attribute=p_max_pu                             | generators.p_max_pu.gas, generators.p_max_pu.wind                    |
+      | git-backed  | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
+      | git-backed  | component=demand&component=wind                | loads.p_set.demand, generators.p_max_pu.wind                         |
+      | git-backed  | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
+      | git-backed  | component=ghost                                |                                                                      |
+      | file-backed | type=loads                                     | loads.p_set.demand, loads.p_set.spare                                |
+      | file-backed | attribute=p_max_pu                             | generators.p_max_pu.gas, generators.p_max_pu.wind                    |
+      | file-backed | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
+      | file-backed | component=demand&component=wind                | loads.p_set.demand, generators.p_max_pu.wind                         |
+      | file-backed | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
+      | file-backed | component=ghost                                |                                                                      |
+
+  Scenario Outline: A read at the current version names it on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the version the write answered is remembered
+    And the series of the read network are read at the remembered version
+    Then the API answers 200
+    And the read holds every series as written
+    And the read names the network's current version, in its body and its ETag
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  Scenario: A read at an earlier version answers that version's series
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the version the write answered is remembered
+    And the series change {"loads": {"p_set": {"demand": [7.0, 8.0, 9.0]}}} is sent
+    Then the API answers 200
+    When the series of the read network are read at the remembered version
+    Then the API answers 200
+    And the read holds every series as written
+    And the read names the remembered version, in its body and its ETag
+
+  Scenario Outline: A read at a version the network never held is refused on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When the series of the read network are read with "version=0123456789abcdef"
+    Then the API answers 404
+    And the problem is a "version-not-found"
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  Scenario: A read takes a window of the time axis by index
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the series of the read network are read with "offset=1&limit=1"
+    Then the API answers 200
+    And the read's timesteps are "t1"
+    And the read gives load "demand" a p_set of "Infinity"
+    And the read gives generator "gas" a p_max_pu of 0.25
+
+  Scenario: A window that starts past the last timestep holds no values
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the series of the read network are read with "offset=5"
+    Then the API answers 200
+    And the read's timesteps are empty
+    And every series of the read is empty
+
+  Scenario: A solved network's read holds its input series and none of its outputs
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the series of the read network are read
+    Then the API answers 200
+    And the read holds exactly "loads.p_set.demand"
+
+  Scenario: A url token the framework does not declare is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When the series of the read network are read with "type=widgets"
+    Then the API answers 422
+    And the problem is a "unknown-component-type"
+
+  Scenario: A network that does not exist is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When the series of network "ghost" of "acme" are read
+    Then the API answers 404
+    And the problem is a "network-not-found"
+
+  Scenario: A read leaves no object behind
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the series of the read network are read
+    Then the API answers 200
+    And the object store holds no staged object

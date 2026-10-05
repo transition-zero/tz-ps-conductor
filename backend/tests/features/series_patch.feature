@@ -213,10 +213,40 @@ Feature: Changing per-timestep series with a JSON body
     And the problem is a "malformed-series-change"
     And the network is still at the version that was remembered
 
+  Scenario Outline: A value that is not a number is refused, located on that series: <value>
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When the series change {"loads": {"p_set": {"demand": [30.0, <value>]}}} is sent
+    Then the API answers 422
+    And the problem is a "invalid-uploaded-series"
+    And the refusal names the series "Load.demand.p_set"
+    And the refusal says "not a number at timestep index 1"
+    And the network is still at the version that was remembered
+
+    Examples:
+      | value     |
+      | true      |
+      | false     |
+      | "1.5"     |
+      | "inf"     |
+      | "nan"     |
+      | "high"    |
+      | [20.0]    |
+      | {"a": 1}  |
+
+  Scenario: The three non-finite spellings are taken as numbers
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": {"p_set": {"demand": ["Infinity", "-Infinity"]}}} is sent
+    Then the API answers 200
+    When the series change {"loads": {"p_set": {"demand": ["NaN", 1]}}} is sent
+    Then the API answers 200
+
   Scenario: A body that is not a series patch is refused
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
-    When the series change {"loads": {"p_set": {"demand": [30.0, "high"]}}} is sent
+    When the series change {"loads": {"p_set": {"demand": 30.0}}} is sent
     Then the API answers 422
     And the problem is a "malformed-series-change"
 

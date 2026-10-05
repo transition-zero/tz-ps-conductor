@@ -37,8 +37,7 @@ def _operations(spec: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
 
 
 def _resolve(spec: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any] | None:
-    """None for a reference into another document, or one that names nothing: neither is
-    comparable here."""
+    """None for a reference into another document, or one that names nothing."""
     reference = schema.get("$ref")
     if reference is None:
         return schema
@@ -155,6 +154,52 @@ def _(conformance_context: ConformanceContext) -> None:
     assert not external, f"the contract refers to other documents: {external}"
 
 
+@then("every reference in the API's own description resolves within it")
+def _(conformance_context: ConformanceContext) -> None:
+    served = conformance_context.served
+    dangling = sorted(
+        {ref for ref in _references(served) if _resolve(served, {"$ref": ref}) is None}
+    )
+    assert not dangling, f"the app's description names what it does not file: {dangling}"
+
+
+_SENTINELS = {"Infinity", "-Infinity", "NaN"}
+
+_SERIES_SCHEMAS = ("SeriesPatch", "NetworkSeries")
+
+
+def _find_series_values(spec: dict[str, Any], name: str) -> dict[str, Any]:
+    """The schema of one value of a series, three maps below the series mapping."""
+    node = spec["components"]["schemas"][name]
+    if name == "NetworkSeries":
+        node = node["properties"]["series"]
+    for _ in range(3):
+        node = node["additionalProperties"]
+    array = next((branch for branch in node.get("anyOf", []) if "items" in branch), node)
+    items: dict[str, Any] = array["items"]
+    return items
+
+
+@then("the contract's series values are ExtendedFloat")
+def _(conformance_context: ConformanceContext) -> None:
+    found = {
+        name: _find_series_values(conformance_context.contract, name) for name in _SERIES_SCHEMAS
+    }
+    expected = {"$ref": "#/components/schemas/ExtendedFloat"}
+    assert all(values == expected for values in found.values()), found
+
+
+@then("the app's series values take a number or an ExtendedFloat sentinel")
+def _(conformance_context: ConformanceContext) -> None:
+    for name in _SERIES_SCHEMAS:
+        branches = _find_series_values(conformance_context.served, name)["anyOf"]
+        assert {"type": "number"} in branches, (name, branches)
+        assert any(set(branch.get("enum", ())) == _SENTINELS for branch in branches), (
+            name,
+            branches,
+        )
+
+
 def _request_bodies(operation: dict[str, Any]) -> dict[str, dict[str, Any]]:
     content = operation.get("requestBody", {}).get("content", {})
     return {media: body["schema"] for media, body in content.items()}
@@ -174,13 +219,7 @@ def _paired_request_bodies(
             assert documented is not None, f"{operation_id} {media} body is in another document"
             assert media in serving, f"{operation_id} serves no {media} body"
             described = _resolve(context.served, serving[media])
-            if described is None:
-                # update_network_series states its body by hand and names a schema the
-                # app never files; any other unresolved body is a new gap.
-                assert operation_id == "update_network_series", (
-                    f"{operation_id} {media} body names a schema the app does not file"
-                )
-                continue
+            assert described is not None, f"{operation_id} {media} body names nothing served"
             pairs.append((operation_id, media, documented, described))
     return pairs
 

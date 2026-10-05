@@ -68,7 +68,12 @@ from tz_ps_models.references import (
 )
 from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunView
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
-from tz_ps_models.series_table import SERIES_COLUMNS, SeriesIdentity, SolvedSeriesFile
+from tz_ps_models.series_table import (
+    SERIES_COLUMNS,
+    SeriesIdentity,
+    SeriesSelection,
+    SolvedSeriesFile,
+)
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
@@ -137,6 +142,7 @@ __all__ = [
     "RunResult",
     "SERIES_COLUMNS",
     "SeriesIdentity",
+    "SeriesSelection",
     "SolvedSeriesFile",
     "ObjectKey",
     "Outcome",

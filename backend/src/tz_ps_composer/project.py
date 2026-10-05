@@ -4,7 +4,7 @@ and staging space. A caller with its own goes through
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
@@ -31,6 +31,7 @@ from tz_ps_composer.series_patch import (
     SeriesStagingSpace,
     build_series_change,
 )
+from tz_ps_composer.series_read import NetworkSeriesRead, build_selection
 
 
 class Project:
@@ -284,6 +285,44 @@ class Project:
         finally:
             # The staged objects are the wire of this one call, so they never outlive it.
             staging.discard()
+
+    def read_series(
+        self,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        url_tokens: Collection[str] = (),
+        attributes: Collection[str] = (),
+        component_names: Collection[str] = (),
+        offset: int = 0,
+        limit: int | None = None,
+        staging_id: str | None = None,
+    ) -> NetworkSeriesRead:
+        """The input series of one of this project's networks, at ``version_id`` or the
+        current version, keyed as ``write_series`` takes them.
+
+        ``url_tokens``, ``attributes`` and ``component_names`` each narrow the read to the
+        series naming one of theirs, and an empty one narrows nothing. ``offset`` and
+        ``limit`` take a window of the time axis by index, as a slice of ``timesteps``
+        would, and every series is cut to it.
+
+        The series are staged before this answers, so an absent network or version
+        raises here: NetworkNotFoundError, VersionNotFoundError, or
+        UnknownComponentTypeError for a url token the framework does not declare.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        staging = self._build_staging(key, staging_id)
+        try:
+            selection = build_selection(staging.spellings, url_tokens, attributes, component_names)
+            record = self._warehouse.networks.write_input_series(
+                key, staging.staged_parquet, version_id=version_id, selection=selection
+            )
+        except BaseException:
+            staging.discard()
+            raise
+        stop = None if limit is None else offset + limit
+        start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
+        return NetworkSeriesRead(record, staging, start, max(start, stop))
 
     def _build_staging(self, key: NetworkKey, staging_id: str | None) -> SeriesChangeStaging:
         record = self._warehouse.networks.get_record(key)

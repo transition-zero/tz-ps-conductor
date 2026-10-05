@@ -40,6 +40,17 @@ export default defineConfig({
 					get_framework_component_type: {
 						query: { options: { staleTime: Infinity } },
 					},
+					// Orval mocks an enum inside an array item's oneOf as a list of values,
+					// which does not type-check as an ExtendedFloat.
+					get_network_series: {
+						mock: {
+							properties: {
+								series: {
+									loads: { p_set: { demand: [1.5, "Infinity", "NaN"] } },
+								},
+							},
+						},
+					},
 				},
 			},
 		},

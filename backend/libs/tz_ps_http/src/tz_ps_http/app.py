@@ -72,7 +72,12 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
 )
 from tz_ps_http.routes import API_PREFIX, router
-from tz_ps_http.schemas import PROBLEM_JSON, LocatedError, build_problem_schemas
+from tz_ps_http.schemas import (
+    PROBLEM_JSON,
+    LocatedError,
+    build_problem_schemas,
+    build_series_patch_schemas,
+)
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
 # exception message on the wire.
@@ -508,6 +513,8 @@ def _set_openapi_description(app: FastAPI) -> None:
         # `model`, which would file it under the route's own media type; problem
         # documents are served as problem+json.
         schemas.update(build_problem_schemas())
+        # A route reading its body as bytes names its schema by hand, so none files it.
+        schemas.update(build_series_patch_schemas())
         _remove_validation_responses(document, silent_about_validation)
         return document
 
