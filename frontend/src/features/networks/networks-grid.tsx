@@ -119,7 +119,7 @@ export function NetworksGrid({
 			empty={
 				<Empty>
 					<EmptyHeader>
-						<EmptyTitle className="text-2xl">No networks yet</EmptyTitle>
+						<EmptyTitle>No networks yet</EmptyTitle>
 						<EmptyDescription>
 							A network is the power system you build, run and compare.
 						</EmptyDescription>

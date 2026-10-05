@@ -13,7 +13,13 @@ import {
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import {
+	network,
+	networkPage,
+	project,
+	projectPage,
+	version,
+} from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -73,6 +79,54 @@ test("the description saves on Enter", async () => {
 			name: "Edit description: Hourly, high VRE",
 		}),
 	).toHaveTextContent("Hourly, high VRE");
+});
+
+test("the description stays saving until the project listing has refreshed", async () => {
+	// Arrange
+	const record = projectWith("Iberia 2035", []);
+	let saved = false;
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			saved = true;
+			return project("Iberia 2035", { description: "Hourly, high VRE" });
+		}),
+		http.get("*/projects", async () => {
+			if (saved) {
+				await held;
+			}
+			return Response.json(projectPage([project("_unassigned"), record]));
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Edit description: Hourly ES+PT",
+		}),
+	);
+	await userEvent.clear(screen.getByRole("textbox", { name: "Description" }));
+	await userEvent.keyboard("Hourly, high VRE{Enter}");
+
+	// Assert
+	await waitFor(() => expect(saved).toBe(true));
+	expect(
+		await screen.findByRole("button", {
+			name: "Edit description: Hourly, high VRE",
+		}),
+	).toBeDisabled();
+	release();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", {
+				name: "Edit description: Hourly, high VRE",
+			}),
+		).toBeEnabled(),
+	);
 });
 
 test("a refused description reverts and says why", async () => {
@@ -421,20 +475,7 @@ test("the networks grid shows each network's framework, version and status", asy
 	]);
 	server.use(
 		getListNetworkVersionsMockHandler({
-			items: [
-				{
-					version_id: "v-1",
-					version_number: 1,
-					title: "create network",
-					created_at: "2026-08-20T09:00:00Z",
-				},
-				{
-					version_id: "v-2",
-					version_number: 2,
-					title: "Storage removed",
-					created_at: "2026-08-21T09:00:00Z",
-				},
-			],
+			items: [version(1, "create network"), version(2, "Storage removed")],
 		}),
 	);
 

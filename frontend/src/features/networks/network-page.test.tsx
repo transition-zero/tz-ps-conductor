@@ -11,7 +11,13 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import {
+	network,
+	networkPage,
+	project,
+	projectPage,
+	version,
+} from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -30,14 +36,7 @@ test("the network page shows its name, framework and version", async () => {
 			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
 		),
 		getListNetworkVersionsMockHandler({
-			items: [
-				{
-					version_id: "v-7",
-					version_number: 7,
-					title: "Battery cost -18%",
-					created_at: "2026-08-11T09:00:00Z",
-				},
-			],
+			items: [version(7, "Battery cost -18%")],
 		}),
 	);
 
@@ -99,14 +98,7 @@ test("a version listing without the network's version says the version is unknow
 			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
 		),
 		getListNetworkVersionsMockHandler({
-			items: [
-				{
-					version_id: "v-6",
-					version_number: 6,
-					title: "Baseline",
-					created_at: "2026-08-10T09:00:00Z",
-				},
-			],
+			items: [version(6, "Baseline")],
 		}),
 	);
 
