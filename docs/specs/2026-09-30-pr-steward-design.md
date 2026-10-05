@@ -15,8 +15,9 @@ account, read at run time with `gh api user --jq .login`. The process is
 
 - **One routine per person.** Each person who wants a steward schedules their own. It works
   only on their PRs labelled `PR Ready`, and keeps its own tracker, titled
-  `PR steward · @<login>`, with its own lock. CodeRabbit's slot is repo-wide, so the slot
-  check reads every open PR, whoever wrote it.
+  `PR steward · @<login>`, with its own lock. CodeRabbit's allowance is per user ("your 81
+  included PR review attempts over the past 7 days set your current allowance at 1 review
+  per hour", in its limit notice), so each steward's slot check counts its owner's PRs only.
 - **One Dependabot owner.** `.claude/skills/pr-steward/dependabot-owner` holds one login.
   Only that person's steward approves and merges Dependabot PRs; every other steward skips
   step 2 and never merges one.
@@ -45,7 +46,8 @@ the run.
 1. **Lock.** Read the pinned tracker issue. If a `pr-steward:working` marker younger than
    55 minutes is there, end the run. Otherwise, take the marker, by editing the released
    one back to `working` or posting it the first time. A run that dies holding the lock
-   blocks no later run: its marker expires before the next hourly run starts.
+   blocks no later run: its marker expires before the next hourly run starts. A run
+   stops starting new work 40 minutes in, so a live one never outlasts its marker.
 2. **Dependabot**, only when you are the Dependabot owner.
    - Green CI and no `needs owner review`: approve, whatever the version bump, unless the
      owner's approval is already on the head commit. Step 3 merges it. After Dependabot
@@ -75,7 +77,8 @@ the run.
    does a "Review finished" notice. For each such PR:
    - **Minor or nitpick:** fix it test-first, or decide and carry on. A decision is recorded
      under "Decided by the routine" in the PR body, with the options rejected, and the PR
-     gets `decided-by-bot`.
+     gets `decided-by-bot`. The run also posts one PR comment listing that run's
+     decisions, so the owner can review and answer them in one place.
    - **Major or Critical that needs a design choice:** post the options as one PR comment,
      add `needs owner`, and skip the PR until you answer on it. A Major finding with one
      clear fix is simply fixed.
@@ -96,18 +99,30 @@ the run.
    - A failure that is also red on `main` is noted once on the tracker, not fixed on the PR.
    - A suspected flake is re-run once (`run_attempt` 1). A second failure is real.
    - A steward fix that stays red gets `needs owner`, not a second attempt.
-7. **Promote.** Promote only when CodeRabbit's hourly slot is free: no CodeRabbit review in
-   the last 60 minutes, and no rate-limit notice naming a later time. The reviews read for
+6a. **Conflicts.** A `PR Ready` PR that conflicts with its base gets the base brought in,
+   within the one-push cap: a draft is rebased, a PR under review gets a merge after
+   CodeRabbit is paused. Generated files are regenerated, lists keep both sides, and a
+   hunk where both sides change the same logic stops it with `needs owner` and the
+   options. Lint, the full suites and the `/stack` diff check run before the push, and
+   the rungs above are cascaded.
+7. **Promote.** A run that pushed fixes in step 4 still promotes, since that push went to a
+   paused PR. Promote only when the owner's CodeRabbit slot is free: no CodeRabbit review
+   of one of the owner's PRs in the last 60 minutes, and no rate-limit notice on one of
+   them naming a later time. The reviews read for
    this include PRs closed or merged in the last 90 minutes, and PRs merged in this run.
    If the slot opens within 15 minutes, the run waits for it and checks once more, since
-   the next run is an hour away. Then promote the next `PR Ready` draft, which starts its review. REST cannot mark a draft
+   the next run is an hour away. Then promote the next `PR Ready` draft, which starts its review. A draft that conflicts with its base is passed over for the next one, from any stack, and reported. REST cannot mark a draft
    ready, so the run adds `steward:promote`, and the `pr-steward-promote.yml` workflow
    runs `gh pr ready` and removes the label. That workflow's token cannot start CI. A draft
    onto `main` has already run CI as a draft. A stacked draft gets CI when GitHub restacks
    it onto `main`, and the merge check blocks it until then. First, though, a ready `PR Ready` PR
    whose review was rate-limited and never came gets one `@coderabbitai review` per expired
    notice, and `needs owner` after three. The oldest goes first. A stacked draft
-   goes only once its parent has `coderabbit done`.
+   goes only once its parent has `coderabbit done`. A stack based on a branch that no open
+   PR heads, such as a combined branch of several stacks, is promoted too, so its rungs get
+   their CodeRabbit review while that branch waits to land. It never merges: the merge
+   check only takes PRs based on `main`, and the owner moves its bottom rung onto `main`
+   once the branch's work has landed there.
 8. **Report.** Replace the tracker's status comment with what this run did, what each open
    PR waits for and on whom, and anything refused. Then release the marker by editing it
    to `pr-steward:released`.
@@ -157,6 +172,10 @@ The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
   (`mcp__github__*`), which it does not ask about. No tool deletes a comment or re-requests
   a reviewer, so the lock is released by an edit and a reviewer is asked by a mention. A
   `git push` is still a shell write; a refused one is reported.
+- The routine's token has no `workflow` scope, so GitHub refuses any push that changes a
+  file under `.github/workflows/`. The run pushes the rest of a fix and posts the workflow
+  lines as suggested changes on the PR, with `needs owner`. The owner commits them from
+  GitHub, under their own credentials, and the next run finishes the PR.
 - `gh` is installed pinned and checksum-verified by the nightly setup script, which the
   skill reuses, and so is TruffleHog.
 - There is no Windows. The run proves a fix with the Linux suite, and CI proves Windows.
@@ -170,7 +189,8 @@ The lock is a comment on the tracker, not a label, so it cannot be left on a PR.
    removed ship in one PR. That PR goes through the process itself.
 2. `/pr-steward preflight` checks `gh`, TruffleHog, REST access, the labels and the
    tracker. It writes only what setup needs: it creates the tracker if it is missing,
-   ensures the labels exist (`labels.sh ensure`), and posts one `### Preflight` comment.
+   checks that the labels it uses exist (the nightly routine creates them), and posts one
+   `### Preflight` comment.
    It takes no lock. `/pr-steward dry-run` reads everything and writes only its lock
    marker (taken, then released) and the status comment it would have posted.
 3. The helper scripts get shell tests against recorded API replies, each proven by

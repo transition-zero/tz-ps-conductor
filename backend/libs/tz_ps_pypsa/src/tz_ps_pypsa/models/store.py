@@ -57,15 +57,14 @@ class Store(ComponentModel):
     e_nom: float | None = Field(
         default=None,
         description=(
-            "Nominal energy capacity (i.e. limit on `e`). Ignored if `e_nom_extendable=True`. [MWh]"
+            "Nominal energy capacity (i.e. limit on `e`). Ignored if `e_nom_extendable=True`."
         ),
         json_schema_extra={"registry_default": 0},
     )
     e_nom_mod: float | None = Field(
         default=None,
         description=(
-            "Nominal energy capacity of the store module. Introduces integer "
-            "variables if set. [MWh]"
+            "Nominal energy capacity of the store module. Introduces integer variables if set."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -76,39 +75,37 @@ class Store(ComponentModel):
     )
     e_nom_min: float | None = Field(
         default=None,
-        description="If `e_nom_extendable=True`, set the minimum value of `e_nom_opt`. [MWh]",
+        description="If `e_nom_extendable=True`, set the minimum value of `e_nom_opt`.",
         json_schema_extra={"registry_default": 0},
     )
     e_nom_max: ExtendedFloat | None = Field(
         default=None,
-        description="If `e_nom_extendable=True`, set the maximum value of `e_nom_opt`. [MWh]",
+        description="If `e_nom_extendable=True`, set the maximum value of `e_nom_opt`.",
         json_schema_extra={"registry_default": "Infinity"},
     )
     e_nom_set: float | None = Field(
         default=None,
-        description="If `e_nom_extendable=True`, set the value of `e_nom_opt`. [MWh]",
+        description="If `e_nom_extendable=True`, set the value of `e_nom_opt`.",
     )
     e_min_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Minimal value of `e` relative to `e_nom` for the optimisation. [per "
-            "unit] A static scalar, or a per-timestep series with one value per "
-            "timestep."
+            "Minimal value of `e` relative to `e_nom` for the optimisation. A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
     e_max_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Maximal value of `e` relative to `e_nom` for the optimisation. [per "
-            "unit] A static scalar, or a per-timestep series with one value per "
-            "timestep."
+            "Maximal value of `e` relative to `e_nom` for the optimisation. A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
     e_initial: float | None = Field(
         default=None,
-        description="Energy before the snapshots in the optimisation. [MWh]",
+        description="Energy before the snapshots in the optimisation.",
         json_schema_extra={"registry_default": 0},
     )
     e_initial_per_period: bool | None = Field(
@@ -138,23 +135,23 @@ class Store(ComponentModel):
     p_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Active power set point (for optimisation and power flow) [MW] A static "
+            "Active power set point (for optimisation and power flow) A static "
             "scalar, or a per-timestep series with one value per timestep."
         ),
     )
     q_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Reactive power set point (for power flow only) [MVar] A static scalar, "
-            "or a per-timestep series with one value per timestep."
+            "Reactive power set point (for power flow only) A static scalar, or a "
+            "per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
     e_set: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Fixed energy filling level set point (for optimisation only) [MWh] A "
-            "static scalar, or a per-timestep series with one value per timestep."
+            "Fixed energy filling level set point (for optimisation only) A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -167,24 +164,24 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Marginal cost of net dispatch of 1 MWh (positive `p` incurs cost; "
-            "negative `p` is credited). [currency/MWh] A static scalar, or a "
-            "per-timestep series with one value per timestep."
+            "negative `p` is credited). A static scalar, or a per-timestep series "
+            "with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
     marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Quadratic marginal cost of net dispatch of 1 MWh. [currency/MWh] A "
-            "static scalar, or a per-timestep series with one value per timestep."
+            "Quadratic marginal cost of net dispatch of 1 MWh. A static scalar, or a "
+            "per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
     marginal_cost_storage: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h] "
-            "A static scalar, or a per-timestep series with one value per timestep."
+            "Marginal cost of energy storage of 1 MWh for one hour. A static scalar, "
+            "or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -192,8 +189,7 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Fixed period costs of extending `e_nom` by 1 MWh (e.g. annuitized "
-            "investment costs). Used directly unless `overnight_cost` is specified. "
-            "[currency/MWh]"
+            "investment costs). Used directly unless `overnight_cost` is specified."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -202,7 +198,7 @@ class Store(ComponentModel):
         description=(
             "Overnight (upfront) investment cost per MWh. If specified, PyPSA "
             "calculates annuity using `discount_rate` and `lifetime`. Takes "
-            "precedence over `capital_cost`. [currency/MWh]"
+            "precedence over `capital_cost`."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -210,7 +206,7 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
-            "Supports 0% rate (simple depreciation). [per unit]"
+            "Supports 0% rate (simple depreciation)."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -218,15 +214,15 @@ class Store(ComponentModel):
         default=None,
         description=(
             "Fixed period operation and maintenance costs per MWh, added to "
-            "annuitized investment cost. [currency/MWh]"
+            "annuitized investment cost."
         ),
         json_schema_extra={"registry_default": 0},
     )
     standing_loss: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Losses per hour to energy level. [per unit] A static scalar, or a "
-            "per-timestep series with one value per timestep."
+            "Losses per hour to energy level. A static scalar, or a per-timestep "
+            "series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -237,11 +233,11 @@ class Store(ComponentModel):
     )
     build_year: int | None = Field(
         default=None,
-        description="Build year [year]",
+        description="Build year",
         json_schema_extra={"registry_default": 0},
     )
     lifetime: ExtendedFloat | None = Field(
         default=None,
-        description="Lifetime [years]",
+        description="Lifetime",
         json_schema_extra={"registry_default": "Infinity"},
     )

@@ -66,8 +66,7 @@ class Generator(ComponentModel):
     p_nom: float | None = Field(
         default=None,
         description=(
-            "Nominal power for limits  on `p` in optimization. Ignored if "
-            "`p_nom_extendable=True`. [MW]"
+            "Nominal power for limits  on `p` in optimization. Ignored if `p_nom_extendable=True`."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -75,7 +74,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Nominal power of the generator module (e.g. fixed unit size of a nuclear "
-            "power plant). Introduces integer variables if set. [MW]"
+            "power plant). Introduces integer variables if set."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -86,20 +85,20 @@ class Generator(ComponentModel):
     )
     p_nom_min: float | None = Field(
         default=None,
-        description="If `p_nom` is extendable in optimization, set its minimum value. [MW]",
+        description="If `p_nom` is extendable in optimization, set its minimum value.",
         json_schema_extra={"registry_default": 0},
     )
     p_nom_max: ExtendedFloat | None = Field(
         default=None,
         description=(
             "If `p_nom` is extendable in optimization, set its maximum value (e.g. "
-            "limited by technical potential). [MW]"
+            "limited by technical potential)."
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )
     p_nom_set: float | None = Field(
         default=None,
-        description="If `p_nom` is extendable in optimization, set its value. [MW]",
+        description="If `p_nom` is extendable in optimization, set its value.",
     )
     p_min_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
@@ -107,8 +106,8 @@ class Generator(ComponentModel):
             "The minimum output for each snapshot per unit of `p_nom` for the "
             "optimization (e.g. a minimal dispatch level for conventional power "
             "plants). Note that if `committable=False` and `p_min_pu>0`, this "
-            "represents a must-run condition. [per unit] A static scalar, or a "
-            "per-timestep series with one value per timestep."
+            "represents a must-run condition. A static scalar, or a per-timestep "
+            "series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -117,16 +116,15 @@ class Generator(ComponentModel):
         description=(
             "The maximum output for each snapshot per unit of `p_nom` for the "
             "optimization (e.g. changing availability of renewable generators due to "
-            "weather conditions or a de-rating of conventional power plants). [per "
-            "unit] A static scalar, or a per-timestep series with one value per "
-            "timestep."
+            "weather conditions or a de-rating of conventional power plants). A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
     p_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Active power set point (for optimisation and power flow) [MW] A static "
+            "Active power set point (for optimisation and power flow) A static "
             "scalar, or a per-timestep series with one value per timestep."
         ),
     )
@@ -134,27 +132,23 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Active power used as a starting point for limiting the ramp in the very "
-            "first snapshot (for optimisation) [MW]"
+            "first snapshot (for optimisation)"
         ),
     )
     e_sum_min: ExtendedFloat | None = Field(
         default=None,
-        description=(
-            "The minimum total energy produced during a single optimization horizon. [MWh]"
-        ),
+        description="The minimum total energy produced during a single optimization horizon.",
         json_schema_extra={"registry_default": "-Infinity"},
     )
     e_sum_max: ExtendedFloat | None = Field(
         default=None,
-        description=(
-            "The maximum total energy produced during a single optimization horizon. [MWh]"
-        ),
+        description="The maximum total energy produced during a single optimization horizon.",
         json_schema_extra={"registry_default": "Infinity"},
     )
     q_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Reactive power set point (for power flow) [MVar] A static scalar, or a "
+            "Reactive power set point (for power flow) A static scalar, or a "
             "per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
@@ -177,16 +171,16 @@ class Generator(ComponentModel):
     marginal_cost: float | Sequence[ExtendedFloat] | CurvePoints | None = Field(
         default=None,
         description=(
-            "Marginal cost of production of 1 MWh. [currency/MWh] A static scalar, or "
-            "a per-timestep series with one value per timestep."
+            "Marginal cost of production of 1 MWh. A static scalar, or a per-timestep "
+            "series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
     marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Quadratic marginal cost of production of 1 MWh. [currency/MWh] A static "
-            "scalar, or a per-timestep series with one value per timestep."
+            "Quadratic marginal cost of production of 1 MWh. A static scalar, or a "
+            "per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -197,12 +191,12 @@ class Generator(ComponentModel):
     )
     build_year: int | None = Field(
         default=None,
-        description="Build year of the generator. [year]",
+        description="Build year of the generator.",
         json_schema_extra={"registry_default": 0},
     )
     lifetime: ExtendedFloat | None = Field(
         default=None,
-        description="Lifetime of the generator. [years]",
+        description="Lifetime of the generator.",
         json_schema_extra={"registry_default": "Infinity"},
     )
     capital_cost: float | CurvePoints | None = Field(
@@ -210,7 +204,7 @@ class Generator(ComponentModel):
         description=(
             "Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized "
             "investment costs). Used directly in optimization unless `overnight_cost` "
-            "is specified. [currency/MW]"
+            "is specified."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -219,7 +213,7 @@ class Generator(ComponentModel):
         description=(
             "Overnight (upfront) investment cost per MW. If specified, PyPSA "
             "calculates annuity using `discount_rate` and `lifetime`. Takes "
-            "precedence over `capital_cost`. [currency/MW]"
+            "precedence over `capital_cost`."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -227,7 +221,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
-            "Supports 0% rate (simple depreciation). [per unit]"
+            "Supports 0% rate (simple depreciation)."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -235,7 +229,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Fixed period operation and maintenance costs per MW, added to annuitized "
-            "investment cost. [currency/MW]"
+            "investment cost."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -244,8 +238,8 @@ class Generator(ComponentModel):
         description=(
             "Ratio output and primary energy carrier input (e.g. 0.4 "
             "MWh~elec~/MWh~fuel~). This is required for global constraints on primary "
-            "energy in optimization. [per unit] A static scalar, or a per-timestep "
-            "series with one value per timestep."
+            "energy in optimization. A static scalar, or a per-timestep series with "
+            "one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -264,7 +258,7 @@ class Generator(ComponentModel):
         description=(
             "Elapsed time per maintenance event. Each event covers consecutive "
             "snapshots whose weightings sum to at least this value. Only if "
-            "`maintainable=True`. [hours]"
+            "`maintainable=True`."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -272,7 +266,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Fraction of capacity unavailable during maintenance (0-1). Only if "
-            "`maintainable=True`. [per unit]"
+            "`maintainable=True`."
         ),
         json_schema_extra={"registry_default": 1.0},
     )
@@ -286,23 +280,20 @@ class Generator(ComponentModel):
     )
     start_up_cost: float | None = Field(
         default=None,
-        description=("Cost to start up the generator. Only used if `committable=True`. [currency]"),
+        description="Cost to start up the generator. Only used if `committable=True`.",
         json_schema_extra={"registry_default": 0},
     )
     shut_down_cost: float | None = Field(
         default=None,
-        description=(
-            "Cost to shut down the generator. Only used if `committable=True`. [currency]"
-        ),
+        description="Cost to shut down the generator. Only used if `committable=True`.",
         json_schema_extra={"registry_default": 0},
     )
     stand_by_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Stand-by cost for running the generator. This cost is incurred whenever "
-            "the status is 1 (including when the dispatch decision is zero). "
-            "[currency/h] A static scalar, or a per-timestep series with one value "
-            "per timestep."
+            "the status is 1 (including when the dispatch decision is zero). A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -310,7 +301,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Minimum number of snapshots for status to be 1. Only used if "
-            "`committable=True`. Does not consider snapshot weightings. [snapshots]"
+            "`committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -318,7 +309,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Minimum number of snapshots for status to be 0. Only used if "
-            "`committable=True`. Does not consider snapshot weightings. [snapshots]"
+            "`committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -327,7 +318,7 @@ class Generator(ComponentModel):
         description=(
             "Number of snapshots that the generator was online before `n.snapshots` "
             "start. Only used if `committable=True` and `min_up_time>0`. Does not "
-            "consider snapshot weightings. [snapshots]"
+            "consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -336,7 +327,7 @@ class Generator(ComponentModel):
         description=(
             "Number of snapshots that the generator was offline before `n.snapshots` "
             "start. Only used if `committable=True` and `min_down_time>0`. Does not "
-            "consider snapshot weightings. [snapshots]"
+            "consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -345,8 +336,8 @@ class Generator(ComponentModel):
         description=(
             "Maximum active power increase from one snapshot to the next, per unit of "
             "the nominal power. Ignored if NaN. Does not consider snapshot "
-            "weightings. [per unit] A static scalar, or a per-timestep series with "
-            "one value per timestep."
+            "weightings. A static scalar, or a per-timestep series with one value per "
+            "timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -355,8 +346,8 @@ class Generator(ComponentModel):
         description=(
             "Maximum active power decrease from one snapshot to the next, per unit of "
             "the nominal power. Ignored if NaN. Does not consider snapshot "
-            "weightings. [per unit] A static scalar, or a per-timestep series with "
-            "one value per timestep."
+            "weightings. A static scalar, or a per-timestep series with one value per "
+            "timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -364,7 +355,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Maximum active power increase at start up, per unit of the nominal "
-            "power. Only used if `committable=True`. Ignored if NaN. [per unit]"
+            "power. Only used if `committable=True`. Ignored if NaN."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -372,7 +363,7 @@ class Generator(ComponentModel):
         default=None,
         description=(
             "Maximum active power decrease at shut down, per unit of the nominal "
-            "power. Only used if `committable=True`. Ignored if NaN. [per unit]"
+            "power. Only used if `committable=True`. Ignored if NaN."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )

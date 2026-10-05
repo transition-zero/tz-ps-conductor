@@ -64,7 +64,7 @@ class Transformer(ComponentModel):
             "Series reactance (per unit, using `s_nom` as base power and `v_nom` as "
             "base voltage); must be non-zero for AC branch in linear power flow. "
             "Series impedance $z = r + jx$ must be non-zero for the non-linear power "
-            "flow. Ignored if type defined. [per unit]"
+            "flow. Ignored if type defined."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -74,7 +74,7 @@ class Transformer(ComponentModel):
             "Series resistance (per unit, using `s_nom` as base power and `v_nom` as "
             "base voltage); must be non-zero for DC branch in linear power flow. "
             "Series impedance $z = r + jx$ must be non-zero for the non-linear power "
-            "flow. Ignored if type defined. [per unit]"
+            "flow. Ignored if type defined."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -82,7 +82,7 @@ class Transformer(ComponentModel):
         default=None,
         description=(
             "Shunt conductivity (per unit, using `s_nom` as base power and `v_nom` as "
-            "base voltage). Ignored if type defined. [per unit]"
+            "base voltage). Ignored if type defined."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -90,7 +90,7 @@ class Transformer(ComponentModel):
         default=None,
         description=(
             "Shunt susceptance (per unit, using `s_nom` as base power and `v_nom` as "
-            "base voltage). Ignored if type defined. [per unit]"
+            "base voltage). Ignored if type defined."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -98,15 +98,14 @@ class Transformer(ComponentModel):
         default=None,
         description=(
             "Limit of apparent power which can pass through branch in either "
-            "direction. Ignored if `s_nom_extendable=True`. [MVA]"
+            "direction. Ignored if `s_nom_extendable=True`."
         ),
         json_schema_extra={"registry_default": 0},
     )
     s_nom_mod: float | None = Field(
         default=None,
         description=(
-            "Modular unit size of transformer expansion of `s_nom`. Introduces "
-            "integer variables. [MVA]"
+            "Modular unit size of transformer expansion of `s_nom`. Introduces integer variables."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -117,26 +116,24 @@ class Transformer(ComponentModel):
     )
     s_nom_min: float | None = Field(
         default=None,
-        description="If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`. [MVA]",
+        description="If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`.",
         json_schema_extra={"registry_default": 0},
     )
     s_nom_max: ExtendedFloat | None = Field(
         default=None,
-        description="If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`. [MVA]",
+        description="If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`.",
         json_schema_extra={"registry_default": "Infinity"},
     )
     s_nom_set: float | None = Field(
         default=None,
-        description=(
-            "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`. [MVA]"
-        ),
+        description="If `s_nom` is extendable in optimization, set the value of `s_nom_opt`.",
     )
     s_max_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "The maximum allowed absolute flow per unit of `s_nom` for the "
-            "oprimisation. [per unit] A static scalar, or a per-timestep series with "
-            "one value per timestep."
+            "oprimisation. A static scalar, or a per-timestep series with one value "
+            "per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -144,8 +141,7 @@ class Transformer(ComponentModel):
         default=None,
         description=(
             "Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized "
-            "investment costs). Used directly unless `overnight_cost` is specified. "
-            "[currency/MVA]"
+            "investment costs). Used directly unless `overnight_cost` is specified."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -154,7 +150,7 @@ class Transformer(ComponentModel):
         description=(
             "Overnight (upfront) investment cost per MVA. If specified, PyPSA "
             "calculates annuity using `discount_rate` and `lifetime`. Takes "
-            "precedence over `capital_cost`. [currency/MVA]"
+            "precedence over `capital_cost`."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -162,15 +158,14 @@ class Transformer(ComponentModel):
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
-            "Supports 0% rate (simple depreciation). [per unit]"
+            "Supports 0% rate (simple depreciation)."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
     fom_cost: float | None = Field(
         default=None,
         description=(
-            "Fixed period operation and maintenance costs, added to annuitized "
-            "investment cost. [currency/MVA]"
+            "Fixed period operation and maintenance costs, added to annuitized investment cost."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -185,8 +180,7 @@ class Transformer(ComponentModel):
     tap_ratio: float | None = Field(
         default=None,
         description=(
-            "Ratio of per unit voltages at each bus for tap changed. Ignored if type "
-            "defined. [per unit]"
+            "Ratio of per unit voltages at each bus for tap changed. Ignored if type defined."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -219,9 +213,8 @@ class Transformer(ComponentModel):
             "convention in Verboomen 2008 (= -alpha_Verboomen); do not flip the sign "
             "towards the paper or LOPF will diverge from `pf`/`lpf` (issue #1220). "
             "When `phase_shift_min < phase_shift_max` the shift becomes a "
-            "per-snapshot decision variable instead and `phase_shift` is ignored. "
-            "[Degrees] A static scalar, or a per-timestep series with one value per "
-            "timestep."
+            "per-snapshot decision variable instead and `phase_shift` is ignored. A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -232,15 +225,14 @@ class Transformer(ComponentModel):
             "`phase_shift_min < phase_shift_max` the shift is optimised as a decision "
             "variable bounded by `phase_shift_min`/`phase_shift_max` (e.g. a "
             "phase-shifting transformer whose tap the TSO optimises); otherwise the "
-            "shift is fixed to `phase_shift`. [Degrees]"
+            "shift is fixed to `phase_shift`."
         ),
         json_schema_extra={"registry_default": 0},
     )
     phase_shift_max: float | None = Field(
         default=None,
         description=(
-            "Upper bound (degrees) for the per-snapshot phase shift. See "
-            "`phase_shift_min`. [Degrees]"
+            "Upper bound (degrees) for the per-snapshot phase shift. See `phase_shift_min`."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -251,19 +243,19 @@ class Transformer(ComponentModel):
     )
     build_year: int | None = Field(
         default=None,
-        description="Build year of transformer. [year]",
+        description="Build year of transformer.",
         json_schema_extra={"registry_default": 0},
     )
     lifetime: ExtendedFloat | None = Field(
         default=None,
-        description="Lifetime of transformer. [years]",
+        description="Lifetime of transformer.",
         json_schema_extra={"registry_default": "Infinity"},
     )
     v_ang_min: ExtendedFloat | None = Field(
         default=None,
         description=(
             "Minimum voltage angle difference across the transformer.Placeholder "
-            "attribute not currently used. [Degrees]"
+            "attribute not currently used."
         ),
         json_schema_extra={"registry_default": "-Infinity"},
     )
@@ -271,7 +263,7 @@ class Transformer(ComponentModel):
         default=None,
         description=(
             "Maximum voltage angle difference across the transformer.Placeholder "
-            "attribute not currently used. [Degrees]"
+            "attribute not currently used."
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )

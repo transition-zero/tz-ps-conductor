@@ -35,7 +35,7 @@ test("blur commits the edited text", async () => {
 		screen.getByRole("textbox", { name: "Description" }),
 		"er",
 	);
-	await userEvent.tab();
+	await userEvent.click(document.body);
 
 	// Assert
 	expect(commit).toHaveBeenCalledExactlyOnceWith("Older");
@@ -59,6 +59,71 @@ test("Escape cancels without committing", async () => {
 	expect(
 		screen.getByRole("button", { name: "Edit description: Old" }),
 	).toBeInTheDocument();
+});
+
+test("Cancel discards the edited text without committing", async () => {
+	// Arrange
+	const commit = vi.fn().mockResolvedValue(undefined);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(commit).not.toHaveBeenCalled();
+	expect(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	).toBeInTheDocument();
+});
+
+test("Cancel reached with Tab discards the edited text", async () => {
+	// Arrange
+	const commit = vi.fn().mockResolvedValue(undefined);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er");
+
+	// Act
+	await userEvent.tab();
+	await userEvent.tab();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(commit).not.toHaveBeenCalled();
+	expect(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	).toBeInTheDocument();
+});
+
+test("Save commits the edited text once", async () => {
+	// Arrange
+	const commit = vi.fn().mockResolvedValue(undefined);
+	renderWithQuery(
+		<EditableText value="Old" label="Description" commit={commit} />,
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(commit).toHaveBeenCalledExactlyOnceWith("Older");
+	expect(
+		screen.queryByRole("textbox", { name: "Description" }),
+	).not.toBeInTheDocument();
 });
 
 test("a rejected commit shows the old text again", async () => {
@@ -130,4 +195,26 @@ test("a second edit waits for the pending save", async () => {
 	settle();
 	await waitFor(() => expect(trigger).toBeEnabled());
 	expect(commit).toHaveBeenCalledTimes(1);
+});
+
+test("opening an edit calls onStart once", async () => {
+	// Arrange
+	const onStart = vi.fn();
+	renderWithQuery(
+		<EditableText
+			value="Old"
+			label="Description"
+			commit={vi.fn().mockResolvedValue(undefined)}
+			onStart={onStart}
+		/>,
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er");
+
+	// Assert
+	expect(onStart).toHaveBeenCalledOnce();
 });

@@ -120,6 +120,27 @@ class TestGeneratorEmission:
         widget = gen.build(registry)["widget.py"]
         assert 'component_type: Literal["Widget"] = "Widget"' in widget
 
+    @pytest.mark.parametrize("unit", ["", "n/a", " n/a ", "nan"])
+    def test_a_unit_that_names_none_is_not_emitted(self, registry_row: Row, unit: str) -> None:
+        registry = _registry(registry_row)
+        registry["components"]["Widget"]["attributes"].append(
+            registry_row(attribute="v_nom", unit=unit)
+        )
+        init = gen.build(registry)["__init__.py"]
+        entry = init.split('name="v_nom",')[1].split("),")[0]
+        assert "is_output_field" in entry
+        assert "unit=" not in entry
+
+    def test_a_unit_is_emitted_and_left_out_of_the_descriptions(self, registry_row: Row) -> None:
+        registry = _registry(registry_row)
+        registry["components"]["Widget"]["attributes"].append(
+            registry_row(attribute="v_nom", unit="kV", description="Nominal voltage.")
+        )
+        files = gen.build(registry)
+        assert 'unit="kV"' in files["__init__.py"]
+        assert "[kV]" not in files["__init__.py"]
+        assert "[kV]" not in files["widget.py"]
+
 
 class TestGeneratedModels:
     def test_serialize_write_body_is_sparse_plus_identity(self) -> None:

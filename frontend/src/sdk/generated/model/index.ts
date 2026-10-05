@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -65,16 +66,29 @@ export * from './carrierUnmapped.ts';
 export * from './carrierUpdate.ts';
 export * from './carrierUpdateComponentType.ts';
 export * from './component.ts';
+export * from './componentBatch.ts';
+export * from './componentBatchWrite.ts';
 export * from './componentInput.ts';
+export * from './componentOperation.ts';
+export * from './componentOperationOp.ts';
 export * from './componentPage.ts';
+export * from './componentTypeDescription.ts';
 export * from './componentTypeDiscriminator.ts';
-export * from './componentTypesResponse.ts';
-export * from './componentTypesResponseComponentTypesItem.ts';
+export * from './componentTypeSummary.ts';
+export * from './componentTypeSummaryPage.ts';
 export * from './componentTypeUrlSegment.ts';
 export * from './componentUpdate.ts';
+export * from './componentWrite.ts';
+export * from './curveSupport.ts';
+export * from './deleteComponentParams.ts';
+export * from './deleteProjectParams.ts';
 export * from './error.ts';
 export * from './errorErrorsItem.ts';
 export * from './extendedFloat.ts';
+export * from './fieldDescription.ts';
+export * from './fieldReference.ts';
+export * from './framework.ts';
+export * from './frameworkPage.ts';
 export * from './generator.ts';
 export * from './generatorCapitalCost.ts';
 export * from './generatorComponentType.ts';
@@ -102,6 +116,8 @@ export * from './globalConstraintUpdate.ts';
 export * from './globalConstraintUpdateComponentType.ts';
 export * from './idempotencyKeyParameter.ts';
 export * from './ifMatchParameter.ts';
+export * from './ifNoneMatchParameter.ts';
+export * from './incomingReference.ts';
 export * from './line.ts';
 export * from './lineCapitalCost.ts';
 export * from './lineComponentType.ts';
@@ -157,9 +173,13 @@ export * from './networkPage.ts';
 export * from './networkResults.ts';
 export * from './networkResultsOutputs.ts';
 export * from './networkStatus.ts';
+export * from './networkUpdate.ts';
 export * from './networkVersion.ts';
 export * from './networkVersionPage.ts';
 export * from './networkVersionStatus.ts';
+export * from './pageLimitParameter.ts';
+export * from './pageOffsetParameter.ts';
+export * from './portFamily.ts';
 export * from './process.ts';
 export * from './processCapitalCost.ts';
 export * from './processComponentType.ts';
@@ -183,12 +203,16 @@ export * from './project.ts';
 export * from './projectCreate.ts';
 export * from './projectPage.ts';
 export * from './projectUpdate.ts';
+export * from './referenceKind.ts';
+export * from './referenceStrength.ts';
+export * from './removedComponent.ts';
 export * from './run.ts';
 export * from './runNetwork.ts';
 export * from './runResults.ts';
 export * from './runResultsOutputs.ts';
 export * from './runStatus.ts';
 export * from './seriesPatch.ts';
+export * from './seriesSupport.ts';
 export * from './shape.ts';
 export * from './shapeComponentType.ts';
 export * from './shapeInput.ts';
@@ -203,6 +227,9 @@ export * from './shuntImpedanceInputComponentType.ts';
 export * from './shuntImpedanceUnmapped.ts';
 export * from './shuntImpedanceUpdate.ts';
 export * from './shuntImpedanceUpdateComponentType.ts';
+export * from './standardType.ts';
+export * from './standardTypePage.ts';
+export * from './standardTypeValues.ts';
 export * from './storageUnit.ts';
 export * from './storageUnitCapitalCost.ts';
 export * from './storageUnitComponentType.ts';
@@ -246,3 +273,6 @@ export * from './transformerUnmapped.ts';
 export * from './transformerUpdate.ts';
 export * from './transformerUpdateCapitalCost.ts';
 export * from './transformerUpdateComponentType.ts';
+export * from './valueType.ts';
+export * from './versionedComponent.ts';
+export * from './writeWarning.ts';

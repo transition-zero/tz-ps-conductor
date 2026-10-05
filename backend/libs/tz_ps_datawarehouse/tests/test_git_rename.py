@@ -12,6 +12,7 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename, _json_rename
+from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import encode_project_segment, encode_segment
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
@@ -392,6 +393,28 @@ class TestAWriteMeetingAPendingRename:
         self._assert_the_rename_is_whole(tmp_path)
         assert _read_series(_git_pair(tmp_path).networks, RENAMED) == _long_values()
 
+    def test_deleting_the_old_name_with_its_networks_finds_it_gone(
+        self, tmp_path: Path, interrupted: Pair
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            interrupted.projects.delete("acme", cascade=True)
+
+        # Assert
+        self._assert_the_rename_is_whole(tmp_path)
+        assert _read_series(_git_pair(tmp_path).networks, RENAMED) == _long_values()
+
+    def test_deleting_the_target_with_its_networks_leaves_neither_name(
+        self, tmp_path: Path, interrupted: Pair
+    ) -> None:
+        # Act
+        interrupted.projects.delete("zenith", cascade=True)
+
+        # Assert
+        git = _git_pair(tmp_path)
+        assert [record.project.name for record in git.projects.list()] == [""]
+        assert git.networks.list() == []
+
     def test_renaming_the_target_onward_carries_every_network(
         self, tmp_path: Path, interrupted: Pair
     ) -> None:
@@ -405,6 +428,46 @@ class TestAWriteMeetingAPendingRename:
         )
         assert not git.projects.exists("zenith")
         assert git.networks.list() == [NetworkKey(project="apex", name="baseline")]
+
+
+class TestACascadeMeetingARenameStoppedAfterItLooked:
+    """Another process stops a rename of the project after the cascade has finished the
+    pending renames, and before it takes the project lock."""
+
+    @pytest.fixture(params=list(_WHERE_A_RENAME_CAN_STOP))
+    def cascading(
+        self, request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> Pair:
+        git, _ = _seed(tmp_path)
+        other_process = _git_pair(tmp_path)
+        real_finish = _git_rename.finish_the_pending_renames_naming
+        stopped: list[str] = []
+
+        def finishing_then_a_rename_stops(root: Path, mirror: ProjectMirror, *names: str) -> None:
+            real_finish(root, mirror, *names)
+            if not stopped:
+                stopped.append(str(request.param))
+                _interrupt_a_rename(other_process, str(request.param))
+
+        monkeypatch.setattr(
+            _git_rename, "finish_the_pending_renames_naming", finishing_then_a_rename_stops
+        )
+        return git
+
+    def test_deleting_the_old_name_finds_it_gone_and_the_rename_whole(
+        self, tmp_path: Path, cascading: Pair
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            cascading.projects.delete("acme", cascade=True)
+
+        # Assert
+        git = _git_pair(tmp_path)
+        assert git.projects.get("zenith").project == ProjectModel(
+            name="zenith", description="2030 pathways"
+        )
+        assert git.networks.list() == [RENAMED]
+        assert _read_series(git.networks, RENAMED) == _long_values()
 
 
 class _Abandoned(NamedTuple):

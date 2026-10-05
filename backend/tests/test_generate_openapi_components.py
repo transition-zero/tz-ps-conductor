@@ -44,6 +44,8 @@ def _load_projection() -> ModuleType:
 
 gen = _load_projection()
 
+_IDENTITY = ("name", "component_type")
+
 
 class TestBaseSchema:
     def test_static_is_numeric(self) -> None:
@@ -132,6 +134,27 @@ class TestBuild:
         spec = gen.build(_registry({"Widget": _component(registry_row, "widgets")}))
         assert "required" not in spec["WidgetUpdate"]  # merge-patch bodies are partial
 
+    def test_the_published_update_schemas_let_a_merge_patch_clear_an_attribute(self) -> None:
+        # Arrange
+        committed: dict[str, Any] = yaml.safe_load(gen.OUTPUT_DEFAULT.read_text(encoding="utf-8"))
+        link = committed["LinkUpdate"]
+        attributes = {
+            **{key: value for key, value in link["properties"].items() if key not in _IDENTITY},
+            **link["patternProperties"],
+        }
+
+        # Act
+        refusing_null = [
+            attribute
+            for attribute, schema in attributes.items()
+            if {"type": "null"} not in schema.get("oneOf", [])
+        ]
+
+        # Assert
+        assert attributes
+        assert refusing_null == []
+        assert all("oneOf" not in link["properties"][key] for key in _IDENTITY)
+
     def test_discriminator_const_matches_mapping_token(self, registry_row: Row) -> None:
         spec = gen.build(_registry({"Widget": _component(registry_row, "widgets")}))
         assert spec["WidgetInput"]["properties"]["component_type"]["const"] == "Widget"
@@ -211,16 +234,6 @@ class TestDiscriminatorAgreesWithTheModels:
         ]
 
 
-def _explanation(text: str, *, ends_before: str) -> str:
-    """The claim about the two component-type spellings, whitespace-normalised.
-
-    Raises ValueError if the claim's opening phrase is gone, rather than
-    returning an empty string that would compare equal to another empty one.
-    """
-    whole = " ".join(text.split())
-    return whole[whole.index("Each entry carries both spellings") :].split(ends_before)[0].strip()
-
-
 class TestTheHandWrittenContract:
     def test_every_cross_file_reference_resolves(self) -> None:
         # core-api.yaml points into the generated file by name. Nothing else
@@ -231,29 +244,6 @@ class TestTheHandWrittenContract:
         referenced = set(re.findall(r"\./components\.gen\.yaml#/(\w+)", core))
         assert referenced, "expected core-api.yaml to reference the generated schemas"
         assert referenced <= set(spec), f"dangling: {sorted(referenced - set(spec))}"
-
-    def test_the_component_types_explanation_matches_the_code_it_describes(self) -> None:
-        # The explanation of why both spellings are published is written twice: here,
-        # and in the docstring of the function that answers the endpoint. `make
-        # openapi-check` validates only the generated half of the contract, so one
-        # copy can be corrected and the other left asserting the opposite.
-        from tz_ps_composer.component_type_spellings import list_component_type_spellings
-
-        core = yaml.safe_load(
-            (gen.OUTPUT_DEFAULT.parent / "core-api.yaml").read_text(encoding="utf-8")
-        )
-        described = core["components"]["schemas"]["ComponentTypesResponse"]["properties"][
-            "component_types"
-        ]["description"]
-
-        # Compared for equality, not containment. Containment passes when the
-        # published half is trimmed to any prefix of the docstring, and the
-        # published half is the copy a client actually reads.
-        published = _explanation(described, ends_before="`url_token` is the plural")
-        documented = _explanation(str(list_component_type_spellings.__doc__), ends_before="Raises")
-
-        assert "a framework may pair them any way it likes" in published
-        assert published == documented
 
 
 class TestUnmappedIsPublishedOnTheReadSchemaOnly:

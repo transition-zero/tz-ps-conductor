@@ -52,7 +52,7 @@ class Line(ComponentModel):
             "flow equations. If the line has series inductance $L$ in Henries then $x "
             "= 2\\\\pi f L$ where $f$ is the frequency in Hertz. Series impedance $z = "
             "r + jx$ must be non-zero for non-linear power flow calculations. Ignored "
-            "if `type` defined. [Ohm]"
+            "if `type` defined."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -61,13 +61,13 @@ class Line(ComponentModel):
         description=(
             "Series resistance, must be non-zero for DC branch for linearised power "
             "flow equations. Series impedance $z = r + jx$ must be non-zero for the "
-            "non-linear power flow. Ignored if `type` defined. [Ohm]"
+            "non-linear power flow. Ignored if `type` defined."
         ),
         json_schema_extra={"registry_default": 0},
     )
     g: float | None = Field(
         default=None,
-        description="Shunt conductivity. Shunt admittance is $y = g + jb$. [Siemens]",
+        description="Shunt conductivity. Shunt admittance is $y = g + jb$.",
         json_schema_extra={"registry_default": 0},
     )
     b: float | None = Field(
@@ -75,7 +75,7 @@ class Line(ComponentModel):
         description=(
             "Shunt susceptance. If the line has shunt capacitance $C$ in Farads then "
             "$b = 2\\\\pi f C$ where $f$ is the frequency in Hertz. Shunt admittance is "
-            "$y = g + jb$. Ignored if `type` defined. [Siemens]"
+            "$y = g + jb$. Ignored if `type` defined."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -83,7 +83,7 @@ class Line(ComponentModel):
         default=None,
         description=(
             "Limit of apparent power which can pass through branch in either "
-            "direction. Ignored if `s_nom_extendable=True`. [MVA]"
+            "direction. Ignored if `s_nom_extendable=True`."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -91,7 +91,7 @@ class Line(ComponentModel):
         default=None,
         description=(
             "Modular unit size of line expansion of `s_nom` (e.g. fixed rating of "
-            "added circuit). Introduces integer variables. [MVA]"
+            "added circuit). Introduces integer variables."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -102,19 +102,17 @@ class Line(ComponentModel):
     )
     s_nom_min: float | None = Field(
         default=None,
-        description="If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`. [MVA]",
+        description="If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`.",
         json_schema_extra={"registry_default": 0},
     )
     s_nom_max: ExtendedFloat | None = Field(
         default=None,
-        description="If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`. [MVA]",
+        description="If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`.",
         json_schema_extra={"registry_default": "Infinity"},
     )
     s_nom_set: float | None = Field(
         default=None,
-        description=(
-            "If `s_nom` is extendable in optimization, set the value of `s_nom_opt`. [MVA]"
-        ),
+        description="If `s_nom` is extendable in optimization, set the value of `s_nom_opt`.",
     )
     s_max_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
@@ -122,8 +120,8 @@ class Line(ComponentModel):
             "The maximum allowed absolute apparent power flow per unit of `s_nom` for "
             "the optimisation (e.g. can set `s_max_pu<1` to approximate $N-1$ "
             "contingency factor, or can be time-varying to represent "
-            "weather-dependent dynamic line rating for overhead lines). [per unit] A "
-            "static scalar, or a per-timestep series with one value per timestep."
+            "weather-dependent dynamic line rating for overhead lines). A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -132,7 +130,7 @@ class Line(ComponentModel):
         description=(
             "Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized "
             "investment costs). Used directly unless `overnight_cost` is specified. "
-            "Any `length` factor must already be included. [currency/MVA]"
+            "Any `length` factor must already be included."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -141,7 +139,7 @@ class Line(ComponentModel):
         description=(
             "Overnight (upfront) investment cost per MVA. If specified, PyPSA "
             "calculates annuity using `discount_rate` and `lifetime`. Takes "
-            "precedence over `capital_cost`. [currency/MVA]"
+            "precedence over `capital_cost`."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -149,7 +147,7 @@ class Line(ComponentModel):
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
-            "Supports 0% rate (simple depreciation). [per unit]"
+            "Supports 0% rate (simple depreciation)."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -157,7 +155,7 @@ class Line(ComponentModel):
         default=None,
         description=(
             "Fixed period operation and maintenance cost per MVA, added to annuitized "
-            "investment cost. [currency/MVA]"
+            "investment cost."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -168,19 +166,18 @@ class Line(ComponentModel):
     )
     build_year: int | None = Field(
         default=None,
-        description="Build year of line. [year]",
+        description="Build year of line.",
         json_schema_extra={"registry_default": 0},
     )
     lifetime: ExtendedFloat | None = Field(
         default=None,
-        description="Lifetime of line. [years]",
+        description="Lifetime of line.",
         json_schema_extra={"registry_default": "Infinity"},
     )
     length: float | None = Field(
         default=None,
         description=(
-            "Length of line used when `type` is set. Also useful for calculating "
-            "`capital_cost`. [km]"
+            "Length of line used when `type` is set. Also useful for calculating `capital_cost`."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -190,9 +187,7 @@ class Line(ComponentModel):
     )
     terrain_factor: float | None = Field(
         default=None,
-        description=(
-            "Terrain factor for increasing `length` for `capital_cost` calculation. [per unit]"
-        ),
+        description="Terrain factor for increasing `length` for `capital_cost` calculation.",
         json_schema_extra={"registry_default": 1},
     )
     num_parallel: float | None = Field(
@@ -207,7 +202,7 @@ class Line(ComponentModel):
         default=None,
         description=(
             "Minimum voltage angle difference across the line.  Placeholder attribute "
-            "not currently used. [degrees]"
+            "not currently used."
         ),
         json_schema_extra={"registry_default": "-Infinity"},
     )
@@ -215,7 +210,7 @@ class Line(ComponentModel):
         default=None,
         description=(
             "Maximum voltage angle difference across the line. Placeholder attribute "
-            "not currently used. [degrees]"
+            "not currently used."
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )

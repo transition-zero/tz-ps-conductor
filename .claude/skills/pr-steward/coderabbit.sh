@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# coderabbit.sh slot <now_epoch>        free|wait <minutes>, from {reviews, comments} across open PRs
+# coderabbit.sh slot <now_epoch> <owner>   free|wait <minutes>, from {prs: [{author, reviews, comments}]};
+#                                          only the owner's own PRs count
 # coderabbit.sh reviewed                reviewed|none, from {reviews, comments} for one PR
 # coderabbit.sh rerequest <now_epoch> <owner>   ask|none|give-up, from {reviews, comments} for one PR;
 #                                               asks are the owner's @coderabbitai review comments
@@ -26,7 +27,12 @@ events='
 
 case "${1:-}" in
 slot)
-	jq -r --argjson now "${2:?now}" "$events"'
+	# CodeRabbit's allowance is per user ("Your … review attempts … set your current
+	# allowance"), so another author's reviews and limit notices spend none of the owner's.
+	jq -r --argjson now "${2:?now}" --arg owner "${3:?owner}" \
+		'[.prs[] | if has("author") then . else error("slot: a PR entry has no author") end
+		   | select(.author == $owner)] | {reviews: [.[].reviews[]], comments: [.[].comments[]]}
+		| '"$events"'
 		| ([(.reviews | max // 0) + 3600] + [.limits[].until] | max) as $until
 		| if $until <= $now then "free" else "wait \((($until - $now) / 60) | ceil | if . < 1 then 1 else . end)" end'
 	;;
@@ -42,7 +48,7 @@ rerequest)
 		  else "ask" end'
 	;;
 *)
-	echo "usage: $0 slot <now_epoch> | reviewed | rerequest <now_epoch> <owner>" >&2
+	echo "usage: $0 slot <now_epoch> <owner> | reviewed | rerequest <now_epoch> <owner>" >&2
 	exit 2
 	;;
 esac
