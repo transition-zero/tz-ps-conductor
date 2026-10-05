@@ -403,8 +403,10 @@ repeated here.
   full- or half-width forms, folding both sides with NFKC and then `casefold()` (owner,
   2026-10-03), although a component's name is still matched exactly when it is addressed. `GET …/components` is not paged.
 - **A component is changed with a JSON Merge Patch, `PATCH …/components/{type}/{name}`,
-  sent as `application/merge-patch+json`.** Any other media type is 415, checked by a
-  route dependency so it answers before the body is validated. An omitted key is carried
+  sent as `application/merge-patch+json`.** A JSON body in any other media type is 415,
+  checked by a route dependency so it answers before the body is validated. A body that
+  is not JSON is 422 whatever its media type, because FastAPI decodes it before
+  dependencies run. An omitted key is carried
   forward and a `null` clears the attribute; a curve is replaced whole, not merged. The
   route splits the patch into `Network.update_component(type, name, set=…, clear=…)`,
   which rebuilds the component through the framework from its write body, carries its
