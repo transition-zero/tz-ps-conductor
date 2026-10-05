@@ -301,18 +301,24 @@ def _build_intent_deletion(intent: RenameIntent, intent_sha: str) -> _git.RefUpd
 
 @contextmanager
 def _hold_every_network_and_the_aliases(root: Path, old: str) -> Iterator[None]:
-    """Every network of ``old`` that git or the mirror holds. Call under
-    ``hold_both_projects``, so no network of ``old`` arrives after the listing."""
-    segment = encode_project_segment(old)
+    """Call under ``hold_both_projects``."""
+    with hold_every_network(root, old), record_lock(build_project_aliases_path(root)):
+        yield
+
+
+@contextmanager
+def hold_every_network(root: Path, project: str) -> Iterator[None]:
+    """Every network of ``project`` that git or the mirror holds, sorted by path. Call
+    under the project lock, so no network of ``project`` arrives after the listing."""
+    segment = encode_project_segment(project)
     paths = {
         build_network_record_path_from_segments(root, segment, name)
         for _, name in _git.read_network_refs(root, segment)
     }
-    paths.update(list_network_record_paths(root, old))
+    paths.update(list_network_record_paths(root, project))
     with ExitStack() as held:
         for path in sorted(paths):
             held.enter_context(record_lock(path))
-        held.enter_context(record_lock(build_project_aliases_path(root)))
         yield
 
 

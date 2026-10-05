@@ -60,6 +60,8 @@ class LifecycleContext:
     response: Response | None = None
     component_responses: list[Response] = field(default_factory=list)
     run_id: str = ""
+    run_ids: list[str] = field(default_factory=list)
+    run_result_responses: list[Response] = field(default_factory=list)
     created_at: str = ""
     version_id: str = ""
     listed_names: list[str] = field(default_factory=list)
@@ -353,6 +355,20 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
     lifecycle_context.response = delete(_client(lifecycle_context), f"/api/projects/{name}")
 
 
+@when(parsers.parse('project "{name}" is deleted with its networks'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    lifecycle_context.response = delete(
+        _client(lifecycle_context), f"/api/projects/{name}?cascade=true"
+    )
+
+
+@when(parsers.parse('project "{name}" is deleted with cascade "{cascade}"'))
+def _(lifecycle_context: LifecycleContext, name: str, cascade: str) -> None:
+    lifecycle_context.response = delete(
+        _client(lifecycle_context), f"/api/projects/{name}?cascade={cascade}"
+    )
+
+
 @when(parsers.parse("the first {limit:d} projects are listed"))
 def _(lifecycle_context: LifecycleContext, limit: int) -> None:
     lifecycle_context.response = get(
@@ -521,6 +537,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     response = post(_client(lifecycle_context), f"{network_url(project, network)}/runs")
     lifecycle_context.response = response
     lifecycle_context.run_id = response.json()["id"]
+    lifecycle_context.run_ids.append(lifecycle_context.run_id)
 
 
 @when("the Location header is followed")
@@ -542,6 +559,24 @@ def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.response = get(
         _client(lifecycle_context), f"/api/runs/{lifecycle_context.run_id}/results"
     )
+
+
+@when("the results of every run submitted are read")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.run_ids, "no run was submitted"
+    lifecycle_context.run_result_responses = [
+        get(_client(lifecycle_context), f"/api/runs/{run_id}/results")
+        for run_id in lifecycle_context.run_ids
+    ]
+
+
+@then(parsers.parse('each answers {status:d} with a "{slug}"'))
+def _(lifecycle_context: LifecycleContext, status: int, slug: str) -> None:
+    answered = [
+        (response.status_code, response.json().get("type"))
+        for response in lifecycle_context.run_result_responses
+    ]
+    assert answered == [(status, f"/problems/{slug}")] * len(lifecycle_context.run_ids), answered
 
 
 @when(parsers.parse('the "{segment}" of "{project}"/"{network}" are listed'))

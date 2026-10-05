@@ -7,7 +7,7 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -17,6 +17,7 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
     ProjectAlreadyExistsError,
+    ProjectHasNetworksError,
     ProjectNotFoundError,
     ProjectWarehouse,
     ReservedProjectError,
@@ -437,6 +438,93 @@ class TestARefusedRenameMovesNothing:
         assert _read_everything(projects, networks) == before
 
 
+class TestDeleteWithItsNetworks:
+    def test_without_cascade_a_project_holding_networks_is_refused_and_keeps_them(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        before = _read_everything(projects, networks)
+
+        # Act
+        with pytest.raises(ProjectHasNetworksError):
+            projects.delete("acme", cascade=False)
+
+        # Assert
+        assert _read_everything(projects, networks) == before
+
+    def test_the_project_and_every_network_are_gone(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Act
+        projects.delete("acme", cascade=True)
+
+        # Assert
+        assert not projects.exists("acme")
+        assert networks.list("acme") == []
+        assert not networks.exists(BASELINE)
+        with pytest.raises(NetworkNotFoundError):
+            networks.get_version(NetworkKey(project="acme", name="peak"))
+
+    def test_another_projects_networks_are_kept(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name="other"))
+        networks.add(_network("other", "baseline", _long_values(7.0)), "create network")
+
+        # Act
+        projects.delete("acme", cascade=True)
+
+        # Assert
+        assert [record.project.name for record in projects.list()] == ["", "other"]
+        assert _read_series(networks, NetworkKey(project="other", name="baseline")) == (
+            _long_values(7.0)
+        )
+
+    def test_a_project_holding_no_networks_is_deleted(self, projects: ProjectWarehouse) -> None:
+        # Arrange
+        projects.create(ProjectModel(name="acme"))
+
+        # Act
+        projects.delete("acme", cascade=True)
+
+        # Assert
+        assert not projects.exists("acme")
+
+    def test_an_absent_project_raises(self, projects: ProjectWarehouse) -> None:
+        # Act / Assert
+        with pytest.raises(ProjectNotFoundError):
+            projects.delete("ghost", cascade=True)
+
+    def test_the_reserved_project_is_refused_and_keeps_its_networks(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        networks.add(_network("", "baseline"), "create network")
+
+        # Act
+        with pytest.raises(ReservedProjectError):
+            projects.delete("", cascade=True)
+
+        # Assert
+        assert networks.list("") == [NetworkKey(project="", name="baseline")]
+
+    def test_the_name_can_be_created_again_and_starts_empty(
+        self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
+    ) -> None:
+        # Arrange
+        projects.delete("acme", cascade=True)
+        projects.create(ProjectModel(name="acme"))
+
+        # Act
+        networks.add(_network("acme", "baseline", _long_values(3.0)), "create network")
+
+        # Assert
+        assert [record.key for record in projects.list_network_records("acme")] == [BASELINE]
+        assert _read_series(networks, BASELINE) == _long_values(3.0)
+        assert len(networks.list_versions(BASELINE)) == 1
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -554,20 +642,23 @@ class _APausedWrite(NamedTuple):
 
 
 @contextmanager
-def _the_first_write_paused(monkeypatch: pytest.MonkeyPatch) -> Iterator[_APausedWrite]:
-    """Pause the first ``Path.write_text``, which every record write reaches under its
-    lock. Only the first, so the other thread is not paused; released on exit, so a failed
-    assertion leaves nothing waiting."""
+def _the_first_write_paused(
+    monkeypatch: pytest.MonkeyPatch, method: str = "write_text"
+) -> Iterator[_APausedWrite]:
+    """Pause the first call of ``Path.<method>``: every record write reaches
+    ``write_text`` under its lock, and every record delete ``unlink``. Only the first, so
+    the other thread is not paused; released on exit, so a failed assertion leaves nothing
+    waiting."""
     paused = _APausedWrite(threading.Event(), threading.Event())
-    real_write_text = Path.write_text
+    real = getattr(Path, method)
 
-    def pausing_write_text(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
+    def pausing(self: Path, *args: Any, **kwargs: Any) -> Any:
         if not paused.entered.is_set():
             paused.entered.set()
             paused.release.wait(timeout=_HELD_SECONDS)
-        return real_write_text(self, data, *args, **kwargs)
+        return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "write_text", pausing_write_text)
+    monkeypatch.setattr(Path, method, pausing)
     try:
         yield paused
     finally:
@@ -641,3 +732,80 @@ class TestTheRenameHoldsEveryNetworkLock:
         # Assert
         assert waited, "the rename proceeded while a save held one of its networks"
         assert _read_series(networks, RENAMED_BASELINE) == _long_values(1000.0)
+
+
+def test_a_network_added_during_a_cascade_waits_then_finds_the_project_gone(
+    monkeypatch: pytest.MonkeyPatch,
+    projects: ProjectWarehouse,
+    networks: NetworkWarehouse,
+    acme: ProjectRecord,
+) -> None:
+    # Act
+    with (
+        _the_first_write_paused(monkeypatch, "unlink") as paused,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        deleting = pool.submit(projects.delete, "acme", cascade=True)
+        _wait_for_the_pause(paused, deleting)
+        adding = pool.submit(networks.add, _network("acme", "late"), "create network")
+        waited = not wait([adding], timeout=_BLOCKED_SECONDS).done
+        paused.release.set()
+        deleting.result(timeout=_HELD_SECONDS)
+
+        # Assert
+        assert waited, "the add proceeded while the cascade held the project"
+        with pytest.raises(ProjectNotFoundError):
+            adding.result(timeout=_HELD_SECONDS)
+    assert networks.list() == []
+
+
+def test_a_network_deleted_as_a_cascade_starts_is_not_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+    projects: ProjectWarehouse,
+    networks: NetworkWarehouse,
+    acme: ProjectRecord,
+) -> None:
+    # Act
+    with (
+        _the_first_write_paused(monkeypatch, "unlink") as paused,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        deleting_the_network = pool.submit(networks.delete, BASELINE)
+        _wait_for_the_pause(paused, deleting_the_network)
+        cascading = pool.submit(projects.delete, "acme", cascade=True)
+        wait([cascading], timeout=_BLOCKED_SECONDS)
+        paused.release.set()
+        deleting_the_network.result(timeout=_HELD_SECONDS)
+        cascading.result(timeout=_HELD_SECONDS)
+
+    # Assert
+    assert not projects.exists("acme")
+    assert networks.list() == []
+
+
+def test_a_network_deleted_while_a_cascade_runs_is_not_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+    projects: ProjectWarehouse,
+    networks: NetworkWarehouse,
+    acme: ProjectRecord,
+) -> None:
+    # Arrange
+    peak = NetworkKey(project="acme", name="peak")
+
+    # Act
+    with (
+        _the_first_write_paused(monkeypatch, "unlink") as paused,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        cascading = pool.submit(projects.delete, "acme", cascade=True)
+        _wait_for_the_pause(paused, cascading)
+        deleting_the_network = pool.submit(networks.delete, peak)
+        wait([deleting_the_network], timeout=_BLOCKED_SECONDS)
+        paused.release.set()
+        cascading.result(timeout=_HELD_SECONDS)
+        with suppress(NetworkNotFoundError):
+            deleting_the_network.result(timeout=_HELD_SECONDS)
+
+    # Assert
+    assert not projects.exists("acme")
+    assert networks.list() == []
