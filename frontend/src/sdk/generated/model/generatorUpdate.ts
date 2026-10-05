@@ -56,7 +56,7 @@ import type { GeneratorUpdateEfficiency } from './generatorUpdateEfficiency.ts';
 import type { GeneratorUpdateMarginalCost } from './generatorUpdateMarginalCost.ts';
 
 /**
- * Generator partial-update schema -- GeneratorInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * Generator partial-update schema -- GeneratorInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface GeneratorUpdate {
   /** Unique name */
@@ -64,93 +64,93 @@ export interface GeneratorUpdate {
   /** Component-type discriminator; always `Generator`. */
   component_type: GeneratorUpdateComponentType;
   /** Name of bus to which generator is attached */
-  bus?: string;
+  bus?: string | null;
   /** P,Q,V control strategy for power flow, must be "PQ", "PV" or "Slack". Only relevant for "AC" and "DC" buses. */
-  control?: string;
+  control?: string | null;
   /** Placeholder for generator type. Not implemented. */
-  type?: string;
+  type?: string | null;
   /** Nominal power for limits  on `p` in optimization. Ignored if `p_nom_extendable=True`. [MW] */
-  p_nom?: number;
+  p_nom?: number | null;
   /** Nominal power of the generator module (e.g. fixed unit size of a nuclear power plant). Introduces integer variables if set. [MW] */
-  p_nom_mod?: number;
+  p_nom_mod?: number | null;
   /** Switch to allow capacity `p_nom` to be extended in optimization. */
-  p_nom_extendable?: boolean;
+  p_nom_extendable?: boolean | null;
   /** If `p_nom` is extendable in optimization, set its minimum value. [MW] */
-  p_nom_min?: number;
+  p_nom_min?: number | null;
   /** If `p_nom` is extendable in optimization, set its maximum value (e.g. limited by technical potential). [MW] */
-  p_nom_max?: ExtendedFloat;
+  p_nom_max?: ExtendedFloat | null;
   /** If `p_nom` is extendable in optimization, set its value. [MW] */
-  p_nom_set?: number;
+  p_nom_set?: number | null;
   /** The minimum output for each snapshot per unit of `p_nom` for the optimization (e.g. a minimal dispatch level for conventional power plants). Note that if `committable=False` and `p_min_pu>0`, this represents a must-run condition. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  p_min_pu?: number;
+  p_min_pu?: number | null;
   /** The maximum output for each snapshot per unit of `p_nom` for the optimization (e.g. changing availability of renewable generators due to weather conditions or a de-rating of conventional power plants). [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  p_max_pu?: number;
+  p_max_pu?: number | null;
   /** Active power set point (for optimisation and power flow) [MW] A static scalar in the component body; a per-timestep series is set separately. */
-  p_set?: number;
+  p_set?: number | null;
   /** Active power used as a starting point for limiting the ramp in the very first snapshot (for optimisation) [MW] */
-  p_init?: number;
+  p_init?: number | null;
   /** The minimum total energy produced during a single optimization horizon. [MWh] */
-  e_sum_min?: ExtendedFloat;
+  e_sum_min?: ExtendedFloat | null;
   /** The maximum total energy produced during a single optimization horizon. [MWh] */
-  e_sum_max?: ExtendedFloat;
+  e_sum_max?: ExtendedFloat | null;
   /** Reactive power set point (for power flow) [MVar] A static scalar in the component body; a per-timestep series is set separately. */
-  q_set?: number;
+  q_set?: number | null;
   /** Sign denoting the orientation of the dispatch variable (e.g. positive for generation, negative for consumption). */
-  sign?: number;
+  sign?: number | null;
   /** Prime mover energy carrier (e.g. coal, gas, wind, solar); required for global constraints on primary energy in optimisation */
-  carrier?: string;
+  carrier?: string | null;
   /** Marginal cost of production of 1 MWh. [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   marginal_cost?: GeneratorUpdateMarginalCost;
   /** Quadratic marginal cost of production of 1 MWh. [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. */
-  marginal_cost_quadratic?: number;
+  marginal_cost_quadratic?: number | null;
   /** Whether to consider the component in optimization or not */
-  active?: boolean;
+  active?: boolean | null;
   /** Build year of the generator. [year] */
-  build_year?: number;
+  build_year?: number | null;
   /** Lifetime of the generator. [years] */
-  lifetime?: ExtendedFloat;
+  lifetime?: ExtendedFloat | null;
   /** Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized investment costs). Used directly in optimization unless `overnight_cost` is specified. [currency/MW] May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   capital_cost?: GeneratorUpdateCapitalCost;
   /** Overnight (upfront) investment cost per MW. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`. [currency/MW] */
-  overnight_cost?: ExtendedFloat;
+  overnight_cost?: ExtendedFloat | null;
   /** Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation). [per unit] */
-  discount_rate?: ExtendedFloat;
+  discount_rate?: ExtendedFloat | null;
   /** Fixed period operation and maintenance costs per MW, added to annuitized investment cost. [currency/MW] */
-  fom_cost?: number;
+  fom_cost?: number | null;
   /** Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~). This is required for global constraints on primary energy in optimization. [per unit] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   efficiency?: GeneratorUpdateEfficiency;
   /** Apply unit commitment constraints. */
-  committable?: boolean;
+  committable?: boolean | null;
   /** Apply maintenance scheduling constraints. */
-  maintainable?: boolean;
+  maintainable?: boolean | null;
   /** Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`. [hours] */
-  maintenance_duration?: number;
+  maintenance_duration?: number | null;
   /** Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`. [per unit] */
-  maintenance_pu?: number;
+  maintenance_pu?: number | null;
   /** Number of required maintenance events per optimization horizon. Only if `maintainable=True`. */
-  maintenance_events?: number;
+  maintenance_events?: number | null;
   /** Cost to start up the generator. Only used if `committable=True`. [currency] */
-  start_up_cost?: number;
+  start_up_cost?: number | null;
   /** Cost to shut down the generator. Only used if `committable=True`. [currency] */
-  shut_down_cost?: number;
+  shut_down_cost?: number | null;
   /** Stand-by cost for running the generator. This cost is incurred whenever the status is 1 (including when the dispatch decision is zero). [currency/h] A static scalar in the component body; a per-timestep series is set separately. */
-  stand_by_cost?: number;
+  stand_by_cost?: number | null;
   /** Minimum number of snapshots for status to be 1. Only used if `committable=True`. Does not consider snapshot weightings. [snapshots] */
-  min_up_time?: number;
+  min_up_time?: number | null;
   /** Minimum number of snapshots for status to be 0. Only used if `committable=True`. Does not consider snapshot weightings. [snapshots] */
-  min_down_time?: number;
+  min_down_time?: number | null;
   /** Number of snapshots that the generator was online before `n.snapshots` start. Only used if `committable=True` and `min_up_time>0`. Does not consider snapshot weightings. [snapshots] */
-  up_time_before?: number;
+  up_time_before?: number | null;
   /** Number of snapshots that the generator was offline before `n.snapshots` start. Only used if `committable=True` and `min_down_time>0`. Does not consider snapshot weightings. [snapshots] */
-  down_time_before?: number;
+  down_time_before?: number | null;
   /** Maximum active power increase from one snapshot to the next, per unit of the nominal power. Ignored if NaN. Does not consider snapshot weightings. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  ramp_limit_up?: ExtendedFloat;
+  ramp_limit_up?: ExtendedFloat | null;
   /** Maximum active power decrease from one snapshot to the next, per unit of the nominal power. Ignored if NaN. Does not consider snapshot weightings. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  ramp_limit_down?: ExtendedFloat;
+  ramp_limit_down?: ExtendedFloat | null;
   /** Maximum active power increase at start up, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN. [per unit] */
-  ramp_limit_start_up?: ExtendedFloat;
+  ramp_limit_start_up?: ExtendedFloat | null;
   /** Maximum active power decrease at shut down, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN. [per unit] */
-  ramp_limit_shut_down?: ExtendedFloat;
+  ramp_limit_shut_down?: ExtendedFloat | null;
   /** Weighting of a generator. Only used for network clustering. */
-  weight?: number;
+  weight?: number | null;
 }

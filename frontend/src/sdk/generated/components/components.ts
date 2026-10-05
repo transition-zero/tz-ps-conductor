@@ -75,6 +75,7 @@ import type {
 import type {
   ComponentInput,
   ComponentPage,
+  ComponentUpdate,
   ComponentWrite,
   Error,
   ListAllComponentsParams,
@@ -792,3 +793,113 @@ export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getCom
 
 
 
+export const getUpdateComponentUrl = (project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}/${encodeURIComponent(String(componentName))}`
+}
+
+/**
+ * A JSON Merge Patch (RFC 7396), sent as `application/merge-patch+json`.
+ * A key the patch leaves out is carried forward, and a `null` clears that
+ * attribute, so the framework's default then applies (read it from the
+ * field's `default` on the framework's component-type description). A
+ * curve is replaced whole, never merged breakpoint by breakpoint.
+ *
+ * The component's series are kept. A patch may not name an attribute
+ * that holds a series, whether to set or to clear it, because a body
+ * never shows one: change it with
+ * `PATCH /projects/{project}/networks/{name}/series`.
+ *
+ * `component_type` and `name` may be sent, and must be the component's
+ * own. A patch that leaves the component as it was writes nothing, and
+ * the body reports the current version, whatever `If-Match` names. A
+ * change saves a new version, so the network's results are dropped and
+ * it reports `not_run`, as for any other edit.
+ * @summary Change a component.
+ */
+export const updateComponent = async (project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string,
+    componentUpdate: ComponentUpdate, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ComponentWrite>(getUpdateComponentUrl(project,name,type,componentName),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/merge-patch+json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(componentUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateComponentMutationKey = () => ['updateComponent'] as const;
+
+export const getUpdateComponentMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateComponent>>, TError,UpdateComponentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateComponent>>, TError,UpdateComponentMutationVariables, TContext> => {
+
+const mutationKey = getUpdateComponentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateComponent>>, UpdateComponentMutationVariables> = (props) => {
+          const {project,name,type,componentName,data} = props ?? {};
+
+          return  updateComponent(project,name,type,componentName,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateComponentMutationResult = NonNullable<Awaited<ReturnType<typeof updateComponent>>>
+    export type UpdateComponentMutationBody = ComponentUpdate
+    export type UpdateComponentMutationError = ErrorType<Error>
+    export type UpdateComponentMutationVariables = {project: string;name: string;type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types';componentName: string;data: ComponentUpdate}
+
+    /**
+ * @summary Change a component.
+ */
+export const useUpdateComponent = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateComponent>>, TError,UpdateComponentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateComponent>>,
+        TError,
+        UpdateComponentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateComponentMutationOptions(options), queryClient);
+    }

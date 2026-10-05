@@ -53,4 +53,4 @@
 /**
  * Marginal cost of net dispatch of 1 MWh (positive `p` incurs cost; negative `p` is credited). [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value.
  */
-export type StoreUpdateMarginalCost = number | {[key: string]: number};
+export type StoreUpdateMarginalCost = number | {[key: string]: number} | null;

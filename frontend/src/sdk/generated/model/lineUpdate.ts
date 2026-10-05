@@ -54,7 +54,7 @@ import type { LineUpdateCapitalCost } from './lineUpdateCapitalCost.ts';
 import type { LineUpdateComponentType } from './lineUpdateComponentType.ts';
 
 /**
- * Line partial-update schema -- LineInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * Line partial-update schema -- LineInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface LineUpdate {
   /** Unique name */
@@ -62,57 +62,57 @@ export interface LineUpdate {
   /** Component-type discriminator; always `Line`. */
   component_type: LineUpdateComponentType;
   /** Name of origin bus to which branch is attached. */
-  bus0?: string;
+  bus0?: string | null;
   /** Name of destination bus to which branch is attached. */
-  bus1?: string;
+  bus1?: string | null;
   /** Name of line standard type. If this is not an empty string "", the line standard type impedance parameters are multiplied with the `length` and divided/multiplied by `num_parallel` to compute `x`, `r`, etc. This will override any values set in `r`, `x`, and `b`. If the string is empty, values manually provided for `r`, `x`, etc. are taken. */
-  type?: string;
+  type?: string | null;
   /** Series reactance, must be non-zero for AC branch for linearised power flow equations. If the line has series inductance $L$ in Henries then $x = 2\\pi f L$ where $f$ is the frequency in Hertz. Series impedance $z = r + jx$ must be non-zero for non-linear power flow calculations. Ignored if `type` defined. [Ohm] */
-  x?: number;
+  x?: number | null;
   /** Series resistance, must be non-zero for DC branch for linearised power flow equations. Series impedance $z = r + jx$ must be non-zero for the non-linear power flow. Ignored if `type` defined. [Ohm] */
-  r?: number;
+  r?: number | null;
   /** Shunt conductivity. Shunt admittance is $y = g + jb$. [Siemens] */
-  g?: number;
+  g?: number | null;
   /** Shunt susceptance. If the line has shunt capacitance $C$ in Farads then $b = 2\\pi f C$ where $f$ is the frequency in Hertz. Shunt admittance is $y = g + jb$. Ignored if `type` defined. [Siemens] */
-  b?: number;
+  b?: number | null;
   /** Limit of apparent power which can pass through branch in either direction. Ignored if `s_nom_extendable=True`. [MVA] */
-  s_nom?: number;
+  s_nom?: number | null;
   /** Modular unit size of line expansion of `s_nom` (e.g. fixed rating of added circuit). Introduces integer variables. [MVA] */
-  s_nom_mod?: number;
+  s_nom_mod?: number | null;
   /** Switch to allow capacity `s_nom` to be extended in optimisation. */
-  s_nom_extendable?: boolean;
+  s_nom_extendable?: boolean | null;
   /** If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`. [MVA] */
-  s_nom_min?: number;
+  s_nom_min?: number | null;
   /** If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`. [MVA] */
-  s_nom_max?: ExtendedFloat;
+  s_nom_max?: ExtendedFloat | null;
   /** If `s_nom` is extendable in optimization, set the value of `s_nom_opt`. [MVA] */
-  s_nom_set?: number;
+  s_nom_set?: number | null;
   /** The maximum allowed absolute apparent power flow per unit of `s_nom` for the optimisation (e.g. can set `s_max_pu<1` to approximate $N-1$ contingency factor, or can be time-varying to represent weather-dependent dynamic line rating for overhead lines). [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  s_max_pu?: number;
+  s_max_pu?: number | null;
   /** Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified. Any `length` factor must already be included. [currency/MVA] May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   capital_cost?: LineUpdateCapitalCost;
   /** Overnight (upfront) investment cost per MVA. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`. [currency/MVA] */
-  overnight_cost?: ExtendedFloat;
+  overnight_cost?: ExtendedFloat | null;
   /** Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation). [per unit] */
-  discount_rate?: ExtendedFloat;
+  discount_rate?: ExtendedFloat | null;
   /** Fixed period operation and maintenance cost per MVA, added to annuitized investment cost. [currency/MVA] */
-  fom_cost?: number;
+  fom_cost?: number | null;
   /** Whether to consider the component in optimisation or not */
-  active?: boolean;
+  active?: boolean | null;
   /** Build year of line. [year] */
-  build_year?: number;
+  build_year?: number | null;
   /** Lifetime of line. [years] */
-  lifetime?: ExtendedFloat;
+  lifetime?: ExtendedFloat | null;
   /** Length of line used when `type` is set. Also useful for calculating `capital_cost`. [km] */
-  length?: number;
+  length?: number | null;
   /** Type of current. "AC" is the only valid value for lines. */
-  carrier?: string;
+  carrier?: string | null;
   /** Terrain factor for increasing `length` for `capital_cost` calculation. [per unit] */
-  terrain_factor?: number;
+  terrain_factor?: number | null;
   /** When `type` is set, this is the number of parallel circuits. Can also be fractional. If `type` is empty "" this value is ignored. */
-  num_parallel?: number;
+  num_parallel?: number | null;
   /** Minimum voltage angle difference across the line.  Placeholder attribute not currently used. [degrees] */
-  v_ang_min?: ExtendedFloat;
+  v_ang_min?: ExtendedFloat | null;
   /** Maximum voltage angle difference across the line. Placeholder attribute not currently used. [degrees] */
-  v_ang_max?: ExtendedFloat;
+  v_ang_max?: ExtendedFloat | null;
 }

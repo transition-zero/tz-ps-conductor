@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
+from fastapi import Body as RequestBody
 from starlette.convertors import PathConvertor, register_url_convertor
 from tz_ps_datawarehouse import VersionConflictError, Warehouse
 from tz_ps_models import (
@@ -26,6 +27,7 @@ from tz_ps_models import (
     ParameterType,
     ProjectRecord,
     Run,
+    ValueKind,
     VersionId,
     VersionInfo,
 )
@@ -362,6 +364,7 @@ def delete_network(project: ProjectSegment, name: str, projects: ProjectsDep) ->
 
 
 JSON_MEDIA_TYPE = "application/json"
+MERGE_PATCH_MEDIA_TYPE = "application/merge-patch+json"
 
 
 @router.patch(
@@ -409,11 +412,15 @@ async def update_network_series(
     return _build_version_resource(info)
 
 
-def _validate_media_type(request: Request) -> None:
+def _validate_media_type(request: Request, wanted: str = JSON_MEDIA_TYPE) -> None:
     given = request.headers.get("content-type", "")
     # A client may add parameters, as `application/json; charset=utf-8`.
-    if given.split(";")[0].strip().lower() != JSON_MEDIA_TYPE:
-        raise UnsupportedMediaTypeError(given, JSON_MEDIA_TYPE)
+    if given.split(";")[0].strip().lower() != wanted:
+        raise UnsupportedMediaTypeError(given, wanted)
+
+
+def validate_merge_patch_media_type(request: Request) -> None:
+    _validate_media_type(request, MERGE_PATCH_MEDIA_TYPE)
 
 
 def _iterate_chunks_on_the_loop(
@@ -567,7 +574,7 @@ def create_component(
     if_match: IfMatch = None,
 ) -> schemas.ComponentWrite:
     _validate_component_name(body.name)
-    _validate_no_series(body)
+    _validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = spellings.get_component_type_by_url_token(component_type)
@@ -623,6 +630,58 @@ def get_component(
     _set_etag(response, version_id)
     return schemas.VersionedComponent(
         version_id=version_id, component=_build_component_body(component, spellings)
+    )
+
+
+@router.patch(
+    "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
+    operation_id="update_component",
+    response_model=schemas.ComponentWrite,
+    responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 503),
+    tags=["components"],
+    # Before the body is validated, so a JSON body in another media type answers 415. A
+    # body that is not JSON answers 422 whatever its media type: FastAPI decodes it first.
+    dependencies=[Depends(validate_merge_patch_media_type)],
+    description=(
+        "Change one component with a JSON Merge Patch, saving a new version. A key the "
+        "patch leaves out is carried forward, a null clears that attribute, and the "
+        "component's series are kept. A patch that changes nothing writes nothing."
+    ),
+)
+def update_component(
+    project: ProjectSegment,
+    name: str,
+    component_type: ComponentTypeSegment,
+    component_name: ComponentNameSegment,
+    patch: Annotated[schemas.ComponentUpdate, RequestBody(media_type=MERGE_PATCH_MEDIA_TYPE)],
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.ComponentWrite:
+    _validate_no_series(patch.attributes, f"{component_type} {component_name!r}")
+    network = _get_network(project, name, projects)
+    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    declared = spellings.get_component_type_by_url_token(component_type)
+    if "component_type" in patch.model_fields_set:
+        _validate_component_type_matches(declared, patch.component_type)
+    held = _get_component(network, declared, component_name)
+    _validate_no_held_series_named(held, patch.attributes)
+    changed, cleared = _split_merge_patch(patch, held)
+    updated = network.update_component(held.component_type, held.name, set=changed, clear=cleared)
+    version_id = _get_version_id(network)
+    if updated != held:
+        with _validate_if_match(if_match):
+            version_id = network.save(
+                title=f"update {component_type} {held.name}",
+                description=_build_request_note(request),
+                expected_version_id=if_match,
+            ).version_id
+    _set_etag(response, version_id)
+    return schemas.ComponentWrite(
+        version_id=version_id,
+        component=_build_component_body(updated, spellings),
+        warnings=[],
     )
 
 
@@ -913,7 +972,7 @@ def _build_curve_support(curve: CurveSupport | None) -> schemas.CurveSupport | N
     return schemas.CurveSupport(x=curve.x, scaled_by=curve.scaled_by, one_sign=curve.one_sign)
 
 
-def _validate_component_type_matches(declared: ComponentType, discriminator: str) -> None:
+def _validate_component_type_matches(declared: ComponentType, discriminator: str | None) -> None:
     """``declared`` is the type the path segment already resolved to, so the body's
     discriminator is compared against its singular name exactly - a body spelling the
     plural, or a different casing, is a mismatch."""
@@ -932,21 +991,54 @@ def _validate_component_name(component_name: str) -> None:
         raise ComponentNameReservedError(component_name)
 
 
-def _validate_no_series(body: schemas.ComponentCreate) -> None:
+def _validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
     failures = tuple(
         AttributeFailure(
             attribute, "a series is not sent in a component body; PATCH the network's series"
         )
-        for attribute, value in body.attributes.items()
+        for attribute, value in attributes.items()
         if isinstance(value, list)
     )
     if failures:
         raise InvalidComponentAttributesError(
-            f"invalid attributes for {body.component_type} {body.name!r}: "
+            f"invalid attributes for {described}: "
             + ", ".join(failure.attribute for failure in failures)
             + " hold a series",
             failures,
         )
+
+
+def _validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> None:
+    """A component body never shows a series, so a client naming an attribute that
+    holds one cannot know it would replace or clear it."""
+    failures = tuple(
+        AttributeFailure(
+            attribute, "holds a series; change or remove it with PATCH on the network's series"
+        )
+        for attribute in attributes
+        if (parameter := held.find_parameter(attribute)) is not None
+        and parameter.value_kind is ValueKind.SERIES
+    )
+    if failures:
+        raise InvalidComponentAttributesError(
+            f"invalid attributes for {held.component_type} {held.name!r}: "
+            + ", ".join(failure.attribute for failure in failures)
+            + " hold a series",
+            failures,
+        )
+
+
+def _split_merge_patch(
+    patch: schemas.ComponentUpdate, held: ComponentModel
+) -> tuple[dict[str, Any], list[str]]:
+    """A ``name`` other than the held one is passed on as a change, which the update
+    refuses: a rename is not an update."""
+    named = dict(patch.attributes)
+    if "name" in patch.model_fields_set and patch.name != held.name:
+        named["name"] = patch.name
+    changed = {attribute: value for attribute, value in named.items() if value is not None}
+    cleared = [attribute for attribute, value in named.items() if value is None]
+    return changed, cleared
 
 
 def _get_component(

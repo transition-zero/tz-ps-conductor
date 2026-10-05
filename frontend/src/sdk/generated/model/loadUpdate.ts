@@ -52,7 +52,7 @@
 import type { LoadUpdateComponentType } from './loadUpdateComponentType.ts';
 
 /**
- * Load partial-update schema -- LoadInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * Load partial-update schema -- LoadInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface LoadUpdate {
   /** Unique name */
@@ -60,17 +60,17 @@ export interface LoadUpdate {
   /** Component-type discriminator; always `Load`. */
   component_type: LoadUpdateComponentType;
   /** Name of bus to which load is attached. */
-  bus?: string;
+  bus?: string | null;
   /** Carrier of the load. */
-  carrier?: string;
+  carrier?: string | null;
   /** Placeholder for load type. Not implemented. */
-  type?: string;
+  type?: string | null;
   /** Active power consumption (positive if the load is consuming power). [MW] A static scalar in the component body; a per-timestep series is set separately. */
-  p_set?: number;
+  p_set?: number | null;
   /** Reactive power consumption (positive if the load is inductive). [MVar] A static scalar in the component body; a per-timestep series is set separately. */
-  q_set?: number;
+  q_set?: number | null;
   /** Sign (opposite sign to generator) */
-  sign?: number;
+  sign?: number | null;
   /** Whether to consider the component in optimisation or not. */
-  active?: boolean;
+  active?: boolean | null;
 }

@@ -1653,6 +1653,93 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+    patch:
+      tags: [components]
+      operationId: update_component
+      summary: Change a component.
+      description: |
+        A JSON Merge Patch (RFC 7396), sent as `application/merge-patch+json`.
+        A key the patch leaves out is carried forward, and a `null` clears that
+        attribute, so the framework's default then applies (read it from the
+        field's `default` on the framework's component-type description). A
+        curve is replaced whole, never merged breakpoint by breakpoint.
+
+        The component's series are kept. A patch may not name an attribute
+        that holds a series, whether to set or to clear it, because a body
+        never shows one: change it with
+        `PATCH /projects/{project}/networks/{name}/series`.
+
+        `component_type` and `name` may be sent, and must be the component's
+        own. A patch that leaves the component as it was writes nothing, and
+        the body reports the current version, whatever `If-Match` names. A
+        change saves a new version, so the network's results are dropped and
+        it reports `not_run`, as for any other edit.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: './components.gen.yaml#/ComponentUpdate'
+      responses:
+        '200':
+          description: The component as it now stands, and the version it is at.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentWrite'}
+        '404':
+          description: >-
+            Project, network or component not found (`project-not-found`,
+            `network-not-found`, `component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: |
+            The body is JSON but not sent as `application/merge-patch+json`. A body
+            that is not JSON is answered 422 whatever its media type.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The body is not a JSON object, names `unmapped`, or the `If-Match`
+            is not one strong entity-tag (`validation-failed`). The body's
+            `component_type` names a different component type from the
+            `{type}` path segment (`component-type-mismatch`). An attribute is
+            unknown for the component type, a value has the wrong type or is
+            an array, a required attribute is cleared, an attribute that holds
+            a series is named, or `name` differs from the component's own,
+            which renames nothing (`invalid-component-attributes`, with one
+            `errors` entry per attribute). The `{type}` segment is not a
+            component type of the network's framework. A well-formed body
+            whose values the framework cannot build a model from is refused
+            as `/problems/invalid-network-values`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /frameworks:
     get:

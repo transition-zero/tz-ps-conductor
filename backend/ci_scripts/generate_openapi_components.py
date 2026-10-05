@@ -8,7 +8,8 @@ Projects the registry artefact (``pypsa.gen.json``, produced by
   - ``<Type>Input``  -- full write schema; ``required`` means a required
     registry status with **no** default (``Attribute.is_required_input`` --
     fields with defaults are filled by the framework, so writes may omit them)
-  - ``<Type>Update`` -- same properties, no required (JSON Merge Patch bodies)
+  - ``<Type>Update`` -- same properties, no required, and ``null`` admitted for
+    every attribute (JSON Merge Patch bodies, where ``null`` clears one)
   - ``ComponentTypeUrlSegment`` / ``ComponentTypeDiscriminator`` /
     ``Component`` / ``ComponentInput`` / ``ComponentUpdate`` -- the generic
     component route family: every registry component with at least one input
@@ -327,14 +328,37 @@ def component_schemas(
             "type": "object",
             "description": (
                 f"{stem} partial-update schema -- {stem}Input without required-field "
-                "constraints, for JSON Merge Patch bodies (include `component_type` "
-                "when discriminated codegen needs it)."
+                "constraints, for JSON Merge Patch bodies, where `null` clears an "
+                "attribute (include `component_type` when discriminated codegen needs it)."
             ),
-            "properties": properties,
-            **ports,
+            **_build_clearable(properties, ports),
             **closed,
         },
     }
+
+
+_IDENTITY_PROPERTIES = ("name", "component_type")
+
+
+def _build_clearable(properties: dict[str, Any], ports: dict[str, Any]) -> dict[str, Any]:
+    """The Update properties, each attribute also admitting the `null` that clears it.
+    The identity is not an attribute, so it admits no `null`."""
+    clearable = {
+        name: deepcopy(schema) if name in _IDENTITY_PROPERTIES else _build_nullable(schema)
+        for name, schema in properties.items()
+    }
+    patterns = {
+        pattern: _build_nullable(schema)
+        for pattern, schema in ports.get("patternProperties", {}).items()
+    }
+    return {"properties": clearable, **({"patternProperties": patterns} if patterns else {})}
+
+
+def _build_nullable(schema: dict[str, Any]) -> dict[str, Any]:
+    annotations = {key: schema[key] for key in ("default", "description") if key in schema}
+    core = {key: value for key, value in schema.items() if key not in annotations}
+    options = core["oneOf"] if set(core) == {"oneOf"} else [core]
+    return {"oneOf": [*deepcopy(options), {"type": "null"}], **deepcopy(annotations)}
 
 
 def generic_schemas(list_names: dict[str, str]) -> dict[str, Any]:

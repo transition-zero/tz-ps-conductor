@@ -36,6 +36,7 @@ Feature: One component, and the version every component route answers
     Examples:
       | method |
       | GET    |
+      | PATCH  |
 
   Scenario: A component the network does not hold is not found
     Given a running API against an empty warehouse

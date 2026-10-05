@@ -55,7 +55,7 @@ import type { StorageUnitUpdateComponentType } from './storageUnitUpdateComponen
 import type { StorageUnitUpdateMarginalCost } from './storageUnitUpdateMarginalCost.ts';
 
 /**
- * StorageUnit partial-update schema -- StorageUnitInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * StorageUnit partial-update schema -- StorageUnitInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface StorageUnitUpdate {
   /** Unique name */
@@ -63,79 +63,79 @@ export interface StorageUnitUpdate {
   /** Component-type discriminator; always `StorageUnit`. */
   component_type: StorageUnitUpdateComponentType;
   /** Name of bus to which storage unit is attached. */
-  bus?: string;
+  bus?: string | null;
   /** P,Q,V control strategy for PF, must be "PQ", "PV" or "Slack". */
-  control?: string;
+  control?: string | null;
   /** Placeholder for storage unit type. Not yet implemented. */
-  type?: string;
+  type?: string | null;
   /** Nominal power for limits on `p` in optimisation. Ignored if `p_nom_extendable=True`. [MW] */
-  p_nom?: number;
+  p_nom?: number | null;
   /** Nominal power of the storage unit module. Introduces integer variables if set. [MW] */
-  p_nom_mod?: number;
+  p_nom_mod?: number | null;
   /** Switch to allow capacity `p_nom` to be extended in optimisation. */
-  p_nom_extendable?: boolean;
+  p_nom_extendable?: boolean | null;
   /** If `p_nom_extendable=True`, set the minimum value of `p_nom_opt`. [MW] */
-  p_nom_min?: number;
+  p_nom_min?: number | null;
   /** If `p_nom_extendable=True`, set the maximum value of `p_nom_opt`. [MW] */
-  p_nom_max?: ExtendedFloat;
+  p_nom_max?: ExtendedFloat | null;
   /** If `p_nom_extendable=True`, set the value of `p_nom_opt`. [MW] */
-  p_nom_set?: number;
+  p_nom_set?: number | null;
   /** The minimum output for each snapshot per unit of `p_nom` for the optimisation. Negative sign implies storing mode withdrawing power from bus. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  p_min_pu?: number;
+  p_min_pu?: number | null;
   /** The maximum output for each snapshot per unit of `p_nom` for the optimisation. Positive sign implies discharging mode injecting power into bus. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  p_max_pu?: number;
+  p_max_pu?: number | null;
   /** Active power set point. Sets p directly in power flow. In LOPF optimisation constrains net power (p_dispatch - p_store) [MW] A static scalar in the component body; a per-timestep series is set separately. */
-  p_set?: number;
+  p_set?: number | null;
   /** Reactive power set point (for power flow only) [MVar] A static scalar in the component body; a per-timestep series is set separately. */
-  q_set?: number;
+  q_set?: number | null;
   /** Active power dispatch set point (for optimisation only) [MW] A static scalar in the component body; a per-timestep series is set separately. */
-  p_dispatch_set?: ExtendedFloat;
+  p_dispatch_set?: ExtendedFloat | null;
   /** Active power charging set point (for optimisation only) [MW] A static scalar in the component body; a per-timestep series is set separately. */
-  p_store_set?: ExtendedFloat;
+  p_store_set?: ExtendedFloat | null;
   /** Sign denoting the orientation of the dispatch variable. */
-  sign?: number;
+  sign?: number | null;
   /** Prime mover energy carrier (e.g. coal, gas, wind, solar); required for global constraints on primary energy in optimisation */
-  carrier?: string;
+  carrier?: string | null;
   /** Cost of spilling 1 MWh [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. */
-  spill_cost?: number;
+  spill_cost?: number | null;
   /** Marginal cost of production (discharge) of 1 MWh. [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   marginal_cost?: StorageUnitUpdateMarginalCost;
   /** Quadratic marginal cost of production (discharge) of 1 MWh. [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. */
-  marginal_cost_quadratic?: number;
+  marginal_cost_quadratic?: number | null;
   /** Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h] A static scalar in the component body; a per-timestep series is set separately. */
-  marginal_cost_storage?: number;
+  marginal_cost_storage?: number | null;
   /** Fixed period costs of extending `p_nom` by 1 MW (e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified. [currency/MW] May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   capital_cost?: StorageUnitUpdateCapitalCost;
   /** Overnight (upfront) investment cost per MW. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`. [currency/MW] */
-  overnight_cost?: ExtendedFloat;
+  overnight_cost?: ExtendedFloat | null;
   /** Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation). [per unit] */
-  discount_rate?: ExtendedFloat;
+  discount_rate?: ExtendedFloat | null;
   /** Fixed period operation and maintenance costs per MW, added to annuitized investment cost. [currency/MW] */
-  fom_cost?: number;
+  fom_cost?: number | null;
   /** Whether to consider the component in optimisation or not */
-  active?: boolean;
+  active?: boolean | null;
   /** Build year [year] */
-  build_year?: number;
+  build_year?: number | null;
   /** Lifetime [years] */
-  lifetime?: ExtendedFloat;
+  lifetime?: ExtendedFloat | null;
   /** State of charge before the snapshots in the optimisation. [MWh] */
-  state_of_charge_initial?: number;
+  state_of_charge_initial?: number | null;
   /** Switch: if True, the state of charge at the beginning of an investment period is set to `state_of_charge_initial`. */
-  state_of_charge_initial_per_period?: boolean;
+  state_of_charge_initial_per_period?: boolean | null;
   /** State of charge set points for snapshots in the optimisation. [MWh] A static scalar in the component body; a per-timestep series is set separately. */
-  state_of_charge_set?: ExtendedFloat;
+  state_of_charge_set?: ExtendedFloat | null;
   /** Switch: if True, then `state_of_charge_initial` is ignored and the initial state of charge is set to the final state of charge for the group of snapshots in the optimisation (`soc[-1] = soc[len(snapshots)-1]`). */
-  cyclic_state_of_charge?: boolean;
+  cyclic_state_of_charge?: boolean | null;
   /** Switch: if True, the cyclic constraints are applied to each investment period separately. */
-  cyclic_state_of_charge_per_period?: boolean;
+  cyclic_state_of_charge_per_period?: boolean | null;
   /** Maximum state of charge capacity in terms of hours at full output power capacity `p_nom` [hours] */
-  max_hours?: number;
+  max_hours?: number | null;
   /** Efficiency of storage on the way into the storage. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  efficiency_store?: number;
+  efficiency_store?: number | null;
   /** Efficiency of storage on the way out of the storage. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  efficiency_dispatch?: number;
+  efficiency_dispatch?: number | null;
   /** Losses per hour to state of charge. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  standing_loss?: number;
+  standing_loss?: number | null;
   /** Inflow to the state of charge (e.g. due to river inflow in hydro reservoir). [MW] A static scalar in the component body; a per-timestep series is set separately. */
-  inflow?: number;
+  inflow?: number | null;
 }

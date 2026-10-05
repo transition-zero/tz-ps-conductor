@@ -226,17 +226,12 @@ class NetworkResults(BaseModel):
     outputs: OutputsByType
 
 
-class ComponentCreate(BaseModel):
+class _ComponentAttributes(BaseModel):
     """Deliberately not the generated discriminated union: import-linter forbids this
     package from importing a framework, so per-type validation happens at runtime
     against the registry, in the framework the network names."""
 
     model_config = ConfigDict(extra="allow")
-
-    component_type: str = Field(min_length=1)
-    # Not an AddressableName: the item route reads the rest of the path as the name, so
-    # a "/" in one is still reachable. Only "." and ".." are not, which the route refuses.
-    name: TrimmedName
 
     @model_validator(mode="before")
     @classmethod
@@ -268,6 +263,21 @@ class ComponentCreate(BaseModel):
     @property
     def attributes(self) -> dict[str, Any]:
         return dict(self.model_extra or {})
+
+
+class ComponentCreate(_ComponentAttributes):
+    component_type: str = Field(min_length=1)
+    # Not an AddressableName: the item route reads the rest of the path as the name, so
+    # a "/" in one is still reachable. Only "." and ".." are not, which the route refuses.
+    name: TrimmedName
+
+
+class ComponentUpdate(_ComponentAttributes):
+    """A JSON Merge Patch: an attribute holding ``None`` was sent as ``null``. Whether
+    ``name`` or ``component_type`` was sent at all is read from ``model_fields_set``."""
+
+    component_type: str | None = None
+    name: TrimmedName | None = None
 
 
 class ComponentPage(BaseModel):

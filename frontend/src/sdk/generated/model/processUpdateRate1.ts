@@ -53,4 +53,4 @@
 /**
  * Rate of energy transfer at `bus1` relative to internal power `p`. Can be time-dependent (e.g. to represent temperature-dependent heat pump COP).  `Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value.
  */
-export type ProcessUpdateRate1 = number | {[key: string]: number};
+export type ProcessUpdateRate1 = number | {[key: string]: number} | null;

@@ -53,4 +53,4 @@
 /**
  * Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified. Any `length` factor must already be included. [currency/MVA] May also be a piecewise linear curve, written in the component body as an object of breakpoint to value.
  */
-export type LineUpdateCapitalCost = number | {[key: string]: number};
+export type LineUpdateCapitalCost = number | {[key: string]: number} | null;

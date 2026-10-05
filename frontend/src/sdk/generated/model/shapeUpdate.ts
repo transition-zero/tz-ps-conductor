@@ -52,7 +52,7 @@
 import type { ShapeUpdateComponentType } from './shapeUpdateComponentType.ts';
 
 /**
- * Shape partial-update schema -- ShapeInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * Shape partial-update schema -- ShapeInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface ShapeUpdate {
   /** Unique name */
@@ -60,11 +60,11 @@ export interface ShapeUpdate {
   /** Component-type discriminator; always `Shape`. */
   component_type: ShapeUpdateComponentType;
   /** Geometry WKT geometry string. */
-  geometry?: string;
+  geometry?: string | null;
   /** Component type */
-  component?: string;
+  component?: string | null;
   /** Name of the component in index. */
-  idx?: string;
+  idx?: string | null;
   /** Type of geometry */
-  type?: string;
+  type?: string | null;
 }

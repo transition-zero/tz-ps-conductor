@@ -53,4 +53,4 @@
 /**
  * Marginal cost of production (discharge) of 1 MWh. [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value.
  */
-export type StorageUnitUpdateMarginalCost = number | {[key: string]: number};
+export type StorageUnitUpdateMarginalCost = number | {[key: string]: number} | null;

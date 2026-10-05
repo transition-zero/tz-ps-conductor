@@ -68,10 +68,11 @@ import {
   getCreateComponentResponseMock,
   getGetComponentResponseMock,
   getListAllComponentsResponseMock,
-  getListComponentsResponseMock
+  getListComponentsResponseMock,
+  getUpdateComponentResponseMock
 } from './components.faker.ts';
 
-export { getListAllComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock, getGetComponentResponseMock } from './components.faker.ts';
+export { getListAllComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock, getGetComponentResponseMock, getUpdateComponentResponseMock } from './components.faker.ts';
 
 
 export const getListAllComponentsMockHandler = (overrideResponse?: NetworkComponents | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkComponents> | NetworkComponents), options?: RequestHandlerOptions) => {
@@ -121,9 +122,22 @@ export const getGetComponentMockHandler = (overrideResponse?: VersionedComponent
       })
   }, options)
 }
+
+export const getUpdateComponentMockHandler = (overrideResponse?: ComponentWrite | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<ComponentWrite> | ComponentWrite), options?: RequestHandlerOptions) => {
+  return http.patch('*/projects/:project/networks/:name/components/:type/:componentName', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getUpdateComponentResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getComponentsMock = () => [
   getListAllComponentsMockHandler(),
   getListComponentsMockHandler(),
   getCreateComponentMockHandler(),
-  getGetComponentMockHandler()
+  getGetComponentMockHandler(),
+  getUpdateComponentMockHandler()
 ]
