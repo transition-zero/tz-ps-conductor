@@ -62,6 +62,7 @@ from tz_ps_composer.telemetry import (
 )
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
+    ComponentNameReservedError,
     ComponentTypeMismatchError,
     PreconditionFailedError,
     UnreportableObjectiveError,
@@ -293,6 +294,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     ComponentTypeMismatchError: Problem(
         422, "component-type-mismatch", "Component type does not match the path"
+    ),
+    ComponentNameReservedError: Problem(
+        422, "component-name-reserved", "Component name is reserved"
     ),
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     PreconditionFailedError: Problem(

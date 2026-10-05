@@ -419,11 +419,22 @@ repeated here.
   `validate_addressable_name` (tz_ps_models `types.py`) refuses `/`, `?`, `#`, a control
   character, `.` and `..`; `ProjectModel` and `NetworkModel` apply it, `NamedModel` does
   not. The ASGI path is decoded before routing, so a name holding one of these would be
-  created and then never be readable. A component name never reaches a path, so it is
-  not checked — an imported PyPSA bus may be named `north/south`.
-  `tz_ps_http.schemas.AddressableName` restates the rule so the failure is a 422 with a
-  field entry, and `routes._build_path` percent-encodes every `Location` header, because
-  the rule still admits a space.
+  created and then never be readable. `tz_ps_http.schemas.AddressableName` restates the
+  rule so the failure is a 422 with a field entry, and `routes._build_path`
+  percent-encodes every `Location` header, because the rule still admits a space.
+- **A component is addressed as `…/components/{type}/{component_name:path}`.** The name
+  is the rest of the path, so an imported PyPSA bus named `north/south` is read with the
+  slash left in or percent-encoded, and a component name is not an `AddressableName`.
+  Only `.` and `..` cannot be reached, since a client resolves them out of the path, so a
+  create refuses them with 422 `component-name-reserved`. Nothing can hang below a
+  component's path. The component is matched among its type's components, as the
+  listing matches them, so a type stored under another casing is still found.
+- **Every component response carries the network's `version_id`, and sets it as the
+  `ETag`.** A write answers `ComponentWrite {version_id, component, warnings}`, a read
+  `VersionedComponent {version_id, component}`, and the listings carry `version_id`
+  beside their items. The bare component is never the body, since the SDK cannot read
+  the header. A component body carries no series: an array for any attribute is refused
+  with 422 `invalid-component-attributes` at that attribute, before the network is read.
 - **A URL addresses the collection in the plural, a body names the type in the
   singular.** The `{type}` segment is the component type's `url_token` (`buses`, the
   registry's `list_name`); a body's

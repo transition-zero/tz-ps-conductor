@@ -234,8 +234,8 @@ class ComponentCreate(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     component_type: str = Field(min_length=1)
-    # Not an AddressableName: a component is addressed by its collection, never by a
-    # path segment of its own, so a "/" in one costs nothing.
+    # Not an AddressableName: the item route reads the rest of the path as the name, so
+    # a "/" in one is still reachable. Only "." and ".." are not, which the route refuses.
     name: TrimmedName
 
     @model_validator(mode="before")
@@ -271,7 +271,23 @@ class ComponentCreate(BaseModel):
 
 
 class ComponentPage(BaseModel):
+    version_id: str
     items: list[ComponentBody]
+
+
+class VersionedComponent(BaseModel):
+    version_id: str
+    component: ComponentBody
+
+
+class WriteWarning(BaseModel):
+    type: str
+    location: str
+    message: str
+
+
+class ComponentWrite(VersionedComponent):
+    warnings: list[WriteWarning]
 
 
 class Framework(BaseModel):

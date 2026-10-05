@@ -8,6 +8,7 @@ from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
+from starlette.convertors import PathConvertor, register_url_convertor
 from tz_ps_datawarehouse import VersionConflictError, Warehouse
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
@@ -32,6 +33,8 @@ from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 
 from tz_ps_composer import (
+    ComponentNotFoundError,
+    InvalidComponentAttributesError,
     Network,
     Project,
     ProjectFactory,
@@ -41,10 +44,11 @@ from tz_ps_composer import (
     get_warehouse,
 )
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.errors import AttributeFailure, NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import get_correlation_id
 from tz_ps_http.errors import (
+    ComponentNameReservedError,
     ComponentTypeMismatchError,
     PreconditionFailedError,
     UnsupportedMediaTypeError,
@@ -110,7 +114,17 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 # The contract spells these path segments `type` and `id`; aliasing keeps that spelling
 # without shadowing the builtins here.
 ComponentTypeSegment = Annotated[str, Path(alias="type")]
+ComponentNameSegment = Annotated[str, Path(min_length=1)]
 RunIdSegment = Annotated[str, Path(alias="id")]
+
+
+class _NamePathConvertor(PathConvertor):
+    regex = ".+"
+
+
+# Starlette's `path` also matches an empty name, which would take `…/components/buses/`
+# from the trailing-slash redirect to the list.
+register_url_convertor("name_path", _NamePathConvertor())
 
 # The contract's server URL, the frontend's base URL and its dev proxy name the same prefix.
 API_PREFIX = "/api"
@@ -537,6 +551,7 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="create_component",
     status_code=status.HTTP_201_CREATED,
+    response_model=schemas.ComponentWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
     tags=["components"],
     description="Append one component to the network and save a new version.",
@@ -550,7 +565,9 @@ def create_component(
     response: Response,
     projects: ProjectsDep,
     if_match: IfMatch = None,
-) -> schemas.ComponentBody:
+) -> schemas.ComponentWrite:
+    _validate_component_name(body.name)
+    _validate_no_series(body)
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = spellings.get_component_type_by_url_token(component_type)
@@ -564,9 +581,49 @@ def create_component(
         )
     _set_etag(response, info.version_id)
     response.headers["Location"] = _build_path(
-        "projects", serialize_project_name(project), "networks", name, "components", component_type
+        "projects",
+        serialize_project_name(project),
+        "networks",
+        name,
+        "components",
+        component_type,
+        body.name,
     )
-    return _build_component_body(component, spellings)
+    return schemas.ComponentWrite(
+        version_id=info.version_id,
+        component=_build_component_body(component, spellings),
+        warnings=[],
+    )
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
+    operation_id="get_component",
+    response_model=schemas.VersionedComponent,
+    responses=schemas.build_problem_responses(404, 422, 503),
+    tags=["components"],
+    description=(
+        "One component, by its type and name. The name is the rest of the path, so a "
+        "name holding a slash is read with the slash left in."
+    ),
+)
+def get_component(
+    project: ProjectSegment,
+    name: str,
+    component_type: ComponentTypeSegment,
+    component_name: ComponentNameSegment,
+    response: Response,
+    projects: ProjectsDep,
+) -> schemas.VersionedComponent:
+    network = _get_network(project, name, projects)
+    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    declared = spellings.get_component_type_by_url_token(component_type)
+    component = _get_component(network, declared, component_name)
+    version_id = _get_version_id(network)
+    _set_etag(response, version_id)
+    return schemas.VersionedComponent(
+        version_id=version_id, component=_build_component_body(component, spellings)
+    )
 
 
 @router.get(
@@ -581,6 +638,7 @@ def list_components(
     name: str,
     component_type: ComponentTypeSegment,
     projects: ProjectsDep,
+    response: Response,
     version: VersionQuery = None,
 ) -> schemas.ComponentPage:
     network = _get_network(project, name, projects, version)
@@ -588,8 +646,11 @@ def list_components(
     components = network.list_components(
         spellings.get_component_type_by_url_token(component_type).name
     )
+    version_id = _get_version_id(network)
+    _set_etag(response, version_id)
     return schemas.ComponentPage(
-        items=[_build_component_body(component, spellings) for component in components]
+        version_id=version_id,
+        items=[_build_component_body(component, spellings) for component in components],
     )
 
 
@@ -602,7 +663,11 @@ def list_components(
     description="Every component of the network, grouped by the type that addresses it.",
 )
 def list_all_components(
-    project: ProjectSegment, name: str, projects: ProjectsDep, version: VersionQuery = None
+    project: ProjectSegment,
+    name: str,
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
 ) -> schemas.NetworkComponents:
     network = _get_network(project, name, projects, version)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
@@ -614,7 +679,9 @@ def list_all_components(
         grouped.setdefault(declared.url_token, []).append(
             _build_component_body(component, spellings)
         )
-    return schemas.NetworkComponents(version_id=network.version, components=grouped)
+    version_id = _get_version_id(network)
+    _set_etag(response, version_id)
+    return schemas.NetworkComponents(version_id=version_id, components=grouped)
 
 
 @router.get(
@@ -855,6 +922,50 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
             f"component_type {discriminator!r} is not the type the path segment "
             f"{declared.url_token!r} addresses, which is {declared.name!r}"
         )
+
+
+_RESERVED_COMPONENT_NAMES = frozenset({".", ".."})
+
+
+def _validate_component_name(component_name: str) -> None:
+    if component_name in _RESERVED_COMPONENT_NAMES:
+        raise ComponentNameReservedError(component_name)
+
+
+def _validate_no_series(body: schemas.ComponentCreate) -> None:
+    failures = tuple(
+        AttributeFailure(
+            attribute, "a series is not sent in a component body; PATCH the network's series"
+        )
+        for attribute, value in body.attributes.items()
+        if isinstance(value, list)
+    )
+    if failures:
+        raise InvalidComponentAttributesError(
+            f"invalid attributes for {body.component_type} {body.name!r}: "
+            + ", ".join(failure.attribute for failure in failures)
+            + " hold a series",
+            failures,
+        )
+
+
+def _get_component(
+    network: Network, declared: ComponentType, component_name: str
+) -> ComponentModel:
+    """Matched among the type's components rather than by key, so a component stored
+    under another casing of the type is found, as the listing finds it."""
+    for component in network.list_components(declared.name):
+        if component.name == component_name:
+            return component
+    raise ComponentNotFoundError(
+        f"network {network.name!r} holds no {declared.name} {component_name!r}"
+    )
+
+
+def _get_version_id(network: Network) -> str:
+    version_id = network.version
+    assert version_id is not None  # loaded from storage, so it was read at a version
+    return version_id
 
 
 def _build_component_body(
