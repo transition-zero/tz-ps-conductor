@@ -1,11 +1,12 @@
 # Opening a build's draft PR
 
-Adapted from the team's `/pr` skill, for tz-ps-composer only: base `main`, work tracked in
-GitHub issues.
+Adapted from the team's `/pr` skill, for tz-ps-composer only: work tracked in GitHub
+issues. `<base>` is the build's base branch: `main`, or the head branch of the PR it is
+stacked on.
 
 ```bash
-git log origin/main...HEAD --oneline
-git diff origin/main...HEAD
+git log origin/<base>...HEAD --oneline
+git diff origin/<base>...HEAD
 ```
 
 Body, kept short:
@@ -25,6 +26,8 @@ Body, kept short:
 Closes #<number>
 
 Built by the nightly run on <YYYY-MM-DD>. Needs review before it is marked ready.
+<For a stacked build: "Stacked on #<pr>: it merges after that PR, and its diff is against
+that PR's branch.">
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
@@ -35,7 +38,7 @@ For a change to what a screen shows, put this line first in the body:
 ```bash
 R=repos/transition-zero/tz-ps-composer
 number=$(gh api "$R/pulls" -f title="<title under 70 characters>" -f head=<branch> \
-  -f base=main -F body=@<file> -F draft=true --jq .number)
+  -f base=<base> -F body=@<file> -F draft=true --jq .number)
 gh api -X POST "$R/issues/$number/labels" -f "labels[]=nightly:generated"
 ```
 

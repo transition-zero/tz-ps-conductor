@@ -15,8 +15,6 @@ import {
 import { SECTIONS, sectionOf } from "./section";
 import { SectionSwitcher } from "./section-switcher";
 
-const CRUMB_LINK = "rounded-md px-2 py-1 text-primary dark:text-foreground";
-
 export function ShellBreadcrumbs() {
 	const { project, name, framework, type } = useParams({ strict: false });
 	const section = sectionOf(useLocation({ select: (l) => l.pathname }));
@@ -27,7 +25,7 @@ export function ShellBreadcrumbs() {
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 text-sm">
 				<BreadcrumbItem>
-					<BreadcrumbLink className={CRUMB_LINK} render={<Link to={root.to} />}>
+					<BreadcrumbLink render={<Link to={root.to} />}>
 						{root.label}
 					</BreadcrumbLink>
 					<SectionSwitcher current={section} />
@@ -42,7 +40,6 @@ export function ShellBreadcrumbs() {
 								</BreadcrumbPage>
 							) : (
 								<BreadcrumbLink
-									className={CRUMB_LINK}
 									render={
 										<Link to="/frameworks/$framework" params={{ framework }} />
 									}
@@ -74,7 +71,6 @@ export function ShellBreadcrumbs() {
 								</BreadcrumbPage>
 							) : (
 								<BreadcrumbLink
-									className={CRUMB_LINK}
 									render={<Link to="/projects/$project" params={{ project }} />}
 								>
 									{projectLabel(project)}

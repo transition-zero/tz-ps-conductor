@@ -21,6 +21,7 @@ import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { EditableText } from "#/ui/components/editable-text";
 import {
+	PageBody,
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
@@ -113,7 +114,7 @@ export function NetworkPage({
 	};
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
+		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading className="grow">
 					<PageHeaderTitle>{network.name}</PageHeaderTitle>
@@ -157,6 +158,6 @@ export function NetworkPage({
 					/>
 				</PageHeaderActions>
 			</PageHeader>
-		</div>
+		</PageBody>
 	);
 }
