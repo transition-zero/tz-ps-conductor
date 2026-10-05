@@ -13,7 +13,13 @@ import {
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import {
+	network,
+	networkPage,
+	project,
+	projectPage,
+	version,
+} from "#/test/fixtures";
 import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
 import {
@@ -422,20 +428,7 @@ test("the networks grid shows each network's framework, version and status", asy
 	]);
 	server.use(
 		getListNetworkVersionsMockHandler({
-			items: [
-				{
-					version_id: "v-1",
-					version_number: 1,
-					title: "create network",
-					created_at: "2026-08-20T09:00:00Z",
-				},
-				{
-					version_id: "v-2",
-					version_number: 2,
-					title: "Storage removed",
-					created_at: "2026-08-21T09:00:00Z",
-				},
-			],
+			items: [version(1, "create network"), version(2, "Storage removed")],
 		}),
 	);
 
