@@ -427,8 +427,9 @@ repeated here.
 - **A URL addresses the collection in the plural, a body names the type in the
   singular.** The `{type}` segment is the component type's `url_token` (`buses`, the
   registry's `list_name`); a body's
-  `component_type` is the class name (`Bus`). `/component-types` publishes both
-  (`url_token`, `component_type`) because no one rule turns either into the other. Type
+  `component_type` is the class name (`Bus`).
+  `/frameworks/{framework}/component-types` publishes both (`url_token`,
+  `component_type`) because no one rule turns either into the other. Type
   names match lowercased, so a read resolves its stored spelling case-insensitively and
   puts the declared spelling on the wire. `tz_ps_composer` owns the translation in
   `component_type_spellings.py`. It sits below `tz_ps_http` because the series route needs it too and
@@ -437,15 +438,14 @@ repeated here.
   time from one framework's
   `component_types`; **a route holding a network uses that network's framework, never a
   dictionary flattened across all of them** — flattened, a second framework declaring
-  the same `url_token` would silently win. `/component-types` reports the union and
-  digests exactly what it reports for `registry_revision`; across that union the two
-  spellings must pair one to one (lowercased), or `AmbiguousComponentTypeError` is
-  raised. **Do not memoise a `ComponentTypeSpellings` on a framework name:** tests register stub
+  the same `url_token` would silently win. The framework description routes are nested
+  under one framework for the same reason. **Do not memoise a `ComponentTypeSpellings` on a framework name:** tests register stub
   frameworks against the same registry.
 - **A framework read answers an `ETag` and `Cache-Control: no-cache`, and a 304 to a
-  current `If-None-Match`.** The tag is `Framework.revision` quoted, a digest of
-  everything the framework describes, so it moves exactly when a body served from it
-  would. The headers are written by hand in `routes.py`, and the contract states them
+  current `If-None-Match`.** That covers a framework's component types too. The tag of
+  one framework's read, and of each of its component-type reads, is `Framework.revision`
+  quoted, a digest of everything the framework describes, so it moves whenever a body
+  served from it would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
 - **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
   A series the body does not name is carried forward; `PUT` on a network is a replace, so

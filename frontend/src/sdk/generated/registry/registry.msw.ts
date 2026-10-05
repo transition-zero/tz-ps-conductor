@@ -20,7 +20,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -58,18 +58,20 @@ import type {
 } from 'msw';
 
 import type {
-  ComponentTypesResponse,
+  ComponentTypeDescription,
+  ComponentTypeSummaryPage,
   Framework,
   FrameworkPage
 } from '../model';
 
 import {
+  getGetFrameworkComponentTypeResponseMock,
   getGetFrameworkResponseMock,
-  getListComponentTypesResponseMock,
+  getListFrameworkComponentTypesResponseMock,
   getListFrameworksResponseMock
 } from './registry.faker.ts';
 
-export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListComponentTypesResponseMock } from './registry.faker.ts';
+export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock } from './registry.faker.ts';
 
 
 export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
@@ -96,13 +98,25 @@ export const getGetFrameworkMockHandler = (overrideResponse?: Framework | ((info
   }, options)
 }
 
-export const getListComponentTypesMockHandler = (overrideResponse?: ComponentTypesResponse | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ComponentTypesResponse> | ComponentTypesResponse), options?: RequestHandlerOptions) => {
-  return http.get('*/component-types', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListFrameworkComponentTypesMockHandler = (overrideResponse?: ComponentTypeSummaryPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ComponentTypeSummaryPage> | ComponentTypeSummaryPage), options?: RequestHandlerOptions) => {
+  return http.get('*/frameworks/:framework/component-types', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getListComponentTypesResponseMock(),
+    : getListFrameworkComponentTypesResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getGetFrameworkComponentTypeMockHandler = (overrideResponse?: ComponentTypeDescription | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ComponentTypeDescription> | ComponentTypeDescription), options?: RequestHandlerOptions) => {
+  return http.get('*/frameworks/:framework/component-types/:type', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetFrameworkComponentTypeResponseMock(),
       { status: 200
       })
   }, options)
@@ -110,5 +124,6 @@ export const getListComponentTypesMockHandler = (overrideResponse?: ComponentTyp
 export const getRegistryMock = () => [
   getListFrameworksMockHandler(),
   getGetFrameworkMockHandler(),
-  getListComponentTypesMockHandler()
+  getListFrameworkComponentTypesMockHandler(),
+  getGetFrameworkComponentTypeMockHandler()
 ]

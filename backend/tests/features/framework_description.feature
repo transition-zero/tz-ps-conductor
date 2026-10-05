@@ -1,7 +1,7 @@
 # Bound to tests/steps/framework_description.py and run by tests/test_features.py. The
 # running API and the status and problem steps are api_lifecycle's.
 
-Feature: Listing the installed frameworks over HTTP
+Feature: Describing the installed frameworks over HTTP
 
   Scenario: The installed frameworks are listed with their versions
     Given a running API against an empty warehouse
@@ -63,3 +63,75 @@ Feature: Listing the installed frameworks over HTTP
     Then the API answers 304
     And the response carries no body
     And the ETag is the one the first read was served
+
+  Scenario: A framework's component types are listed in url token order
+    Given a running API against an empty warehouse
+    When the component type list of framework "pypsa" is read
+    Then the API answers 200
+    And the listing holds 15 component types, in url token order
+    And each listed type carries its spellings, description and field count
+
+  Scenario: A component type is described with the facts its parameter types hold
+    Given a running API against an empty warehouse
+    When component type "generators" of framework "pypsa" is read
+    Then the API answers 200
+    And the body describes "Generator" at url token "generators"
+    And its fields are the Generator's parameter types, in declared order
+    And no field carries a unit, default, requirement, curve or reference yet
+
+  Scenario Outline: A component type the framework does not declare is refused
+    Given a running API against an empty warehouse
+    When component type "<segment>" of framework "pypsa" is read
+    Then the API answers 422
+    And the problem is a "unknown-component-type"
+
+    Examples:
+      | segment   |
+      | widgets   |
+      | Generator |
+
+  Scenario Outline: The component types of a framework this deployment lacks are refused
+    Given a running API against an empty warehouse
+    When <read> of framework "calliope" is read
+    Then the API answers 422
+    And the problem is a "unknown-framework"
+
+    Examples:
+      | read                           |
+      | the component type list        |
+      | component type "generators"    |
+
+  Scenario Outline: <read> is served with its framework's revision as the ETag
+    Given a running API against an empty warehouse
+    When <read> of framework "pypsa" is read
+    Then the API answers 200
+    And the ETag is framework "pypsa"'s revision, quoted
+    And the response must be revalidated before it is reused
+    When <read> of framework "pypsa" is read again with the strong ETag it was served
+    Then the API answers 304
+    And the response carries no body
+
+    Examples:
+      | read                           |
+      | the component type list        |
+      | component type "generators"    |
+
+  Scenario Outline: <read> moves its ETag when a framework's fields change
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Bus" at "buses" with a field "v_nom"
+    When <read> of framework "stub-fw" is read
+    And the stub framework's field "v_nom" is described differently
+    And <read> of framework "stub-fw" is read again with the strong ETag it was served
+    Then the API answers 200
+    And the ETag is not the one the first read was served
+
+    Examples:
+      | read                      |
+      | the component type list   |
+      | component type "buses"    |
+
+  Scenario: The old component-type catalogue is gone
+    Given a running API against an empty warehouse
+    When GET /api/component-types is requested
+    Then the API answers 404
+    And the problem is a "not-found"

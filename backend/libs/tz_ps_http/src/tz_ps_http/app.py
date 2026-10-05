@@ -53,7 +53,7 @@ from tz_ps_composer import (
     get_runner,
     get_warehouse,
 )
-from tz_ps_composer.errors import AmbiguousComponentTypeError, NetworkNotSolvedError
+from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
@@ -285,18 +285,11 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
     ValueCountError: Problem(422, "invalid-network-values", "Invalid network values"),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
-    # 500 rather than a client error: the deployment registered two frameworks that
-    # disagree, and nothing the caller sent is wrong. Mapped rather than left to the
-    # catch-all so the response carries the `ambiguous-component-type` slug a client can
-    # match on; either way the unexpected-error handler would log the detail.
     CorruptRecordError: Problem(
         500,
         "stored-network-unreadable",
         "Stored network cannot be read",
         _unreadable_record,
-    ),
-    AmbiguousComponentTypeError: Problem(
-        500, "ambiguous-component-type", "Ambiguous component type"
     ),
     ComponentTypeMismatchError: Problem(
         422, "component-type-mismatch", "Component type does not match the path"
