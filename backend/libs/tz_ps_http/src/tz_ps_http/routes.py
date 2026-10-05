@@ -18,6 +18,7 @@ from tz_ps_models import (
     CurveSupport,
     FieldReference,
     Framework,
+    InvalidNetworkValuesError,
     Job,
     JobStatus,
     NetworkRecord,
@@ -28,6 +29,7 @@ from tz_ps_models import (
     ProjectRecord,
     ReferenceStrength,
     Run,
+    UnknownComponentTypeError,
     ValueKind,
     VersionId,
     VersionInfo,
@@ -38,6 +40,7 @@ from tz_ps_runner.fold import build_run_result
 
 from tz_ps_composer import (
     ComponentNotFoundError,
+    DuplicateComponentError,
     InvalidComponentAttributesError,
     Network,
     Project,
@@ -52,6 +55,7 @@ from tz_ps_composer.errors import AttributeFailure, NetworkNotSolvedError
 from tz_ps_http import schemas
 from tz_ps_http.correlation import get_correlation_id
 from tz_ps_http.errors import (
+    BatchRefusedError,
     ComponentNameReservedError,
     ComponentTypeMismatchError,
     PreconditionFailedError,
@@ -742,6 +746,186 @@ def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
         for unresolved in network.list_unresolved_references()
         if unresolved.strength is ReferenceStrength.ADVISORY
     ]
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/components:batch",
+    operation_id="edit_components",
+    response_model=schemas.ComponentBatchWrite,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
+    tags=["components"],
+    description=(
+        "Apply create, update and delete operations in order, and save them as one "
+        "version: all of them or none. The references are checked once, after the last "
+        "operation."
+    ),
+)
+def edit_components(
+    project: ProjectSegment,
+    name: str,
+    batch: schemas.ComponentBatch,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.ComponentBatchWrite:
+    for index, operation in enumerate(batch.operations):
+        with _locate_operation(index):
+            _validate_operation_body(operation)
+    network = _get_network(project, name, projects)
+    edits = _ComponentEdits(network)
+    with _refuse_a_stale_read_before_a_refusal(network, if_match):
+        for index, operation in enumerate(batch.operations):
+            with _locate_operation(index):
+                edits.apply(index, operation)
+        edits.validate_no_required_referrers()
+    version_id = _get_version_id(network)
+    if edits.has_changed:
+        count = len(batch.operations)
+        with _validate_if_match(if_match), _locate_unresolved_references(edits.written_by):
+            version_id = network.save(
+                title=f"edit {count} component{'' if count == 1 else 's'}",
+                description=_build_request_note(request),
+                expected_version_id=if_match,
+            ).version_id
+    _set_etag(response, version_id)
+    return schemas.ComponentBatchWrite(
+        version_id=version_id,
+        components=edits.components,
+        warnings=_list_reference_warnings(network),
+    )
+
+
+class _ComponentEdits:
+    """Applies a batch's operations to a network held in memory, which nothing saves
+    until every operation has applied."""
+
+    def __init__(self, network: Network) -> None:
+        self._network = network
+        self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+        self._deleted: list[tuple[int, str, str]] = []
+        self.components: list[schemas.ComponentBody | None] = []
+        self.written_by: dict[tuple[str, str], int] = {}
+        self._loaded = _index_components(network)
+
+    @property
+    def has_changed(self) -> bool:
+        """Against the end state, so operations that undo each other change nothing."""
+        return _index_components(self._network) != self._loaded
+
+    def apply(self, index: int, operation: schemas.ComponentOperation) -> None:
+        declared = self._spellings.get_component_type_by_url_token(operation.type)
+        body = operation.body or schemas.ComponentUpdate()
+        if "component_type" in body.model_fields_set:
+            _validate_component_type_matches(declared, body.component_type)
+        if operation.op is schemas.ComponentOperationKind.DELETE:
+            self._delete(index, declared, operation.name)
+            self.components.append(None)
+            return
+        if operation.op is schemas.ComponentOperationKind.CREATE:
+            component = self._create(declared, operation.name, body)
+        else:
+            component = self._update(declared, operation.name, body)
+        self.written_by[(component.component_type, component.name)] = index
+        self.components.append(_build_component_body(component, self._spellings))
+
+    def validate_no_required_referrers(self) -> None:
+        """Against the batch's end state, so a bus deleted with what requires it passes."""
+        for index, component_type, component_name in self._deleted:
+            if self._network.find_component(component_type, component_name) is None:
+                with _locate_operation(index):
+                    self._network.validate_no_required_referrers(component_type, component_name)
+
+    def _create(
+        self, declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
+    ) -> ComponentModel:
+        if "name" in body.model_fields_set and body.name != component_name:
+            failure = AttributeFailure("name", "a create takes its name from the operation")
+            raise InvalidComponentAttributesError(
+                f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
+            )
+        return self._network.add_component_by_name(declared.name, component_name, **body.attributes)
+
+    def _update(
+        self, declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
+    ) -> ComponentModel:
+        held = _get_component(self._network, declared, component_name)
+        _validate_no_held_series_named(held, body.attributes)
+        changed, cleared = _split_merge_patch(body, held)
+        return self._network.update_component(
+            held.component_type, held.name, set=changed, clear=cleared
+        )
+
+    def _delete(self, index: int, declared: ComponentType, component_name: str) -> None:
+        held = _get_component(self._network, declared, component_name)
+        self._network.remove_component_by_name(held.component_type, held.name)
+        self.written_by.pop((held.component_type, held.name), None)
+        self._deleted.append((index, held.component_type, held.name))
+
+
+def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
+    return {
+        (component.component_type, component.name): component for component in network.components
+    }
+
+
+def _validate_operation_body(operation: schemas.ComponentOperation) -> None:
+    """The checks an item route makes before it reads the network."""
+    if operation.op is schemas.ComponentOperationKind.CREATE:
+        _validate_component_name(operation.name)
+    body = operation.body
+    if body is None:
+        return
+    if body.name is not None:
+        _validate_component_name(body.name)
+    _validate_no_series(body.attributes, f"{operation.type} {operation.name!r}")
+
+
+_FIELD_BY_ERROR: tuple[tuple[type[Exception], str], ...] = (
+    (ComponentNotFoundError, "name"),
+    (DuplicateComponentError, "name"),
+    (ComponentNameReservedError, "name"),
+    (UnknownComponentTypeError, "type"),
+    (ComponentTypeMismatchError, "component_type"),
+)
+
+
+@contextmanager
+def _locate_operation(index: int) -> Iterator[None]:
+    try:
+        yield
+    except ValueError as cause:
+        field = next(
+            (field for error_type, field in _FIELD_BY_ERROR if isinstance(cause, error_type)), None
+        )
+        raise BatchRefusedError(cause, operation=f"operations[{index}]", field=field) from cause
+
+
+@contextmanager
+def _refuse_a_stale_read_before_a_refusal(
+    network: Network, if_match: VersionId | None
+) -> Iterator[None]:
+    """Only on a refusal: a batch that changes nothing answers 200 whatever If-Match says."""
+    try:
+        yield
+    except BatchRefusedError as refusal:
+        if if_match is not None and if_match != _get_version_id(network):
+            raise PreconditionFailedError(if_match, _get_version_id(network)) from refusal
+        raise
+
+
+@contextmanager
+def _locate_unresolved_references(written_by: Mapping[tuple[str, str], int]) -> Iterator[None]:
+    """A reference held by a component no operation wrote keeps its own location."""
+    try:
+        yield
+    except InvalidNetworkValuesError as refused:
+        relocated = {
+            unresolved.location: f"operations[{index}].{unresolved.attribute}"
+            for unresolved in refused.unresolved
+            if (index := written_by.get((unresolved.component_type, unresolved.name))) is not None
+        }
+        raise BatchRefusedError(refused, relocated=relocated) from refused
 
 
 @router.get(

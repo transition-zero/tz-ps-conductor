@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 
 class HttpError(ValueError): ...
 
@@ -44,3 +46,23 @@ class ComponentNameReservedError(HttpError):
 
     def __init__(self, name: str) -> None:
         super().__init__(f"a component cannot be named {name!r}, which a URL path cannot carry")
+
+
+class BatchRefusedError(HttpError):
+    """Reported as ``cause`` would be from an item route. ``operation`` names the one
+    operation that refused, if one did; ``relocated`` rewrites a location in the cause's
+    ``errors`` to the operation that wrote what it names."""
+
+    def __init__(
+        self,
+        cause: Exception,
+        *,
+        operation: str | None = None,
+        field: str | None = None,
+        relocated: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
+        self.operation = operation
+        self.field = field
+        self.relocated = dict(relocated or {})

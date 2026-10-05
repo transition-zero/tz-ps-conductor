@@ -64,6 +64,7 @@ from tz_ps_composer.telemetry import (
 )
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
+    BatchRefusedError,
     ComponentNameReservedError,
     ComponentTypeMismatchError,
     PreconditionFailedError,
@@ -352,6 +353,52 @@ _PROBLEM_BY_STATUS = {
 }
 
 
+def _find_problem(error: Exception) -> Problem | None:
+    return next(
+        (
+            problem
+            for error_type in type(error).__mro__
+            if (problem := _PROBLEM_BY_ERROR.get(error_type)) is not None
+        ),
+        None,
+    )
+
+
+async def _handle_refused_batch(request: Request, exc: Exception) -> JSONResponse:
+    """The cause's own problem document, with each location moved onto the operation."""
+    refused = cast(BatchRefusedError, exc)
+    problem = _find_problem(refused.cause)
+    if problem is None:
+        return await _handle_unexpected(request, refused.cause)
+    detail = problem.detail(refused.cause)
+    members = problem.members(refused.cause)
+    errors = [
+        {**error, "location": _relocate(error["location"], refused)}
+        for error in members.get("errors", [])
+    ]
+    if refused.operation is not None:
+        errors = errors or [_build_operation_error(refused, detail)]
+        detail = f"{refused.operation}: {detail}"
+    if errors:
+        members["errors"] = errors
+    return problem.respond(request, detail, **members)
+
+
+def _relocate(location: str, refused: BatchRefusedError) -> str:
+    if location in refused.relocated:
+        return refused.relocated[location]
+    if refused.operation is not None and (location == "body" or location.startswith("body.")):
+        return refused.operation + location.removeprefix("body")
+    return location
+
+
+def _build_operation_error(refused: BatchRefusedError, detail: str) -> dict[str, Any]:
+    location = refused.operation or ""
+    if refused.field is not None:
+        location += f".{refused.field}"
+    return LocatedError(location=location, message=detail).model_dump()
+
+
 async def _handle_invalid_request(request: Request, exc: Exception) -> JSONResponse:
     """Per-field failures go in an extension member rather than flattened into detail."""
     errors = [
@@ -442,6 +489,7 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     app.include_router(router, prefix=API_PREFIX)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
         app.add_exception_handler(error_type, problem.build_handler())
+    app.add_exception_handler(BatchRefusedError, _handle_refused_batch)
     app.add_exception_handler(RequestValidationError, _handle_invalid_request)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)

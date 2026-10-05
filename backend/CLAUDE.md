@@ -484,6 +484,26 @@ repeated here.
   `unresolved-advisory-reference`. Not checked: a reference with no `strength`, an empty
   value, and an `also_catalogue` field, until the standard-type catalogue is served. Adding
   a component never checks, so a network may be built in any order.
+- **Several component edits land as one version through `POST …/components:batch`.**
+  `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
+  token and `body` the item route's body (a create's attributes, an update's merge
+  patch, none for a delete). It applies them in order to one loaded `Network` through
+  the methods the item routes call, then saves once, titled `edit {n} components`
+  (`edit 1 component` for one), so the references are checked once and a forward
+  reference resolves. The delete guard runs after the last operation, against the end
+  state. When an operation or the guard refuses and a sent `If-Match` is stale, the
+  answer is 412, not the refusal: the client re-reads first. The body checks that run
+  before the network is read, and the reference check at save, answer 422 whatever
+  `If-Match` says. A batch that changes nothing still answers 200 whatever `If-Match`
+  says. An item route's error becomes
+  `BatchRefusedError`, which `app.py` reports as the cause's own problem with `detail`
+  prefixed `operations[n]: ` and each `body.` location moved to `operations[n].`; an
+  error with no `errors` member gets one at the field `_FIELD_BY_ERROR` names. A required
+  reference left dangling is located at the operation that last wrote its holder. A
+  batch that changes nothing writes nothing, as a no-op patch does; "nothing" is judged
+  on the end state against the components as loaded, so operations that undo each other
+  write nothing. **Never save inside
+  an operation:** the single save is what makes it all or nothing.
 - **A URL addresses the collection in the plural, a body names the type in the
   singular.** The `{type}` segment is the component type's `url_token` (`buses`, the
   registry's `list_name`); a body's
