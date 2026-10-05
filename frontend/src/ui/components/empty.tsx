@@ -1,3 +1,5 @@
+// shadcn CLI output with one hand edit: EmptyTitle defaults to text-2xl, the app's
+// empty-state title size, not the CLI's text-sm. `--overwrite` discards it.
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 
@@ -59,7 +61,7 @@ function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
 		<div
 			data-slot="empty-title"
 			className={cn(
-				"font-heading text-sm font-medium tracking-tight",
+				"font-heading text-2xl font-medium tracking-tight",
 				className,
 			)}
 			{...props}

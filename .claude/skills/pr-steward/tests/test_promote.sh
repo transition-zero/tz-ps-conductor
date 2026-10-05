@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 owner=alice
-pr() { # number draft labels(csv) base head created [author]
-	jq -n --argjson n "$1" --argjson d "$2" --arg l "$3" --arg b "$4" --arg h "$5" --arg c "$6" --arg a "${7:-alice}" \
-		'{number:$n,draft:$d,user:{login:$a},labels:($l|split(",")|map(select(.!=""))|map({name:.})),base:{ref:$b},head:{ref:$h},created_at:$c}'
+pr() { # number draft labels(csv) base head created [author] [head repo]
+	jq -n --argjson n "$1" --argjson d "$2" --arg l "$3" --arg b "$4" --arg h "$5" --arg c "$6" --arg a "${7:-alice}" --arg r "${8:-org/repo}" \
+		'{number:$n,draft:$d,user:{login:$a},labels:($l|split(",")|map(select(.!=""))|map({name:.})),base:{ref:$b,repo:{full_name:"org/repo"}},head:{ref:$h,repo:{full_name:$r}},created_at:$c}'
 }
 promote() { jq -s --arg o "$owner" "{pulls: ., reviewed: $1} + (if \$o == \"\" then {} else {owner: \$o} end)" | bash "$skill/promote.sh"; }
 with_owner() {
@@ -32,3 +32,7 @@ assert_eq 12 "$( { pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; pr 12 tr
 assert_eq 31 "$( { pr 21 true 'PR Ready' b20 b21 2026-09-29T10:00:00Z; pr 20 false 'coderabbit done' main b20 2026-09-28T10:00:00Z; pr 31 true 'PR Ready' main b31 2026-09-30T10:00:00Z; } | promote_past '[20]' '[21]')" "promote: a blocked rung lets another stack's draft go"
 assert_eq "" "$( { pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; } | promote_past '[]' '[11]')" "promote: nothing when every candidate is blocked"
 assert_eq "" "$( { pr 21 true 'PR Ready' b11 b21 2026-09-30T10:00:00Z; pr 11 true 'PR Ready' main b11 2026-09-29T10:00:00Z; } | promote_past '[]' '[11]')" "promote: a blocked draft's child still waits for it"
+assert_eq 50 "$( { pr 50 true 'PR Ready' combined b50 2026-09-29T10:00:00Z; } | promote '[]')" "promote: a stack on a branch with no open PR goes to review"
+assert_eq "" "$( { pr 51 true 'PR Ready' b50 b51 2026-09-30T10:00:00Z; pr 50 false 'PR Ready' combined b50 2026-09-29T10:00:00Z; } | promote '[]')" "promote: a rung above it still waits for its parent's coderabbit done"
+assert_eq 50 "$( { pr 50 true 'PR Ready' combined b50 2026-09-29T10:00:00Z; pr 60 true '' main combined 2026-09-28T10:00:00Z bob fork/repo; } | promote '[]')" "promote: a fork's branch of the same name does not count as the base's PR"
+assert_eq "" "$( { pr 51 true 'PR Ready' b50 b51 2026-09-30T10:00:00Z; pr 60 false 'coderabbit done' main b50 2026-09-28T10:00:00Z bob fork/repo; pr 50 false '' combined b50 2026-09-29T10:00:00Z; } | promote '[]')" "promote: a fork's done PR of the same name does not release a child"

@@ -51,6 +51,29 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
+### The gate
+
+Before committing, opening a PR, or reporting work finished, run the whole gate and show
+the output: `make lint`, `make test`, `make test-bdd`, `make openapi-check`,
+`make registry-check`, `make registry-narrowing-check`, `make maintainability`. Never
+report a task done on reasoning alone: a scoped test run plus a grep is not evidence that
+nothing else broke, because `src/` and `libs/` are imported widely.
+
+`make openapi-check` proves only that the generated OpenAPI components match the
+generator's output. It does **not** see route-level schemas or message content, so a
+change to an error's `detail` passes it.
+
+### Two things that will waste a round
+
+- **Stage before `make lint`.** It runs `pre-commit run --all-files`, which stashes
+  unstaged work; a hook that reformats then reports "hook(s) made changes" against a tree
+  you did not mean to lint. Staging first makes the run mean what it says.
+- **A file written through Bash bypasses the formatting hook.** `.claude/settings.json`
+  runs `ruff format`/`ruff check --fix`/`mypy` on `Write|Edit`, not on a heredoc or `sed`
+  through Bash. Anything written that way reaches the pre-commit hook unformatted, where
+  it aborts the commit. Run `uv run ruff format <file> && uv run ruff check --fix <file>`
+  yourself after writing a file that way.
+
 ## Docstrings
 
 **Write no more than is necessary.** This is the Python application of the root
@@ -83,6 +106,14 @@ repeated here.
 
 ### Tests
 
+- **A test must be shown to fail for the reason its name gives.** A green test proves
+  nothing by itself. When adding one to pin a behaviour, name the single change to
+  production code that should break it, make that change, and confirm *that* test fails,
+  then restore. The failure mode is almost never a missing assertion; it is a fixture too
+  thin to discriminate: one matching row where the filter cannot be distinguished from no
+  filter, a fixture where every record carrying A also carries B, or an assertion on a
+  count where the right number of wrong answers passes. The `prove-the-test` skill carries
+  the full loop.
 - **Shared fixtures go in `tests/conftest.py`, not in test modules.** A fixture more
   than one member needs goes in `libs/tz_ps_testing`, which registers itself as a plugin
   through a `pytest11` entry point — `--import-mode=importlib` resolves every `tests/`

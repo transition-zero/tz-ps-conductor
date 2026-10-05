@@ -16,7 +16,7 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "#/ui/components/alert-dialog";
-import { readProblem } from "./problem";
+import { toastProblem } from "./problem";
 
 export interface DeleteProjectDialogProps {
 	project: string;
@@ -41,7 +41,7 @@ export function DeleteProjectDialog({
 		try {
 			await deleteProject.mutateAsync({ project });
 		} catch (error) {
-			toast.error(readProblem(error)?.detail ?? `Could not delete ${project}.`);
+			toastProblem(error, `Could not delete ${project}.`);
 			return;
 		}
 		// The listing refreshes before leaving, or the projects page answers the

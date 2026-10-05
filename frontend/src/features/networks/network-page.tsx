@@ -8,6 +8,7 @@ import {
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import {
+	PageBody,
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
@@ -46,7 +47,7 @@ export function NetworkPage({
 	);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
+		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading>
 					<PageHeaderTitle>{network.name}</PageHeaderTitle>
@@ -79,6 +80,6 @@ export function NetworkPage({
 					/>
 				</PageHeaderActions>
 			</PageHeader>
-		</div>
+		</PageBody>
 	);
 }
