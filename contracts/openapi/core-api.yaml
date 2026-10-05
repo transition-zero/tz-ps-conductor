@@ -1723,7 +1723,9 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '415':
-          description: The body is not `application/merge-patch+json`.
+          description: |
+            The body is JSON but not sent as `application/merge-patch+json`. A body
+            that is not JSON is answered 422 whatever its media type.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
