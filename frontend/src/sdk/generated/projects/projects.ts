@@ -73,6 +73,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  DeleteProjectParams,
   Error,
   ListProjectsParams,
   Project,
@@ -602,23 +603,38 @@ export const useUpdateProject = <TError = ErrorType<Error>,
       > => {
       return useMutation(getUpdateProjectMutationOptions(options), queryClient);
     }
-    export const getDeleteProjectUrl = (project: string,) => {
+    export const getDeleteProjectUrl = (project: string,
+    params?: DeleteProjectParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/projects/${encodeURIComponent(String(project))}`
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}`
 }
 
 /**
- * Refused while the project still holds networks. Delete each first with
- * `DELETE /projects/{project}/networks/{name}` (`delete_network`). Does not
- * cascade.
+ * Cascades only when asked. Without `cascade=true`, refused while the project
+ * still holds networks; delete each first with
+ * `DELETE /projects/{project}/networks/{name}` (`delete_network`).
+ *
+ * With `cascade=true`, deletes every network of the project and then the
+ * project. Runs that solved those networks keep their records, and their
+ * results answer 409 `results-expired`. A file-backed warehouse deletes the
+ * networks one at a time, so a cascade that fails part way can leave some of
+ * them deleted; sending it again finishes the job.
  * @summary Delete a project.
  */
-export const deleteProject = async (project: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+export const deleteProject = async (project: string,
+    params?: DeleteProjectParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
-  return customFetch<void>(getDeleteProjectUrl(project),
+  return customFetch<void>(getDeleteProjectUrl(project,params),
   {
     ...options,
     method: 'DELETE'
@@ -648,9 +664,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteProject>>, DeleteProjectMutationVariables> = (props) => {
-          const {project} = props ?? {};
+          const {project,params} = props ?? {};
 
-          return  deleteProject(project,requestOptions)
+          return  deleteProject(project,params,requestOptions)
         }
 
 
@@ -663,7 +679,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteProjectMutationResult = NonNullable<Awaited<ReturnType<typeof deleteProject>>>
 
     export type DeleteProjectMutationError = ErrorType<Error>
-    export type DeleteProjectMutationVariables = {project: string}
+    export type DeleteProjectMutationVariables = {project: string;params?: DeleteProjectParams}
 
     /**
  * @summary Delete a project.

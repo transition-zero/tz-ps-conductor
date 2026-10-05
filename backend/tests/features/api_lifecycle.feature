@@ -391,6 +391,53 @@ Feature: Driving a solve over the HTTP API
       | git-backed  |
       | file-backed |
 
+  Scenario Outline: A project deletes with its networks when asked on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the dispatch components are added to "acme"/"baseline"
+    And network "peak" is created in "acme" on the "pypsa" framework
+    And the dispatch components are added to "acme"/"peak"
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When a run is submitted for "acme"/"peak"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When project "acme" is deleted
+    Then the API answers 409
+    And the problem is a "project-has-networks"
+    When project "acme" is deleted with its networks
+    Then the API answers 204
+    When project "acme" is fetched
+    Then the API answers 404
+    When network "baseline" of "acme" is fetched
+    Then the API answers 404
+    When network "peak" of "acme" is fetched
+    Then the API answers 404
+    When the results of every run submitted are read
+    Then each answers 409 with a "results-expired"
+
+    Examples:
+      | backend     |
+      | git-backed  |
+      | file-backed |
+
+  Scenario: A project holding networks refuses deletion when cascade is false
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And project "acme" is deleted with cascade "false"
+    Then the API answers 409
+    And the problem is a "project-has-networks"
+
+  Scenario: A cascade that is not a boolean is refused
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And project "acme" is deleted with cascade "sometimes"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+
   Scenario Outline: A deleted network's run answers that its results expired on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components

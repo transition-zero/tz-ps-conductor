@@ -829,7 +829,7 @@ repeated here.
     the file): `_replace_with_retries` retries for five seconds, only when
     `_paths._IS_WINDOWS`, so a real permission problem elsewhere raises at once.
   - **The lock order: a project before its networks.** `add` and project `delete` nest
-    one network lock inside the project lock. A rename takes both project locks sorted
+    network locks inside the project lock; a cascade takes each network's in turn. A rename takes both project locks sorted
     by path, then the old project's network locks sorted by path and listed under those
     locks, then the alias lock, and holds them all to the end. Anything that nests locks
     takes them in this order.
@@ -919,6 +919,12 @@ commit graph.
   changed since:** neither side's mirror record is there, but the old one has a publish
   marker, so the scans carry that newer edit into git. The mirror root's presence is read
   before `hold_both_projects`, whose locks create it.
+- **A project delete with `cascade` is one ref transaction.** Under the project lock it
+  holds every network lock, sorted by path, then removes the mirror records and every ref
+  of the project and its networks, with their attempt refs. It checks for the project's
+  rename intent under the project lock, as a network save does, and finishes the rename
+  above the lock before it starts again. The JSON cascade deletes network by network, so
+  a stopped one is finished by running it again.
 - **A save whose network went while it waited is `NetworkNotFoundError`**, as on JSON.
 
 #### The JSON mirror

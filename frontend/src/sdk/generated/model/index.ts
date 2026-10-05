@@ -74,6 +74,7 @@ export * from './componentTypeSummaryPage.ts';
 export * from './componentTypeUrlSegment.ts';
 export * from './componentUpdate.ts';
 export * from './curveSupport.ts';
+export * from './deleteProjectParams.ts';
 export * from './error.ts';
 export * from './errorErrorsItem.ts';
 export * from './extendedFloat.ts';
