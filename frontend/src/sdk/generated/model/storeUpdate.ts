@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -55,7 +56,7 @@ import type { StoreUpdateComponentType } from './storeUpdateComponentType.ts';
 import type { StoreUpdateMarginalCost } from './storeUpdateMarginalCost.ts';
 
 /**
- * Store partial-update schema -- StoreInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * Store partial-update schema -- StoreInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface StoreUpdate {
   /** Unique name */
@@ -63,63 +64,63 @@ export interface StoreUpdate {
   /** Component-type discriminator; always `Store`. */
   component_type: StoreUpdateComponentType;
   /** Name of bus to which store is attached. */
-  bus?: string;
+  bus?: string | null;
   /** Placeholder for store type. Not yet implemented. */
-  type?: string;
+  type?: string | null;
   /** Carrier of the store. */
-  carrier?: string;
+  carrier?: string | null;
   /** Nominal energy capacity (i.e. limit on `e`). Ignored if `e_nom_extendable=True`. [MWh] */
-  e_nom?: number;
+  e_nom?: number | null;
   /** Nominal energy capacity of the store module. Introduces integer variables if set. [MWh] */
-  e_nom_mod?: number;
+  e_nom_mod?: number | null;
   /** Switch to allow capacity `e_nom` to be extended in optimisation. */
-  e_nom_extendable?: boolean;
+  e_nom_extendable?: boolean | null;
   /** If `e_nom_extendable=True`, set the minimum value of `e_nom_opt`. [MWh] */
-  e_nom_min?: number;
+  e_nom_min?: number | null;
   /** If `e_nom_extendable=True`, set the maximum value of `e_nom_opt`. [MWh] */
-  e_nom_max?: ExtendedFloat;
+  e_nom_max?: ExtendedFloat | null;
   /** If `e_nom_extendable=True`, set the value of `e_nom_opt`. [MWh] */
-  e_nom_set?: number;
+  e_nom_set?: number | null;
   /** Minimal value of `e` relative to `e_nom` for the optimisation. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  e_min_pu?: number;
+  e_min_pu?: number | null;
   /** Maximal value of `e` relative to `e_nom` for the optimisation. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  e_max_pu?: number;
+  e_max_pu?: number | null;
   /** Energy before the snapshots in the optimisation. [MWh] */
-  e_initial?: number;
+  e_initial?: number | null;
   /** Switch: if True, then at the beginning of each investment period `e` is set to `e_initial`. */
-  e_initial_per_period?: boolean;
+  e_initial_per_period?: boolean | null;
   /** Switch: if True, then `e_initial` is ignored and the initial energy is set to the final energy for the group of snapshots in the optimisation. */
-  e_cyclic?: boolean;
+  e_cyclic?: boolean | null;
   /** Switch: if True, then the cyclic constraints are applied to each investment period separately. */
-  e_cyclic_per_period?: boolean;
+  e_cyclic_per_period?: boolean | null;
   /** Active power set point (for optimisation and power flow) [MW] A static scalar in the component body; a per-timestep series is set separately. */
-  p_set?: number;
+  p_set?: number | null;
   /** Reactive power set point (for power flow only) [MVar] A static scalar in the component body; a per-timestep series is set separately. */
-  q_set?: number;
+  q_set?: number | null;
   /** Fixed energy filling level set point (for optimisation only) [MWh] A static scalar in the component body; a per-timestep series is set separately. */
-  e_set?: ExtendedFloat;
+  e_set?: ExtendedFloat | null;
   /** Sign denoting orientation of the energy variable (`e`). */
-  sign?: number;
+  sign?: number | null;
   /** Marginal cost of net dispatch of 1 MWh (positive `p` incurs cost; negative `p` is credited). [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   marginal_cost?: StoreUpdateMarginalCost;
   /** Quadratic marginal cost of net dispatch of 1 MWh. [currency/MWh] A static scalar in the component body; a per-timestep series is set separately. */
-  marginal_cost_quadratic?: number;
+  marginal_cost_quadratic?: number | null;
   /** Marginal cost of energy storage of 1 MWh for one hour. [currency/MWh/h] A static scalar in the component body; a per-timestep series is set separately. */
-  marginal_cost_storage?: number;
+  marginal_cost_storage?: number | null;
   /** Fixed period costs of extending `e_nom` by 1 MWh (e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified. [currency/MWh] May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   capital_cost?: StoreUpdateCapitalCost;
   /** Overnight (upfront) investment cost per MWh. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`. [currency/MWh] */
-  overnight_cost?: ExtendedFloat;
+  overnight_cost?: ExtendedFloat | null;
   /** Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation). [per unit] */
-  discount_rate?: ExtendedFloat;
+  discount_rate?: ExtendedFloat | null;
   /** Fixed period operation and maintenance costs per MWh, added to annuitized investment cost. [currency/MWh] */
-  fom_cost?: number;
+  fom_cost?: number | null;
   /** Losses per hour to energy level. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  standing_loss?: number;
+  standing_loss?: number | null;
   /** Whether to consider the component in optimisation or not */
-  active?: boolean;
+  active?: boolean | null;
   /** Build year [year] */
-  build_year?: number;
+  build_year?: number | null;
   /** Lifetime [years] */
-  lifetime?: ExtendedFloat;
+  lifetime?: ExtendedFloat | null;
 }

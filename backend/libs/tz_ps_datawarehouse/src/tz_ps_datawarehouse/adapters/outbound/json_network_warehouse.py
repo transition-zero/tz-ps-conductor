@@ -24,7 +24,7 @@ always ``""``.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -542,6 +542,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         name = None if project is None else get_project_name(project)
-        keys = sorted(self._parse_key_from_path(file) for file in self._list_record_paths(name))
+        keys = sorted(self._iterate_keys_still_present(self._list_record_paths(name)))
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
+
+    def _iterate_keys_still_present(self, paths: Iterable[Path]) -> Iterator[NetworkKey]:
+        """Leaves out a record deleted between the directory scan and its read, which waits
+        for the delete's lock."""
+        for path in paths:
+            try:
+                key = self._parse_key_from_path(path)
+            except FileNotFoundError:
+                continue
+            yield key

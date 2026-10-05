@@ -1,3 +1,5 @@
+// shadcn CLI output with one hand edit: BreadcrumbLink defaults to the app's link
+// colour and padding. `--overwrite` discards it.
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { CaretRightIcon, DotsThreeIcon } from "@phosphor-icons/react";
@@ -47,7 +49,10 @@ function BreadcrumbLink({
 		defaultTagName: "a",
 		props: mergeProps<"a">(
 			{
-				className: cn("transition-colors hover:text-foreground", className),
+				className: cn(
+					"rounded-md px-2 py-1 text-primary transition-colors hover:text-foreground dark:text-foreground",
+					className,
+				),
 			},
 			props,
 		),

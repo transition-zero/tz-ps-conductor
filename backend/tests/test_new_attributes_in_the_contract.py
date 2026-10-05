@@ -61,6 +61,10 @@ def test_a_series_capable_attribute_is_still_published_as_a_single_number(varian
     widening `phase_shift` to static-or-series does not widen its published type.
     The description is where the client is told a series is possible."""
     phase_shift = _properties(f"Transformer{variant}")["phase_shift"]
+    # An Update schema also admits the null that clears the attribute in a merge patch.
+    published = [
+        option for option in phase_shift.get("oneOf", [phase_shift]) if option != {"type": "null"}
+    ]
 
-    assert phase_shift["type"] == "number"
+    assert [option["type"] for option in published] == ["number"]
     assert "a per-timestep series is set separately" in phase_shift["description"]

@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -54,7 +55,7 @@ import type { TransformerUpdateCapitalCost } from './transformerUpdateCapitalCos
 import type { TransformerUpdateComponentType } from './transformerUpdateComponentType.ts';
 
 /**
- * Transformer partial-update schema -- TransformerInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * Transformer partial-update schema -- TransformerInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface TransformerUpdate {
   /** Unique name */
@@ -62,65 +63,65 @@ export interface TransformerUpdate {
   /** Component-type discriminator; always `Transformer`. */
   component_type: TransformerUpdateComponentType;
   /** Name of origin bus (typically higher voltage) to which transformer is attached. */
-  bus0?: string;
+  bus0?: string | null;
   /** Name of destination bus (typically lower voltage) to which transformer is attached. */
-  bus1?: string;
+  bus1?: string | null;
   /** Name of 2-winding transformer standard type. If this is not an empty string "", the transformer type impedance parameters are taken from the standard type along with `num_parallel`. This will override any values set in `r`, `x`, `g`, `b`, `s_nom`, `tap_ratio`, `tap_side` and `phase_shift`. If the string is empty, values manually provided for `r`, `x`, etc. are taken. */
-  type?: string;
+  type?: string | null;
   /** Model used for admittance matrix; can be "t" or "pi"; defaults to "t" following physics and DIgSILENT PowerFactory */
-  model?: string;
+  model?: string | null;
   /** Series reactance (per unit, using `s_nom` as base power and `v_nom` as base voltage); must be non-zero for AC branch in linear power flow. Series impedance $z = r + jx$ must be non-zero for the non-linear power flow. Ignored if type defined. [per unit] */
-  x?: number;
+  x?: number | null;
   /** Series resistance (per unit, using `s_nom` as base power and `v_nom` as base voltage); must be non-zero for DC branch in linear power flow. Series impedance $z = r + jx$ must be non-zero for the non-linear power flow. Ignored if type defined. [per unit] */
-  r?: number;
+  r?: number | null;
   /** Shunt conductivity (per unit, using `s_nom` as base power and `v_nom` as base voltage). Ignored if type defined. [per unit] */
-  g?: number;
+  g?: number | null;
   /** Shunt susceptance (per unit, using `s_nom` as base power and `v_nom` as base voltage). Ignored if type defined. [per unit] */
-  b?: number;
+  b?: number | null;
   /** Limit of apparent power which can pass through branch in either direction. Ignored if `s_nom_extendable=True`. [MVA] */
-  s_nom?: number;
+  s_nom?: number | null;
   /** Modular unit size of transformer expansion of `s_nom`. Introduces integer variables. [MVA] */
-  s_nom_mod?: number;
+  s_nom_mod?: number | null;
   /** Switch to allow capacity `s_nom` to be extended in optimisation. */
-  s_nom_extendable?: boolean;
+  s_nom_extendable?: boolean | null;
   /** If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`. [MVA] */
-  s_nom_min?: number;
+  s_nom_min?: number | null;
   /** If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`. [MVA] */
-  s_nom_max?: ExtendedFloat;
+  s_nom_max?: ExtendedFloat | null;
   /** If `s_nom` is extendable in optimization, set the value of `s_nom_opt`. [MVA] */
-  s_nom_set?: number;
+  s_nom_set?: number | null;
   /** The maximum allowed absolute flow per unit of `s_nom` for the oprimisation. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  s_max_pu?: number;
+  s_max_pu?: number | null;
   /** Fixed period costs of extending `s_nom` by 1 MVA (e.g. annuitized investment costs). Used directly unless `overnight_cost` is specified. [currency/MVA] May also be a piecewise linear curve, written in the component body as an object of breakpoint to value. */
   capital_cost?: TransformerUpdateCapitalCost;
   /** Overnight (upfront) investment cost per MVA. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`. [currency/MVA] */
-  overnight_cost?: ExtendedFloat;
+  overnight_cost?: ExtendedFloat | null;
   /** Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation). [per unit] */
-  discount_rate?: ExtendedFloat;
+  discount_rate?: ExtendedFloat | null;
   /** Fixed period operation and maintenance costs, added to annuitized investment cost. [currency/MVA] */
-  fom_cost?: number;
+  fom_cost?: number | null;
   /** When `type` is set, this is the number of parallel transformers (can also be fractional). If `type` is empty "" this value is ignored. */
-  num_parallel?: number;
+  num_parallel?: number | null;
   /** Ratio of per unit voltages at each bus for tap changed. Ignored if type defined. [per unit] */
-  tap_ratio?: number;
+  tap_ratio?: number | null;
   /** Defines if tap changer is modelled at the primary 0 side (usually high-voltage) or the secondary 1 side (usually low voltage) (must be 0 or 1, defaults to 0). Ignored if type defined. */
-  tap_side?: number;
+  tap_side?: number | null;
   /** If the transformer has a `type`, the absolute tap position on the same scale as `tap_min`/`tap_neutral`/`tap_max`. The off-nominal voltage ratio is computed from the offset to `tap_neutral`, so the nominal ratio (`tap_ratio` = 1) is obtained when `tap_position == tap_neutral`. */
-  tap_position?: number;
+  tap_position?: number | null;
   /** Voltage phase angle shift setpoint. Ignored if type defined. Sign convention follows `pf`/`lpf`: the realised flow is P = (theta0 - theta1 - phase_shift) / x, so the KVL cycle constraint reads sum_l C_lk * (x_l * P_l + phase_shift_l) = 0 (in rad). This is the negative of the angle convention in Verboomen 2008 (= -alpha_Verboomen); do not flip the sign towards the paper or LOPF will diverge from `pf`/`lpf` (issue #1220). When `phase_shift_min < phase_shift_max` the shift becomes a per-snapshot decision variable instead and `phase_shift` is ignored. [Degrees] A static scalar in the component body; a per-timestep series is set separately. */
-  phase_shift?: number;
+  phase_shift?: number | null;
   /** Lower bound (degrees) for the per-snapshot phase shift. When `phase_shift_min < phase_shift_max` the shift is optimised as a decision variable bounded by `phase_shift_min`/`phase_shift_max` (e.g. a phase-shifting transformer whose tap the TSO optimises); otherwise the shift is fixed to `phase_shift`. [Degrees] */
-  phase_shift_min?: number;
+  phase_shift_min?: number | null;
   /** Upper bound (degrees) for the per-snapshot phase shift. See `phase_shift_min`. [Degrees] */
-  phase_shift_max?: number;
+  phase_shift_max?: number | null;
   /** Whether to consider the component in optimisation or not */
-  active?: boolean;
+  active?: boolean | null;
   /** Build year of transformer. [year] */
-  build_year?: number;
+  build_year?: number | null;
   /** Lifetime of transformer. [years] */
-  lifetime?: ExtendedFloat;
+  lifetime?: ExtendedFloat | null;
   /** Minimum voltage angle difference across the transformer.Placeholder attribute not currently used. [Degrees] */
-  v_ang_min?: ExtendedFloat;
+  v_ang_min?: ExtendedFloat | null;
   /** Maximum voltage angle difference across the transformer.Placeholder attribute not currently used. [Degrees] */
-  v_ang_max?: ExtendedFloat;
+  v_ang_max?: ExtendedFloat | null;
 }

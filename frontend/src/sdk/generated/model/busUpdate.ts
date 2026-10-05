@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -53,7 +54,7 @@ import type { BusUpdateComponentType } from './busUpdateComponentType.ts';
 import type { ExtendedFloat } from './extendedFloat.ts';
 
 /**
- * Bus partial-update schema -- BusInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * Bus partial-update schema -- BusInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface BusUpdate {
   /** Unique name */
@@ -61,23 +62,23 @@ export interface BusUpdate {
   /** Component-type discriminator; always `Bus`. */
   component_type: BusUpdateComponentType;
   /** Nominal voltage [kV] */
-  v_nom?: number;
+  v_nom?: number | null;
   /** Placeholder for bus type. Not implemented. */
-  type?: string;
+  type?: string | null;
   /** Longitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`. */
-  x?: number;
+  x?: number | null;
   /** Latitude; the Spatial Reference System Identifier (SRID) is set in `n.srid`. */
-  y?: number;
+  y?: number | null;
   /** Carrier, such as "AC", "DC", "heat" or "gas". */
-  carrier?: string;
+  carrier?: string | null;
   /** Unit of the bus' carrier if the implicitly assumed unit ("MW") is inappropriate (e.g. "t/h"). Only descriptive. Does not influence any PyPSA functions. */
-  unit?: string;
+  unit?: string | null;
   /** Location of the bus. Does not influence the optimisation model but can be used for aggregation with `n.statistics`. */
-  location?: string;
+  location?: string | null;
   /** Voltage magnitude set point, per unit of `v_nom`. [per unit] A static scalar in the component body; a per-timestep series is set separately. */
-  v_mag_pu_set?: number;
+  v_mag_pu_set?: number | null;
   /** Minimum desired voltage, per unit of `v_nom`. Placeholder attribute not currently used by any functions. [per unit] */
-  v_mag_pu_min?: number;
+  v_mag_pu_min?: number | null;
   /** Maximum desired voltage, per unit of `v_nom`.  Placeholder attribute not currently used by any functions. [per unit] */
-  v_mag_pu_max?: ExtendedFloat;
+  v_mag_pu_max?: ExtendedFloat | null;
 }

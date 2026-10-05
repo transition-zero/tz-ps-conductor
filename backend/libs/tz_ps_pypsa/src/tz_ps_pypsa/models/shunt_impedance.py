@@ -28,12 +28,12 @@ class ShuntImpedance(ComponentModel):
     )
     g: float | None = Field(
         default=None,
-        description="Shunt conductivity. [Siemens]",
+        description="Shunt conductivity.",
         json_schema_extra={"registry_default": 0.0},
     )
     b: float | None = Field(
         default=None,
-        description="Shunt susceptance. [Siemens]",
+        description="Shunt susceptance.",
         json_schema_extra={"registry_default": 0.0},
     )
     sign: float | None = Field(

@@ -23,7 +23,7 @@ from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename, _json_rename, _project_gate
-from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
+from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror, ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._json_rename import RenameIntent
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
@@ -58,6 +58,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         self._root = root
         self._networks = networks
         self._mirror = ProjectMirror(root)
+        self._network_mirror = NetworkMirror(root)
         self._reconcile_a_missing_mirror()
 
     def _reconcile_a_missing_mirror(self) -> None:
@@ -67,9 +68,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         by the time this is reached, so the network count read below is current.
 
         One difference: a project whose networks git still holds is kept, with a
-        warning, rather than deleted. ``ProjectHasNetworksError`` is the rule both
-        adapters' ``delete()`` enforce, so a NON_VERSIONED delete cannot have
-        produced this state - the record was removed some other way, and honouring
+        warning, rather than deleted. Both adapters' ``delete()`` refuse a project
+        holding networks or delete the networks first, so a NON_VERSIONED delete cannot
+        have produced this state - the record was removed some other way, and honouring
         it would leave those networks under a project that no longer exists, which
         ``NetworkWarehouse.add`` itself refuses to create.
         """
@@ -130,7 +131,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             # lost the record, and leaving it lost puts *that* backend in the state
             # this branch exists to avoid - a network under a project that is not
             # there. A NON_VERSIONED delete cannot reach here on its own, since it
-            # refuses a project holding networks, so the record went some other way
+            # removes a project's networks before the project, so the record went some other way
             # and publishing it back is what makes the two agree again.
             logger.warning(
                 "project %r was deleted where NON_VERSIONED reads it, but git still holds "
@@ -313,17 +314,23 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
     def _read_record_at_commit(self, segment: str, commit_sha: str) -> ProjectRecord:
         return _git.read_project_record(self._root, segment, commit_sha)
 
-    def delete(self, name: str) -> None:
+    def delete(self, name: str, *, cascade: bool = False) -> None:
         if name == "":
             raise_logged(logger, ReservedProjectError(name))
         self._finish_every_pending_rename(name)
+        if cascade:
+            while not self._delete_with_every_network_unless_a_rename_is_pending(name):
+                self._finish_every_pending_rename(name)
+        else:
+            self._delete_without_networks(name)
+        logger.info("deleted project %r", name)
+
+    def _delete_without_networks(self, name: str) -> None:
         # See GitJsonNetworkWarehouse.delete: held across the whole of this so a
         # concurrent create/update cannot move current in between this deciding
         # what to remove and this removing it.
         with self._mirror.hold(name):
-            ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
-            if _git.find_ref_sha(self._root, ref) is None:
-                raise_logged(logger, ProjectNotFoundError(name))
+            ref = self._get_current_ref(name)
             remaining = self._networks.list(name)
             if remaining:
                 raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
@@ -334,7 +341,46 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             _git.delete_refs(
                 self._root, [ref, _git.build_project_mirror_ref(encode_project_segment(name))]
             )
-        logger.info("deleted project %r", name)
+
+    def _get_current_ref(self, name: str) -> str:
+        ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
+        if _git.find_ref_sha(self._root, ref) is None:
+            raise_logged(logger, ProjectNotFoundError(name))
+        return ref
+
+    def _delete_with_every_network_unless_a_rename_is_pending(self, name: str) -> bool:
+        """False, having deleted nothing, for a rename of ``name`` stopped since the caller
+        finished the pending ones: it still holds the old refs beside a moved mirror, and
+        its roll-forward expects every one. Finishing it takes the project locks, so the
+        caller does that above this one."""
+        with self._mirror.hold(name):
+            if _git.find_ref_sha(self._root, _git_rename.build_intent_ref(name)) is not None:
+                return False
+            self._get_current_ref(name)
+            with _git_rename.hold_every_network(self._root, name):
+                # The mirror records go before git's refs, as in the delete above.
+                # The mirror's own listing, as it can hold a network git does not.
+                for key in self._network_mirror.list(name):
+                    self._network_mirror.discard_network(key)
+                self._mirror.discard_project(name)
+                _git.delete_refs(self._root, self._list_refs_naming(name))
+        return True
+
+    def _list_refs_naming(self, name: str) -> list[str]:
+        """Every ref the project and its networks hold, and every attempt ref naming one of
+        their versions."""
+        segment = encode_project_segment(name)
+        held = [
+            *_git.list_refs(
+                self._root, f"{GitJsonProjectWarehouse.build_projects_ref()}{segment}/"
+            ),
+            *_git.list_refs(
+                self._root, f"{GitJsonNetworkWarehouse.build_networks_ref()}{segment}/"
+            ),
+        ]
+        shas = {sha for _, sha in held}
+        attempts = _git.list_refs(self._root, GitJsonNetworkWarehouse.build_attempt_refs_prefix())
+        return [ref for ref, _ in held] + [ref for ref, sha in attempts if sha in shas]
 
     def exists(self, name: str) -> bool:
         if name == "":

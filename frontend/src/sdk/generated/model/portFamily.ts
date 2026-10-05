@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -49,30 +50,15 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { ComponentTypesResponseComponentTypesItem } from './componentTypesResponseComponentTypesItem.ts';
+import type { FieldReference } from './fieldReference.ts';
 
-/**
- * The component types this deployment accepts. This is the runtime
- * set, assembled from every registered framework, so it is a superset
- * of the component schemas in this document whenever a deployment
- * registers more than one framework. Do not validate entries against
- * those schemas.
- */
-export interface ComponentTypesResponse {
-  /**
-     * Opaque revision identifier for the component-type catalogue.
-     * Changes only when the deployment is upgraded; suitable as a
-     * cache key.
-     */
-  registry_revision: string;
-  /**
-     * Each entry carries both spellings of a component type. PyPSA's own
-     * pairs happen to follow one rule, snake_case the type name and
-     * pluralise it, but that is PyPSA's business rather than the API's: a
-     * framework may pair them any way it likes, and a client must not have
-     * to implement a pluralisation rule to address a collection.
-     * `url_token` is the plural `{type}` path segment, and
-     * `component_type` is the singular value a request body carries.
-     */
-  component_types: ComponentTypesResponseComponentTypesItem[];
+export interface PortFamily {
+  /** The prefix each member carries, e.g. `bus`. */
+  name: string;
+  /** The declared field the members expand from, e.g. `bus1`. A member follows the base's facts, so `bus2` is described as `bus1` is. */
+  base: string;
+  /** Whether a client writes the members. False for a solved flow such as `p2`. */
+  input: boolean;
+  /** What each member's value names, e.g. a Bus for `bus2`, or null where it names nothing. */
+  references: FieldReference | null;
 }

@@ -33,7 +33,7 @@ export interface DeleteNetworkDialogProps {
 	onOpenChange: (open: boolean) => void;
 }
 
-function removeNetworkQueries(
+export function removeNetworkQueries(
 	queryClient: QueryClient,
 	project: string,
 	name: string,

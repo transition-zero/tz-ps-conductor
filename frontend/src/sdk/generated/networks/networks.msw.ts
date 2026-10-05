@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -72,10 +73,11 @@ import {
   getGetNetworkVersionResponseMock,
   getListNetworkVersionsResponseMock,
   getListNetworksResponseMock,
+  getUpdateNetworkResponseMock,
   getUpdateNetworkSeriesResponseMock
 } from './networks.faker.ts';
 
-export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkSeriesResponseMock, getListNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getGetNetworkResultsResponseMock } from './networks.faker.ts';
+export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getUpdateNetworkSeriesResponseMock, getListNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getGetNetworkResultsResponseMock } from './networks.faker.ts';
 
 
 export const getListNetworksMockHandler = (overrideResponse?: NetworkPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkPage> | NetworkPage), options?: RequestHandlerOptions) => {
@@ -109,6 +111,18 @@ export const getGetNetworkMockHandler = (overrideResponse?: Network | ((info: Pa
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getGetNetworkResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getUpdateNetworkMockHandler = (overrideResponse?: Network | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<Network> | Network), options?: RequestHandlerOptions) => {
+  return http.patch('*/projects/:project/networks/:name', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getUpdateNetworkResponseMock(),
       { status: 200
       })
   }, options)
@@ -185,6 +199,7 @@ export const getNetworksMock = () => [
   getListNetworksMockHandler(),
   getCreateNetworkMockHandler(),
   getGetNetworkMockHandler(),
+  getUpdateNetworkMockHandler(),
   getDeleteNetworkMockHandler(),
   getUpdateNetworkSeriesMockHandler(),
   getListNetworkVersionsMockHandler(),

@@ -8,7 +8,7 @@ Feature: OpenTelemetry scaffolding
     And the service has started
     When a span, a metric data point and a log record are recorded through the OpenTelemetry API
     Then the span reports that it is not recording
-    And the service answers GET /api/component-types with 200
+    And the service answers GET /api/frameworks with 200
     And the receiver has received no telemetry after the service stops
 
   Scenario: Telemetry that is configured but switched off sends nothing
@@ -30,7 +30,7 @@ Feature: OpenTelemetry scaffolding
     Given another component has already set the global OpenTelemetry tracer provider
     And no telemetry configuration
     When the service starts
-    Then the service answers GET /api/component-types with 200
+    Then the service answers GET /api/frameworks with 200
     And the global tracer provider is still the one the other component set
 
   Scenario: A span reaches the configured endpoint after the durable runner has started
@@ -104,7 +104,7 @@ Feature: OpenTelemetry scaffolding
     Given telemetry is enabled with an OTLP endpoint on localhost where nothing listens
     And the service has started, which builds the durable runner
     And a span has been ended through the OpenTelemetry API
-    When a client requests GET /api/component-types
+    When a client requests GET /api/frameworks
     Then the service answers 200
     And the response body is the same as an unconfigured service answers
 

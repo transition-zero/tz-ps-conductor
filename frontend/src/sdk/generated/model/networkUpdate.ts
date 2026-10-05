@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -50,9 +51,6 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type ComponentTypesResponseComponentTypesItem = {
-  /** The plural `{type}` path segment, e.g. `links`. */
-  url_token: string;
-  /** The singular value a request body carries, e.g. `Link`. */
-  component_type: string;
-};
+export interface NetworkUpdate {
+  description: string;
+}
