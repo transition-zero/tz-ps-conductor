@@ -8,3 +8,9 @@ reviews:
   finishing_touches:
     docstrings:
       enabled: false
+  # SkillSpector has no per-rule ignore. Two of its findings on the pr-steward skill are
+  # known false positives: the `<!-- pr-steward -->` markers are visible strings the run
+  # writes, and `--force-with-lease` is the safe push the skill requires.
+  tools:
+    skillspector:
+      enabled: true
