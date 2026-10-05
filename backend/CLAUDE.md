@@ -464,6 +464,13 @@ repeated here.
   warehouse's, never the route's:** `NetworkWarehouse.update(expected_version_id=...)`
   compares under the same lock or ref transaction as the write. `DELETE` takes no
   `If-Match`.
+- **A network's description is a field of `NetworkModel`, so a change saves a version.**
+  `PATCH …/networks/{name}` takes `{"description": …}` alone and titles its version
+  `change description`. It compares against `get_network_record` first, and a
+  description already held writes nothing and answers 200 with the current version,
+  whatever `If-Match` says, since there is no write to guard. `Network.description`'s
+  setter drops the results, as any edit does. `NetworkRecord.description` is read off
+  the stored document, so a listing and a `GET` report it without loading the model.
 - **`update_network_series` reads its body as bytes and never parses it.** FastAPI would
   make a Python float for each number, which is the cost this route exists to avoid, so
   the route hands the bytes to `Project.write_series` and DuckDB reads them. It is
