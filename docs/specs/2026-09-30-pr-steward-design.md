@@ -118,7 +118,11 @@ the run.
    it onto `main`, and the merge check blocks it until then. First, though, a ready `PR Ready` PR
    whose review was rate-limited and never came gets one `@coderabbitai review` per expired
    notice, and `needs owner` after three. The oldest goes first. A stacked draft
-   goes only once its parent has `coderabbit done`.
+   goes only once its parent has `coderabbit done`. A stack based on a branch that no open
+   PR heads, such as a combined branch of several stacks, is promoted too, so its rungs get
+   their CodeRabbit review while that branch waits to land. It never merges: the merge
+   check only takes PRs based on `main`, and the owner moves its bottom rung onto `main`
+   once the branch's work has landed there.
 8. **Report.** Replace the tracker's status comment with what this run did, what each open
    PR waits for and on whom, and anything refused. Then release the marker by editing it
    to `pr-steward:released`.

@@ -23,7 +23,7 @@ import {
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
 import { plural } from "./plural";
-import { readProblem } from "./problem";
+import { toastProblem } from "./problem";
 
 export interface DeleteProjectDialogProps {
 	project: string;
@@ -75,7 +75,7 @@ export function DeleteProjectDialog({
 	};
 
 	const refuse = (error: unknown) =>
-		toast.error(readProblem(error)?.detail ?? `Could not delete ${project}.`);
+		toastProblem(error, `Could not delete ${project}.`);
 
 	const confirm = async () => {
 		close();

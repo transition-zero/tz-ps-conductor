@@ -1,0 +1,79 @@
+name: Build wheel
+
+# Called by the release workflows rather than run on its own. The artifact it uploads is
+# named `tz-ps-composer-<version>`, which is how a caller's later job downloads it.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version stamped into the wheel and sdist, e.g. 0.1.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 12
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Resolve the newest supported Python
+        id: python
+        working-directory: backend
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python ${{ steps.python.outputs.latest }}
+        run: uv python install ${{ steps.python.outputs.latest }}
+
+      # `make release` reaches the backend through `uv run`, which would rewrite a stale
+      # lock rather than fail on it.
+      - name: Sync the backend from its lock
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Install the frontend's dependencies
+        run: make -C frontend install
+
+      - name: Build the frontend into tz_ps_app
+        run: make bundle
+
+      - name: Check the release manifest matches the workspace members
+        run: make -C backend release-manifest-check
+
+      - name: Build the wheel and sdist
+        env:
+          VERSION: ${{ inputs.version }}
+        run: make -C backend release VERSION="$VERSION"
+
+      - name: Smoke-test the wheel in a fresh virtualenv
+        run: make -C backend release-smoke
+
+      - name: Keep the wheel and sdist
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tz-ps-composer-${{ inputs.version }}
+          path: backend/build/release/dist/
+          if-no-files-found: error
