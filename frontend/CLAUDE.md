@@ -344,10 +344,10 @@ under jsdom, which fails every `renderWithRouter` test.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.
-- Open a menu inside the shell with `openMenu(trigger)` from `src/test/menu.ts`, not
-  `userEvent.click`. jsdom measures every element as zero, so every pointer lands on
-  the shell's resize handle, which calls `preventDefault` on the `pointerdown` a
-  Base UI menu opens on. Popovers and dialogs open on click and are unaffected.
+- Open a menu inside the shell with `await userEvent.click(trigger)`. jsdom measures
+  every element as zero, so without `src/test/setup.ts` moving each `role="separator"`
+  box off the origin, every pointer would land on the shell's resize handle, which calls
+  `preventDefault` on the `pointerdown` a Base UI menu opens on.
 - Keep the reserved-project default listing in `src/test/server.ts` ahead of the
   generated handlers: the explorer reads pages until `total`, and the generated
   `total` is a random integer, so without it every test that renders the shell hangs.

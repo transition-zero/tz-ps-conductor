@@ -20,7 +20,6 @@ import {
 	projectPage,
 	version,
 } from "#/test/fixtures";
-import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -549,7 +548,7 @@ function iberiaWithTwoNetworks() {
 }
 
 async function openDeleteFromHeader() {
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 	await userEvent.click(
@@ -562,7 +561,7 @@ test("with networks, the delete dialog names the count and asks for the project'
 	// Arrange
 	iberiaWithTwoNetworks();
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 	const item = await screen.findByRole("menuitem", { name: "Delete project" });
@@ -772,7 +771,7 @@ test("deleting the project from its page goes back to Projects, without it", asy
 	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 	await userEvent.click(
@@ -817,7 +816,7 @@ test("a refused delete says why and leaves the project open", async () => {
 	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 	await userEvent.click(
@@ -903,7 +902,7 @@ test("deleting a project's last network leaves the plain delete dialog", async (
 	);
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		within(screen.getByTestId(gridTestId.cell("only", "actions"))).getByRole(
 			"button",
 			{ name: "only actions" },

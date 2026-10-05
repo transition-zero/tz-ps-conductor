@@ -20,7 +20,6 @@ import {
 	project,
 	projectPage,
 } from "#/test/fixtures";
-import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
@@ -350,7 +349,7 @@ test("a dialog opened before the listing loads follows it once it arrives", asyn
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
-	await openMenu(
+	await userEvent.click(
 		await within(
 			screen.getByRole("navigation", { name: "Projects" }),
 		).findByRole("button", { name: "Sandbox actions" }),
@@ -396,7 +395,7 @@ test("the suggested name stays as typed when the listing arrives later", async (
 	const { queryClient } = await renderWithRouter({
 		initialLocation: "/projects",
 	});
-	await openMenu(
+	await userEvent.click(
 		await within(
 			screen.getByRole("navigation", { name: "Projects" }),
 		).findByRole("button", { name: "Sandbox actions" }),

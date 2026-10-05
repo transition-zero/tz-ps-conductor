@@ -4,7 +4,6 @@ import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.ms
 import { failTheListing, tree } from "#/test/explorer";
 import { project, projectPage } from "#/test/fixtures";
 import {
-	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -60,13 +59,6 @@ test("the projects grid lists every project, most recently updated first", async
 	).toHaveAttribute("href", "/projects/Iberia%202035");
 });
 
-// Under jsdom every pointer lands on the rail's resize handle, which takes focus,
-// so a click into the page cannot focus the filter; focus it directly.
-async function typeInFilter(text: string) {
-	act(() => screen.getByLabelText("Filter…").focus());
-	await userEvent.keyboard(text);
-}
-
 function threeProjects() {
 	server.use(
 		getListProjectsMockHandler(
@@ -89,7 +81,7 @@ test("the quick filter matches a date as the grid shows it", async () => {
 	await screen.findByTestId(gridTestId.cell("Sandbox", "name"));
 
 	// Act
-	await typeInFilter("20 Sep");
+	await userEvent.type(screen.getByLabelText("Filter…"), "20 Sep");
 
 	// Assert
 	await waitFor(() =>
@@ -109,7 +101,7 @@ test("the quick filter does not match the empty-description placeholder", async 
 	await screen.findByTestId(gridTestId.cell("Sandbox", "name"));
 
 	// Act
-	await typeInFilter("No description");
+	await userEvent.type(screen.getByLabelText("Filter…"), "No description");
 
 	// Assert
 	await waitFor(() =>
