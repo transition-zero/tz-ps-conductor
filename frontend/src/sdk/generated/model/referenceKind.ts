@@ -20,7 +20,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -49,30 +49,14 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { ComponentTypesResponseComponentTypesItem } from './componentTypesResponseComponentTypesItem.ts';
 
 /**
- * The component types this deployment accepts. This is the runtime
- * set, assembled from every registered framework, so it is a superset
- * of the component schemas in this document whenever a deployment
- * registers more than one framework. Do not validate entries against
- * those schemas.
+ * Whether the value names a component, or an attribute of a component type.
  */
-export interface ComponentTypesResponse {
-  /**
-     * Opaque revision identifier for the component-type catalogue.
-     * Changes only when the deployment is upgraded; suitable as a
-     * cache key.
-     */
-  registry_revision: string;
-  /**
-     * Each entry carries both spellings of a component type. PyPSA's own
-     * pairs happen to follow one rule, snake_case the type name and
-     * pluralise it, but that is PyPSA's business rather than the API's: a
-     * framework may pair them any way it likes, and a client must not have
-     * to implement a pluralisation rule to address a collection.
-     * `url_token` is the plural `{type}` path segment, and
-     * `component_type` is the singular value a request body carries.
-     */
-  component_types: ComponentTypesResponseComponentTypesItem[];
-}
+export type ReferenceKind = typeof ReferenceKind[keyof typeof ReferenceKind];
+
+
+export const ReferenceKind = {
+  component: 'component',
+  attribute: 'attribute',
+} as const;

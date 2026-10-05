@@ -441,6 +441,11 @@ class TestEquality:
         b = _network(project_name="other")
         assert a != b
 
+    def test_not_equal_different_description(self, framework: Framework) -> None:
+        a = NetworkModel(name="n", framework_name="test_fw", description="2030 pathways")
+        b = NetworkModel(name="n", framework_name="test_fw", description="2040 pathways")
+        assert a != b
+
     def test_not_equal_different_timesteps(self, framework: Framework) -> None:
         """timesteps are part of a network's identity: same name/framework/
         components but different timesteps must not compare equal."""

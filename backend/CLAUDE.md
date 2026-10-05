@@ -16,7 +16,6 @@ backend/
   tests/                  # pytest suite; shared fixtures live in tests/conftest.py
   ci_scripts/             # dev/CI scripts (e.g. maintainability_report.py)
   scripts/                # developer entry points (serve.sh)
-  deploy/, Dockerfile     # deployed config.json and the container build
 ```
 
 A member library keeps its own `src/` and `tests/` under `libs/<name>/`, so a
@@ -47,6 +46,10 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make openapi-check` | Verify the committed schemas match the registry (CI drift check). |
 | `make models` | Project the same registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
+| `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
+| `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
+| `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
+| `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
 | `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
@@ -320,8 +323,16 @@ repeated here.
   variables stay live (`OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_HEADERS`,
   `OTEL_SDK_DISABLED`, batch sizes, the metric export interval), so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
+- **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
+  CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
+  config, because the module-level `app` is built at import, before
+  `tz-ps-composer serve` lays its flags over the document. The two `__main__`s pass it,
+  so `uvicorn tz_ps_http.app:app` never allows a cross-origin caller.
 - **`logging`:** with no `file`, the log goes to `<root>/logs/tz-ps-composer.log` at
-  INFO, resolved in the composition root, and `"file": null` turns it off.
+  INFO, resolved in the composition root, and `"file": null` turns it off. The image's
+  `deploy/config.json` sets `console_level` INFO and a file at
+  `/data/logs/tz-ps-composer.log`, so a container logs to its console and to the storage
+  mounted at `/data`.
 - **Nothing below the composition root reads config.** The root reads it and hands
   values down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
   `SolverDependencies`.
@@ -416,8 +427,9 @@ repeated here.
 - **A URL addresses the collection in the plural, a body names the type in the
   singular.** The `{type}` segment is the component type's `url_token` (`buses`, the
   registry's `list_name`); a body's
-  `component_type` is the class name (`Bus`). `/component-types` publishes both
-  (`url_token`, `component_type`) because no one rule turns either into the other. Type
+  `component_type` is the class name (`Bus`).
+  `/frameworks/{framework}/component-types` publishes both (`url_token`,
+  `component_type`) because no one rule turns either into the other. Type
   names match lowercased, so a read resolves its stored spelling case-insensitively and
   puts the declared spelling on the wire. `tz_ps_composer` owns the translation in
   `component_type_spellings.py`. It sits below `tz_ps_http` because the series route needs it too and
@@ -426,11 +438,15 @@ repeated here.
   time from one framework's
   `component_types`; **a route holding a network uses that network's framework, never a
   dictionary flattened across all of them** — flattened, a second framework declaring
-  the same `url_token` would silently win. `/component-types` reports the union and
-  digests exactly what it reports for `registry_revision`; across that union the two
-  spellings must pair one to one (lowercased), or `AmbiguousComponentTypeError` is
-  raised. **Do not memoise a `ComponentTypeSpellings` on a framework name:** tests register stub
+  the same `url_token` would silently win. The framework description routes are nested
+  under one framework for the same reason. **Do not memoise a `ComponentTypeSpellings` on a framework name:** tests register stub
   frameworks against the same registry.
+- **A framework read answers an `ETag` and `Cache-Control: no-cache`, and a 304 to a
+  current `If-None-Match`.** That covers a framework's component types too. The tag of
+  one framework's read, and of each of its component-type reads, is `Framework.revision`
+  quoted, a digest of everything the framework describes, so it moves whenever a body
+  served from it would. The headers are written by hand in `routes.py`, and the contract states them
+  per response.
 - **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
   A series the body does not name is carried forward; `PUT` on a network is a replace, so
   a merge under that verb would give one word two meanings. An empty array or `null`
@@ -448,6 +464,13 @@ repeated here.
   warehouse's, never the route's:** `NetworkWarehouse.update(expected_version_id=...)`
   compares under the same lock or ref transaction as the write. `DELETE` takes no
   `If-Match`.
+- **A network's description is a field of `NetworkModel`, so a change saves a version.**
+  `PATCH …/networks/{name}` takes `{"description": …}` alone and titles its version
+  `change description`. It compares against `get_network_record` first, and a
+  description already held writes nothing and answers 200 with the current version,
+  whatever `If-Match` says, since there is no write to guard. `Network.description`'s
+  setter drops the results, as any edit does. `NetworkRecord.description` is read off
+  the stored document, so a listing and a `GET` report it without loading the model.
 - **`update_network_series` reads its body as bytes and never parses it.** FastAPI would
   make a Python float for each number, which is the cost this route exists to avoid, so
   the route hands the bytes to `Project.write_series` and DuckDB reads them. It is
@@ -531,8 +554,9 @@ repeated here.
   all three, called explicitly and by save and solve — not when a parameter is attached,
   because a component cannot see the network's timesteps.
 - **No framework default is resolved or stored.** A component holding nothing, or a
-  non-numeric value, for an attribute reads as `None`. `ParameterType` carries no
-  default field; add one with the code that reads it.
+  non-numeric value, for an attribute reads as `None`. `ParameterType.default`
+  describes what the framework fills, for a client to show; nothing resolves it into
+  a component or stores it.
 - **A framework declares series capability with one three-valued `SeriesSupport`.**
   `NONE` refuses a series, `REQUIRED` accepts nothing else, `OPTIONAL` permits either —
   no opinion for `validate_values` to contradict, so `find_declared_kind` answers `None`.
@@ -543,8 +567,9 @@ repeated here.
   declares nothing at all: a multi-port component grows an attribute per network
   instance, so `efficiency2` is capable exactly when `efficiency` is and no
   `ParameterType` reaches it. The cost is that a misspelt attribute is stored rather than
-  refused; refusing one needs the registry to carry the port-expansion rule for inputs,
-  as `expanded_output_pattern` carries it for outputs.
+  refused; refusing one needs `ComponentType` to carry the port numbers for inputs, as
+  `expanded_output_pattern` does for outputs. `port_families` names each family and its
+  base, not the numbers a port may take.
 - **A component cannot reach its framework.** `get_series_fields` and
   `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional `capable` set so a caller that already resolved
@@ -555,7 +580,9 @@ repeated here.
   slot with a constant. `find_value` answers `None` for one. Which attributes accept a
   curve comes from the registry's `curves` block, never the type token (`capital_cost`
   takes a curve while typed `float`), read through `curve_fields` / `can_hold_curve`,
-  which a multi-port model overrides. `validate_values` skips a curve: `SeriesSupport.NONE`
+  which a multi-port model overrides. `ParameterType.curve` describes the same capability
+  for a client, with the axis `x` its breakpoints measure; no write path reads it.
+  `validate_values` skips a curve: `SeriesSupport.NONE`
   resolves to `CONSTANT`, which would refuse every curve. See
   `docs/specs/2026-09-11-piecewise-curves-design.md`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**
@@ -595,6 +622,15 @@ repeated here.
   member, never mapped onto an existing one.** `vocabulary.py` is the single place a
   raw row becomes typed; where two tokens mean the same thing, `SERIES_CAPABLE_TYPES`
   says so once.
+- **What a field names is a hand-kept table, because the registry declares no
+  references.** `FIELD_REFERENCES` and `PORT_FAMILY_REFERENCES` in
+  `generate_pydantic_models.py` fill `ParameterType.references` and
+  `PortFamily.references`; a key naming a component type wins over one that does not.
+  `tests/test_generate_pydantic_models.py` fails when an input string field named
+  `bus<n>` or `carrier`, or the `bus` port family, has no entry, so a registry bump adding
+  one stops until it is named. Nothing on write reads a reference: `strength` is for a
+  client to show. `referenced_by` on the type description is worked out per request, and
+  lists only references whose `component_types` name the type.
 - **A registry bump may loosen what an attribute accepts, never narrow it.**
   `make registry-narrowing-check` refuses a lost shape, a removed input, one newly
   required with no default, a dropped port-expansion family or standard type, and an
@@ -623,6 +659,11 @@ repeated here.
     `ComponentType.expanded_output_pattern`, generated from families marked
     `input: false`, is what `is_output_attribute` adds; without it the solver computes
     the flow and the API drops it.
+  - **`ComponentType.port_families` describes every family, input and output,** as
+    `{name, base, input}`, for a client to read: a member such as `bus2` is described
+    as its base `bus1` is. It is generated from the same `port_expansion` block as
+    `expanded_output_pattern`, which nothing derives from it, because it alone holds
+    the port number pattern.
   - **A refused port attribute reports under its own name.** The generated
     `_raise_attribute_errors` helper raises through
     `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute

@@ -150,6 +150,17 @@ def parse_curve_capacities(component: dict[str, Any], capable: frozenset[str]) -
     return scaled
 
 
+def parse_curve_axes(component: dict[str, Any], capable: frozenset[str]) -> dict[str, str]:
+    """For each field that takes a curve, the quantity its breakpoints measure, keyed
+    the same way. Not the scaling capacity: a Store's ``marginal_cost`` varies against
+    ``p_pu`` and is scaled by ``e_nom``."""
+    return {
+        field: row["x"]
+        for row in component.get("curves") or ()
+        for field in _list_members(row["attribute"], capable)
+    }
+
+
 def parse_one_sign_curves(component: dict[str, Any], capable: frozenset[str]) -> frozenset[str]:
     """The fields whose curve may not cross zero, keyed the same way."""
     return frozenset(
@@ -218,3 +229,8 @@ def parse_default(raw: str) -> object:
         return float(text)
     except ValueError:
         return text
+
+
+def parse_unit(raw: str) -> str | None:
+    text = raw.strip()
+    return None if text in {"", "n/a", "nan"} else text

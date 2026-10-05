@@ -332,6 +332,18 @@ class Network:
         self._model.name = name
 
     @property
+    def description(self) -> str:
+        return self._model.description
+
+    @description.setter
+    def description(self, text: str) -> None:
+        """A change is an edit, so it drops the results as any other edit does."""
+        if text == self._model.description:
+            return
+        self._model.description = text
+        self._model.clear_results()
+
+    @property
     def framework_name(self) -> str:
         """The framework this network belongs to.
         Note: does not confirm that the framework has been initialized.
