@@ -826,6 +826,27 @@ class TestReferencesOnSave:
         # Assert
         assert [unresolved.location for unresolved in refused.value.unresolved] == ["Line.l.type"]
 
+    def test_a_line_type_matches_a_standard_type_by_case(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component_by_name("Bus", "x")
+        network.add_component_by_name("Bus", "y")
+        network.add_component_by_name(
+            "Line", "shipped", bus0="x", bus1="y", type="Al/St 240/40 2-bundle 220.0"
+        )
+        network.add_component_by_name(
+            "Line", "lowered", bus0="x", bus1="y", type="al/st 240/40 2-bundle 220.0"
+        )
+
+        # Act
+        with pytest.raises(InvalidNetworkValuesError) as refused:
+            network.save(title="v1")
+
+        # Assert
+        assert [unresolved.location for unresolved in refused.value.unresolved] == [
+            "Line.lowered.type"
+        ]
+
     def test_an_advisory_reference_naming_nothing_saves_and_is_listed(self) -> None:
         # Arrange
         network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)

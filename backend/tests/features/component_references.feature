@@ -126,6 +126,38 @@ Feature: References on write
     When network "baseline" of "acme" is fetched
     Then the network body is at version "before"
 
+  Scenario: A patch that changes nothing writes nothing, and answers the network's warnings
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "generators/gas" of "acme"/"baseline" is patched with {"carrier": "nope"}
+    And the current version of network "baseline" of "acme" is remembered as "before"
+    And "generators/gas" of "acme"/"baseline" is patched with {"carrier": "nope"}
+    Then the API answers 200
+    And the write warns "unresolved-advisory-reference" at "Generator.gas.carrier"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+  Scenario: A write unrelated to a required reference that names nothing is refused at that reference
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    And network "baseline" of "acme" is given {"component_type": "Generator", "name": "orphan", "bus": "nowhere"} below HTTP
+    When {"component_type": "Carrier", "name": "wind"} is sent to "carriers" of "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "Generator.orphan.bus"
+
+  Scenario: A delete in a network holding a required reference that names nothing is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    And network "baseline" of "acme" is given {"component_type": "Generator", "name": "orphan", "bus": "nowhere"} below HTTP
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And "loads/demand" of "acme"/"baseline" is deleted
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "Generator.orphan.bus"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
   Scenario: A patch that names a missing carrier is saved, with a warning
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
