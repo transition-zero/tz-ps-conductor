@@ -19,7 +19,7 @@ if [[ -z "${TZ_PS_COMPOSER_CONFIG:-}" ]]; then
 fi
 
 # --package selects the API member; its pypsa extra adds the solver. The DBOS runtime
-# is a core dependency. Keep the extras in step with the Dockerfile.
+# is a core dependency.
 uv sync --package tz-ps-http --extra pypsa
 # --no-sync: the sync above is authoritative, and a plain `uv run` would sync again
 # without the extras.

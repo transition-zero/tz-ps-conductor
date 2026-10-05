@@ -88,7 +88,7 @@ def main(manifest_path: Path, result_path: Path) -> None:
                 result["span_is_recording"] = span.is_recording()
             metrics.get_meter("telemetry_child").create_counter("child.check").add(1)
             get_logger("telemetry_child").emit(LogRecord(body="child-check"))
-            response = client.get("/api/component-types")
+            response = client.get("/api/frameworks")
             result["status_code"] = response.status_code
             result["response_body"] = response.json()
     except Exception as exc:  # the parent asserts on this message

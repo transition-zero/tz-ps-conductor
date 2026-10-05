@@ -6,12 +6,14 @@ on:
     paths:
       - "backend/**"
       - "!backend/**/*.md"
+      - "contracts/**"
       - ".github/workflows/backend.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "backend/**"
       - "!backend/**/*.md"
+      - "contracts/**"
       - ".github/workflows/backend.yml"
 
 # Every `run` step executes inside backend/. Note this does NOT affect `uses:`
@@ -137,6 +139,11 @@ jobs:
       # `registry` dependency-group installed.
       - name: Check the vendored PyPSA registry matches its pinned source
         run: make registry-check
+
+      # tests/test_release_manifest.py pins this step, its job and `versions` free
+      # of an `if`, as the registry test does for the step above.
+      - name: Check the release manifest matches the workspace members
+        run: make release-manifest-check
 
       # The narrowing check reads the registry vocabulary to tell a required
       # attribute with no default from one with, so unlike the drift check above

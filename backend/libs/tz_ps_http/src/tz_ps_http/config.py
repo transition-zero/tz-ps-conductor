@@ -14,3 +14,4 @@ class HttpServerConfig(Config):
 
     host: str = DEFAULT_HOST
     port: int = Field(default=DEFAULT_PORT, ge=1)
+    allowed_origins: list[str] = Field(default_factory=list)

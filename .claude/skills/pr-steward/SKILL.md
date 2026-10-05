@@ -81,6 +81,7 @@ in Setup. The scripts read their input from the shell, which is why reads stay t
 | Approve | `pull_request_review_write`, event `APPROVE` |
 | Re-run a job once | `actions_run_trigger` |
 | Merge | `merge_pull_request`, method `squash` |
+| Suggest a change on the PR's lines | `pull_request_review_write`, method `create` (no event, so it stays pending); `add_comment_to_pending_review` per suggestion; then `pull_request_review_write`, method `submit_pending`, event `COMMENT` |
 
 - **No tool deletes a comment.** The lock is released by editing its marker (step 1).
 - **No tool re-requests a reviewer.** Mention the reviewer in a comment instead.
@@ -88,6 +89,10 @@ in Setup. The scripts read their input from the shell, which is why reads stay t
   you read immediately before calling `merge_pull_request`, and merge only on `ready`.
 - **A pushed fix** is `git push --force-with-lease`, a shell write. If it is refused,
   that is a refused write like any other.
+- **A fix to `.github/workflows/` cannot be pushed.** The routine's token has no `workflow`
+  scope, so GitHub refuses any push that changes a workflow file. Never try: the run
+  pushes the rest of the fix and suggests the workflow lines to the owner instead (step 4,
+  "Workflow files").
 
 REST cannot mark a draft ready. The run adds the `steward:promote` label instead, and the
 `pr-steward-promote.yml` workflow marks the draft ready and removes the label.
@@ -201,13 +206,18 @@ Take the first owner PR, lowest stack rung first, that has all of these:
 - `coderabbit.sh reviewed` says `reviewed`, fed `{reviews, comments}` for that PR;
 - it has no `coderabbit done`;
 - it has no `needs owner`, or the owner has answered on it (a comment by `ME` without
-  the `<!-- pr-steward -->` marker) since that label was added.
+  the `<!-- pr-steward -->` marker) since that label was added, or its `needs owner` waits
+  only on suggested workflow changes ("Workflow files" below) and the head has moved since.
 
 Work that one PR with `address-pr.md`. The cap is one PR's push per run.
 
 - **Minor or nitpick** findings: fix them. Where a fix needs a choice, take the smallest,
   most conservative option. Record it under a `## Decided by the routine` heading in the
   PR body, one line per decision with the options rejected, and add `decided-by-bot`.
+  Also post one PR comment, `### Decided by the routine`, listing this run's decisions:
+  each with the finding it answers, the option taken, the options rejected, and the commit
+  (named as not yet pushed if posted before the push). The owner reviews and answers
+  them there.
 - **Major or Critical** findings with one clear fix: fix them.
 - **Major or Critical** findings that need a design choice: post one PR comment setting
   out the options, each with its consequence, and add `needs owner`. Push nothing for
@@ -222,11 +232,28 @@ When the PR's findings are all answered:
    after the push would spend a slot on a second review and leave findings nobody answers.
    If no reply comes, do not push: report it under "Problems" and leave the PR for the next
    run, which checks for the reply again before it pushes.
-2. Make one push, with a lease.
+2. Make one push, with a lease. A fix that changes `.github/workflows/` follows
+   "Workflow files" below.
 3. Reply on every CodeRabbit thread and resolve it.
 4. Add `coderabbit done`.
 5. Cascade the fix up the stack (below). Pause CodeRabbit on a ready child before a
    cascade pushes to it, the same way.
+
+**Workflow files.** When the fix changes a file under `.github/workflows/`:
+
+1. Push everything else as the one push, with a lease, if anything else changed.
+2. For each workflow hunk, post a suggested change on the PR's lines at the new head, in one
+   review (the tools in "GitHub from the cloud"). The comment body names the finding it
+   fixes, then holds a ```` ```suggestion ```` block with the replacement lines. A
+   suggestion can only cover lines in the PR's diff. If a hunk falls outside it, post the
+   hunk as a `diff` block in a PR comment instead, with the file and line.
+3. Reply on each finding's thread naming the suggestion, but leave the workflow threads
+   unresolved. Add `needs owner`, and post one comment: "Commit the suggested changes on
+   `<file>`: the routine's token cannot push workflow files." Do not add `coderabbit done`.
+4. **A later run** that finds in the head the replacement lines of every suggestion and of
+   every `diff` block posted in step 2 (the owner committed them) resolves those threads,
+   removes `needs owner`, adds `coderabbit done`, and cascades up the stack. Until then,
+   the PR is skipped like any `needs owner` PR.
 
 ### 5. People's comments
 
@@ -324,7 +351,10 @@ here would leave an hour's slot unused.
 3. Build `{pulls, reviewed, owner: ME}`. Here `reviewed` holds the numbers of owner PRs
    that are ready for review and for which `coderabbit.sh reviewed` says `reviewed`. Pipe
    it to `bash .claude/skills/pr-steward/promote.sh`. It promotes only the owner's drafts,
-   and only another of the owner's PRs in review holds it back.
+   and only another of the owner's PRs in review holds it back. A draft is promoted when
+   its base is `main`, a PR with `coderabbit done`, or a branch that no open PR heads. That
+   last case is a stack on a combined branch: it gets reviewed now, and step 3 never merges
+   it, because step 3 only takes PRs based on `main`.
 4. **Check the draft it printed before promoting it.** Read `gh api "$R/pulls/<n>"`,
    retrying while `mergeable_state` is `unknown` (5 seconds, up to three times). If it is
    `dirty`, the draft conflicts with its base and cannot be reviewed or merged as it

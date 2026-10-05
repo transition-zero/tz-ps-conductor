@@ -746,11 +746,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["authoring_run_id"] == lifecycle_context.run_id
 
 
-@when("the component types are listed")
-def _(lifecycle_context: LifecycleContext) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), "/api/component-types")
-
-
 @then(parsers.parse("the API answers {status:d}"))
 def _(lifecycle_context: LifecycleContext, status: int) -> None:
     assert lifecycle_context.response is not None
@@ -878,18 +873,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert {len(values) for values in series} == {len(body["snapshots"])}
 
 
-@then('the vocabulary holds "buses", "generators" and "loads"')
-def _(lifecycle_context: LifecycleContext) -> None:
-    vocabulary = {entry["url_token"] for entry in _body(lifecycle_context)["component_types"]}
-    assert {"buses", "generators", "loads"} <= vocabulary
-
-
-@then("the registry revision is a sha256 digest")
-def _(lifecycle_context: LifecycleContext) -> None:
-    revision = _body(lifecycle_context)["registry_revision"]
-    assert revision.startswith("sha256:") and len(revision) == len("sha256:") + 64
-
-
 @then(parsers.parse('the outputs hold no p for generator "{name}"'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     generators = _body(lifecycle_context)["outputs"].get("generators", {})
@@ -899,10 +882,10 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
 @then("the outputs name only types the framework declares")
 def _(lifecycle_context: LifecycleContext) -> None:
     outputs = _body(lifecycle_context)["outputs"]
-    catalogue = get(_client(lifecycle_context), "/api/component-types").json()["component_types"]
+    declared = get(_client(lifecycle_context), "/api/frameworks/pypsa/component-types").json()
     # outputs are keyed by the plural, the spelling that addresses the collection.
     assert outputs, "nothing was reported, so naming only declared types proves nothing"
-    assert set(outputs) <= {entry["url_token"] for entry in catalogue}
+    assert set(outputs) <= {entry["url_token"] for entry in declared["items"]}
 
 
 @given(parsers.parse('project "{project}" holds network "{network}"'))
@@ -910,20 +893,6 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     client = _client(lifecycle_context)
     create_project(client, project)
     create_network(client, project, network)
-
-
-@then("every entry carries a url_token and a component_type")
-def _(lifecycle_context: LifecycleContext) -> None:
-    entries = _body(lifecycle_context)["component_types"]
-    assert entries, "an empty catalogue would make the check below prove nothing"
-    assert all(set(entry) == {"url_token", "component_type"} for entry in entries), entries
-
-
-@then(parsers.parse('the entry for "{token}" names its component type "{name}"'))
-def _(lifecycle_context: LifecycleContext, token: str, name: str) -> None:
-    entries = _body(lifecycle_context)["component_types"]
-    matching = [entry for entry in entries if entry["url_token"] == token]
-    assert matching == [{"url_token": token, "component_type": name}], entries
 
 
 @when(parsers.parse('a bus named "{name}" is posted naming component_type "{declared}"'))
