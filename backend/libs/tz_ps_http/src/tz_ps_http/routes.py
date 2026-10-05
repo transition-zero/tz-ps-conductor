@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
-from typing import Annotated
+from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
@@ -609,6 +609,85 @@ def get_network_results(
         snapshots=list(result.timesteps),
         outputs=build_outputs(result),
     )
+
+
+IfNoneMatch = Annotated[str | None, Header()]
+
+_NOT_MODIFIED: dict[int | str, dict[str, Any]] = {
+    304: {"description": "The representation named by If-None-Match is still current."}
+}
+
+
+@router.get(
+    "/frameworks",
+    operation_id="list_frameworks",
+    response_model=schemas.FrameworkPage,
+    responses=_NOT_MODIFIED,
+    tags=["registry"],
+    description="The frameworks this deployment has installed, by name.",
+)
+def list_frameworks(
+    response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.FrameworkPage | Response:
+    installed = sorted(Framework.list_frameworks(), key=lambda framework: framework.normalised_name)
+    items = [_build_framework_resource(framework) for framework in installed]
+    etag = _build_etag(_hash_revisions([item.revision for item in items]))
+    return _respond_unless_unchanged(
+        schemas.FrameworkPage(items=items), etag, if_none_match, response
+    )
+
+
+@router.get(
+    "/frameworks/{framework}",
+    operation_id="get_framework",
+    response_model=schemas.Framework,
+    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
+    tags=["registry"],
+)
+def get_framework(
+    framework: str, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.Framework | Response:
+    body = _build_framework_resource(Framework.get(framework))
+    return _respond_unless_unchanged(body, _build_etag(body.revision), if_none_match, response)
+
+
+def _build_framework_resource(framework: Framework) -> schemas.Framework:
+    return schemas.Framework(
+        name=framework.name,
+        version=framework.version,
+        revision=framework.revision,
+        component_type_count=len(framework.component_types),
+    )
+
+
+def _hash_revisions(revisions: list[str]) -> str:
+    return "sha256:" + hashlib.sha256("\n".join(revisions).encode("utf-8")).hexdigest()
+
+
+def _build_etag(revision: str) -> str:
+    return f'"{revision}"'
+
+
+Body = TypeVar("Body")
+
+
+def _respond_unless_unchanged(
+    body: Body, etag: str, if_none_match: str | None, response: Response
+) -> Body | Response:
+    validators = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _is_unchanged(etag, if_none_match):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=validators)
+    response.headers.update(validators)
+    return body
+
+
+def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
+    """Compared weakly, as RFC 9110 has If-None-Match compared: a proxy that compresses
+    the body hands the client back a ``W/`` form of the tag."""
+    if if_none_match is None:
+        return False
+    offered = {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
+    return "*" in offered or etag in offered
 
 
 @router.get(

@@ -442,6 +442,11 @@ repeated here.
   spellings must pair one to one (lowercased), or `AmbiguousComponentTypeError` is
   raised. **Do not memoise a `ComponentTypeSpellings` on a framework name:** tests register stub
   frameworks against the same registry.
+- **A framework read answers an `ETag` and `Cache-Control: no-cache`, and a 304 to a
+  current `If-None-Match`.** The tag is `Framework.revision` quoted, a digest of
+  everything the framework describes, so it moves exactly when a body served from it
+  would. The headers are written by hand in `routes.py`, and the contract states them
+  per response.
 - **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
   A series the body does not name is carried forward; `PUT` on a network is a replace, so
   a merge under that verb would give one word two meanings. An empty array or `null`

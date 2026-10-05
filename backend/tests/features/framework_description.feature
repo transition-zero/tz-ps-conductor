@@ -1,0 +1,65 @@
+# Bound to tests/steps/framework_description.py and run by tests/test_features.py. The
+# running API and the status and problem steps are api_lifecycle's.
+
+Feature: Listing the installed frameworks over HTTP
+
+  Scenario: The installed frameworks are listed with their versions
+    Given a running API against an empty warehouse
+    When the frameworks are listed
+    Then the API answers 200
+    And the listing holds framework "PyPSA" at version "1.3.0"
+    And every listed framework carries a sha256 revision and a count of its component types
+
+  Scenario Outline: A framework is read under any casing, and named in its declared spelling
+    Given a running API against an empty warehouse
+    When framework "<segment>" is read
+    Then the API answers 200
+    And the framework body names "PyPSA" at version "1.3.0"
+
+    Examples:
+      | segment |
+      | pypsa   |
+      | PYPSA   |
+      | PyPSA   |
+
+  Scenario: A framework this deployment lacks is refused
+    Given a running API against an empty warehouse
+    When framework "calliope" is read
+    Then the API answers 422
+    And the problem is a "unknown-framework"
+
+  Scenario: A framework is served with its revision as the ETag, to be revalidated before reuse
+    Given a running API against an empty warehouse
+    When framework "pypsa" is read
+    Then the API answers 200
+    And the ETag is the framework's revision
+    And the response must be revalidated before it is reused
+
+  Scenario Outline: A framework revalidated with the <form> ETag it was served answers 304
+    Given a running API against an empty warehouse
+    When framework "pypsa" is read
+    And framework "pypsa" is read again with the <form> ETag it was served
+    Then the API answers 304
+    And the response carries no body
+    And the ETag is the one the first read was served
+    And the response must be revalidated before it is reused
+
+    Examples:
+      | form   |
+      | strong |
+      | weak   |
+
+  Scenario: A framework revalidated with an ETag it was not served answers the body
+    Given a running API against an empty warehouse
+    When framework "pypsa" is read with the ETag '"sha256:stale"'
+    Then the API answers 200
+    And the framework body names "PyPSA" at version "1.3.0"
+
+  Scenario: The listing revalidated with the ETag it was served answers 304
+    Given a running API against an empty warehouse
+    When the frameworks are listed
+    Then the response must be revalidated before it is reused
+    When the frameworks are listed again with the strong ETag they were served
+    Then the API answers 304
+    And the response carries no body
+    And the ETag is the one the first read was served

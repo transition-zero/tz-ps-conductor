@@ -30,6 +30,12 @@ export default defineConfig({
 				query: {
 					useSuspenseQuery: true,
 				},
+				// These change only on a redeploy, and a page load revalidates them
+				// cheaply against the ETag the API answers.
+				operations: {
+					list_frameworks: { query: { options: { staleTime: Infinity } } },
+					get_framework: { query: { options: { staleTime: Infinity } } },
+				},
 			},
 		},
 	},

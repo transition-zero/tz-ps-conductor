@@ -274,6 +274,17 @@ class ComponentTypesResponse(BaseModel):
     component_types: list[ComponentTypeSpelling]
 
 
+class Framework(BaseModel):
+    name: str
+    version: str | None
+    revision: str
+    component_type_count: int
+
+
+class FrameworkPage(BaseModel):
+    items: list[Framework]
+
+
 class Run(BaseModel):
     id: str
     status: RunStatus
