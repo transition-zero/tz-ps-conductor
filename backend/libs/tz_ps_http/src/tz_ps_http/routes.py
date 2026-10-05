@@ -1161,6 +1161,36 @@ def get_framework_component_type(
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 
+@router.get(
+    "/frameworks/{framework}/component-types/{type}/standard-types",
+    operation_id="list_framework_standard_types",
+    response_model=schemas.StandardTypePage,
+    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The catalogue the framework ships for one component type, by name, which a field "
+        "whose reference is also_catalogue may name in place of a component."
+    ),
+)
+def list_framework_standard_types(
+    framework: str,
+    component_type: ComponentTypeSegment,
+    response: Response,
+    if_none_match: IfNoneMatch = None,
+) -> schemas.StandardTypePage | Response:
+    found = Framework.get(framework)
+    declared = ComponentTypeSpellings(found.component_types).get_component_type_by_url_token(
+        component_type
+    )
+    body = schemas.StandardTypePage(
+        items=[
+            schemas.StandardType(name=standard_type.name, values=standard_type.values)
+            for standard_type in found.list_standard_types(declared.name)
+        ]
+    )
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
 def _build_component_type_summary(component_type: ComponentType) -> schemas.ComponentTypeSummary:
     return schemas.ComponentTypeSummary(
         component_type=component_type.name,

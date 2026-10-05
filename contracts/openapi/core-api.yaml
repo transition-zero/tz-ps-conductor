@@ -665,6 +665,30 @@ components:
             reference that names an attribute is not listed.
           items: {$ref: '#/components/schemas/IncomingReference'}
 
+    StandardType:
+      type: object
+      required: [name, values]
+      properties:
+        name:
+          type: string
+          description: What a field naming it holds, e.g. `Al/St 240/40 2-bundle 220.0`.
+        values:
+          type: object
+          description: >-
+            The values the framework ships for it, by attribute of the
+            component type, e.g. `r_per_length`.
+          additionalProperties:
+            type: [boolean, integer, number, string]
+
+    StandardTypePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: In `name` order.
+          items: {$ref: '#/components/schemas/StandardType'}
+
     IncomingReference:
       type: object
       required: [component_type, field, port_family]
@@ -2154,6 +2178,48 @@ paths:
               schema: {$ref: '#/components/schemas/ComponentTypeDescription'}
         '304':
           description: The component type named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '422':
+          description: >-
+            This deployment has installed no framework of that name
+            (`/problems/unknown-framework`), or the framework defines no
+            component type at that token (`/problems/unknown-component-type`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/component-types/{type}/standard-types:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+      - $ref: '#/components/parameters/FrameworkComponentType'
+    get:
+      tags: [registry]
+      operationId: list_framework_standard_types
+      summary: List the standard types a framework ships for one component type.
+      description: |
+        By `name`. A field whose reference sets `also_catalogue`, such as a
+        Line's `type`, may name one of these in place of a component of the
+        type, e.g. `line_types`. Empty for a type the framework ships none for.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every standard type the framework ships for the component type.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StandardTypePage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
           headers:
             ETag:
               schema: {type: string}

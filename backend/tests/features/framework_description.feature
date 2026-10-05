@@ -259,9 +259,10 @@ Feature: Describing the installed frameworks over HTTP
     And the problem is a "unknown-framework"
 
     Examples:
-      | read                           |
-      | the component type list        |
-      | component type "generators"    |
+      | read                                 |
+      | the component type list              |
+      | component type "generators"          |
+      | the standard types of "line_types"   |
 
   Scenario Outline: <read> is served with its framework's revision as the ETag
     Given a running API against an empty warehouse
@@ -274,9 +275,10 @@ Feature: Describing the installed frameworks over HTTP
     And the response carries no body
 
     Examples:
-      | read                           |
-      | the component type list        |
-      | component type "generators"    |
+      | read                                 |
+      | the component type list              |
+      | component type "generators"          |
+      | the standard types of "line_types"   |
 
   Scenario Outline: <read> moves its ETag when a framework's fields change
     Given a running API against an empty warehouse
@@ -288,9 +290,54 @@ Feature: Describing the installed frameworks over HTTP
     And the ETag is not the one the first read was served
 
     Examples:
-      | read                      |
-      | the component type list   |
-      | component type "buses"    |
+      | read                             |
+      | the component type list          |
+      | component type "buses"           |
+      | the standard types of "buses"    |
+
+  Scenario Outline: <read> moves its ETag when a framework's standard types change
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Bus" at "buses" with a field "v_nom"
+    When <read> of framework "stub-fw" is read
+    And the stub framework ships a standard type "shipped" for "Bus"
+    And <read> of framework "stub-fw" is read again with the strong ETag it was served
+    Then the API answers 200
+    And the ETag is not the one the first read was served
+
+    Examples:
+      | read                             |
+      | the component type list          |
+      | component type "buses"           |
+      | the standard types of "buses"    |
+
+  Scenario Outline: The standard types a framework ships for <read> are listed by name
+    Given a running API against an empty warehouse
+    When the standard types of "<read>" of framework "pypsa" are read
+    Then the API answers 200
+    And the standard types listed are the "<read>" the framework ships, by name
+
+    Examples:
+      | read              |
+      | line_types        |
+      | transformer_types |
+
+  Scenario: A standard type is listed with the values the framework ships for it
+    Given a running API against an empty warehouse
+    When the standard types of "line_types" of framework "pypsa" are read
+    Then the API answers 200
+    And standard type "149-AL1/24-ST1A 10.0" has "r_per_length" 0.194, "f_nom" 50 and "mounting" "ol"
+
+  Scenario: A component type the framework ships no standard types for lists none
+    Given a running API against an empty warehouse
+    When the standard types of "generators" of framework "pypsa" are read
+    Then the API answers 200
+    And no standard types are listed
+
+  Scenario: The standard types of a component type the framework does not declare are refused
+    Given a running API against an empty warehouse
+    When the standard types of "widgets" of framework "pypsa" are read
+    Then the API answers 422
+    And the problem is a "unknown-component-type"
 
   Scenario: The old component-type catalogue is gone
     Given a running API against an empty warehouse

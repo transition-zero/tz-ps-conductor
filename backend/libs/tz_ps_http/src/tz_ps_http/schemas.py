@@ -362,6 +362,15 @@ class ComponentTypeSummaryPage(BaseModel):
     items: list[ComponentTypeSummary]
 
 
+class StandardType(BaseModel):
+    name: str
+    values: dict[str, bool | int | float | str]
+
+
+class StandardTypePage(BaseModel):
+    items: list[StandardType]
+
+
 class CurveSupport(BaseModel):
     x: str
     scaled_by: str | None

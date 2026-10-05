@@ -490,8 +490,9 @@ repeated here.
   `Generator.g.bus`. An unrelated edit to a network already holding one is refused too.
   An `advisory` one is saved: `Network.list_unresolved_references` answers it, and every
   component write lists the network's in `ComponentWrite.warnings` as
-  `unresolved-advisory-reference`. Not checked: a reference with no `strength`, an empty
-  value, and an `also_catalogue` field, until the standard-type catalogue is served. Adding
+  `unresolved-advisory-reference`. Not checked: a reference with no `strength` and an empty
+  value. An `also_catalogue` field (Line and Transformer `type`) is satisfied by a component
+  of its target type or by a name in `Framework.list_standard_types` for that type. Adding
   a component never checks, so a network may be built in any order.
 - **Several component edits land as one version through `POST …/components:batch`.**
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
@@ -531,10 +532,12 @@ repeated here.
   under one framework for the same reason. **Do not memoise a `ComponentTypeSpellings` on a framework name:** tests register stub
   frameworks against the same registry.
 - **A framework read answers an `ETag` and `Cache-Control: no-cache`, and a 304 to a
-  current `If-None-Match`.** That covers a framework's component types too. The tag of
-  one framework's read, and of each of its component-type reads, is `Framework.revision`
-  quoted, a digest of everything the framework describes, so it moves whenever a body
-  served from it would. The headers are written by hand in `routes.py`, and the contract states them
+  current `If-None-Match`.** That covers a framework's component types and its standard
+  types (`…/component-types/{type}/standard-types`, the catalogue `list_standard_types`
+  answers, by name) too. The tag of one framework's read, and of each of its
+  component-type reads, is `Framework.revision` quoted, a digest of everything the
+  framework describes, the catalogue included, so it moves whenever a body served from it
+  would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
 - **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
   A series the body does not name is carried forward; `PUT` on a network is a replace, so

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from typing import NamedTuple
 
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
@@ -118,26 +118,38 @@ class UnresolvedReference(NamedTuple):
 
 
 def list_unresolved_references(
-    components: Iterable[ComponentModel], declared: Iterable[ComponentType]
+    components: Iterable[ComponentModel],
+    declared: Iterable[ComponentType],
+    standard_types: Mapping[str, Iterable[str]],
 ) -> list[UnresolvedReference]:
     """Every attribute of ``components`` whose reference, by the references ``declared``
-    states, names no component of ``components``, sorted. A reference with no strength,
-    an empty value, and one that may name a catalogue entry are not checked."""
+    states, names no component of ``components``, sorted. ``standard_types`` holds the
+    names of each type's catalogue entries, by type name, which an ``also_catalogue``
+    reference may name instead. A reference with no strength and an empty value are not
+    checked."""
     held = list(components)
     by_type = {
         _normalise_type_name(component_type.name): component_type for component_type in declared
     }
     keys = {(_normalise_type_name(component.component_type), component.name) for component in held}
+    catalogue = {
+        (_normalise_type_name(type_name), name)
+        for type_name, names in standard_types.items()
+        for name in names
+    }
     return sorted(
         unresolved
         for component in held
         if (component_type := by_type.get(_normalise_type_name(component.component_type)))
-        for unresolved in _iterate_unresolved_references(component, component_type, keys)
+        for unresolved in _iterate_unresolved_references(component, component_type, keys, catalogue)
     )
 
 
 def _iterate_unresolved_references(
-    component: ComponentModel, component_type: ComponentType, keys: set[tuple[str, str]]
+    component: ComponentModel,
+    component_type: ComponentType,
+    keys: set[tuple[str, str]],
+    catalogue: set[tuple[str, str]],
 ) -> Iterator[UnresolvedReference]:
     values = component.metadata
     for attribute, value in values.items():
@@ -148,11 +160,13 @@ def _iterate_unresolved_references(
             reference is None
             or reference.kind is not ReferenceKind.COMPONENT
             or reference.strength is None
-            or reference.also_catalogue
         ):
             continue
         targets = _list_target_types(reference, values)
-        if targets and not any((_normalise_type_name(t), value) in keys for t in targets):
+        named = [(_normalise_type_name(target), value) for target in targets]
+        if named and not any(
+            key in keys or (reference.also_catalogue and key in catalogue) for key in named
+        ):
             yield UnresolvedReference(
                 component_type.name,
                 component.name,
