@@ -54,6 +54,22 @@ test("the network page shows its name, framework and version", async () => {
 	expect(await screen.findByText("Battery cost -18%")).toBeInTheDocument();
 });
 
+test("the network page's framework links to that framework's component types", async () => {
+	// Arrange
+	server.use(getGetNetworkMockHandler(network("Iberia 2035", "iberia-base")));
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
+		"href",
+		"/frameworks/PyPSA",
+	);
+});
+
 test("a missing network renders the not-found state naming it", async () => {
 	// Arrange
 	server.use(
