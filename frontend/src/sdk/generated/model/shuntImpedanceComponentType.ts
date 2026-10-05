@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their

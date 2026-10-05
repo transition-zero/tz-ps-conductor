@@ -28,6 +28,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     get_series_fields,
+    list_dependents,
     list_referrers,
 )
 from tz_ps_models.parameter import ValueKind
@@ -707,6 +708,24 @@ class Network:
         if result is None:
             raise ComponentNotFoundError(f"no component {name!r} of type {component_type!r}")
         return result
+
+    def remove_component_and_dependents(
+        self, component_type: str, name: str
+    ) -> list[ComponentModel]:
+        """Detach the component and every component that requires it, directly or through
+        another such component, and return them, the named one first. An advisory referrer
+        is kept, so it may be left naming nothing. Raises ``ComponentNotFoundError`` when
+        absent, and removes nothing."""
+        key = ComponentKey(name=name, component_type=component_type)
+        if self._model.find_component(key) is None:
+            raise ComponentNotFoundError(f"no component {name!r} of type {component_type!r}")
+        dependents = (
+            list_dependents(self.components, self.framework.component_types, key)
+            if self.has_registered_framework
+            else []
+        )
+        removed = [self._model.remove_if_present(held) for held in (key, *dependents)]
+        return [component for component in removed if component is not None]
 
     def remove_component_by_name_if_present(
         self, component_type: str, name: str

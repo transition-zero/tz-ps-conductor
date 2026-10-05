@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
@@ -9,12 +11,18 @@ from tz_ps_datawarehouse import ProjectNotFoundError
 from tz_ps_models import (
     AttachedComponentRenameError,
     ComponentModel,
+    ComponentType,
+    FieldReference,
     Framework,
     InvalidNetworkValuesError,
     NamedModel,
+    NetworkModel,
+    ParameterType,
+    ReferenceKind,
     ReferenceStrength,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    ValueType,
 )
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NetworkStatus
@@ -149,6 +157,134 @@ class TestRemove:
         widget = ComponentModel(component_type="Widget", name="w1")
         with pytest.raises(ValueError, match="Invalid component type Widget"):
             n.remove_component(widget)
+
+
+def _build_reference_field(name: str, target: str, strength: ReferenceStrength) -> ParameterType:
+    return ParameterType(
+        name=name,
+        framework_name="chain_fw",
+        value_type=ValueType.STRING,
+        display_name=name,
+        is_output_field=False,
+        references=FieldReference(
+            kind=ReferenceKind.COMPONENT, component_types=(target,), strength=strength
+        ),
+    )
+
+
+class _ChainFramework(Framework):
+    """A Meter requires a Generator, which requires a Bus; a Tag only advises one."""
+
+    @property
+    def name(self) -> str:
+        return "chain_fw"
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        required = ReferenceStrength.REQUIRED
+        return (
+            ComponentType(name="Bus", framework_name=self.name, url_token="buses"),
+            ComponentType(
+                name="Generator",
+                framework_name=self.name,
+                url_token="generators",
+                parameter_types=(_build_reference_field("bus", "Bus", required),),
+            ),
+            ComponentType(
+                name="Meter",
+                framework_name=self.name,
+                url_token="meters",
+                parameter_types=(_build_reference_field("generator", "Generator", required),),
+            ),
+            ComponentType(
+                name="Tag",
+                framework_name=self.name,
+                url_token="tags",
+                parameter_types=(
+                    _build_reference_field("generator", "Generator", ReferenceStrength.ADVISORY),
+                ),
+            ),
+        )
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        raise NotImplementedError
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError
+
+
+class TestRemoveWithDependents:
+    def test_removes_the_component_and_every_component_that_requires_it(self) -> None:
+        # Arrange
+        network = _example_1()
+
+        # Act
+        removed = network.remove_component_and_dependents("Bus", "zone_1")
+
+        # Assert
+        assert [(component.component_type, component.name) for component in removed] == [
+            ("Bus", "zone_1"),
+            ("Generator", "gen_1"),
+            ("Line", "line_1"),
+            ("Load", "load_1"),
+        ]
+        assert {component.name for component in network.components} == {
+            "zone_2",
+            "load_2",
+            "gen_2",
+        }
+
+    def test_a_dependent_of_a_dependent_is_removed_and_an_advisory_referrer_kept(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr("tz_ps_models.framework._frameworks", {"chain_fw": _ChainFramework()})
+        network = Network(framework="chain_fw", name="chain")
+        network.add_component(ComponentModel(component_type="Bus", name="b"))
+        network.add_component(
+            ComponentModel.model_validate({"component_type": "Generator", "name": "g", "bus": "b"})
+        )
+        network.add_component(
+            ComponentModel.model_validate(
+                {"component_type": "Meter", "name": "m", "generator": "g"}
+            )
+        )
+        network.add_component(
+            ComponentModel.model_validate({"component_type": "Tag", "name": "t", "generator": "g"})
+        )
+
+        # Act
+        removed = network.remove_component_and_dependents("Bus", "b")
+
+        # Assert
+        assert [component.name for component in removed] == ["b", "g", "m"]
+        assert [component.name for component in network.components] == ["t"]
+
+    def test_an_absent_component_raises_and_removes_nothing(self) -> None:
+        # Arrange
+        network = _example_1()
+
+        # Act
+        with pytest.raises(ComponentNotFoundError, match=r"no component 'ghost'"):
+            network.remove_component_and_dependents("Bus", "ghost")
+
+        # Assert
+        assert len(network.components) == 7
+
+    def test_on_an_unregistered_framework_only_the_named_component_is_removed(self) -> None:
+        # Arrange
+        network = Network(framework="unknown", name="n")
+        network.add_component(ComponentModel(component_type="Bus", name="b"))
+        network.add_component(
+            ComponentModel.model_validate({"component_type": "Generator", "name": "g", "bus": "b"})
+        )
+
+        # Act
+        removed = network.remove_component_and_dependents("Bus", "b")
+
+        # Assert
+        assert [component.name for component in removed] == ["b"]
+        assert [component.name for component in network.components] == ["g"]
 
 
 class TestLookup:

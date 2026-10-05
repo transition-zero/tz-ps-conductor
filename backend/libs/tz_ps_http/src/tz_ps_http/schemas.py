@@ -325,10 +325,18 @@ class WriteWarning(BaseModel):
     message: str
 
 
+class RemovedComponent(BaseModel):
+    type: str
+    """The url token, as in an item route's path."""
+
+    name: str
+
+
 class ComponentWrite(BaseModel):
     version_id: str
     component: ComponentBody | None
     warnings: list[WriteWarning]
+    removed: list[RemovedComponent]
 
 
 class ComponentBatchWrite(BaseModel):

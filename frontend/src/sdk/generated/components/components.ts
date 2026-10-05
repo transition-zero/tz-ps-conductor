@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -79,6 +80,7 @@ import type {
   ComponentPage,
   ComponentUpdate,
   ComponentWrite,
+  DeleteComponentParams,
   Error,
   ListAllComponentsParams,
   ListComponentsParams,
@@ -1033,12 +1035,20 @@ export const useUpdateComponent = <TError = ErrorType<Error>,
     export const getDeleteComponentUrl = (project: string,
     name: string,
     type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
-    componentName: string,) => {
+    componentName: string,
+    params?: DeleteComponentParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}/${encodeURIComponent(String(componentName))}`
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}/${encodeURIComponent(String(componentName))}?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}/${encodeURIComponent(String(componentName))}`
 }
 
 /**
@@ -1046,20 +1056,26 @@ export const useUpdateComponent = <TError = ErrorType<Error>,
  * network's results are dropped and it reports `not_run`, as for any
  * other edit. The body's `component` is null.
  *
- * Refused while a required reference of another component names it,
- * such as a generator's `bus` or a link's `bus2`: delete or change those
- * components first. A reference whose framework only warns when it names
- * nothing, such as a `carrier`, does not stop the delete; it is listed
- * in `warnings`, as every write lists the network's advisory references
- * that name nothing.
+ * Without `cascade=true`, refused while a required reference of another
+ * component names it, such as a generator's `bus` or a link's `bus2`:
+ * delete or change those components first. With `cascade=true`, every
+ * component that requires it, directly or through another component
+ * that does, is deleted with it in the same version, titled
+ * `delete {type} {name} and {n} referrers` (`and 1 referrer` for one),
+ * all or none; `removed`
+ * lists each one. A reference whose framework only warns when it names
+ * nothing, such as a `carrier`, does not stop the delete and is never
+ * cascaded; it is listed in `warnings`, as every write lists the
+ * network's advisory references that name nothing.
  * @summary Delete a component.
  */
 export const deleteComponent = async (project: string,
     name: string,
     type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
-    componentName: string, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
+    componentName: string,
+    params?: DeleteComponentParams, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
 
-  return customFetch<ComponentWrite>(getDeleteComponentUrl(project,name,type,componentName),
+  return customFetch<ComponentWrite>(getDeleteComponentUrl(project,name,type,componentName,params),
   {
     ...options,
     method: 'DELETE'
@@ -1089,9 +1105,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteComponent>>, DeleteComponentMutationVariables> = (props) => {
-          const {project,name,type,componentName} = props ?? {};
+          const {project,name,type,componentName,params} = props ?? {};
 
-          return  deleteComponent(project,name,type,componentName,requestOptions)
+          return  deleteComponent(project,name,type,componentName,params,requestOptions)
         }
 
 
@@ -1104,7 +1120,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteComponentMutationResult = NonNullable<Awaited<ReturnType<typeof deleteComponent>>>
 
     export type DeleteComponentMutationError = ErrorType<Error>
-    export type DeleteComponentMutationVariables = {project: string;name: string;type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types';componentName: string}
+    export type DeleteComponentMutationVariables = {project: string;name: string;type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types';componentName: string;params?: DeleteComponentParams}
 
     /**
  * @summary Delete a component.

@@ -483,6 +483,16 @@ repeated here.
   `Generator.gas.bus`. An `advisory` referrer does not block it and comes back as a
   warning, as every write's do. The route never searches for referrers itself:
   `Network.list_referrers` does, below the transport.
+- **`?cascade=true` deletes the component with everything that requires it.**
+  `Network.remove_component_and_dependents` removes the component and the closure over
+  `required` references (`tz_ps_models.references.list_dependents`, one pass over the
+  network), and keeps every `advisory` referrer, left dangling and warned about. A Line
+  whose `type` names a deleted LineType is a dependent even when the catalogue holds that
+  name, because the Line would otherwise silently take the catalogue's values. It is one
+  version, titled `delete {token} {name} and {n} referrers` (`and 1 referrer` for one),
+  or the plain title when nothing required it. `ComponentWrite.removed` lists each component deleted as
+  `{type, name}`, `type` the url token, the named one first; every other write answers it
+  empty. A batch delete operation takes no `cascade`.
 - **Every save checks the references of the whole network, in Python as over HTTP.**
   `NetworkModel.validate_values`, which save and solve call, raises
   `InvalidNetworkValuesError` for each `required` reference that names no component held,
@@ -701,9 +711,10 @@ repeated here.
 - **What a value names is read from `FieldReference`, the one declaration.**
   `ComponentType.find_reference(attribute)` answers a declared field's reference, or, for
   an attribute that is an input port family's name and a port number (`bus2`), the
-  family's. `tz_ps_models.references` holds both searches over it:
-  `list_incoming_references` for a type (the framework route's `referenced_by`) and
-  `list_referrers` for one component of a network. A `type_from_field` reference (a
+  family's. `tz_ps_models.references` holds the searches over it:
+  `list_incoming_references` for a type (the framework route's `referenced_by`),
+  `list_referrers` for one component of a network, and `list_dependents` for what a
+  cascade delete removes. A `type_from_field` reference (a
   Shape's `idx`) names a component of the type its other field holds, so at type level it
   is listed for every type. An `attribute` reference names no component and is skipped.
 - **Looking a component up by its class:** `network.find_component(Bus, "b1")` and

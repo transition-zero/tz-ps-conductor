@@ -609,6 +609,7 @@ def create_component(
         version_id=info.version_id,
         component=_build_component_body(component, spellings),
         warnings=_list_reference_warnings(network),
+        removed=[],
     )
 
 
@@ -693,6 +694,7 @@ def update_component(
         version_id=version_id,
         component=_build_component_body(updated, spellings),
         warnings=_list_reference_warnings(network),
+        removed=[],
     )
 
 
@@ -703,8 +705,10 @@ def update_component(
     responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
     tags=["components"],
     description=(
-        "Delete one component, saving a new version. Refused while a required reference "
-        "names it; an advisory reference that would name nothing is reported as a warning."
+        "Delete one component, saving a new version. Without cascade=true, refused while a "
+        "required reference names it; with it, every component that requires it, directly "
+        "or through another, is deleted in the same version. An advisory reference that "
+        "would name nothing is reported as a warning."
     ),
 )
 def delete_component(
@@ -716,6 +720,7 @@ def delete_component(
     response: Response,
     projects: ProjectsDep,
     if_match: IfMatch = None,
+    cascade: bool = False,
 ) -> schemas.ComponentWrite:
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
@@ -723,11 +728,14 @@ def delete_component(
         network, spellings.get_component_type_by_url_token(component_type), component_name
     )
     _refuse_a_stale_if_match(network, if_match)
-    network.validate_no_required_referrers(held.component_type, held.name)
-    network.remove_component_by_name(held.component_type, held.name)
+    if cascade:
+        removed = network.remove_component_and_dependents(held.component_type, held.name)
+    else:
+        network.validate_no_required_referrers(held.component_type, held.name)
+        removed = [network.remove_component_by_name(held.component_type, held.name)]
     with _validate_if_match(if_match):
         info = network.save(
-            title=f"delete {component_type} {held.name}",
+            title=_build_delete_title(component_type, held.name, len(removed) - 1),
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -736,7 +744,21 @@ def delete_component(
         version_id=info.version_id,
         component=None,
         warnings=_list_reference_warnings(network),
+        removed=[
+            schemas.RemovedComponent(
+                type=spellings.get_declared_type(component.component_type).url_token,
+                name=component.name,
+            )
+            for component in removed
+        ],
     )
+
+
+def _build_delete_title(url_token: str, component_name: str, referrers: int) -> str:
+    title = f"delete {url_token} {component_name}"
+    if not referrers:
+        return title
+    return f"{title} and {referrers} referrer{'' if referrers == 1 else 's'}"
 
 
 def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
