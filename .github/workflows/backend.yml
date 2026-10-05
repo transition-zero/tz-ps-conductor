@@ -138,6 +138,11 @@ jobs:
       - name: Check the vendored PyPSA registry matches its pinned source
         run: make registry-check
 
+      # tests/test_release_manifest.py pins this step, its job and `versions` free
+      # of an `if`, as the registry test does for the step above.
+      - name: Check the release manifest matches the workspace members
+        run: make release-manifest-check
+
       # The narrowing check reads the registry vocabulary to tell a required
       # attribute with no default from one with, so unlike the drift check above
       # it needs the workspace member installed. The `registry` group stays out:

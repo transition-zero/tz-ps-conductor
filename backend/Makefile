@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check openapi openapi-check models models-check serve
+.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check openapi openapi-check models models-check release-manifest release-manifest-check release serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -66,3 +66,18 @@ models:
 
 models-check:
 	uv run python ci_scripts/generate_pydantic_models.py --check
+
+release-manifest:
+	uv run python ci_scripts/generate_release_manifest.py
+
+release-manifest-check:
+	uv run python ci_scripts/generate_release_manifest.py --check
+
+# Builds the wheel and sdist into build/release/dist from the committed manifest, so run
+# `make release-manifest-check` first. The frontend ships only if `make bundle` ran.
+release:
+	$(if $(VERSION),,$(error VERSION is required, e.g. make release VERSION=0.1.0))
+	uv run python ci_scripts/generate_release_manifest.py --validate-version '$(VERSION)'
+	rm -rf build/release
+	uv run python ci_scripts/generate_release_manifest.py --stage build/release --version '$(VERSION)'
+	uv build build/release
