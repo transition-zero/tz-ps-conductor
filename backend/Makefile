@@ -77,6 +77,7 @@ release-manifest-check:
 # `make release-manifest-check` first. The frontend ships only if `make bundle` ran.
 release:
 	$(if $(VERSION),,$(error VERSION is required, e.g. make release VERSION=0.1.0))
+	uv run python ci_scripts/generate_release_manifest.py --validate-version '$(VERSION)'
 	rm -rf build/release
-	uv run python ci_scripts/generate_release_manifest.py --stage build/release --version $(VERSION)
+	uv run python ci_scripts/generate_release_manifest.py --stage build/release --version '$(VERSION)'
 	uv build build/release
