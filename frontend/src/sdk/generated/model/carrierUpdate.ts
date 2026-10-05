@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -53,7 +54,7 @@ import type { CarrierUpdateComponentType } from './carrierUpdateComponentType.ts
 import type { ExtendedFloat } from './extendedFloat.ts';
 
 /**
- * Carrier partial-update schema -- CarrierInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * Carrier partial-update schema -- CarrierInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface CarrierUpdate {
   /** Unique name */
@@ -61,13 +62,13 @@ export interface CarrierUpdate {
   /** Component-type discriminator; always `Carrier`. */
   component_type: CarrierUpdateComponentType;
   /** Emissions in tCO~2~ per MWh of primary energy (e.g. methane has 0.2 tCO~2~/MWh~thermal~). [tonnes/MWh] */
-  co2_emissions?: number;
+  co2_emissions?: number | null;
   /** Color for plotting (e.g. `matplotlib` [named colors](https://matplotlib.org/stable/gallery/color/named_colors.html) or hexadecimal color codes like "#AB9812") */
-  color?: string;
+  color?: string | null;
   /** Descriptive name for statistics and visualisations (e.g. "Natural Gas" for carrier `gas`) */
-  nice_name?: string;
+  nice_name?: string | null;
   /** Maximum new installed capacity per investment period [MW] */
-  max_growth?: ExtendedFloat;
+  max_growth?: ExtendedFloat | null;
   /** Maximum capacity ratio for new installed capacity per investment period [nan] */
-  max_relative_growth?: number;
+  max_relative_growth?: number | null;
 }

@@ -2,23 +2,38 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import ProjectNotFoundError
 from tz_ps_models import (
+    AttachedComponentRenameError,
     ComponentModel,
+    ComponentType,
+    FieldReference,
     Framework,
+    InvalidNetworkValuesError,
     NamedModel,
+    NetworkModel,
+    ParameterType,
+    ReferenceKind,
+    ReferenceStrength,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    ValueType,
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NetworkStatus
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
-from tz_ps_composer.errors import ComponentNotFoundError, InvalidComponentAttributesError
+from tz_ps_composer.errors import (
+    ComponentNotFoundError,
+    DuplicateComponentError,
+    InvalidComponentAttributesError,
+)
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -139,6 +154,134 @@ class TestRemove:
         widget = ComponentModel(component_type="Widget", name="w1")
         with pytest.raises(ValueError, match="Invalid component type Widget"):
             n.remove_component(widget)
+
+
+def _build_reference_field(name: str, target: str, strength: ReferenceStrength) -> ParameterType:
+    return ParameterType(
+        name=name,
+        framework_name="chain_fw",
+        value_type=ValueType.STRING,
+        display_name=name,
+        is_output_field=False,
+        references=FieldReference(
+            kind=ReferenceKind.COMPONENT, component_types=(target,), strength=strength
+        ),
+    )
+
+
+class _ChainFramework(Framework):
+    """A Meter requires a Generator, which requires a Bus; a Tag only advises one."""
+
+    @property
+    def name(self) -> str:
+        return "chain_fw"
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        required = ReferenceStrength.REQUIRED
+        return (
+            ComponentType(name="Bus", framework_name=self.name, url_token="buses"),
+            ComponentType(
+                name="Generator",
+                framework_name=self.name,
+                url_token="generators",
+                parameter_types=(_build_reference_field("bus", "Bus", required),),
+            ),
+            ComponentType(
+                name="Meter",
+                framework_name=self.name,
+                url_token="meters",
+                parameter_types=(_build_reference_field("generator", "Generator", required),),
+            ),
+            ComponentType(
+                name="Tag",
+                framework_name=self.name,
+                url_token="tags",
+                parameter_types=(
+                    _build_reference_field("generator", "Generator", ReferenceStrength.ADVISORY),
+                ),
+            ),
+        )
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        raise NotImplementedError
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError
+
+
+class TestRemoveWithDependents:
+    def test_removes_the_component_and_every_component_that_requires_it(self) -> None:
+        # Arrange
+        network = _example_1()
+
+        # Act
+        removed = network.remove_component_and_dependents("Bus", "zone_1")
+
+        # Assert
+        assert [(component.component_type, component.name) for component in removed] == [
+            ("Bus", "zone_1"),
+            ("Generator", "gen_1"),
+            ("Line", "line_1"),
+            ("Load", "load_1"),
+        ]
+        assert {component.name for component in network.components} == {
+            "zone_2",
+            "load_2",
+            "gen_2",
+        }
+
+    def test_a_dependent_of_a_dependent_is_removed_and_an_advisory_referrer_kept(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr("tz_ps_models.framework._frameworks", {"chain_fw": _ChainFramework()})
+        network = Network(framework="chain_fw", name="chain")
+        network.add_component(ComponentModel(component_type="Bus", name="b"))
+        network.add_component(
+            ComponentModel.model_validate({"component_type": "Generator", "name": "g", "bus": "b"})
+        )
+        network.add_component(
+            ComponentModel.model_validate(
+                {"component_type": "Meter", "name": "m", "generator": "g"}
+            )
+        )
+        network.add_component(
+            ComponentModel.model_validate({"component_type": "Tag", "name": "t", "generator": "g"})
+        )
+
+        # Act
+        removed = network.remove_component_and_dependents("Bus", "b")
+
+        # Assert
+        assert [component.name for component in removed] == ["b", "g", "m"]
+        assert [component.name for component in network.components] == ["t"]
+
+    def test_an_absent_component_raises_and_removes_nothing(self) -> None:
+        # Arrange
+        network = _example_1()
+
+        # Act
+        with pytest.raises(ComponentNotFoundError, match=r"no component 'ghost'"):
+            network.remove_component_and_dependents("Bus", "ghost")
+
+        # Assert
+        assert len(network.components) == 7
+
+    def test_on_an_unregistered_framework_only_the_named_component_is_removed(self) -> None:
+        # Arrange
+        network = Network(framework="unknown", name="n")
+        network.add_component(ComponentModel(component_type="Bus", name="b"))
+        network.add_component(
+            ComponentModel.model_validate({"component_type": "Generator", "name": "g", "bus": "b"})
+        )
+
+        # Act
+        removed = network.remove_component_and_dependents("Bus", "b")
+
+        # Assert
+        assert [component.name for component in removed] == ["b"]
+        assert [component.name for component in network.components] == ["g"]
 
 
 class TestLookup:
@@ -560,6 +703,65 @@ class TestSave:
         assert info.version_number == 2
 
 
+class TestDescription:
+    def test_defaults_to_empty(self) -> None:
+        assert Network(name="n", framework="acme-fw").description == ""
+
+    def test_round_trips_through_save_and_get(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        network = Network(name="baseline", framework="acme-fw")
+        network.project_name = "acme"
+        network.description = "2030 pathways"
+        network.save(title="v1")
+
+        # Act
+        read = project.get_network("baseline")
+
+        # Assert
+        assert read.description == "2030 pathways"
+
+    def test_a_change_is_saved_as_a_new_version(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        network = Network(name="baseline", framework="acme-fw")
+        network.project_name = "acme"
+        network.save(title="v1")
+        network.description = "2030 pathways"
+
+        # Act
+        info = network.save(title="v2")
+
+        # Assert
+        assert info.version_number == 2
+        assert project.get_network("baseline").description == "2030 pathways"
+
+    def test_describing_a_solved_network_drops_what_the_solve_said(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.model.status = NetworkStatus.SUCCEEDED
+        network.model.metadata = {"objective": 1234.5}
+
+        # Act
+        network.description = "2030 pathways"
+
+        # Assert
+        assert network.model.status is NetworkStatus.NOT_RUN
+        assert network.model.metadata == {}
+
+    def test_the_description_it_already_holds_keeps_what_the_solve_said(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.description = "2030 pathways"
+        network.model.status = NetworkStatus.SUCCEEDED
+
+        # Act
+        network.description = "2030 pathways"
+
+        # Assert
+        assert network.model.status is NetworkStatus.SUCCEEDED
+
+
 class TestValidationOnSaveAndSolve:
     """A network with a series of the wrong length must not reach storage or a
     solver: both entry points validate first."""
@@ -585,6 +787,268 @@ class TestValidationOnSaveAndSolve:
 
         with pytest.raises(ValueCountError, match="2 values.*3 timesteps"):
             self._misaligned().solve()
+
+
+class TestReferencesOnSave:
+    def test_a_required_reference_naming_nothing_is_added_but_refused_on_save(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component("Generator", "g", bus="b")
+
+        # Act
+        with pytest.raises(InvalidNetworkValuesError) as refused:
+            network.save(title="v1")
+
+        # Assert
+        assert [unresolved.location for unresolved in refused.value.unresolved] == [
+            "Generator.g.bus"
+        ]
+
+    def test_a_required_reference_added_before_its_target_saves(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component("Generator", "g", bus="b")
+        network.add_component("Bus", "b")
+
+        # Act
+        info = network.save(title="v1")
+
+        # Assert
+        assert info.version_number == 1
+
+    def test_solving_refuses_a_required_reference_naming_nothing(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component("Generator", "g", bus="b")
+
+        # Act / Assert
+        with pytest.raises(InvalidNetworkValuesError):
+            network.solve()
+
+    def test_a_line_type_naming_a_shipped_standard_type_saves(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component("Bus", "x")
+        network.add_component("Bus", "y")
+        network.add_component("Line", "l", bus0="x", bus1="y", type="Al/St 240/40 2-bundle 220.0")
+
+        # Act
+        info = network.save(title="v1")
+
+        # Assert
+        assert info.version_number == 1
+
+    def test_a_line_type_naming_neither_a_standard_type_nor_a_line_type_is_refused(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component("Bus", "x")
+        network.add_component("Bus", "y")
+        network.add_component("Line", "l", bus0="x", bus1="y", type="no such type")
+
+        # Act
+        with pytest.raises(InvalidNetworkValuesError) as refused:
+            network.save(title="v1")
+
+        # Assert
+        assert [unresolved.location for unresolved in refused.value.unresolved] == ["Line.l.type"]
+
+    def test_a_line_type_matches_a_standard_type_by_case(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component("Bus", "x")
+        network.add_component("Bus", "y")
+        network.add_component(
+            "Line", "shipped", bus0="x", bus1="y", type="Al/St 240/40 2-bundle 220.0"
+        )
+        network.add_component(
+            "Line", "lowered", bus0="x", bus1="y", type="al/st 240/40 2-bundle 220.0"
+        )
+
+        # Act
+        with pytest.raises(InvalidNetworkValuesError) as refused:
+            network.save(title="v1")
+
+        # Assert
+        assert [unresolved.location for unresolved in refused.value.unresolved] == [
+            "Line.lowered.type"
+        ]
+
+    def test_an_advisory_reference_naming_nothing_saves_and_is_listed(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component("Bus", "b")
+        network.add_component("Generator", "g", bus="b", carrier="wind")
+        network.save(title="v1")
+
+        # Act
+        unresolved = network.list_unresolved_references()
+
+        # Assert
+        assert [(each.location, each.strength) for each in unresolved] == [
+            ("Generator.g.carrier", ReferenceStrength.ADVISORY)
+        ]
+
+
+def _network_around_bus_b() -> Network:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.model.timesteps = ("t0", "t1")
+    network.add_component("Bus", "b")
+    network.add_component("Bus", "x")
+    network.add_component("Bus", "y")
+    network.add_component("Carrier", "wind")
+    network.add_component("Generator", "g", bus="b", carrier="wind", p_max_pu=[0.1, 0.2])
+    network.add_component("Link", "l", bus0="x", bus1="y", bus2="b")
+    network.add_component("Shape", "s", component="Bus", idx="b")
+    return network
+
+
+def _read_metadata(network: Network, component_type: str, name: str, attribute: str) -> object:
+    component = network.find_component(component_type, name)
+    assert component is not None
+    return component.metadata.get(attribute)
+
+
+class TestRename:
+    def test_every_referrer_names_the_new_name(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act
+        network.update_component_name("Bus", "b", "c")
+
+        # Assert
+        assert network.find_component("Bus", "b") is None
+        assert [bus.name for bus in network.list_components("Bus")] == ["c", "x", "y"]
+        assert _read_metadata(network, "Generator", "g", "bus") == "c"
+        assert _read_metadata(network, "Link", "l", "bus2") == "c"
+        assert _read_metadata(network, "Shape", "s", "idx") == "c"
+        assert network.list_unresolved_references() == []
+
+    def test_the_series_follow_the_component(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act
+        renamed = network.update_component_name("Generator", "g", "h")
+
+        # Assert
+        assert network.find_component("Generator", "h") is renamed
+        series = renamed.find_parameter("p_max_pu")
+        assert series is not None
+        assert series.values == (0.1, 0.2)
+
+    def test_a_component_naming_itself_names_its_new_name(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        network.add_component("Shape", "t", component="Shape", idx="t")
+
+        # Act
+        network.update_component_name("Shape", "t", "u")
+
+        # Assert
+        assert _read_metadata(network, "Shape", "u", "idx") == "u"
+        assert network.list_unresolved_references() == []
+
+    def test_a_renamed_carrier_is_still_named(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act
+        network.update_component_name("Carrier", "wind", "onshore")
+
+        # Assert
+        assert _read_metadata(network, "Generator", "g", "carrier") == "onshore"
+
+    def test_a_rename_drops_the_results(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        network.model.status = NetworkStatus.SUCCEEDED
+        network.model.metadata = {"objective": 1.0}
+
+        # Act
+        network.update_component_name("Generator", "g", "h")
+
+        # Assert
+        assert network.model.status is NetworkStatus.NOT_RUN
+
+    def test_a_name_the_type_holds_is_refused_and_nothing_changes(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act
+        with pytest.raises(DuplicateComponentError):
+            network.update_component_name("Bus", "b", "x")
+
+        # Assert
+        assert network.find_component("Bus", "b") is not None
+        assert _read_metadata(network, "Generator", "g", "bus") == "b"
+
+    def test_a_component_the_network_does_not_hold_is_not_found(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act / Assert
+        with pytest.raises(ComponentNotFoundError):
+            network.update_component_name("Bus", "ghost", "c")
+
+    def test_an_update_naming_a_new_name_renames_and_changes_in_one(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act
+        updated = network.update_component("Generator", "g", set={"name": "h", "p_nom": 5.0})
+
+        # Assert
+        assert network.find_component("Generator", "g") is None
+        assert network.find_component("Generator", "h") is updated
+        assert updated.metadata["p_nom"] == 5.0
+
+    def test_an_update_may_not_clear_the_name(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+
+        # Act / Assert
+        with pytest.raises(InvalidComponentAttributesError) as refused:
+            network.update_component("Generator", "g", clear=["name"])
+        assert [failure.attribute for failure in refused.value.failures] == ["name"]
+
+    def test_assigning_the_name_of_an_attached_component_raises(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        bus = network.find_component("Bus", "b")
+        assert bus is not None
+
+        # Act
+        with pytest.raises(AttachedComponentRenameError):
+            bus.name = "c"
+
+        # Assert
+        assert network.find_component("Bus", "b") is bus
+        assert bus.name == "b"
+
+    def test_a_removed_component_may_be_renamed_by_assignment(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        bus = network.remove_component("Bus", "x")
+
+        # Act
+        bus.name = "w"
+
+        # Assert
+        assert bus.name == "w"
+
+    def test_a_copy_of_an_attached_component_may_be_renamed_by_assignment(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        bus = network.find_component("Bus", "x")
+        assert bus is not None
+
+        # Act
+        copied = bus.model_copy(update={"name": "w"})
+
+        # Assert
+        assert copied.name == "w"
+        assert bus.name == "x"
 
 
 class TestSetParameterClearsTheResults:
@@ -732,3 +1196,64 @@ def test_a_private_looking_keyword_is_an_invalid_attribute_not_a_type_error() ->
 
     with pytest.raises(InvalidComponentAttributesError):
         network.add_component("Bus", "a", _x=1)
+
+
+class TestUpdateComponent:
+    @staticmethod
+    def _with_a_load_series() -> Network:
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ["s0", "s1", "s2"]
+        network.add_component("Bus", "zone_1")
+        network.add_component("Load", "demand", bus="zone_1")
+        load = network.find_component("Load", "demand")
+        assert isinstance(load, Load)
+        load.p_set = [1.0, 2.0, 3.0]
+        return network
+
+    def test_setting_a_series_attribute_replaces_the_series_with_a_constant(self) -> None:
+        # Arrange
+        network = self._with_a_load_series()
+
+        # Act
+        updated = network.update_component("Load", "demand", set={"p_set": 5.0})
+
+        # Assert
+        assert isinstance(updated, Load)
+        assert updated.p_set == 5.0
+        assert updated.parameters == ()
+
+    def test_clearing_a_series_attribute_deletes_the_series(self) -> None:
+        # Arrange
+        network = self._with_a_load_series()
+
+        # Act
+        updated = network.update_component("Load", "demand", clear=["p_set"])
+
+        # Assert
+        assert isinstance(updated, Load)
+        assert updated.p_set is None
+        assert updated.parameters == ()
+
+    def test_an_update_of_the_component_type_is_refused(self) -> None:
+        # Arrange
+        network = self._with_a_load_series()
+
+        # Act
+        with pytest.raises(InvalidComponentAttributesError) as excinfo:
+            network.update_component("Load", "demand", set={"component_type": "Generator"})
+
+        # Assert
+        assert [failure.attribute for failure in excinfo.value.failures] == ["component_type"]
+
+    def test_an_attribute_both_set_and_cleared_is_refused(self) -> None:
+        # Arrange
+        network = self._with_a_load_series()
+
+        # Act
+        with pytest.raises(InvalidComponentAttributesError) as excinfo:
+            network.update_component("Load", "demand", set={"p_set": 5.0}, clear=["p_set"])
+
+        # Assert
+        assert [(failure.attribute, failure.message) for failure in excinfo.value.failures] == [
+            ("p_set", "both set and cleared")
+        ]

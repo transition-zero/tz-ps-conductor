@@ -16,7 +16,12 @@ type EditionNeutralKeys =
 	| "sort"
 	| "sortable"
 	| "flex"
-	| "width";
+	| "width"
+	| "minWidth"
+	| "wrapText"
+	| "autoHeight"
+	| "wrapHeaderText"
+	| "autoHeaderHeight";
 
 export type DataGridCellProps<TRow, TValue = unknown> = CustomCellRendererProps<
 	TRow,

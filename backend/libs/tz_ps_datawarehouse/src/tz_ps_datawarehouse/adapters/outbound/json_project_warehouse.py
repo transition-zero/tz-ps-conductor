@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,6 +30,7 @@ from tz_ps_datawarehouse.adapters.outbound._project_networks import (
 )
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
@@ -246,18 +247,37 @@ class JsonProjectWarehouse(ProjectWarehouse):
             except (ValidationError, ValueError, KeyError, TypeError, OSError) as unreadable:
                 raise_logged(logger, CorruptRecordError(path), unreadable)
 
-    def delete(self, name: str) -> None:
+    def delete(self, name: str, *, cascade: bool = False) -> None:
         if name == "":
             raise_logged(logger, ReservedProjectError(name))
         self._finish_every_pending_rename(name)
+        while not self._delete_unless_a_rename_is_pending(name, cascade=cascade):
+            self._finish_every_pending_rename(name)
+        logger.info("deleted project %r", name)
+
+    def _delete_unless_a_rename_is_pending(self, name: str, *, cascade: bool) -> bool:
+        """False, having deleted nothing, for a rename naming ``name`` stopped since the
+        caller finished the pending ones. Finishing it takes both projects' locks, so the
+        caller does that outside this one."""
         # The project lock before any network lock, as both adapters' add and rename take
         # them, or they deadlock.
         with self._hold_existing_record(name) as path:
+            # Only an intent the finish can find, or a misfiled one would loop forever.
+            if any(
+                name in (intent.old, intent.new)
+                and _json_rename.find_intent(self._root, intent.old) is not None
+                for intent in _json_rename.list_intents(self._root)
+            ):
+                return False
             remaining = self._networks.list(name)
-            if remaining:
+            if remaining and not cascade:
                 raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
+            for key in remaining:
+                # A network delete takes no project lock, so one can go after the listing.
+                with suppress(NetworkNotFoundError):
+                    self._networks.delete(key)
             path.unlink()
-        logger.info("deleted project %r", name)
+        return True
 
     def exists(self, name: str) -> bool:
         if name == "":

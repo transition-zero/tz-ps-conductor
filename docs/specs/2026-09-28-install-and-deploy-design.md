@@ -17,15 +17,15 @@ out.
 
 This design gives three things:
 
-1. **One install.** `uv tool install tz-ps-composer` or `pip install tz-ps-composer`
-   puts the backend, the PyPSA framework and solver, and the built frontend on a
-   machine, and `tz-ps-composer serve` runs them as one process on one port, with
-   defaults that need no config file.
+1. **One install.** `uv tool install` or `pip install` of the wheel attached to a
+   GitHub release puts the backend, the PyPSA framework and solver, and the built
+   frontend on a machine, and `tz-ps-composer serve` runs them as one process on one
+   port, with defaults that need no config file.
 2. **One preview.** A pull request that carries the `preview` label gets its own
    instance on Cloud Run, seeded with sample data, with the URL posted on the PR.
 3. **One image for a live release later.** The same image that serves a preview can
-   serve a live backend with a persistent git warehouse, with the frontend on GitHub
-   Pages. That shape is designed here and built later.
+   serve a live backend with a persistent git warehouse, with the frontend served by it
+   or from GitHub Pages. The knobs both need are built here; the hosting is #458's.
 
 ## Scope
 
@@ -38,9 +38,10 @@ Out, and where it goes:
 
 | Not here | Because | Owner |
 | --- | --- | --- |
-| Hosting the live release | Needs authentication first; see **A live release** | a later design, after the auth decision |
+| Hosting the live release | Needs authentication first; see **A live release** | #458, after the auth decision |
 | Authentication and tenancy | The app has neither; a public API with neither is not a product | its own design |
-| Per-lib publishing | One name on PyPI is the decision; see **Rulings** | not planned |
+| Per-lib publishing | One distribution is the decision; see **Rulings** | not planned |
+| Publishing to PyPI | Publishing there makes the package open source; see **Rulings** | later, as one more step of the release workflow |
 | A changelog or release notes | Version is the tag; notes are the GitHub release's default | later, if wanted |
 | Persistent preview data | A preview is ephemeral by decision | not planned |
 
@@ -48,7 +49,11 @@ Out, and where it goes:
 
 Ruled by the owner during design, in order.
 
-1. **Modellers install from PyPI.** The repository is public and the package is too.
+1. **Modellers install from a GitHub Release asset.** The repository is private, and so
+   is the package: the release workflow attaches the wheel and sdist to the `vX.Y.Z`
+   GitHub release, which only people with access to the repository can see. Publishing
+   to PyPI would make the package open source, so it waits; when it comes, it is one
+   more step after the smoke test.
 2. **The bare minimum of published projects.** One distribution, `tz-ps-composer`, and
    no others. The workspace's libs stay separate for development and are not
    published one by one.
@@ -60,14 +65,15 @@ Ruled by the owner during design, in order.
 5. **No git means the non-versioned warehouse**, chosen automatically and announced at
    start, not a hard error.
 6. **Releases are a dispatched workflow with a chosen bump** (`major`, `minor`,
-   `patch`), which computes the next version from the newest tag, publishes, and only
-   then tags.
+   `patch`), which computes the next version from the newest tag, builds and
+   smoke-tests the wheel, and only then tags and releases.
 7. **The live shape is frontend on GitHub Pages and backend as the image with a git
    warehouse on a persistent disk.** Designed now, built later.
 
 ## What ships
 
-One distribution on PyPI, `tz-ps-composer`, one wheel, one sdist, no extras. The wheel
+One distribution, `tz-ps-composer`, one wheel, one sdist, no extras, attached to a
+GitHub release. The wheel
 holds every shipped import package from the workspace: `tz_ps_composer`,
 `tz_ps_models`, `tz_ps_ports`, `tz_ps_datawarehouse`, `tz_ps_duckdb_filesystem`,
 `tz_ps_local_objectstore`, `tz_ps_runner`, `tz_ps_durable_runner`, `tz_ps_http`,
@@ -206,33 +212,99 @@ and the API app's own tests keep running against it unchanged apart from the pre
 
 `.github/workflows/release.yml` runs on `workflow_dispatch` from `main` with two inputs:
 `bump`, a choice of `major`, `minor` or `patch`, and `dry_run`, a boolean, off by
-default. It computes the next version from the newest `v*` tag (`v0.1.0` when there is
-none, whatever the bump) and runs five steps:
+default. A run that is not a dry run refuses to start from any other branch.
 
-1. **Build the frontend.** `make -C frontend install`, `make -C frontend build`, then
-   `make bundle` copies `frontend/dist/` into `tz_ps_app/static/`.
-2. **Assemble the wheel.** `make release-manifest-check` first, so a stale manifest
-   stops the release before anything is built. Then `make release VERSION=X.Y.Z`
-   stages the release project in `backend/build/release/`: the manifest with the
-   version stamped in, every member's `src/` package, and the static bundle. `uv
-   build` there produces one wheel and one sdist. Nothing in the repository carries a
-   version.
-3. **Smoke-test the artifact.** In a fresh virtualenv on the runner, `pip install` the
-   wheel, run `tz-ps-composer serve --no-open --root <tmp>`, and curl `/` for the
-   index and `/api/projects` for the reserved project. This is the only test that the
-   wheel is complete: a missing entry point, a lost static file or a dependency the
-   manifest dropped are invisible to the workspace tests.
-4. **Publish** with PyPI trusted publishing, so no token lives in GitHub.
-5. **Tag and release.** Push the `vX.Y.Z` tag and create the GitHub release with the
-   wheel attached. Tagging after publishing means a failed release leaves no tag, and
-   the next attempt computes the same number.
+1. **Compute the version.** `backend/ci_scripts/next_version.py` reads the remote's
+   `v*` tags and bumps the newest `vX.Y.Z`: `0.1.0` when there is none, whatever the
+   bump. A nightly tag (`vX.Y.Z-nightly.YYYYMMDD`) is not a release and is ignored.
+2. **Build and smoke-test**, in the reusable `.github/workflows/build-wheel.yml`, which
+   takes the version as its one input:
+   1. `make -C frontend install`, then `make bundle` builds the frontend and copies
+      `frontend/dist/` into `tz_ps_app/static/`.
+   2. `make -C backend release-manifest-check`, so a stale manifest stops the release
+      before anything is built. Then `make -C backend release VERSION=X.Y.Z` stages the
+      release project in `backend/build/release/`: the manifest with the version stamped
+      in, every member's `src/` package, and the static bundle. `uv build` there
+      produces one wheel and one sdist in `backend/build/release/dist/`. Nothing in the
+      repository carries a version.
+   3. `make -C backend release-smoke` installs the wheel with `pip` into a fresh
+      virtualenv, runs `tz-ps-composer serve --no-open --root <tmp>`, and checks that
+      `/` answers the frontend's index (HTML, not the `make bundle` hint) and that
+      `/api/projects` lists the reserved project. This is the only test that the wheel
+      is complete: a missing entry point, a lost static file or a dependency the
+      manifest dropped are invisible to the workspace tests.
+   4. The wheel and sdist are uploaded as the workflow artifact
+      `tz-ps-composer-X.Y.Z`.
+3. **Tag and release.** `gh release create vX.Y.Z` with the wheel and sdist, at the
+   commit the workflow ran on, with GitHub's generated notes. The release is created as
+   a draft and published once every asset is attached, and a draft makes no tag. A
+   failed build, smoke test or upload therefore leaves no tag, and the next attempt
+   computes the same number.
 
-With `dry_run`, the workflow stops after step 3 and uploads the wheel as a workflow
-artifact. That is how the workflow itself, and any packaging change, is exercised
-from a branch without publishing.
+With `dry_run`, the workflow stops after step 2, and the artifact is the result. That
+is how the workflow itself, and any packaging change, is exercised from a branch without
+releasing: a dispatch from a branch runs that branch's copy of the workflow, though
+GitHub offers a workflow for dispatch only once it exists on the default branch.
 
-One manual step precedes the first release: registering the `tz-ps-composer` project on
-PyPI with this repository and workflow as its trusted publisher.
+**Installing a release.** The repository is private, so a release asset needs a GitHub
+account with read access to the repository. The [GitHub CLI](https://cli.github.com),
+logged in with `gh auth login`, downloads it:
+
+```bash
+gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.whl'
+uv tool install ./tz_ps_composer-X.Y.Z-py3-none-any.whl
+```
+
+`uv tool install` puts `tz-ps-composer` on the path in an environment of its own, and
+fetches a supported Python when the machine has none. Installing a later wheel the same
+way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.whl` into
+a virtualenv works too. A private repository's asset URL
+(`https://github.com/.../releases/download/...`) answers 404 even to a request carrying a
+token, and the API's asset endpoint needs an `Accept` header no installer sends, so
+`uv tool install <URL>` waits for a public home: PyPI, or a public repository.
+
+### Nightly releases
+
+`.github/workflows/nightly-release.yml` runs on a schedule at 03:00 UTC, after the
+nightly routine, and on `workflow_dispatch` with one input, `dry_run`, off by default. A
+run that is not a dry run refuses to start from any other branch than `main`. It builds
+with the same `build-wheel.yml` as a release, so the build and smoke test exist once.
+
+1. **Plan.** The newest release comes from `next_version.py --bump none`, which prints
+   the newest plain `vX.Y.Z` itself, or `0.0.0` before the first release.
+   `backend/ci_scripts/nightly_release.py` then reads the remote's tags with the commit
+   each points at, and prints the plan:
+   - the version `X.Y.Z+nightly.YYYYMMDD` and the tag `vX.Y.Z-nightly.YYYYMMDD`, from
+     the UTC date. PEP 440 has no nightly segment, so the wheel takes a local version
+     and the tag a pre-release suffix. GitHub marks the nightly a pre-release, but the
+     wheel's local version sorts after `X.Y.Z`, so pip shown both picks the nightly;
+   - `skip`, when the newest nightly (by date) already points at the commit the run is
+     on, so a night when `main` has not moved builds, publishes and prunes nothing;
+   - `prune`, the nightlies beyond the newest 7, counting tonight's. Only a tag of the
+     nightly form can be named, so a plain `vX.Y.Z` is never touched.
+
+   A second nightly for a date that already has one, at another commit, fails the plan.
+   That happens only on a dispatch after `main` moved the same day. A dry run passes
+   `--dry-run`, which lifts that refusal, since it publishes nothing.
+2. **Build and smoke-test** with `build-wheel.yml` and the planned version, as a release
+   does. The artifact is `tz-ps-composer-X.Y.Z+nightly.YYYYMMDD`.
+3. **Publish.** `gh release create vX.Y.Z-nightly.YYYYMMDD --prerelease` with the wheel
+   and sdist, as a release is: no `--draft`, so a failed upload leaves no draft behind
+   and no tag. A pre-release is never the repository's latest release, so
+   `gh release download` with no tag still answers the newest `vX.Y.Z`.
+4. **Prune.** Once tonight's is published, each nightly in `prune` is deleted with
+   `gh release delete --cleanup-tag`, which removes its tag too.
+
+With `dry_run`, the workflow stops after step 2. A dry run plans against the commit it
+was dispatched from, so a dispatch from a branch builds unless that commit already holds
+the newest nightly.
+
+A nightly installs like a release, from its tag:
+
+```bash
+gh release download vX.Y.Z-nightly.YYYYMMDD --repo transition-zero/tz-ps-composer --pattern '*.whl'
+uv tool install ./tz_ps_composer-X.Y.Z+nightly.YYYYMMDD-py3-none-any.whl
+```
 
 ## Previews on Cloud Run
 
@@ -247,13 +319,29 @@ unlabeled PR runs nothing and costs nothing.
 1. a Node stage runs `make -C frontend install` and `make -C frontend build`;
 2. a uv stage assembles the wheel exactly as the release does, with the version
    `0.0.0+pr<number>.<sha>`;
-3. a slim runtime stage installs that wheel and nothing else.
+3. a slim runtime stage installs that wheel and nothing else but `git`, without which a
+   config that leaves `warehouse_kind` unset falls back to the non-versioned warehouse
+   with only a warning.
 
 `deploy/config.json`, moved from `backend/deploy/`, sets host `0.0.0.0`, root `/data`
-and `warehouse_kind: non_versioned`, because git history is worthless on a disk that
-vanishes and the non-versioned adapter is the cheaper write. The entrypoint runs
-`tz-ps-composer seed` before `serve` when `TZ_PS_COMPOSER_SEED` is set, so a
-scale-to-zero restart, which wipes the disk, comes back seeded too.
+and `warehouse_kind: GIT`, and the Dockerfile declares `VOLUME ["/data"]`, so one image
+is hosted anywhere by mounting storage at `/data` (owner, 2026-10-03). Everything the
+app keeps is under that root: the warehouse, the run store, the object store and the
+logs. The server runs as an unprivileged user with a fixed UID and GID, `10001:10001`
+(owner, 2026-10-03, strict from the start), which owns `/data` in the image, so a named
+volume works as it is. A host folder must be owned by, or writable for, UID 10001, or the
+container is run with `--user` matching the folder's owner; otherwise start-up stops
+with a permission error naming the folder. git trusts `/data` and the directories below
+it whoever owns them, and nothing else. It logs to the console at INFO and to
+`/data/logs/tz-ps-composer.log`. A preview on Cloud Run runs the same config: git works
+on the instance's own disk, and the console log is what Cloud Run collects. The
+entrypoint runs `tz-ps-composer seed` before `serve` when `TZ_PS_COMPOSER_SEED` is set;
+seeding is safe to repeat, so a scale-to-zero restart, which wipes the disk, comes back
+seeded too. Another config, such as the non-versioned warehouse, is a whole document in
+`TZ_PS_COMPOSER_CONFIG`. `TZ_PS_COMPOSER_MODE` chooses what the container serves
+(owner, 2026-10-03): `app`, the default, runs `tz-ps-composer serve` for the frontend
+and its API; `api` runs `tz-ps-http` for the API alone, under the same `/api` paths. The
+entrypoint checks the value before it seeds, so a mistyped mode changes nothing.
 
 **On `labeled` or `synchronize` with the label present:**
 
@@ -276,34 +364,55 @@ region are workflow variables, not secrets.
 
 ## A live release
 
-The live shape is the frontend as a static site on GitHub Pages and the backend as the
-same image, with a git-versioned warehouse on a disk that persists. Nothing above
-stands in its way, and two build-time knobs plus one config key are all the code needs.
-Those three land in this epic; the hosting does not.
+The live shape is the backend as the release image, with a git-versioned warehouse on a
+disk that persists. The frontend reaches the browser one of two ways: from that backend
+on one origin, as `tz-ps-composer serve` already does, or as a static site on GitHub
+Pages calling the backend cross-origin. Which one, and where the backend runs, is
+#458's decision. This epic builds what either needs, and deploys nothing.
 
-- **Frontend on Pages.** The release workflow builds the SPA a second time with
+- **Frontend on Pages.** `.github/workflows/deploy-pages.yml` builds the SPA with
   `VITE_BASE_PATH=/tz-ps-composer/`, because Pages serves a project site under the
-  repository name, and `VITE_API_BASE_URL` set to the backend's origin plus `/api`.
-  `VITE_BASE_PATH` feeds Vite's `base` and the router's `basepath`, which are unset
-  today; `VITE_API_BASE_URL` already exists. A `deploy-pages` job publishes that build,
-  with `404.html` a copy of `index.html` so a deep-route reload lands in the router.
-- **Backend as the image.** The release workflow pushes the preview image tagged with
-  the release version too, so a live backend is a version pin rather than a separate
-  build. Calls are cross-origin here, so `HttpServerConfig` gains `allowed_origins`, an
-  empty list by default, and only a non-empty list adds CORS middleware. Local and
-  preview deployments stay same-origin and never enable it.
-- **Where it runs.** A git warehouse needs a real filesystem: git on a GCS FUSE mount
-  is slow and the SQLite job store on one is unsafe, which is why previews use the
-  non-versioned adapter. The cheapest host with a persistent disk is one small
-  Compute Engine VM on Container-Optimized OS, running the declared container from
-  Artifact Registry with a persistent disk at `/data`. Cloud Run with a Filestore
-  volume also works at a much higher floor cost. Either is one instance, which the
-  SQLite stores require. Backups are a daily disk snapshot, and because the warehouse
-  is a git repository, `git clone` from the disk is a full export.
+  repository name, and with `VITE_API_BASE_URL` set from the repository variable
+  `PAGES_API_BASE_URL`, the API's full base URL with `/api`. `VITE_BASE_PATH` (default
+  `/`) is Vite's `base`, and the router's `basepath` reads it back as
+  `import.meta.env.BASE_URL`. The job copies `index.html` to `404.html`, so a reload on a
+  deep route lands in the router, and publishes with the official Pages actions.
+  - It runs as the `deploy-pages` job of `release.yml`, which `needs: release`, so a dry
+    run deploys nothing. A person can also dispatch it to redeploy. A nightly does not
+    deploy Pages: there is one site, and a nightly would replace the released frontend
+    every night with code ahead of the live backend.
+  - **It is dormant while `PAGES_API_BASE_URL` is unset.** It builds the site, keeps it
+    as the `github-pages` artifact, says in the job summary why nothing was deployed,
+    and succeeds. The variable stays unset until the backend is hosted behind
+    authentication, because a Pages site from a private repository on GitHub's Team
+    plan is public: access-controlled Pages needs Enterprise Cloud.
+  - One manual step comes before the first deploy, and the workflow's header records
+    it: enable Pages for the repository with "GitHub Actions" as the source.
+- **Backend as the image.** The release workflow can push the image tagged with the
+  release version too, so a live backend is a version pin rather than a separate
+  build. For a Pages frontend the calls are cross-origin, so `HttpServerConfig` has
+  `allowed_origins`, an empty list by default, and only a non-empty list adds CORS
+  middleware in `tz_ps_http.build_app`. A live backend behind Pages names
+  `https://transition-zero.github.io` there. Local, preview and same-origin live
+  deployments leave it empty.
+- **Same origin is the simpler live shape.** The backend already serves the SPA and the
+  API from one process, so one authentication layer covers both and no CORS is needed.
+  A cross-origin SPA behind an identity-aware proxy needs the proxy's session cookie sent
+  cross-site, preflight requests let through the proxy, and a way to follow the proxy's
+  sign-in redirect, which a `fetch` cannot. #458's research recommends this shape for the
+  first live release, with the Pages deploy left dormant.
+- **Where it runs.** A git warehouse needs a real filesystem with working file locks and
+  a local disk for the SQLite stores, and exactly one process. #458 weighs the hosts.
+  Two points from its research correct an earlier draft of this section:
+  - Compute Engine's "declared container" (`create-with-container`, konlet) shut down on
+    2026-07-31. A VM runs the image from cloud-init or a startup script instead.
+  - Cloud Run with a Filestore volume is not safe as the code stands. Cloud Run mounts
+    NFS without locks, SQLite does not support WAL on a network filesystem, and during
+    a rollout old and new revisions run side by side.
 - **What must land first.** The backend has no authentication and no tenancy, so a
-  public Pages site talking to a public API lets anyone create, solve and delete. The
-  live release has a hard prerequisite of an identity-aware proxy in front of the VM
-  or authentication in the app. That decision is its own design.
+  public site talking to a public API lets anyone create, solve and delete. The live
+  release has a hard prerequisite of an identity-aware proxy in front of the host or
+  authentication in the app. That decision is its own design.
 
 ## Tests
 
@@ -325,6 +434,21 @@ Those three land in this epic; the hosting does not.
   project.
 - **The wheel:** the release workflow's smoke step and the dry run, since only an
   installed wheel proves it is complete.
+- **The release workflow:** `backend/tests/test_next_version.py` runs the version script
+  over sets of tags, and `backend/tests/test_release_workflow.py` pins that nothing is
+  released before the build and smoke test pass, nor on a dry run, nor off `main`.
+- **The nightly:** `backend/tests/test_nightly_release.py` runs the plan script over sets
+  of tags (the version, the skip, keeping exactly 7, never pruning a release), and
+  `test_release_workflow.py` pins the same release guarantees for
+  `nightly-release.yml`, plus the skip, the pre-release and pruning only after
+  publishing.
+- **The live-release knobs:** `frontend/src/router.test.tsx` renders the app under a
+  base path; `libs/tz_ps_http/tests/test_cors.py` pins that no origin gets CORS headers
+  by default and only a listed one does; the entry-point tests pin that both
+  `__main__`s pass the configured list; `test_release_workflow.py` pins that
+  `deploy-pages` follows a published release, never a nightly, builds under
+  `/tz-ps-composer/` with `404.html`, and deploys nothing while `PAGES_API_BASE_URL`
+  is unset. The deploy itself is exercised by a dispatch once it is on `main`.
 - **The preview:** the first PR to carry the label. The frontend stack open now is the
   candidate.
 
@@ -339,10 +463,11 @@ Those three land in this epic; the hosting does not.
    host, the git fallback, the file log default, `--root`, `--no-open`.
 5. **`tz-ps-composer seed`.**
 6. **The release manifest** generator, the committed manifest and its drift test.
-7. **The release workflow** with `bump` and `dry_run`, and the trusted-publisher setup.
+7. **The release workflow** with `bump` and `dry_run`, releasing to GitHub.
 8. **The image:** the root Dockerfile, `deploy/config.json`, the seeding entrypoint.
 9. **The preview workflow** and the Google Cloud setup.
-10. **Live-release preparation:** `VITE_BASE_PATH`, `allowed_origins`.
+10. **Live-release preparation:** `VITE_BASE_PATH`, `allowed_origins`, and the dormant
+    `deploy-pages` job.
 11. **Docs:** the README's getting-started for the installed package, the backend
     README's install and Docker sections, and its out-of-date results paragraph.
 
@@ -352,6 +477,8 @@ can follow any of them.
 ## What this leaves to a later part
 
 - Hosting the live release, and the authentication it needs first.
+- Publishing to PyPI: one more step after the smoke test, once the package may be open
+  source.
 - A `config` subcommand that prints the effective document and paths.
 - Windows: the install works, and `git` detection uses the same `shutil.which`; a
   Windows leg for the smoke test is worth adding once the workflow is stable.
@@ -362,6 +489,6 @@ can follow any of them.
   Retention of rotated files (`backupCount`) is also unset.
 - The release manifest (#351) must carry `tz_ps_app`'s hatch `artifacts` entry for
   `static/`, or the wheel ships without a frontend and shows the `make bundle` hint to
-  someone who installed from PyPI.
-- The container (#353) must decide whether it logs to a file at all, since file
-  logging is now on by default and `deploy/config.json` has no `logging` section.
+  someone who installed a release.
+- The container (#353) logs to the console and to `/data/logs`, on the mounted
+  storage.

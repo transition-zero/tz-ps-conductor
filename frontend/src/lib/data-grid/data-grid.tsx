@@ -1,6 +1,8 @@
+import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import type { GetRowIdParams } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { Button } from "#/ui/components/button";
 import { Input } from "#/ui/components/input";
 import { type DataGridColumn, toColDef } from "./columns";
 import { gridEdition } from "./register";
@@ -13,12 +15,15 @@ export interface DataGridProps<TRow> {
 	empty?: ReactNode;
 	filterPlaceholder?: string;
 	summary?: ReactNode;
+	exportFileName?: string;
+	fitRows?: boolean;
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
+// `fitRows` renders every row with no scroll of its own, so keep it to short lists.
 export function DataGrid<TRow>({
 	columns,
 	rows,
@@ -26,7 +31,10 @@ export function DataGrid<TRow>({
 	empty,
 	filterPlaceholder,
 	summary,
+	exportFileName,
+	fitRows = false,
 }: DataGridProps<TRow>) {
+	const grid = useRef<AgGridReact<TRow>>(null);
 	const [quickFilter, setQuickFilter] = useState("");
 	const edition = gridEdition();
 	const columnDefs = useMemo(
@@ -42,9 +50,20 @@ export function DataGrid<TRow>({
 		return <>{empty}</>;
 	}
 
+	const toolbar =
+		filterPlaceholder !== undefined ||
+		summary !== undefined ||
+		exportFileName !== undefined;
+
 	return (
-		<div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border bg-background">
-			{(filterPlaceholder !== undefined || summary !== undefined) && (
+		<div
+			className={
+				fitRows
+					? "flex flex-col overflow-hidden rounded-md border bg-background"
+					: "flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border bg-background"
+			}
+		>
+			{toolbar && (
 				<div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
 					{filterPlaceholder !== undefined && (
 						<Input
@@ -58,16 +77,31 @@ export function DataGrid<TRow>({
 					{summary !== undefined && (
 						<span className="text-muted-foreground text-xs">{summary}</span>
 					)}
+					{exportFileName !== undefined && (
+						<Button
+							variant="outline"
+							size="sm"
+							className="ms-auto"
+							onClick={() =>
+								grid.current?.api.exportDataAsCsv({ fileName: exportFileName })
+							}
+						>
+							<DownloadSimpleIcon data-icon="inline-start" />
+							Export CSV
+						</Button>
+					)}
 				</div>
 			)}
-			<div className="min-h-0 flex-1">
+			<div className={fitRows ? undefined : "min-h-0 flex-1"}>
 				<AgGridReact<TRow>
+					ref={grid}
 					theme={gridTheme}
 					columnDefs={columnDefs}
 					defaultColDef={DEFAULT_COLUMN}
 					rowData={rows}
 					getRowId={getRowId}
 					quickFilterText={quickFilter}
+					domLayout={fitRows ? "autoHeight" : "normal"}
 				/>
 			</div>
 		</div>

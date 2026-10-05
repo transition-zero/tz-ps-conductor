@@ -11,8 +11,15 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import { openMenu } from "#/test/menu";
+import { getListFrameworksMockHandler } from "#/sdk/generated/registry/registry.msw";
+import {
+	framework,
+	frameworkPage,
+	network,
+	networkPage,
+	project,
+	projectPage,
+} from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
@@ -30,8 +37,9 @@ async function typeName(dialog: HTMLElement, text: string) {
 	await userEvent.type(field, text);
 }
 
-async function openDialog() {
+async function openDialog(installed = [framework("PyPSA")]) {
 	server.use(
+		getListFrameworksMockHandler(frameworkPage(installed)),
 		getListProjectsMockHandler(
 			projectPage([project("_unassigned"), project("Sandbox")]),
 		),
@@ -62,16 +70,88 @@ test("an unknown framework is shown on the framework field", async () => {
 	const dialog = await openDialog();
 
 	// Act
-	const framework = within(dialog).getByLabelText("Framework");
-	await userEvent.clear(framework);
-	await userEvent.type(framework, "Calliope");
 	await typeName(dialog, "scratch{Enter}");
 
 	// Assert
 	expect(
 		await within(dialog).findByText("No framework named 'Calliope'."),
 	).toBeInTheDocument();
-	expect(framework).toHaveAttribute("aria-invalid", "true");
+	expect(within(dialog).getByLabelText("Framework")).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+});
+
+test("a single installed framework is preselected", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler(networkPage([])));
+
+	// Act
+	const dialog = await openDialog();
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Framework")).toHaveTextContent(
+			"PyPSA",
+		),
+	);
+});
+
+test("PyPSA is preselected among several installed frameworks", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler(networkPage([])));
+
+	// Act
+	const dialog = await openDialog([framework("Calliope"), framework("PyPSA")]);
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Framework")).toHaveTextContent(
+			"PyPSA",
+		),
+	);
+});
+
+test("several installed frameworks without PyPSA are offered, and one must be chosen", async () => {
+	// Arrange
+	let sent: unknown;
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return network("Sandbox", "scratch", { framework: "Calliope" });
+		}),
+		getGetNetworkMockHandler(network("Sandbox", "scratch")),
+	);
+	const dialog = await openDialog([
+		framework("Calliope"),
+		framework("OSeMOSYS"),
+	]);
+
+	// Act
+	await typeName(dialog, "scratch{Enter}");
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Choose a framework"),
+	).toBeInTheDocument();
+	expect(sent).toBeUndefined();
+
+	// Act
+	await userEvent.click(within(dialog).getByLabelText("Framework"));
+	const offered = await screen.findAllByRole("option");
+	await userEvent.click(screen.getByRole("option", { name: "Calliope" }));
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	expect(offered.map((option) => option.textContent)).toEqual([
+		"Calliope",
+		"OSeMOSYS",
+	]);
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent).toEqual({ name: "scratch", framework: "Calliope" });
 });
 
 test("a taken network name is shown on the name field", async () => {
@@ -269,7 +349,7 @@ test("a dialog opened before the listing loads follows it once it arrives", asyn
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
-	await openMenu(
+	await userEvent.click(
 		await within(
 			screen.getByRole("navigation", { name: "Projects" }),
 		).findByRole("button", { name: "Sandbox actions" }),
@@ -315,7 +395,7 @@ test("the suggested name stays as typed when the listing arrives later", async (
 	const { queryClient } = await renderWithRouter({
 		initialLocation: "/projects",
 	});
-	await openMenu(
+	await userEvent.click(
 		await within(
 			screen.getByRole("navigation", { name: "Projects" }),
 		).findByRole("button", { name: "Sandbox actions" }),
@@ -336,27 +416,6 @@ test("the suggested name stays as typed when the listing arrives later", async (
 		).toBeDefined(),
 	);
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("scratch");
-});
-
-test("spaces around the framework are explained without calling it a name", async () => {
-	// Arrange
-	server.use(getListNetworksMockHandler(networkPage([])));
-	const dialog = await openDialog();
-	const framework = within(dialog).getByLabelText("Framework");
-	await userEvent.clear(framework);
-	await userEvent.type(framework, " PyPSA ");
-
-	// Act
-	await userEvent.hover(
-		within(dialog).getByRole("button", { name: "What is saved" }),
-	);
-
-	// Assert
-	expect(
-		await screen.findByText(
-			"This cannot start or end with a space, so it is saved as “PyPSA”.",
-		),
-	).toBeInTheDocument();
 });
 
 test("a network name already in the project in any case is refused before it is sent", async () => {

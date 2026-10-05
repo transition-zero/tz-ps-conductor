@@ -104,11 +104,12 @@ class Project:
         ReservedProjectError for the reserved unassigned project."""
         self._record = self._warehouse.projects.rename(self.name, new, description=description)
 
-    def delete(self) -> None:
-        """Raises ProjectHasNetworksError if any networks are still filed under it
-        (``delete_network`` removes one), and ReservedProjectError for the reserved
-        unassigned project."""
-        self._warehouse.projects.delete(self.name)
+    def delete(self, *, cascade: bool = False) -> None:
+        """``cascade`` deletes every network filed under it first; without it, raises
+        ProjectHasNetworksError if any are (``delete_network`` removes one). Runs that
+        solved those networks keep their records, and their results are no longer
+        readable. Raises ReservedProjectError for the reserved unassigned project."""
+        self._warehouse.projects.delete(self.name, cascade=cascade)
 
     def delete_network(self, name: str) -> None:
         """Deletes every version. Runs that solved it keep their records, and their
