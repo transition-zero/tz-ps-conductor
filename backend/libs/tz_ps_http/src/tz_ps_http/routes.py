@@ -1117,8 +1117,9 @@ def _get_component(
 
 
 def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> None:
-    """Before any refusal that depends on the network's content, which a stale client
-    read at another version: re-reading may resolve it."""
+    """Raise 412 when `If-Match` names another version. Call this before any refusal that
+    depends on the network's content: a client that read an older version may no longer
+    see that refusal after re-reading."""
     if if_match is not None and if_match != _get_version_id(network):
         raise PreconditionFailedError(if_match, _get_version_id(network))
 
