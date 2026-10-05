@@ -30,6 +30,16 @@ Element.prototype.getAnimations ??= () => [];
 // jsdom defines scrollTo but only to report it is not implemented; the router
 // calls it on every navigation.
 window.scrollTo = () => {};
+// jsdom measures every element as zero, so every pointer lands on the shell's resize
+// handle, which preventDefaults the pointerdown a Base UI menu opens on. Moving the
+// handles' boxes away from the origin keeps pointers off them.
+const measuredRect = Element.prototype.getBoundingClientRect;
+Element.prototype.getBoundingClientRect = function () {
+	if (this.getAttribute("role") === "separator") {
+		return new DOMRect(-1e4, -1e4, 1, 1);
+	}
+	return measuredRect.call(this);
+};
 
 configureGridForTests();
 

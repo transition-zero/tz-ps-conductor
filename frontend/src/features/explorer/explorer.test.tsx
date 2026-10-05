@@ -11,7 +11,6 @@ import {
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
 import {
 	fireEvent,
@@ -327,14 +326,16 @@ test("a project's node menu offers New network and Delete, <No Project>'s only N
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await tree().findByRole("button", { name: "Sandbox actions" }),
 	);
 	const sandboxItems = (await screen.findAllByRole("menuitem")).map(
 		(item) => item.textContent,
 	);
 	await userEvent.keyboard("{Escape}");
-	await openMenu(tree().getByRole("button", { name: "<No Project> actions" }));
+	await userEvent.click(
+		tree().getByRole("button", { name: "<No Project> actions" }),
+	);
 	const reservedItems = (await screen.findAllByRole("menuitem")).map(
 		(item) => item.textContent,
 	);
@@ -361,7 +362,7 @@ test("deleting the open project from the tree goes back to Projects", async () =
 	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await tree().findByRole("button", { name: "Sandbox actions" }),
 	);
 	await userEvent.click(
@@ -394,7 +395,7 @@ test("a collapsed project's menu disables Delete once its networks are known", a
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await tree().findByRole("button", { name: "Iberia 2035 actions" }),
 	);
 
@@ -423,12 +424,14 @@ test("a project whose networks cannot be listed keeps Delete disabled", async ()
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await tree().findByRole("button", { name: "Iberia 2035 actions" }),
 	);
 
 	// Assert
-	const deleteItem = screen.getByRole("menuitem", { name: "Delete project" });
+	const deleteItem = await screen.findByRole("menuitem", {
+		name: "Delete project",
+	});
 	expect(deleteItem).toHaveAttribute("aria-disabled", "true");
 	await userEvent.hover(deleteItem);
 	expect(
@@ -494,7 +497,7 @@ function iberiaWithBase() {
 }
 
 async function deleteFromTree(name: string) {
-	await openMenu(
+	await userEvent.click(
 		await tree().findByRole("button", { name: `${name} actions` }),
 	);
 	await userEvent.click(

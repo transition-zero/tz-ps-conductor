@@ -12,7 +12,6 @@ import {
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -167,7 +166,7 @@ function iberiaWithBase() {
 }
 
 async function deleteFromHeader() {
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Network actions" }),
 	);
 	await userEvent.click(
@@ -307,7 +306,7 @@ test("confirming from the tree while the header's delete is in flight sends no s
 	// Act
 	await deleteFromHeader();
 	await waitFor(() => expect(requests).toBe(1));
-	await openMenu(
+	await userEvent.click(
 		await tree.findByRole("button", { name: "iberia-base actions" }),
 	);
 	await userEvent.click(

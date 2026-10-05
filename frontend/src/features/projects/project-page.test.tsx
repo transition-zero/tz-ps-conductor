@@ -14,7 +14,6 @@ import {
 	getUpdateProjectMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -481,7 +480,7 @@ test("delete is disabled while the project holds networks", async () => {
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 
@@ -517,7 +516,7 @@ test("deleting the project from its page goes back to Projects, without it", asy
 	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 	await userEvent.click(
@@ -562,7 +561,7 @@ test("a refused delete says why and leaves the project open", async () => {
 	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 	await userEvent.click(
@@ -640,7 +639,7 @@ test("deleting a project's last network enables its delete", async () => {
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 	expect(
@@ -649,7 +648,7 @@ test("deleting a project's last network enables its delete", async () => {
 	await userEvent.keyboard("{Escape}");
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		within(screen.getByTestId(gridTestId.cell("only", "actions"))).getByRole(
 			"button",
 			{ name: "only actions" },
@@ -664,7 +663,9 @@ test("deleting a project's last network enables its delete", async () => {
 		}),
 	);
 	await screen.findByText("Deleted only.");
-	await openMenu(screen.getByRole("button", { name: "Project actions" }));
+	await userEvent.click(
+		screen.getByRole("button", { name: "Project actions" }),
+	);
 	const item = await screen.findByRole("menuitem", { name: "Delete project" });
 	expect(item).not.toHaveAttribute("aria-disabled");
 	await userEvent.click(item);
