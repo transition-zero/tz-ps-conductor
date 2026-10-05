@@ -808,7 +808,12 @@ class _ComponentEdits:
         self._deleted: list[tuple[int, str, str]] = []
         self.components: list[schemas.ComponentBody | None] = []
         self.written_by: dict[tuple[str, str], int] = {}
-        self.has_changed = False
+        self._loaded = _index_components(network)
+
+    @property
+    def has_changed(self) -> bool:
+        """Against the end state, so operations that undo each other change nothing."""
+        return _index_components(self._network) != self._loaded
 
     def apply(self, index: int, operation: schemas.ComponentOperation) -> None:
         declared = self._spellings.get_component_type_by_url_token(operation.type)
@@ -841,7 +846,6 @@ class _ComponentEdits:
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
             )
-        self.has_changed = True
         return self._network.add_component_by_name(declared.name, component_name, **body.attributes)
 
     def _update(
@@ -850,18 +854,21 @@ class _ComponentEdits:
         held = _get_component(self._network, declared, component_name)
         _validate_no_held_series_named(held, body.attributes)
         changed, cleared = _split_merge_patch(body, held)
-        updated = self._network.update_component(
+        return self._network.update_component(
             held.component_type, held.name, set=changed, clear=cleared
         )
-        self.has_changed = self.has_changed or updated != held
-        return updated
 
     def _delete(self, index: int, declared: ComponentType, component_name: str) -> None:
         held = _get_component(self._network, declared, component_name)
         self._network.remove_component_by_name(held.component_type, held.name)
         self.written_by.pop((held.component_type, held.name), None)
         self._deleted.append((index, held.component_type, held.name))
-        self.has_changed = True
+
+
+def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
+    return {
+        (component.component_type, component.name): component for component in network.components
+    }
 
 
 def _validate_operation_body(operation: schemas.ComponentOperation) -> None:

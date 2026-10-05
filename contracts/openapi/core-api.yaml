@@ -1582,8 +1582,11 @@ paths:
       description: |
         Applies the operations in order to the network as it stands, and saves
         them as one version titled `edit {n} components` (`edit 1 component` for
-        one): all of them or none. With a stale `If-Match`, a refusal is answered
-        412.
+        one): all of them or none. With a stale `If-Match`, an operation the
+        network refuses, or a delete still required, is answered 412, so the
+        client re-reads first. An invalid name or a series in a body, and a
+        required reference left naming no component, are answered 422 whatever
+        the version.
         A failing operation writes nothing, and the problem names it: `detail`
         starts with `operations[<n>]`, and each `errors` entry is located as
         `operations[<n>].<field>`.
@@ -1601,8 +1604,9 @@ paths:
         A create and an update follow the rules of their item routes: a body
         carries no series, an update's body is a JSON Merge Patch, and a `name`
         in it renames the component and rewrites what refers to it. A batch
-        that changes nothing writes nothing, and the body reports the current
-        version, whatever `If-Match` names. On a file-backed warehouse, which
+        that leaves the network as it was, including one whose operations undo
+        each other, writes nothing, and the body reports the current version,
+        whatever `If-Match` names. On a file-backed warehouse, which
         keeps one version, a batch is one write.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
