@@ -407,8 +407,10 @@ the registry, and delete the sticky comment. The `teardown` job carries no draft
 so a PR closed as a draft still loses its preview. A service or package that does not
 exist is skipped.
 
-Runs for one PR queue one behind the other, and none is cancelled, so a teardown never
-races a deploy.
+The `deploy` and `teardown` jobs of one PR share one concurrency group, so they run one
+at a time and a teardown never races a deploy. A running job is never cancelled. Only one
+job waits behind it, and a newer one replaces a waiting one. A run that skips both jobs
+never joins the group, so it cannot replace a waiting teardown.
 
 **One-off setup in Google Cloud**, recorded command by command in the workflow's header.
 PROJECT is the project id, PROJECT_NUMBER its number, REGION the region, and DOMAIN the

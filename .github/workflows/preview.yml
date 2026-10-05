@@ -78,10 +78,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: preview-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
-
 defaults:
   run:
     shell: bash
@@ -154,6 +150,9 @@ jobs:
       || github.event.pull_request.base.ref == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -252,6 +251,9 @@ jobs:
       && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     permissions:
       id-token: write
       pull-requests: write

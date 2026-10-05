@@ -353,6 +353,23 @@ def test_nothing_reaches_google_cloud_until_every_variable_is_set(action: str) -
     )
 
 
+def test_only_a_run_that_touches_the_preview_can_take_the_pending_place_in_its_queue() -> None:
+    workflow = _load("preview.yml")
+    jobs = workflow["jobs"]
+    acting = {
+        _job_running(jobs, "gcloud run deploy"),
+        _job_running(jobs, "gcloud run services delete"),
+    }
+
+    assert "concurrency" not in workflow
+    for name in jobs.keys() - acting:
+        assert "concurrency" not in jobs[name]
+    for name in acting:
+        concurrency = jobs[name]["concurrency"]
+        assert _compact(concurrency["group"]) == "preview-${{github.event.pull_request.number}}"
+        assert concurrency["cancel-in-progress"] is False
+
+
 def test_a_draft_onto_a_feature_branch_is_not_deployed_but_is_still_torn_down() -> None:
     jobs = _preview_jobs()
     deploy = _job_running(jobs, "gcloud run deploy")
@@ -521,13 +538,6 @@ def test_a_teardown_skips_only_what_is_not_found_and_fails_on_any_other_error(
     assert "2>&1" in step["run"]
     assert "NOT_FOUND|cannot find|not found" in step["run"]
     assert "exit 1" in step["run"]
-
-
-def test_the_previews_of_one_pr_run_one_at_a_time_and_none_is_cancelled() -> None:
-    concurrency = _load("preview.yml")["concurrency"]
-
-    assert "github.event.pull_request.number" in concurrency["group"]
-    assert concurrency["cancel-in-progress"] is False
 
 
 def test_every_event_the_preview_runs_on_is_one_the_plan_accepts() -> None:
