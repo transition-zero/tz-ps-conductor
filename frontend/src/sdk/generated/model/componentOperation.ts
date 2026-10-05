@@ -60,6 +60,6 @@ export interface ComponentOperation {
   type: string;
   /** The component the operation creates, changes or deletes. An update renames it with a `name` in its body. */
   name: string;
-  /** For a create, the component's attributes, as `ComponentCreate`; for an update, a JSON Merge Patch, as `ComponentUpdate`. A delete carries none. */
+  /** For a create, the component's attributes, which take `component_type` and `name` from the operation, so the body may leave them out or be absent; for an update, a JSON Merge Patch, as `ComponentUpdate`. A delete carries none. */
   body?: ComponentUpdate | null;
 }

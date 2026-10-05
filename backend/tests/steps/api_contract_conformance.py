@@ -166,6 +166,7 @@ def _paired_request_bodies(
     served = _operations(context.served)
     pairs = []
     for key, operation in _operations(context.contract).items():
+        assert key in served, f"the contract operation {key!r} is not served"
         serving = _request_bodies(served[key])
         for media, schema in _request_bodies(operation).items():
             operation_id = operation["operationId"]
