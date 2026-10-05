@@ -52,7 +52,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ComponentOperationOp } from './componentOperationOp.ts';
-import type { ComponentPatch } from './componentPatch.ts';
+import type { ComponentUpdate } from './componentUpdate.ts';
 
 export interface ComponentOperation {
   op: ComponentOperationOp;
@@ -60,6 +60,6 @@ export interface ComponentOperation {
   type: string;
   /** The component the operation creates, changes or deletes. An update renames it with a `name` in its body. */
   name: string;
-  /** For a create, the component's attributes, as `ComponentCreate`; for an update, a JSON Merge Patch, as `ComponentPatch`. A delete carries none. */
-  body?: ComponentPatch | null;
+  /** For a create, the component's attributes, as `ComponentCreate`; for an update, a JSON Merge Patch, as `ComponentUpdate`. A delete carries none. */
+  body?: ComponentUpdate | null;
 }

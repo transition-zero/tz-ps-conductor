@@ -178,7 +178,7 @@ contract anyway.
 
 - **`contracts/openapi/`:**
   - `core-api.yaml` gains generic `ComponentBody` (read), `ComponentCreate` and
-    `ComponentPatch` schemas, and the eight `$ref`s point at them;
+    `ComponentUpdate` schemas, and the eight `$ref`s point at them;
   - `parameters/ComponentType` becomes `{type: string, minLength: 1}`, like
     `FrameworkComponentType` (`:170-177`);
   - the prose is rewritten, and the decision 4 facts are added;

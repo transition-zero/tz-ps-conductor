@@ -55,7 +55,7 @@
 /**
  * A JSON Merge Patch on a component, under the rules of `ComponentBody`. An attribute left out is carried forward and a `null` clears it. It never names `unmapped`.
  */
-export interface ComponentPatch {
+export interface ComponentUpdate {
   /** Optional, and must be the component's own. */
   component_type?: string;
   /**

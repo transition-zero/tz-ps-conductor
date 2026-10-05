@@ -79,7 +79,7 @@ import type {
   ComponentBatchWrite,
   ComponentCreate,
   ComponentPage,
-  ComponentPatch,
+  ComponentUpdate,
   ComponentWrite,
   DeleteComponentParams,
   Error,
@@ -958,7 +958,7 @@ export const updateComponent = async (project: string,
     name: string,
     type: string,
     componentName: string,
-    componentPatch: ComponentPatch, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
+    componentUpdate: ComponentUpdate, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -979,7 +979,7 @@ return customFetch<ComponentWrite>(getUpdateComponentUrl(project,name,type,compo
     ...options,
     method: 'PATCH',
     headers: { 'Content-Type': 'application/merge-patch+json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(componentPatch)
+    body: JSON.stringify(componentUpdate)
   }
 );}
 
@@ -1017,9 +1017,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type UpdateComponentMutationResult = NonNullable<Awaited<ReturnType<typeof updateComponent>>>
-    export type UpdateComponentMutationBody = ComponentPatch
+    export type UpdateComponentMutationBody = ComponentUpdate
     export type UpdateComponentMutationError = ErrorType<Error>
-    export type UpdateComponentMutationVariables = {project: string;name: string;type: string;componentName: string;data: ComponentPatch}
+    export type UpdateComponentMutationVariables = {project: string;name: string;type: string;componentName: string;data: ComponentUpdate}
 
     /**
  * @summary Change a component.
