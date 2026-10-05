@@ -457,13 +457,17 @@ repeated here.
   (`edit 1 component` for one), so the references are checked once and a forward
   reference resolves. The delete guard runs after the last operation, against the end
   state. When an operation or the guard refuses and a sent `If-Match` is stale, the
-  answer is 412, not the refusal: the client re-reads first. A batch that changes
-  nothing still answers 200 whatever `If-Match` says. An item route's error becomes
+  answer is 412, not the refusal: the client re-reads first. The body checks that run
+  before the network is read, and the reference check at save, answer 422 whatever
+  `If-Match` says. A batch that changes nothing still answers 200 whatever `If-Match`
+  says. An item route's error becomes
   `BatchRefusedError`, which `app.py` reports as the cause's own problem with `detail`
   prefixed `operations[n]: ` and each `body.` location moved to `operations[n].`; an
   error with no `errors` member gets one at the field `_FIELD_BY_ERROR` names. A required
   reference left dangling is located at the operation that last wrote its holder. A
-  batch that changes nothing writes nothing, as a no-op patch does. **Never save inside
+  batch that changes nothing writes nothing, as a no-op patch does; "nothing" is judged
+  on the end state against the components as loaded, so operations that undo each other
+  write nothing. **Never save inside
   an operation:** the single save is what makes it all or nothing.
 - **A URL addresses the collection in the plural, a body names the type in the
   singular.** The `{type}` segment is the component type's `url_token` (`buses`, the
