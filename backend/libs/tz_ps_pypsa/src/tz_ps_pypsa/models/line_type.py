@@ -25,27 +25,27 @@ class LineType(ComponentModel):
     component_type: Literal["LineType"] = "LineType"
     f_nom: float | None = Field(
         default=None,
-        description="Nominal frequency [Hz]",
+        description="Nominal frequency",
         json_schema_extra={"registry_default": 50.0},
     )
     r_per_length: float | None = Field(
         default=None,
-        description="Series resistance per length [Ohm per km]",
+        description="Series resistance per length",
         json_schema_extra={"registry_default": 0.0},
     )
     x_per_length: float | None = Field(
         default=None,
-        description="Series reactance per length [Ohm per km]",
+        description="Series reactance per length",
         json_schema_extra={"registry_default": 0.0},
     )
     c_per_length: float | None = Field(
         default=None,
-        description="Shunt capacitance per length [nF per km]",
+        description="Shunt capacitance per length",
         json_schema_extra={"registry_default": 0.0},
     )
     i_nom: float | None = Field(
         default=None,
-        description="Nominal current [kA]",
+        description="Nominal current",
         json_schema_extra={"registry_default": 0.0},
     )
     mounting: str | None = Field(
@@ -55,7 +55,7 @@ class LineType(ComponentModel):
     )
     cross_section: float | None = Field(
         default=None,
-        description="Wire cross-section [mm2]",
+        description="Wire cross-section",
         json_schema_extra={"registry_default": 0.0},
     )
     references: str | None = Field(

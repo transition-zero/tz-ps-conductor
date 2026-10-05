@@ -27,7 +27,7 @@ class Carrier(ComponentModel):
         default=None,
         description=(
             "Emissions in tCO~2~ per MWh of primary energy (e.g. methane has 0.2 "
-            "tCO~2~/MWh~thermal~). [tonnes/MWh]"
+            "tCO~2~/MWh~thermal~)."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -48,13 +48,11 @@ class Carrier(ComponentModel):
     )
     max_growth: ExtendedFloat | None = Field(
         default=None,
-        description="Maximum new installed capacity per investment period [MW]",
+        description="Maximum new installed capacity per investment period",
         json_schema_extra={"registry_default": "Infinity"},
     )
     max_relative_growth: float | None = Field(
         default=None,
-        description=(
-            "Maximum capacity ratio for new installed capacity per investment period [nan]"
-        ),
+        description="Maximum capacity ratio for new installed capacity per investment period",
         json_schema_extra={"registry_default": 0},
     )

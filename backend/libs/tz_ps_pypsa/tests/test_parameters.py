@@ -112,7 +112,7 @@ def test_display_name_is_humanized() -> None:
 def test_description_carries_through_from_the_model_field() -> None:
     fw = PyPSAFramework()
     bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Bus"))}
-    assert bus_by_name["v_nom"].description == "Nominal voltage [kV]"
+    assert bus_by_name["v_nom"].description == "Nominal voltage"
 
 
 def test_rejects_component_type_from_another_framework() -> None:

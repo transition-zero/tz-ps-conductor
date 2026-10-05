@@ -55,6 +55,7 @@ from tz_ps_pypsa.registry.vocabulary import (
     parse_curve_fields,
     parse_default,
     parse_one_sign_curves,
+    parse_unit,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -107,9 +108,6 @@ def _python_type(attr: Attribute, default: object) -> str:
 
 def _description(attr: Attribute) -> str:
     desc = attr.description.strip()
-    unit = attr.unit.strip()
-    if unit and unit != "n/a":
-        desc = f"{desc} [{unit}]" if desc else f"[{unit}]"
     if attr.type in SERIES_CAPABLE_TYPES:
         desc += " A static scalar, or a per-timestep series with one value per timestep."
     if attr.type is FieldType.GEOMETRY:
@@ -285,8 +283,15 @@ def _parameter_type_literal(attr: Attribute) -> str:
         lines += _parameter_description_lines(description)
     if support != "NONE":
         lines.append(f"    series_support=SeriesSupport.{support},")
+    lines.append(f"    is_output_field={output_field},")
+    unit = parse_unit(attr.unit)
+    if unit is not None:
+        lines.append(f"    unit={_literal(unit)},")
+    default = parse_default(attr.default)
+    if default is not UNSET:
+        lines.append(f"    default={_literal(default)},")
     lines += [
-        f"    is_output_field={output_field},",
+        f"    required={attr.is_required_input},",
         ")",
     ]
     return "\n".join(lines)
