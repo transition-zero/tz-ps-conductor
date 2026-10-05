@@ -19,6 +19,10 @@ _POSIX_ONLY = pytest.mark.skipif(
     sys.platform == "win32",
     reason="the entrypoint is a POSIX shell script that only ever runs in the Linux image",
 )
+_NOT_ROOT = pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root can write to a folder whatever its mode",
+)
 
 # Stands in for both console scripts: records each invocation's process id, program and
 # arguments, one line per call, and fails the command named in FAKE_FAILS.
@@ -115,8 +119,22 @@ class _EntrypointRun:
 
 
 def _run_entrypoint(
-    tmp_path: Path, *, seed: str | None, mode: str | None = None, fails: str = ""
+    tmp_path: Path,
+    *,
+    seed: str | None,
+    mode: str | None = None,
+    fails: str = "",
+    data_writable: bool = True,
 ) -> _EntrypointRun:
+    data = tmp_path / "data"
+    data.mkdir(mode=0o755 if data_writable else 0o555)
+    # The script names /data, which a test host need not have, so it runs from a copy that
+    # names a folder under tmp_path instead.
+    original = (_DEPLOY / "entrypoint.sh").read_text(encoding="utf-8")
+    assert "/data" in original
+    entrypoint = tmp_path / "entrypoint.sh"
+    entrypoint.write_text(original.replace("/data", str(data)), encoding="utf-8")
+    entrypoint.chmod(0o755)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for program in ("tz-ps-composer", "tz-ps-http"):
@@ -134,12 +152,13 @@ def _run_entrypoint(
     if mode is not None:
         environment["TZ_PS_COMPOSER_MODE"] = mode
     process = subprocess.Popen(
-        [str(_DEPLOY / "entrypoint.sh")],
+        [str(entrypoint)],
         env=environment,
         stderr=subprocess.PIPE,
         text=True,
     )
     _, stderr = process.communicate(timeout=30)
+    data.chmod(0o755)
     return _EntrypointRun(process, stderr, calls)
 
 
@@ -220,3 +239,29 @@ def test_the_entrypoint_refuses_a_mode_it_does_not_know(tmp_path: Path) -> None:
     assert run.returncode != 0
     assert run.commands == []
     assert "TZ_PS_COMPOSER_MODE" in run.stderr
+
+
+@_POSIX_ONLY
+@_NOT_ROOT
+def test_the_entrypoint_names_the_data_folder_when_it_cannot_write_there(
+    tmp_path: Path,
+) -> None:
+    # Act
+    run = _run_entrypoint(tmp_path, seed="1", data_writable=False)
+
+    # Assert
+    assert run.returncode == 73
+    assert run.commands == []
+    assert f"{tmp_path / 'data'} must be writable by UID {os.getuid()}" in run.stderr
+
+
+@_POSIX_ONLY
+@_NOT_ROOT
+def test_the_entrypoint_refuses_an_unknown_mode_before_it_checks_the_data_folder(
+    tmp_path: Path,
+) -> None:
+    # Act
+    run = _run_entrypoint(tmp_path, seed="1", mode="frontend", data_writable=False)
+
+    # Assert
+    assert run.returncode == 64
