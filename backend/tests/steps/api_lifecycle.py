@@ -62,6 +62,8 @@ class LifecycleContext:
     response: Response | None = None
     component_responses: list[Response] = field(default_factory=list)
     run_id: str = ""
+    run_ids: list[str] = field(default_factory=list)
+    run_result_responses: list[Response] = field(default_factory=list)
     created_at: str = ""
     version_id: str = ""
     listed_names: list[str] = field(default_factory=list)
@@ -380,6 +382,20 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
     lifecycle_context.response = delete(_client(lifecycle_context), f"/api/projects/{name}")
 
 
+@when(parsers.parse('project "{name}" is deleted with its networks'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    lifecycle_context.response = delete(
+        _client(lifecycle_context), f"/api/projects/{name}?cascade=true"
+    )
+
+
+@when(parsers.parse('project "{name}" is deleted with cascade "{cascade}"'))
+def _(lifecycle_context: LifecycleContext, name: str, cascade: str) -> None:
+    lifecycle_context.response = delete(
+        _client(lifecycle_context), f"/api/projects/{name}?cascade={cascade}"
+    )
+
+
 @when(parsers.parse("the first {limit:d} projects are listed"))
 def _(lifecycle_context: LifecycleContext, limit: int) -> None:
     lifecycle_context.response = get(
@@ -548,6 +564,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     response = post(_client(lifecycle_context), f"{network_url(project, network)}/runs")
     lifecycle_context.response = response
     lifecycle_context.run_id = response.json()["id"]
+    lifecycle_context.run_ids.append(lifecycle_context.run_id)
 
 
 @when("the Location header is followed")
@@ -569,6 +586,24 @@ def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.response = get(
         _client(lifecycle_context), f"/api/runs/{lifecycle_context.run_id}/results"
     )
+
+
+@when("the results of every run submitted are read")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.run_ids, "no run was submitted"
+    lifecycle_context.run_result_responses = [
+        get(_client(lifecycle_context), f"/api/runs/{run_id}/results")
+        for run_id in lifecycle_context.run_ids
+    ]
+
+
+@then(parsers.parse('each answers {status:d} with a "{slug}"'))
+def _(lifecycle_context: LifecycleContext, status: int, slug: str) -> None:
+    answered = [
+        (response.status_code, response.json().get("type"))
+        for response in lifecycle_context.run_result_responses
+    ]
+    assert answered == [(status, f"/problems/{slug}")] * len(lifecycle_context.run_ids), answered
 
 
 @when(parsers.parse('the "{segment}" of "{project}"/"{network}" are listed'))
@@ -738,11 +773,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["authoring_run_id"] == lifecycle_context.run_id
 
 
-@when("the component types are listed")
-def _(lifecycle_context: LifecycleContext) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), "/api/component-types")
-
-
 @then(parsers.parse("the API answers {status:d}"))
 def _(lifecycle_context: LifecycleContext, status: int) -> None:
     assert lifecycle_context.response is not None
@@ -875,18 +905,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert {len(values) for values in series} == {len(body["snapshots"])}
 
 
-@then('the vocabulary holds "buses", "generators" and "loads"')
-def _(lifecycle_context: LifecycleContext) -> None:
-    vocabulary = {entry["url_token"] for entry in _body(lifecycle_context)["component_types"]}
-    assert {"buses", "generators", "loads"} <= vocabulary
-
-
-@then("the registry revision is a sha256 digest")
-def _(lifecycle_context: LifecycleContext) -> None:
-    revision = _body(lifecycle_context)["registry_revision"]
-    assert revision.startswith("sha256:") and len(revision) == len("sha256:") + 64
-
-
 @then(parsers.parse('the outputs hold no p for generator "{name}"'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     generators = _body(lifecycle_context)["outputs"].get("generators", {})
@@ -896,10 +914,10 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
 @then("the outputs name only types the framework declares")
 def _(lifecycle_context: LifecycleContext) -> None:
     outputs = _body(lifecycle_context)["outputs"]
-    catalogue = get(_client(lifecycle_context), "/api/component-types").json()["component_types"]
+    declared = get(_client(lifecycle_context), "/api/frameworks/pypsa/component-types").json()
     # outputs are keyed by the plural, the spelling that addresses the collection.
     assert outputs, "nothing was reported, so naming only declared types proves nothing"
-    assert set(outputs) <= {entry["url_token"] for entry in catalogue}
+    assert set(outputs) <= {entry["url_token"] for entry in declared["items"]}
 
 
 @given(parsers.parse('project "{project}" holds network "{network}"'))
@@ -907,20 +925,6 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     client = _client(lifecycle_context)
     create_project(client, project)
     create_network(client, project, network)
-
-
-@then("every entry carries a url_token and a component_type")
-def _(lifecycle_context: LifecycleContext) -> None:
-    entries = _body(lifecycle_context)["component_types"]
-    assert entries, "an empty catalogue would make the check below prove nothing"
-    assert all(set(entry) == {"url_token", "component_type"} for entry in entries), entries
-
-
-@then(parsers.parse('the entry for "{token}" names its component type "{name}"'))
-def _(lifecycle_context: LifecycleContext, token: str, name: str) -> None:
-    entries = _body(lifecycle_context)["component_types"]
-    matching = [entry for entry in entries if entry["url_token"] == token]
-    assert matching == [{"url_token": token, "component_type": name}], entries
 
 
 @when(parsers.parse('a bus named "{name}" is posted naming component_type "{declared}"'))
@@ -969,14 +973,14 @@ def _(
 def _(
     lifecycle_context: LifecycleContext, name: str, component_type: str, bus: str, p_nom: int
 ) -> None:
-    body = _body(lifecycle_context)
+    body = _body(lifecycle_context)["component"]
     assert (body["name"], body["component_type"]) == (name, component_type)
     assert (body["bus"], body["p_nom"]) == (bus, p_nom)
 
 
 @then(parsers.parse('the created body names its type "{name}"'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
-    assert _body(lifecycle_context)["component_type"] == name
+    assert _body(lifecycle_context)["component"]["component_type"] == name
 
 
 @then(parsers.parse('the refusal names "{name}" as the type the path addresses'))
@@ -1030,7 +1034,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 
 @then("the created body carries the maintenance attributes")
 def _(lifecycle_context: LifecycleContext) -> None:
-    body = _body(lifecycle_context)
+    body = _body(lifecycle_context)["component"]
 
     assert {key: body[key] for key in _MAINTENANCE} == _MAINTENANCE
 
@@ -1049,7 +1053,7 @@ def _as_numbers(curve: dict[str, float]) -> dict[float, float]:
 
 @then("the created body carries the capital_cost curve")
 def _(lifecycle_context: LifecycleContext) -> None:
-    written = _as_numbers(_body(lifecycle_context)["capital_cost"])
+    written = _as_numbers(_body(lifecycle_context)["component"]["capital_cost"])
 
     assert written == _as_numbers(_CAPITAL_COST_CURVE)
 
@@ -1094,7 +1098,7 @@ def _(
 
 @then(parsers.re(r'the body names "(?P<name>[^"]+)" with a capital_cost of (?P<curve>\{.+\})'))
 def _(lifecycle_context: LifecycleContext, name: str, curve: str) -> None:
-    body = _body(lifecycle_context)
+    body = _body(lifecycle_context)["component"]
 
     assert body["name"] == name
     assert body["capital_cost"] == json.loads(curve)

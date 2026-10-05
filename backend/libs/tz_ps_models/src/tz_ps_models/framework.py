@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from abc import abstractmethod
 from collections.abc import Callable
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from tz_ps_models.component import ComponentModel, ComponentType
+from tz_ps_models.component import ComponentModel, ComponentType, StandardType
 from tz_ps_models.errors import UnknownComponentTypeError, UnknownFrameworkError
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.types import NamedModel
@@ -124,6 +126,38 @@ class Framework(Protocol):
     @property
     def component_types(self) -> tuple[ComponentType, ...]:
         """Gets a tuple of component types supported by this framework"""
+        return ()
+
+    @property
+    def version(self) -> str | None:
+        return None
+
+    @property
+    def revision(self) -> str:
+        """A digest of everything the framework describes, so a cache keyed on it goes
+        stale exactly when a description served from it would change."""
+        described = {
+            "name": self.name,
+            "version": self.version,
+            "component_types": [
+                component_type.model_dump(mode="json") for component_type in self.component_types
+            ],
+            "standard_types": {
+                component_type.name: [
+                    standard_type.model_dump(mode="json")
+                    for standard_type in self.list_standard_types(component_type.name)
+                ]
+                for component_type in self.component_types
+            },
+        }
+        encoded = json.dumps(described, sort_keys=True, separators=(",", ":"))
+        return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+    def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
+        """The catalogue the framework ships for ``component_type``, in name order, and
+        empty for a type with none. Raises UnknownComponentTypeError for a type the
+        framework does not declare."""
+        self.get_component_type(component_type)
         return ()
 
     @abstractmethod

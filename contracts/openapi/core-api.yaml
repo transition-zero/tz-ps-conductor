@@ -9,8 +9,9 @@ info:
     power system modelling lifecycle:
 
       * **Networks** — create and inspect modelling networks.
-      * **Components** — create and list network components with
-        strongly typed, per-type request and response schemas.
+      * **Components** — create, list, read, update, rename and delete
+        network components, one at a time or as a batch saved in one
+        version, with strongly typed, per-type request and response schemas.
       * **Component types** — discover at runtime which component types
         a deployment accepts.
       * **Runs** — submit asynchronous optimisation runs, track their
@@ -23,7 +24,7 @@ info:
     different type is rejected with 422. The available
     component types and their fields are defined by the modelling
     framework this deployment is configured with — discover them at
-    runtime via `GET /component-types`.
+    runtime via `GET /frameworks/{framework}/component-types`.
 
     ### Conventions
 
@@ -123,6 +124,30 @@ components:
         412 `precondition-failed` otherwise. Leave it out to write whatever the
         current version is. A weak tag, a list of tags, `*` and a tag starting with
         `@` are refused with 422.
+    PageLimit:
+      name: limit
+      in: query
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      description: The most items one page holds. Outside its bounds is a 422.
+    PageOffset:
+      name: offset
+      in: query
+      required: false
+      schema: {type: integer, minimum: 0, default: 0}
+      description: >-
+        How many items to skip before the page starts. Past the end, the page holds
+        no items and still reports `total`. Below zero is a 422.
+    ComponentName:
+      name: component_name
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: |
+        Name of the component within its type. It is the rest of the path, so a
+        name holding `/` is sent with the slash left in or percent-encoded, and
+        both read the same component. No component is named `.` or `..`, which a
+        client resolves out of a path before sending it.
     ComponentType:
       name: type
       in: path
@@ -132,8 +157,32 @@ components:
       description: |
         The plural path segment for a component type, e.g. `links`. Discover
         the accepted set at runtime via
-        GET /component-types. Tokens admitted by the schema but not
-        enabled in a deployment are rejected with 422.
+        GET /frameworks/{framework}/component-types. Tokens admitted by the
+        schema but not enabled in a deployment are rejected with 422.
+    FrameworkName:
+      name: framework
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        A framework's registered name, matched ignoring case and surrounding
+        spaces. The body names it in its declared spelling.
+    FrameworkComponentType:
+      name: type
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        A component type's `url_token`, e.g. `generators`, matched exactly.
+        A token the framework does not define is rejected with 422.
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      schema: {type: string}
+      description: >-
+        The ETag a previous response carried. While it is still current the
+        answer is 304 with no body. Compared weakly, so a `W/` form matches.
     RunId:
       name: id
       in: path
@@ -268,6 +317,11 @@ components:
             The labels a per-timestep series is written against, and so how long
             one written to this network has to be. Read at the version this body
             reports, like `metadata`.
+        description:
+          type: string
+          description: >-
+            What this network is. Read at the version this body reports, like
+            `metadata`, since a change to it saves a new version.
 
     NetworkVersion:
       type: object
@@ -382,6 +436,14 @@ components:
             They must be distinct. Left empty the network has no time axis, a
             solve runs against the one its framework invents, and no series can
             be uploaded for it.
+        description: {type: string, default: ''}
+
+    NetworkUpdate:
+      type: object
+      additionalProperties: false
+      required: [description]
+      properties:
+        description: {type: string}
 
     NetworkPage:
       type: object
@@ -393,55 +455,443 @@ components:
 
     ComponentPage:
       type: object
-      required: [items]
+      required: [version_id, items, total, limit, offset]
       properties:
+        version_id:
+          type: string
+          description: The version these components are from.
         items:
           type: array
           items:
             $ref: './components.gen.yaml#/Component'
           description: Concrete typed records for the requested {type}.
+        total:
+          type: integer
+          description: How many components the list holds after `name_prefix`, across every page.
+        limit: {type: integer}
+        offset: {type: integer}
 
-    ComponentTypesResponse:
+    VersionedComponent:
       type: object
-      description: |
-        The component types this deployment accepts. This is the runtime
-        set, assembled from every registered framework, so it is a superset
-        of the component schemas in this document whenever a deployment
-        registers more than one framework. Do not validate entries against
-        those schemas.
-      required: [registry_revision, component_types]
+      required: [version_id, component]
       properties:
-        registry_revision:
+        version_id:
           type: string
-          description: |
-            Opaque revision identifier for the component-type catalogue.
-            Changes only when the deployment is upgraded; suitable as a
-            cache key.
+          description: The version this component is from.
+        component:
+          $ref: './components.gen.yaml#/Component'
+
+    WriteWarning:
+      type: object
+      required: [type, location, message]
+      properties:
+        type:
+          type: string
+          description: What the write was warned about, as a slug to match on.
+        location:
+          type: string
+          description: The value the warning is about.
+        message: {type: string}
+
+    RemovedComponent:
+      type: object
+      required: [type, name]
+      properties:
+        type:
+          type: string
+          description: The component type's url token, as in an item path (`buses`).
+        name: {type: string}
+
+    ComponentWrite:
+      type: object
+      required: [version_id, component, warnings, removed]
+      properties:
+        version_id:
+          type: string
+          description: >-
+            The version the write saved, which an `If-Match` on the next write
+            repeats.
+        component:
+          oneOf:
+            - $ref: './components.gen.yaml#/Component'
+            - type: 'null'
+          description: The component as the write left it, or null for a delete.
+        warnings:
+          type: array
+          items: {$ref: '#/components/schemas/WriteWarning'}
+          description: >-
+            What the write saved but was warned about. A warning never stops a
+            write. Each save checks the references of the whole network: a
+            required reference that names no component refuses the write, and
+            each advisory one, such as a `carrier`, is listed here as
+            `unresolved-advisory-reference`, located as
+            `<component_type>.<name>.<attribute>`, whichever component holds
+            it.
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/RemovedComponent'}
+          description: >-
+            The components the write deleted: for a delete, the component
+            named first, then, with `cascade=true`, each component that
+            required it, by type and name. Empty for any other write.
+
+    ComponentOperation:
+      type: object
+      required: [op, type, name]
+      properties:
+        op:
+          type: string
+          enum: [create, update, delete]
+        type:
+          type: string
+          description: >-
+            The component type's url token, as the `{type}` path segment of an
+            item route spells it, e.g. `generators`.
+        name:
+          type: string
+          description: >-
+            The component the operation creates, changes or deletes. An update
+            renames it with a `name` in its body.
+        body:
+          description: >-
+            For a create, the component's attributes; for an update, a JSON Merge
+            Patch, as `PATCH` on the component takes. A delete carries none.
+          oneOf:
+            - $ref: './components.gen.yaml#/ComponentUpdate'
+            - type: 'null'
+
+    ComponentBatch:
+      type: object
+      required: [operations]
+      properties:
+        operations:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/ComponentOperation'}
+
+    ComponentBatchWrite:
+      type: object
+      required: [version_id, components, warnings]
+      properties:
+        version_id:
+          type: string
+          description: >-
+            The version the batch saved, or the current version when the batch
+            changed nothing.
+        components:
+          type: array
+          items:
+            oneOf:
+              - $ref: './components.gen.yaml#/Component'
+              - type: 'null'
+          description: >-
+            One per operation, in order: the component as that operation left
+            it, or null for a delete.
+        warnings:
+          type: array
+          items: {$ref: '#/components/schemas/WriteWarning'}
+          description: >-
+            The network's advisory references that name nothing, as a single
+            component write lists them.
+
+    Framework:
+      type: object
+      required: [name, version, revision, component_type_count]
+      properties:
+        name:
+          type: string
+          description: The framework's declared spelling, e.g. `PyPSA`.
+        version:
+          type: [string, 'null']
+          description: >-
+            The version of the framework this deployment describes, e.g.
+            `1.3.0`, or null for a framework that declares none.
+        revision:
+          type: string
+          description: >-
+            Opaque, and changes whenever anything this framework describes does.
+            The ETag of the framework's own response is this value, quoted.
+        component_type_count:
+          type: integer
+          minimum: 0
+          description: How many component types the framework defines.
+
+    FrameworkPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Framework'}
+
+    ComponentTypeSummary:
+      type: object
+      required: [component_type, url_token, description, field_count]
+      properties:
+        component_type:
+          type: string
+          description: The singular name a component body carries, e.g. `Generator`.
+        url_token:
+          type: string
+          description: The plural `{type}` path segment, e.g. `generators`.
+        description: {type: string}
+        field_count:
+          type: integer
+          minimum: 0
+          description: How many fields the component type defines.
+
+    ComponentTypeSummaryPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: In `url_token` order.
+          items: {$ref: '#/components/schemas/ComponentTypeSummary'}
+
+    ComponentTypeDescription:
+      type: object
+      required: [component_type, url_token, description, fields, port_families, referenced_by]
+      properties:
+        component_type:
+          type: string
+          description: The singular name a component body carries, e.g. `Generator`.
+        url_token:
+          type: string
+          description: The plural `{type}` path segment, e.g. `generators`.
+        description: {type: string}
+        fields:
+          type: array
+          description: In the order the framework declares them.
+          items: {$ref: '#/components/schemas/FieldDescription'}
+        port_families:
+          type: array
+          description: >-
+            The families of fields the type grows one numbered member of per
+            port beyond the base, e.g. `bus2` on a Link. Empty for a type with
+            fixed ports.
+          items: {$ref: '#/components/schemas/PortFamily'}
+        referenced_by:
+          type: array
+          description: >-
+            The fields and port families, of any type in the framework, whose
+            value can name a component of this type: in `url_token` order, then
+            each type's fields in declared order before its port families. A
+            reference whose type another field chooses, such as a Shape's `idx`,
+            can name a component of any type, so it is listed for every type. A
+            reference that names an attribute is not listed.
+          items: {$ref: '#/components/schemas/IncomingReference'}
+
+    StandardType:
+      type: object
+      required: [name, values]
+      properties:
+        name:
+          type: string
+          description: What a field naming it holds, e.g. `Al/St 240/40 2-bundle 220.0`.
+        values:
+          type: object
+          description: >-
+            The values the framework ships for it, by attribute of the
+            component type, e.g. `r_per_length`.
+          additionalProperties:
+            type: [boolean, integer, number, string]
+
+    StandardTypePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: In `name` order.
+          items: {$ref: '#/components/schemas/StandardType'}
+
+    IncomingReference:
+      type: object
+      required: [component_type, field, port_family]
+      properties:
+        component_type:
+          type: string
+          description: The singular name of the type declaring the field, e.g. `Generator`.
+        field:
+          type: string
+          description: >-
+            The field whose value names the component, e.g. `bus`, or the name of
+            the port family whose members do, e.g. `bus` for Link's `bus2`, `bus3`
+            and on.
+        port_family:
+          type: boolean
+          description: Whether `field` names a port family rather than one field.
+
+    PortFamily:
+      type: object
+      required: [name, base, input, references]
+      properties:
+        name:
+          type: string
+          description: The prefix each member carries, e.g. `bus`.
+        base:
+          type: string
+          description: >-
+            The declared field the members expand from, e.g. `bus1`. A member
+            follows the base's facts, so `bus2` is described as `bus1` is.
+        input:
+          type: boolean
+          description: >-
+            Whether a client writes the members. False for a solved flow such
+            as `p2`.
+        references:
+          oneOf:
+            - $ref: '#/components/schemas/FieldReference'
+            - type: 'null'
+          description: >-
+            What each member's value names, e.g. a Bus for `bus2`, or null
+            where it names nothing.
+
+    CurveSupport:
+      type: object
+      required: [x, scaled_by, one_sign]
+      properties:
+        x:
+          type: string
+          description: >-
+            The quantity a breakpoint measures, e.g. `p_pu` for output as a
+            fraction of capacity, or `p_nom` for capacity.
+        scaled_by:
+          type: [string, 'null']
+          description: >-
+            The capacity that scales a per-unit `x`, e.g. `p_nom`, or null
+            where `x` is not per unit.
+        one_sign:
+          type: boolean
+          description: Whether the curve's values may not cross zero.
+
+    ValueType:
+      type: string
+      enum: [bool, int, float, string]
+      description: The scalar type of the field's value.
+
+    SeriesSupport:
+      type: string
+      enum: [none, optional, required]
+      description: >-
+        Whether the field refuses a per-timestep series, permits one, or
+        accepts nothing else.
+
+    ReferenceKind:
+      type: string
+      enum: [component, attribute]
+      description: >-
+        Whether the value names a component, or an attribute of a component
+        type.
+
+    ReferenceStrength:
+      type: string
+      enum: [required, advisory]
+      description: >-
+        What the framework does when the named component is absent:
+        `required` fails a solve, so a save refuses it; `advisory` only
+        warns, so a save keeps it and reports it in `warnings`. An empty value
+        names nothing, so neither applies to it; whether the field may be
+        empty is the field's own `required`.
+
+    FieldReference:
+      type: object
+      description: >-
+        What a string field's value names. An empty value names nothing, for
+        every reference; whether the field may be empty is the field's own
+        `required`.
+      required:
+        - kind
+        - component_types
+        - type_from_field
+        - component_type
+        - strength
+        - also_catalogue
+      properties:
+        kind: {$ref: '#/components/schemas/ReferenceKind'}
         component_types:
           type: array
-          description: |
-            Each entry carries both spellings of a component type. PyPSA's own
-            pairs happen to follow one rule, snake_case the type name and
-            pluralise it, but that is PyPSA's business rather than the API's: a
-            framework may pair them any way it likes, and a client must not have
-            to implement a pluralisation rule to address a collection.
-            `url_token` is the plural `{type}` path segment, and
-            `component_type` is the singular value a request body carries.
-          items:
-            type: object
-            required: [url_token, component_type]
-            additionalProperties: false
-            properties:
-              # Open strings, not the enums in components.gen.yaml: those are
-              # generated at build time from one framework's registry, and this
-              # catalogue is assembled at runtime. Discovering that set is what
-              # this endpoint is for; constraining it to build time defeats it.
-              url_token:
-                type: string
-                description: The plural `{type}` path segment, e.g. `links`.
-              component_type:
-                type: string
-                description: The singular value a request body carries, e.g. `Link`.
+          description: >-
+            For a `component` reference, the types whose component the value
+            may name, e.g. `[Bus]`. Empty where `type_from_field` decides it,
+            and for an `attribute` reference.
+          items: {type: string}
+        type_from_field:
+          type: [string, 'null']
+          description: >-
+            The field of the same component that holds the type the value
+            names, e.g. a Shape's `component`, or null.
+        component_type:
+          type: [string, 'null']
+          description: >-
+            For an `attribute` reference, the type whose attribute the value
+            names, e.g. `Carrier`, or null.
+        strength:
+          oneOf:
+            - $ref: '#/components/schemas/ReferenceStrength'
+            - type: 'null'
+          description: Null where the framework does not say.
+        also_catalogue:
+          type: boolean
+          description: >-
+            Whether the value may instead name a standard type the framework
+            ships, e.g. a line type.
+
+    FieldDescription:
+      type: object
+      required:
+        - name
+        - display_name
+        - description
+        - value_type
+        - unit
+        - default
+        - required
+        - series_support
+        - is_output
+        - curve
+        - references
+      properties:
+        name:
+          type: string
+          description: The attribute a component body carries, e.g. `p_nom`.
+        display_name: {type: string}
+        description: {type: string}
+        value_type: {$ref: '#/components/schemas/ValueType'}
+        unit:
+          type: [string, 'null']
+          description: The field's unit, or null where the framework states none.
+        default:
+          type: [string, number, boolean, 'null']
+          description: >-
+            The value the framework uses when a component sets none, or null
+            where the framework states none.
+        required:
+          type: [boolean, 'null']
+          description: >-
+            Whether a component must set the field, or null where the
+            framework does not say.
+        series_support: {$ref: '#/components/schemas/SeriesSupport'}
+        is_output:
+          type: boolean
+          description: Whether a solve writes the field, rather than a client.
+        curve:
+          oneOf:
+            - $ref: '#/components/schemas/CurveSupport'
+            - type: 'null'
+          description: >-
+            The piecewise curve the field can hold in place of a value, or
+            null where it holds none.
+        references:
+          oneOf:
+            - $ref: '#/components/schemas/FieldReference'
+            - type: 'null'
+          description: >-
+            What the field's value names, or null where it names nothing. For
+            a `component` reference the value is the target component's
+            `name`; for an `attribute` reference it is an attribute's name,
+            e.g. `co2_emissions`.
 
     RunNetwork:
       type: object
@@ -551,14 +1001,8 @@ paths:
       operationId: list_projects
       summary: List the projects.
       parameters:
-        - name: limit
-          in: query
-          required: false
-          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
-        - name: offset
-          in: query
-          required: false
-          schema: {type: integer, minimum: 0, default: 0}
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageOffset'
       responses:
         '200':
           description: One page of projects, by name.
@@ -653,9 +1097,21 @@ paths:
       operationId: delete_project
       summary: Delete a project.
       description: |
-        Refused while the project still holds networks. Delete each first with
-        `DELETE /projects/{project}/networks/{name}` (`delete_network`). Does not
-        cascade.
+        Cascades only when asked. Without `cascade=true`, refused while the project
+        still holds networks; delete each first with
+        `DELETE /projects/{project}/networks/{name}` (`delete_network`).
+
+        With `cascade=true`, deletes every network of the project and then the
+        project. Runs that solved those networks keep their records, and their
+        results answer 409 `results-expired`. A file-backed warehouse deletes the
+        networks one at a time, so a cascade that fails part way can leave some of
+        them deleted; sending it again finishes the job.
+      parameters:
+        - name: cascade
+          in: query
+          required: false
+          schema: {type: boolean, default: false}
+          description: Delete the project's networks with it.
       responses:
         '204':
           description: Deleted.
@@ -666,9 +1122,14 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The project still holds networks (`project-has-networks`), which
-            `delete_network` removes, or is the reserved unassigned project
+            The project still holds networks and `cascade` is not true
+            (`project-has-networks`), or is the reserved unassigned project
             (`reserved-project`), which is refused first.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The `cascade` parameter is not a boolean.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -786,6 +1247,65 @@ paths:
             A stored network cannot be read by this deployment's model. The problem
             document names the record; the listing reports no networks until it is
             repaired or removed.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    patch:
+      tags: [networks]
+      operationId: update_network
+      summary: Change a network's description.
+      description: |
+        Saves a new version holding the new description, so its results are dropped
+        and the network reports `not_run`, as for any other edit. The description the
+        network already holds writes nothing, and the body reports the current version.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkUpdate'}
+      responses:
+        '200':
+          description: The network at its current version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Network'}
+        '404':
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error (`validation-failed`): the body names no description or
+            names another field, or the `If-Match` is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1057,11 +1577,113 @@ paths:
       responses:
         '200':
           description: The network's components.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkComponents'}
         '404':
           description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/components:batch:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [components]
+      operationId: edit_components
+      summary: Create, change and delete several components in one version.
+      description: |
+        Applies the operations in order to the network as it stands, and saves
+        them as one version titled `edit {n} components` (`edit 1 component` for
+        one): all of them or none. With a stale `If-Match`, an operation the
+        network refuses, or a delete still required, is answered 412, so the
+        client re-reads first. An invalid name or a series in a body, and a
+        required reference left naming no component, are answered 422 whatever
+        the version.
+        A failing operation writes nothing, and the problem names it: `detail`
+        starts with `operations[<n>]`, and each `errors` entry is located as
+        `operations[<n>].<field>`.
+
+        An operation may name a component that a later one creates, renames or
+        deletes, because the references are checked once, after the last
+        operation. A required reference left naming no component refuses the
+        batch, located at the operation that last wrote the component holding
+        it, or at `<component_type>.<name>.<attribute>` when no operation did.
+        So one batch can mend a network an import left with a dangling
+        reference. A delete is refused while a required reference still names
+        the component once every operation has applied, so a bus and the
+        generators on it can be deleted together.
+
+        A create and an update follow the rules of their item routes: a body
+        carries no series, an update's body is a JSON Merge Patch, and a `name`
+        in it renames the component and rewrites what refers to it. A batch
+        that leaves the network as it was, including one whose operations undo
+        each other, writes nothing, and the body reports the current version,
+        whatever `If-Match` names. On a file-backed warehouse, which
+        keeps one version, a batch is one write.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ComponentBatch'}
+      responses:
+        '200':
+          description: What each operation left, and the version the batch saved.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentBatchWrite'}
+        '404':
+          description: >-
+            Project or network not found, or an operation names a component the
+            network does not hold at that point (`component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            An operation creates or renames onto a component the type already
+            holds (`/problems/component-exists`), a delete leaves a required
+            reference naming nothing (`/problems/component-has-referrers`, with
+            one `errors` entry per referrer, located as
+            `<component_type>.<name>.<attribute>`), or another request changed
+            the network while this one was being written
+            (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The body is not a list of at least one operation, a delete carries a
+            body, or the `If-Match` is not one strong entity-tag
+            (`validation-failed`). An operation would be refused by its item
+            route: an unknown `type` (`unknown-component-type`), a body whose
+            `component_type` is another type (`component-type-mismatch`), a name
+            of `.` or `..` (`component-name-reserved`), or an attribute that is
+            unknown, has the wrong type, is an array, names a held series or
+            clears a required attribute (`invalid-component-attributes`). The
+            network the batch leaves holds a value the framework cannot build a
+            model from, or a required reference that names no component
+            (`/problems/invalid-network-values`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1116,9 +1738,23 @@ paths:
           description: >-
             List the components of this version rather than the latest, which is
             how a client reads the components a run solved.
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageOffset'
+        - name: name_prefix
+          in: query
+          required: false
+          schema: {type: string, default: ''}
+          description: >-
+            Keep only the components whose name starts with this, ignoring case
+            and full- or half-width forms (both folded with NFKC, then casefold).
+            `total` counts what it keeps, and the page is taken from those.
       responses:
         '200':
-          description: The components, as concrete typed records.
+          description: >-
+            One page of the components, as concrete typed records, by name in
+            code-point order.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ComponentPage'}
@@ -1131,7 +1767,7 @@ paths:
           description: |
             The `{type}` segment is not a component type of the network's
             framework, or that framework is not registered in this
-            deployment.
+            deployment, or a paging query is outside its bounds.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1150,6 +1786,10 @@ paths:
         Attributes are stored sparsely — supply only the fields you intend
         to set. Unset fields take their default values, documented per
         field in the component schemas.
+
+        A body carries no series: an array for any attribute is refused
+        with 422 `invalid-component-attributes`. Send a per-timestep series
+        with `PATCH /projects/{project}/networks/{name}/series`.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -1161,16 +1801,15 @@ paths:
       responses:
         '201':
           description: |
-            Created. Location header points at the collection the component
-            was added to; there is no single-component resource.
+            Created. The Location header points at the component, and the
+            body carries the version the write saved.
           headers:
             Location:
               schema: {type: string}
             ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
-              schema:
-                $ref: './components.gen.yaml#/Component'
+              schema: {$ref: '#/components/schemas/ComponentWrite'}
         '404':
           description: Project or network not found.
           content:
@@ -1178,8 +1817,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            Name conflict, a referenced component does not exist, or another
-            request changed the network while this one was being written
+            A component of that type and name exists
+            (`/problems/component-exists`), or another request changed the
+            network while this one was being written
             (`/problems/version-conflict`). Read the network again and retry.
           content:
             application/problem+json:
@@ -1196,10 +1836,15 @@ paths:
             Validation error: the body's `component_type` names a
             different component type from the `{type}` path segment,
             an attribute is unknown for the component type, a value
-            has the wrong type, or a required attribute is missing.
+            has the wrong type or is an array, or a required attribute
+            is missing. A name of `.` or `..` is refused as
+            `/problems/component-name-reserved`.
             A well-formed body whose values the framework cannot build
             a model from is refused here too
-            (`/problems/invalid-network-values`). An `If-Match` that is not
+            (`/problems/invalid-network-values`), as is a network left with a
+            required reference that names no component, with one `errors`
+            entry per reference, located as
+            `<component_type>.<name>.<attribute>`. An `If-Match` that is not
             one strong entity-tag is refused here too. A piecewise curve must
             not start above 0; one along a fraction of a capacity must
             also reach 1, and that capacity must be a fixed positive
@@ -1213,22 +1858,409 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
-  /component-types:
+  /projects/{project}/networks/{name}/components/{type}/{component_name}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+      - $ref: '#/components/parameters/ComponentType'
+      - $ref: '#/components/parameters/ComponentName'
     get:
-      tags: [registry]
-      operationId: list_component_types
-      summary: List the component types this deployment accepts.
+      tags: [components]
+      operationId: get_component
+      summary: Get one component.
       description: |
-        Runtime discovery of the `{type}` vocabulary — useful for
-        clients that build requests dynamically, such as form builders
-        and generic UIs. Independent of any network, and stable for the
-        lifetime of a deployment; cache on `registry_revision`.
+        By its type and name, at the network's current version. The body
+        carries no series, as a listing carries none.
       responses:
         '200':
-          description: The available component types.
+          description: The component, and the version it is from.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/ComponentTypesResponse'}
+              schema: {$ref: '#/components/schemas/VersionedComponent'}
+        '404':
+          description: >-
+            Project, network or component not found (`project-not-found`,
+            `network-not-found`, `component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The `{type}` segment is not a component type of the network's
+            framework, or that framework is not registered in this
+            deployment.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    patch:
+      tags: [components]
+      operationId: update_component
+      summary: Change a component.
+      description: |
+        A JSON Merge Patch (RFC 7396), sent as `application/merge-patch+json`.
+        A key the patch leaves out is carried forward, and a `null` clears that
+        attribute, so the framework's default then applies (read it from the
+        field's `default` on the framework's component-type description). A
+        curve is replaced whole, never merged breakpoint by breakpoint.
+
+        The component's series are kept. A patch may not name an attribute
+        that holds a series, whether to set or to clear it, because a body
+        never shows one: change it with
+        `PATCH /projects/{project}/networks/{name}/series`.
+
+        `component_type` may be sent, and must be the component's own. A
+        `name` other than the component's own renames it: every reference of
+        another component that named the old name (a `bus`, an expanded port
+        such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
+        one in the same version, and the component's series follow it. A
+        rename may carry other changes, and is still one version. A `null`
+        `name` is refused.
+
+        A patch that leaves the component as it was writes nothing, and
+        the body reports the current version, whatever `If-Match` names. A
+        change saves a new version, so the network's results are dropped and
+        it reports `not_run`, as for any other edit.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: './components.gen.yaml#/ComponentUpdate'
+      responses:
+        '200':
+          description: The component as it now stands, and the version it is at.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentWrite'}
+        '404':
+          description: >-
+            Project, network or component not found (`project-not-found`,
+            `network-not-found`, `component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A rename names a component the type already holds
+            (`/problems/component-exists`), or another request changed the
+            network while this one was being written
+            (`/problems/version-conflict`); read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: |
+            The body is JSON but not sent as `application/merge-patch+json`. A body
+            that is not JSON is answered 422 whatever its media type.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The body is not a JSON object, names `unmapped`, or the `If-Match`
+            is not one strong entity-tag (`validation-failed`). The body's
+            `component_type` names a different component type from the
+            `{type}` path segment (`component-type-mismatch`). An attribute is
+            unknown for the component type, a value has the wrong type or is
+            an array, a required attribute is cleared, an attribute that holds
+            a series is named, or `name` is `null`
+            (`invalid-component-attributes`, with one `errors` entry per
+            attribute). A rename to `.` or `..`, which no path can address
+            (`component-name-reserved`). The `{type}` segment is not a
+            component type of the network's framework. A well-formed body
+            whose values the framework cannot build a model from, or that
+            leaves the network with a required reference that names no
+            component, is refused as `/problems/invalid-network-values`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    delete:
+      tags: [components]
+      operationId: delete_component
+      summary: Delete a component.
+      description: |
+        Removes the component and its series, saving a new version, so the
+        network's results are dropped and it reports `not_run`, as for any
+        other edit. The body's `component` is null.
+
+        Without `cascade=true`, refused while a required reference of another
+        component names it, such as a generator's `bus` or a link's `bus2`:
+        delete or change those components first. With `cascade=true`, every
+        component that requires it, directly or through another component
+        that does, is deleted with it in the same version, titled
+        `delete {type} {name} and {n} referrers` (`and 1 referrer` for one),
+        all or none; `removed`
+        lists each one. A reference whose framework only warns when it names
+        nothing, such as a `carrier`, does not stop the delete and is never
+        cascaded; it is listed in `warnings`, as every write lists the
+        network's advisory references that name nothing.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - name: cascade
+          in: query
+          required: false
+          schema: {type: boolean, default: false}
+          description: Delete every component that requires this one with it.
+      responses:
+        '200':
+          description: The version the delete saved, and what it warned about.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentWrite'}
+        '404':
+          description: >-
+            Project, network or component not found (`project-not-found`,
+            `network-not-found`, `component-not-found`). A component that is
+            already gone is not found, not a delete that did nothing.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A required reference names the component and `cascade` is not true
+            (`/problems/component-has-referrers`), with one `errors` entry per
+            referrer, located as `<component_type>.<name>.<attribute>`, e.g.
+            `Generator.gas.bus`. Or another request changed the network while
+            this one was being written (`/problems/version-conflict`); read the
+            network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The `If-Match` is not one strong entity-tag, or `cascade` is not a
+            boolean (`validation-failed`).
+            The `{type}` segment is not a component type of the network's
+            framework, or that framework is not registered in this deployment.
+            The network already holds a required reference, elsewhere, that
+            names no component (`/problems/invalid-network-values`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks:
+    get:
+      tags: [registry]
+      operationId: list_frameworks
+      summary: List the frameworks this deployment has installed.
+      description: |
+        By name. Installing or upgrading a framework is a redeploy, so the
+        listing changes only then; revalidate with `If-None-Match`.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every installed framework.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: Changes whenever any listed framework's revision does.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FrameworkPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+
+  /frameworks/{framework}:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: get_framework
+      summary: Read one installed framework.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The framework.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Framework'}
+        '304':
+          description: The framework named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '422':
+          description: >-
+            This deployment has installed no framework of that name
+            (`/problems/unknown-framework`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/component-types:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: list_framework_component_types
+      summary: List the component types a framework defines.
+      description: |
+        By `url_token`. Each entry carries both spellings of a component
+        type: `url_token` addresses the collection and `component_type` is
+        what a body carries. No one rule turns either into the other, so a
+        client must not derive one from the other.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every component type the framework defines.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentTypeSummaryPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '422':
+          description: >-
+            This deployment has installed no framework of that name
+            (`/problems/unknown-framework`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/component-types/{type}:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+      - $ref: '#/components/parameters/FrameworkComponentType'
+    get:
+      tags: [registry]
+      operationId: get_framework_component_type
+      summary: Read one component type a framework defines, with its fields.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The component type.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentTypeDescription'}
+        '304':
+          description: The component type named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '422':
+          description: >-
+            This deployment has installed no framework of that name
+            (`/problems/unknown-framework`), or the framework defines no
+            component type at that token (`/problems/unknown-component-type`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/component-types/{type}/standard-types:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+      - $ref: '#/components/parameters/FrameworkComponentType'
+    get:
+      tags: [registry]
+      operationId: list_framework_standard_types
+      summary: List the standard types a framework ships for one component type.
+      description: |
+        By `name`. A field whose reference sets `also_catalogue`, such as a
+        Line's `type`, may name one of these in place of a component of the
+        type, e.g. `line_types`. Empty for a type the framework ships none for.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every standard type the framework ships for the component type.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StandardTypePage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '422':
+          description: >-
+            This deployment has installed no framework of that name
+            (`/problems/unknown-framework`), or the framework defines no
+            component type at that token (`/problems/unknown-component-type`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/runs:
     parameters:

@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -52,7 +53,7 @@
 import type { TransformerTypeUpdateComponentType } from './transformerTypeUpdateComponentType.ts';
 
 /**
- * TransformerType partial-update schema -- TransformerTypeInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * TransformerType partial-update schema -- TransformerTypeInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface TransformerTypeUpdate {
   /** Unique name */
@@ -60,33 +61,33 @@ export interface TransformerTypeUpdate {
   /** Component-type discriminator; always `TransformerType`. */
   component_type: TransformerTypeUpdateComponentType;
   /** Nominal frequency [Hz] */
-  f_nom?: number;
+  f_nom?: number | null;
   /** Rated apparent power [MVA] */
-  s_nom?: number;
+  s_nom?: number | null;
   /** Nominal voltage on high voltage side [kV] */
-  v_nom_0?: number;
+  v_nom_0?: number | null;
   /** Nominal voltage on low voltage side [kV] */
-  v_nom_1?: number;
+  v_nom_1?: number | null;
   /** Short circuit voltage [Percent] */
-  vsc?: number;
+  vsc?: number | null;
   /** Real part of short circuit voltage [Percent] */
-  vscr?: number;
+  vscr?: number | null;
   /** No load (open circuit) iron losses [kW] */
-  pfe?: number;
+  pfe?: number | null;
   /** No load (open circuit) current [Percent] */
-  i0?: number;
+  i0?: number | null;
   /** Phase shift angle [Degrees] */
-  phase_shift?: number;
+  phase_shift?: number | null;
   /** Defines if tap changer is modelled at the primary 0 side (usually high-voltage) or the secondary 1 side (usually low voltage) (must be 0 or 1, defaults to 0) */
-  tap_side?: number;
+  tap_side?: number | null;
   /** Rated tap position, i.e. position at which the winding ratio corresponds to the ratio of the rated voltages */
-  tap_neutral?: number;
+  tap_neutral?: number | null;
   /** Minimum tap position */
-  tap_min?: number;
+  tap_min?: number | null;
   /** Maximum tap position */
-  tap_max?: number;
+  tap_max?: number | null;
   /** Tap step size in percentage of voltage change [Percent] */
-  tap_step?: number;
+  tap_step?: number | null;
   /** References for electrical parameters */
-  references?: string;
+  references?: string | null;
 }

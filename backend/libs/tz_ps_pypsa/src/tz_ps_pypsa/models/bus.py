@@ -28,7 +28,7 @@ class Bus(ComponentModel):
     component_type: Literal["Bus"] = "Bus"
     v_nom: float | None = Field(
         default=None,
-        description="Nominal voltage [kV]",
+        description="Nominal voltage",
         json_schema_extra={"registry_default": 1},
     )
     type: str | None = Field(
@@ -72,8 +72,8 @@ class Bus(ComponentModel):
     v_mag_pu_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Voltage magnitude set point, per unit of `v_nom`. [per unit] A static "
-            "scalar, or a per-timestep series with one value per timestep."
+            "Voltage magnitude set point, per unit of `v_nom`. A static scalar, or a "
+            "per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -81,7 +81,7 @@ class Bus(ComponentModel):
         default=None,
         description=(
             "Minimum desired voltage, per unit of `v_nom`. Placeholder attribute not "
-            "currently used by any functions. [per unit]"
+            "currently used by any functions."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -89,7 +89,7 @@ class Bus(ComponentModel):
         default=None,
         description=(
             "Maximum desired voltage, per unit of `v_nom`.  Placeholder attribute not "
-            "currently used by any functions. [per unit]"
+            "currently used by any functions."
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )

@@ -38,7 +38,8 @@ that "it looks fine" is not a reason to decline. Classify each as:
 - **defer** — valid but outside this PR, or it touches a path the skill's rules exclude;
   post it on the PR with `needs owner`.
 - **decide** (Minor or nitpick only) — valid, and the fix needs a choice: take the
-  smallest, most conservative option and record it under `## Decided by the routine`.
+  smallest, most conservative option and record it under `## Decided by the routine`,
+  and in the PR comment `SKILL.md` step 4 asks for, so the owner can review it later.
 - **ask** (Major or Critical) — valid, and the fix needs a design choice: post the options
   with their consequences and add `needs owner`; fix nothing else on that PR this run.
 
@@ -72,6 +73,9 @@ git status --short     # must be empty
 git log --oneline -1   # must be your commit
 git push --force-with-lease=<branch>:<head sha you read> origin <branch>
 ```
+
+Leave `.github/workflows/` out of the commit: the push would be refused. Post those lines
+as suggested changes instead (`SKILL.md` step 4, "Workflow files").
 
 ## 5. Reply
 

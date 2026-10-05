@@ -211,13 +211,19 @@ class ProjectWarehouse(Protocol):
         """
         ...
 
-    def delete(self, name: str) -> None:
+    def delete(self, name: str, *, cascade: bool = False) -> None:
         """Delete a project record.
 
-        Raises ProjectNotFoundError if absent. Raises ProjectHasNetworksError
-        if any networks still exist under this project — a concrete adapter
-        is responsible for making that check itself; this Protocol makes no
-        assumption about how it accesses NetworkWarehouse state.
+        Raises ProjectNotFoundError if absent. Without ``cascade``, raises
+        ProjectHasNetworksError if any networks still exist under this project — a
+        concrete adapter is responsible for making that check itself; this Protocol makes
+        no assumption about how it accesses NetworkWarehouse state.
+
+        With ``cascade``, deletes every network of the project and then the project,
+        holding the project lock throughout, so a network added meanwhile waits and then
+        finds the project gone. An implementer that cannot delete them in one transaction
+        must leave a stopped cascade finishable by calling it again, so a network already
+        gone is not an error inside it.
 
         Raises ReservedProjectError for the reserved unassigned project (the empty
         name), which ``exists`` reports as always present and so must not be removed.

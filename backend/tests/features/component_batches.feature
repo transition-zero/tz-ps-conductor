@@ -1,0 +1,199 @@
+# Bound to steps in component_batches.py, component_items.py, component_updates.py,
+# component_deletes.py, component_references.py, network_versions.py and
+# network_descriptions.py, and run by tests/test_features.py.
+#
+# A batch applies an ordered list of create, update and delete operations to one network
+# and saves once: all of them or none, with the references checked after the last one.
+
+Feature: Several component edits in one version
+
+  Scenario Outline: A bus and a generator on it land as one write on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline"
+    And the network writes the warehouse takes are counted
+    When {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "p_nom": 100.0}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the batch answers "Bus b", "Generator g"
+    And the write answers no warnings
+    And the ETag names the version the body reports
+    And the version the body reports is the current version of network "baseline" of "acme"
+    And the warehouse took 1 network write
+    When every version of network "baseline" of "acme" is listed
+    Then the version listing holds <versions> versions
+
+    Examples:
+      | backend     | versions |
+      | git-backed  | 2        |
+      | file-backed | 1        |
+
+  Scenario: A batch is titled with the count of its operations
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline"
+    When {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b"}}]} is sent as a batch to "acme"/"baseline"
+    And the version the body reports is remembered as "batched"
+    And version "batched" of network "baseline" of "acme" is read
+    Then the version body is titled "edit 2 components"
+
+  Scenario: A batch of one operation is titled in the singular
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline"
+    When {"operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    And the version the body reports is remembered as "batched"
+    And version "batched" of network "baseline" of "acme" is read
+    Then the version body is titled "edit 1 component"
+
+  Scenario: A failing operation writes nothing, and the refusal names it
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}, {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "p_nom": "lots"}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates "operations[2].p_nom"
+    And the problem detail starts with "operations[2]"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+    When "buses/b" of "acme"/"baseline" is read
+    Then the API answers 404
+    When "generators/gas" of "acme"/"baseline" is read
+    Then the component carries "marginal_cost" as 50.0
+
+  Scenario Outline: A refused operation is located at the field that names the cause
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When {"operations": [{"op": "create", "type": "buses", "name": "b"}, <operation>]} is sent as a batch to "acme"/"baseline"
+    Then the API answers <status>
+    And the problem is a "<slug>"
+    And the refusal locates "<location>"
+
+    Examples:
+      | operation                                                                                              | status | slug                         | location                   |
+      | {"op": "create", "type": "buses", "name": "zone_1"}                                                    | 409    | component-exists             | operations[1].name         |
+      | {"op": "update", "type": "buses", "name": "b", "body": {"name": "zone_1"}}                             | 409    | component-exists             | operations[1].name         |
+      | {"op": "update", "type": "buses", "name": "nowhere", "body": {}}                                       | 404    | component-not-found          | operations[1].name         |
+      | {"op": "delete", "type": "buses", "name": "nowhere"}                                                   | 404    | component-not-found          | operations[1].name         |
+      | {"op": "create", "type": "widgets", "name": "w"}                                                       | 422    | unknown-component-type       | operations[1].type         |
+      | {"op": "create", "type": "buses", "name": ".."}                                                        | 422    | component-name-reserved      | operations[1].name         |
+      | {"op": "create", "type": "buses", "name": "c", "body": {"component_type": "Generator"}}                | 422    | component-type-mismatch      | operations[1].component_type |
+      | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "p_max_pu": [0.5, 0.6]}}      | 422    | invalid-component-attributes | operations[1].p_max_pu     |
+      | {"op": "update", "type": "generators", "name": "gas", "body": {"bus": null}}                           | 422    | invalid-component-attributes | operations[1].bus          |
+      | {"op": "delete", "type": "buses", "name": "b", "body": {}}                                             | 422    | validation-failed            | body.operations.1          |
+
+  Scenario: An empty batch is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When {"operations": []} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "body.operations"
+
+  Scenario: An operation may name a component a later operation creates
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "b"}}, {"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    When "generators/g" of "acme"/"baseline" is read
+    Then the component carries "bus" as "b"
+
+  Scenario: A required reference the batch leaves naming nothing is refused at the operation that wrote it
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "operations[1].bus"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+  Scenario: A batch fixes a network whose generator names a missing bus
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    And generator "g" of "acme"/"baseline" names the missing bus "gone"
+    When {"operations": [{"op": "create", "type": "buses", "name": "north"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "Generator.g.bus"
+    When {"operations": [{"op": "create", "type": "buses", "name": "north"}, {"op": "update", "type": "generators", "name": "g", "body": {"bus": "north"}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the write answers no warnings
+    When "generators/g" of "acme"/"baseline" is read
+    Then the component carries "bus" as "north"
+
+  Scenario: A bus is deleted together with what requires it
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When {"operations": [{"op": "delete", "type": "buses", "name": "zone_1"}, {"op": "delete", "type": "generators", "name": "gas"}, {"op": "delete", "type": "loads", "name": "demand"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the batch answers nothing, nothing, nothing
+    When "buses/zone_1" of "acme"/"baseline" is read
+    Then the API answers 404
+
+  Scenario: A delete the rest of the batch leaves required is refused at the delete
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "delete", "type": "generators", "name": "gas"}, {"op": "delete", "type": "buses", "name": "zone_1"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 409
+    And the problem is a "component-has-referrers"
+    And the refusal lists the referrers "Load.demand.bus"
+    And the problem detail starts with "operations[1]"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+  Scenario: A rename and a component on the new name land together
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When {"operations": [{"op": "update", "type": "buses", "name": "zone_1", "body": {"name": "north"}}, {"op": "create", "type": "generators", "name": "wind", "body": {"bus": "north"}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the batch answers "Bus north", "Generator wind"
+    When "generators/gas" of "acme"/"baseline" is read
+    Then the component carries "bus" as "north"
+
+  Scenario: A batch that changes nothing writes nothing, even with a stale If-Match
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "stale"
+    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And the current version of network "baseline" of "acme" is remembered as "current"
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}]} is sent as a batch to "acme"/"baseline", if it is still at version "stale"
+    Then the API answers 200
+    And the network body is at version "current"
+    And the ETag names the version the body reports
+
+  Scenario: A batch that creates a component and deletes it again writes nothing
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "delete", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the network body is at version "before"
+
+  Scenario: A batch whose later update undoes an earlier one writes nothing
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 30.0}}, {"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the network body is at version "before"
+
+  Scenario: A batch with a stale If-Match is refused, and nothing is written
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 30.0}}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+    When "generators/gas" of "acme"/"baseline" is read
+    Then the component carries "marginal_cost" as 40.0
+
+  Scenario: A stale If-Match is answered before an operation's refusal
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "update", "type": "generators", "name": "missing", "body": {"marginal_cost": 30.0}}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
+    Then the API answers 412
+    And the problem is a "precondition-failed"

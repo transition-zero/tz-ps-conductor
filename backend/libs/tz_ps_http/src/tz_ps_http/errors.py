@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 
 class HttpError(ValueError): ...
 
@@ -23,8 +25,8 @@ class UnreportableObjectiveError(HttpError):
 
 
 class UnsupportedMediaTypeError(HttpError):
-    """Checked by the route, because the body is bytes rather than a model, and FastAPI
-    matches a media type only for a body it parses itself.
+    """Checked by the route, because FastAPI refuses no media type: it parses a body in
+    any JSON one and hands any other over as bytes.
     """
 
     def __init__(self, given: str, wanted: str) -> None:
@@ -36,3 +38,31 @@ class PreconditionFailedError(HttpError):
         super().__init__(
             f"the If-Match names version {expected!r}, and the network is now at {found!r}"
         )
+
+
+class ComponentNameReservedError(HttpError):
+    """A client resolves ``.`` and ``..`` out of a URL path before it sends it, so a
+    component given either name could never be read back at its own URL."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"a component cannot be named {name!r}, which a URL path cannot carry")
+
+
+class BatchRefusedError(HttpError):
+    """Reported as ``cause`` would be from an item route. ``operation`` names the one
+    operation that refused, if one did; ``relocated`` rewrites a location in the cause's
+    ``errors`` to the operation that wrote what it names."""
+
+    def __init__(
+        self,
+        cause: Exception,
+        *,
+        operation: str | None = None,
+        field: str | None = None,
+        relocated: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
+        self.operation = operation
+        self.field = field
+        self.relocated = dict(relocated or {})

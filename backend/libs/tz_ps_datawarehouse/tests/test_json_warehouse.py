@@ -368,6 +368,56 @@ class TestProjectDelete:
         assert not project_warehouse.exists("acme")
 
 
+class TestACascadeStoppedAfterItsFirstNetwork:
+    @pytest.fixture()
+    def stopped(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project())
+        network_warehouse.add(_network_with_a_long_series(), "v1")
+        network_warehouse.add(_network(name="peak"), "v1")
+        deleted: list[NetworkKey] = []
+        real_delete = JsonNetworkWarehouse.delete
+
+        def stopping_after_the_first(self: JsonNetworkWarehouse, key: NetworkKey) -> None:
+            if deleted:
+                raise OSError("the process stopped here")
+            real_delete(self, key)
+            deleted.append(key)
+
+        with pytest.MonkeyPatch.context() as stopping:
+            stopping.setattr(JsonNetworkWarehouse, "delete", stopping_after_the_first)
+            with pytest.raises(OSError):
+                project_warehouse.delete("acme", cascade=True)
+        assert len(network_warehouse.list("acme")) == 1
+
+    @pytest.mark.usefixtures("stopped")
+    def test_running_it_again_deletes_the_rest_and_the_project(
+        self, tmp_path: Path, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        # Arrange
+        projects = JsonProjectWarehouse(tmp_path, network_warehouse)
+
+        # Act
+        projects.delete("acme", cascade=True)
+
+        # Assert
+        assert not projects.exists("acme")
+        assert network_warehouse.list() == []
+        assert list_network_record_paths(tmp_path, "acme") == []
+
+    @pytest.mark.usefixtures("stopped")
+    def test_without_cascade_the_half_emptied_project_is_still_refused(
+        self, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act / Assert
+        with pytest.raises(ProjectHasNetworksError):
+            project_warehouse.delete("acme")
+
+
 class TestProjectExists:
     def test_false_when_absent(self, project_warehouse: JsonProjectWarehouse) -> None:
         assert not project_warehouse.exists("acme")
@@ -1415,6 +1465,59 @@ class TestAnInterruptedRename:
         # Assert
         assert projects.get("acme").project.description == "a new acme"
         assert networks.list() == [KEY, RENAMED]
+
+
+class TestACascadeMeetingARenameStoppedAfterItLooked:
+    """Another process stops a rename of the project after the cascade has finished the
+    pending renames, and before it takes the project lock."""
+
+    @pytest.fixture(params=list(_WHERE_A_RENAME_CAN_STOP))
+    def cascading(
+        self,
+        request: pytest.FixtureRequest,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        project_warehouse.create(_project(description="2030 pathways"))
+        network_warehouse.add(_network_with_a_long_series(), "v1")
+        other_process = JsonProjectWarehouse(tmp_path, JsonNetworkWarehouse(tmp_path))
+        real_finish = JsonProjectWarehouse._finish_every_pending_rename
+        stopped: list[str] = []
+
+        def finishing_then_a_rename_stops(self: JsonProjectWarehouse, *names: str) -> None:
+            real_finish(self, *names)
+            if not stopped:
+                stopped.append(str(request.param))
+                owner, name, stop = _WHERE_A_RENAME_CAN_STOP[str(request.param)]
+                with pytest.MonkeyPatch.context() as stopping:
+                    stopping.setattr(owner, name, stop)
+                    with pytest.raises(OSError):
+                        other_process.rename("acme", "zenith")
+
+        monkeypatch.setattr(
+            JsonProjectWarehouse, "_finish_every_pending_rename", finishing_then_a_rename_stops
+        )
+
+    @pytest.mark.usefixtures("cascading")
+    def test_deleting_the_old_name_finds_it_gone_and_the_rename_whole(
+        self, tmp_path: Path, project_warehouse: JsonProjectWarehouse
+    ) -> None:
+        # Act
+        with pytest.raises(ProjectNotFoundError):
+            project_warehouse.delete("acme", cascade=True)
+
+        # Assert
+        networks = JsonNetworkWarehouse(tmp_path)
+        projects = JsonProjectWarehouse(tmp_path, networks)
+        assert projects.get("zenith").project == _project("zenith", "2030 pathways")
+        assert networks.list() == [RENAMED]
+        held = networks.get_version(RENAMED).network.find_component(
+            ComponentKey(name="gas", component_type="Generator")
+        )
+        assert held is not None
+        assert {each.attribute: each.values for each in held.parameters}["p"] == _long_values()
 
 
 class TestAWriteMeetingAPendingRename:

@@ -33,7 +33,7 @@ from tz_ps_models.errors import (
     ValueKindError,
 )
 from tz_ps_models.types import ExtendedFloat, NamedModel
-from tz_ps_models.values import normalise_extended_float
+from tz_ps_models.values import MetadataValue, normalise_extended_float
 
 if TYPE_CHECKING:
     from tz_ps_models.framework import Framework
@@ -88,6 +88,60 @@ class ValueType(StrEnum):
     STRING = "string"
 
 
+class CurveSupport(BaseModel):
+    """What a piecewise curve on a field varies against.
+
+    ``x`` is the quantity a breakpoint measures, which is not always the capacity
+    in ``scaled_by``: a Store's marginal cost varies against ``p_pu`` and is scaled
+    by ``e_nom``. ``scaled_by`` is None where ``x`` is not per unit.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    x: str
+    scaled_by: str | None = None
+    one_sign: bool = Field(default=False, description="Whether the curve may not cross zero")
+
+
+class ReferenceKind(StrEnum):
+    COMPONENT = "component"
+    ATTRIBUTE = "attribute"
+
+
+class ReferenceStrength(StrEnum):
+    """What the framework does with a reference whose target is absent.
+
+    ``REQUIRED``: a solve fails, so a save refuses it. ``ADVISORY``: the framework only
+    warns, so a save keeps it and reports it. Neither applies to an empty value, which
+    names nothing.
+    """
+
+    REQUIRED = "required"
+    ADVISORY = "advisory"
+
+
+class FieldReference(BaseModel):
+    """What a string field's value names. A save checks it by ``strength``.
+
+    A ``COMPONENT`` reference names a component of one of ``component_types``, or,
+    where ``type_from_field`` is set, of the type that other field of the same
+    component holds. An ``ATTRIBUTE`` reference names an attribute of
+    ``component_type``. ``also_catalogue``: the value may instead name an entry of
+    the framework's shipped catalogue of standard types. An empty value names
+    nothing, for every reference: whether the field may be empty is the
+    ``ParameterType``'s ``required``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: ReferenceKind
+    component_types: tuple[str, ...] = ()
+    type_from_field: str | None = None
+    component_type: str | None = None
+    strength: ReferenceStrength | None = None
+    also_catalogue: bool = False
+
+
 class ParameterType(NamedModel):
     """A named parameter of a component type within a Framework.
 
@@ -119,6 +173,29 @@ class ParameterType(NamedModel):
     description: str = Field(default_factory=str, description="Description of the parameter type")
 
     is_output_field: bool = Field(description="Is the field the result of solving the model")
+
+    unit: str | None = Field(default=None, description="The unit, or None where none is stated")
+
+    default: MetadataValue | None = Field(
+        default=None,
+        description=(
+            "The value the framework uses when a component sets none, non-finite as the "
+            "ExtendedFloat strings. Nothing resolves or stores it as a component's value."
+        ),
+    )
+
+    required: bool | None = Field(
+        default=None,
+        description="Whether a write must set it, or None where the framework does not say",
+    )
+
+    curve: CurveSupport | None = Field(
+        default=None, description="The curve the field can hold, or None where it holds none"
+    )
+
+    references: FieldReference | None = Field(
+        default=None, description="What the field's value names, or None where it names nothing"
+    )
 
 
 class Parameter(BaseModel):

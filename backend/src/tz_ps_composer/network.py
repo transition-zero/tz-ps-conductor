@@ -7,7 +7,7 @@ reports its absence as a failed job rather than raising.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, overload
 
@@ -25,10 +25,15 @@ from tz_ps_models import (
     NetworkRef,
     NetworkStatus,
     Parameter,
+    ReferenceStrength,
+    Referrer,
     UnknownFrameworkError,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     get_series_fields,
+    list_dependents,
+    list_referrers,
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import ValueKind
@@ -38,6 +43,7 @@ from tz_ps_runner import Runner, SolveRun
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
 from tz_ps_composer.dependencies import get_file_loader, get_runner
 from tz_ps_composer.errors import (
+    ComponentHasReferrersError,
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
@@ -98,6 +104,8 @@ def _get_results_of_the_held_version(project: Project, name: str, info: VersionI
         return project.get_network(name, version_id=info.version_id)
     return project.get_results(name, parent_version_id=info.version_id)
 
+
+_IDENTITY_ATTRIBUTES = frozenset({"name", "component_type"})
 
 UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
@@ -195,8 +203,9 @@ class Network:
         current one, and raises VersionConflictError otherwise. Raises
         ProjectNotFoundError if self.project doesn't name an existing,
         created project. A network is validated before it is stored, so a
-        parameter whose kind contradicts the framework raises ValueKindError and
-        a wrong value count raises ValueCountError.
+        parameter whose kind contradicts the framework raises ValueKindError, a
+        wrong value count raises ValueCountError, and a required reference naming
+        no component raises InvalidNetworkValuesError.
         """
         self._model.validate_values()
         project = self.project
@@ -367,6 +376,18 @@ class Network:
     @name.setter
     def name(self, name: str) -> None:
         self._model.name = name
+
+    @property
+    def description(self) -> str:
+        return self._model.description
+
+    @description.setter
+    def description(self, text: str) -> None:
+        """A change is an edit, so it drops the results as any other edit does."""
+        if text == self._model.description:
+            return
+        self._model.description = text
+        self._model.clear_results()
 
     @property
     def framework_name(self) -> str:
@@ -629,6 +650,186 @@ class Network:
             ]
         return build_refusal_error(component_type, name, refusals)
 
+    def update_component(
+        self,
+        component_type: str,
+        name: str,
+        *,
+        set: Mapping[str, object] | None = None,
+        clear: Collection[str] = (),
+    ) -> ComponentModel:
+        """Set the attributes ``set`` names and clear those ``clear`` names, carrying every
+        other attribute and every series forward. The component is rebuilt and validated
+        by the framework, and replaces the held one only when it differs, so a change that
+        changes nothing leaves the results in place. A ``name`` in ``set`` renames it, as
+        ``update_component_name`` does. Answers the component held after.
+        """
+        held = self._get_component(component_type, name)
+        changed = dict(set or {})
+        requested = changed.pop("name", name)
+        self._validate_update(held, changed, clear)
+        new_name = name if requested == name else self._validate_new_name(held, requested)
+        rebuilt = self._build_updated_component(held, changed, clear, new_name)
+        if new_name != name:
+            self._replace_under_new_name(held, rebuilt)
+        elif rebuilt != held:
+            self._model.add_or_replace(rebuilt)
+        else:
+            return held
+        return rebuilt
+
+    def update_component_name(
+        self, component_type: str, name: str, new_name: str
+    ) -> ComponentModel:
+        """Re-key the component under ``new_name``, keeping its series, and rewrite every
+        reference that named it, by the references the framework declares. Raises
+        ``DuplicateComponentError`` when its type already holds the name.
+        """
+        return self.update_component(component_type, name, set={"name": new_name})
+
+    def _get_component(self, component_type: str, name: str) -> ComponentModel:
+        held = self._model.find_component(ComponentKey(component_type=component_type, name=name))
+        if held is None:
+            raise ComponentNotFoundError(f"no component {name!r} of type {component_type!r}")
+        return held
+
+    def _validate_new_name(self, held: ComponentModel, new_name: object) -> str:
+        if not isinstance(new_name, str):
+            failure = AttributeFailure("name", "a component's name is a string")
+            raise InvalidComponentAttributesError(
+                f"invalid update of {held.component_type} {held.name!r}: name - " + failure.message,
+                (failure,),
+            )
+        if self.find_component(held.component_type, new_name) is not None:
+            raise DuplicateComponentError(
+                f"duplicate component {new_name!r} of type {held.component_type!r}"
+            )
+        return new_name
+
+    def _replace_under_new_name(self, held: ComponentModel, renamed: ComponentModel) -> None:
+        self._model.set_component(held.component_key, renamed)
+        # After the swap, so a reference of the renamed component to itself is found too.
+        referrers = self.list_referrers(held.component_type, held.name)
+        for referrer in referrers:
+            component = self._get_component(referrer.component_type, referrer.name)
+            setattr(component, referrer.attribute, renamed.name)
+            self._model.clear_results_including(component)
+
+    def _validate_update(
+        self, held: ComponentModel, changed: Mapping[str, object], cleared: Collection[str]
+    ) -> None:
+        failures = [
+            AttributeFailure(attribute, "a component's identity is not changed by an update")
+            for attribute in (*changed, *cleared)
+            if attribute == "component_type"
+        ]
+        failures += [
+            AttributeFailure(attribute, "a component's name cannot be cleared")
+            for attribute in cleared
+            if attribute == "name"
+        ]
+        failures += [
+            AttributeFailure(attribute, "both set and cleared")
+            for attribute in cleared
+            if attribute in changed
+        ]
+        required = self._list_required_attributes(held.component_type)
+        failures += [
+            AttributeFailure(attribute, "required, so it cannot be cleared")
+            for attribute in cleared
+            if attribute in required
+        ]
+        if failures:
+            raise InvalidComponentAttributesError(
+                f"invalid update of {held.component_type} {held.name!r}: "
+                + ", ".join(f"{failure.attribute} - {failure.message}" for failure in failures),
+                tuple(failures),
+            )
+
+    def _list_required_attributes(self, component_type: str) -> frozenset[str]:
+        declared = self._model.find_component_type(component_type)
+        if declared is None:
+            return frozenset()
+        return frozenset(
+            parameter_type.name
+            for parameter_type in declared.parameter_types
+            if parameter_type.required
+        )
+
+    def _build_updated_component(
+        self,
+        held: ComponentModel,
+        changed: Mapping[str, object],
+        cleared: Collection[str],
+        name: str,
+    ) -> ComponentModel:
+        named = {*changed, *cleared}
+        body = held.serialize_write_body()
+        unmapped = body.pop("unmapped", None)
+        attributes = {
+            attribute: value
+            for attribute, value in body.items()
+            if attribute not in named and attribute not in _IDENTITY_ATTRIBUTES
+        }
+        rebuilt = self._build_component(held.component_type, name, {**attributes, **changed})
+        if unmapped:
+            rebuilt.unmapped = unmapped
+        # A series and a constant held as a parameter are not in the write body, so they
+        # are carried across here; a curve is in the body and was rebuilt from it.
+        for parameter in held.parameters:
+            if parameter.attribute not in named and parameter.value_kind is not ValueKind.CURVE:
+                rebuilt.set_parameter(parameter, check_capability=False)
+        return rebuilt
+
+    def list_referrers(self, component_type: str, name: str) -> list[Referrer]:
+        """Every attribute of another component whose value names this one, by the
+        references the framework declares. A network whose framework is not registered
+        declares none, so answers none."""
+        if not self.has_registered_framework:
+            return []
+        return list_referrers(
+            self.components,
+            self.framework.component_types,
+            ComponentKey(name=name, component_type=component_type),
+        )
+
+    def list_unresolved_references(self) -> list[UnresolvedReference]:
+        """Every reference of the network that names no component it holds. A save refuses
+        a required one, so after a save only advisory ones are left."""
+        return self._model.list_unresolved_references()
+
+    def validate_no_required_referrers(self, component_type: str, name: str) -> None:
+        """Raises ``ComponentHasReferrersError`` while a required reference names the
+        component, since removing it would leave that reference naming nothing. An
+        advisory referrer does not stop it."""
+        required = tuple(
+            referrer
+            for referrer in self.list_referrers(component_type, name)
+            if referrer.strength is ReferenceStrength.REQUIRED
+        )
+        if required:
+            raise ComponentHasReferrersError(
+                ComponentKey(name=name, component_type=component_type), required
+            )
+
+    def remove_component_and_dependents(
+        self, component_type: str, name: str
+    ) -> list[ComponentModel]:
+        """Detach the component and every component that requires it, directly or through
+        another such component, and return them, the named one first. An advisory referrer
+        is kept, so it may be left naming nothing. Raises ``ComponentNotFoundError`` when
+        absent, and removes nothing."""
+        key = ComponentKey(name=name, component_type=component_type)
+        if self._model.find_component(key) is None:
+            raise ComponentNotFoundError(f"no component {name!r} of type {component_type!r}")
+        dependents = (
+            list_dependents(self.components, self.framework.component_types, key)
+            if self.has_registered_framework
+            else []
+        )
+        removed = [self._model.remove_if_present(held) for held in (key, *dependents)]
+        return [component for component in removed if component is not None]
+
     @overload
     def remove_component(self, component_type: str, name: str, /) -> ComponentModel: ...
 
@@ -735,9 +936,7 @@ class Network:
         JSON can. ``idempotency_key`` makes a retried submission return the first run
         instead of solving again; unlike a solve failure it does raise,
         IdempotencyConflictError, when the key was used for another request. It also
-        validates the network before anything is submitted, so a parameter whose
-        kind contradicts the framework raises ValueKindError and a wrong value
-        count raises ValueCountError."""
+        validates the network before anything is submitted, as save does."""
         self._model.validate_values()
         if self.version is None or self._model.model_dump_json() != self._saved_document:
             self._save_before_solving()

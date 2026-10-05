@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -49,10 +50,27 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { PageLimitParameter } from './pageLimitParameter.ts';
+import type { PageOffsetParameter } from './pageOffsetParameter.ts';
 
 export type ListComponentsParams = {
 /**
  * List the components of this version rather than the latest, which is how a client reads the components a run solved.
  */
 version?: string;
+/**
+ * The most items one page holds. Outside its bounds is a 422.
+ * @minimum 1
+ * @maximum 200
+ */
+limit?: PageLimitParameter;
+/**
+ * How many items to skip before the page starts. Past the end, the page holds no items and still reports `total`. Below zero is a 422.
+ * @minimum 0
+ */
+offset?: PageOffsetParameter;
+/**
+ * Keep only the components whose name starts with this, ignoring case and full- or half-width forms (both folded with NFKC, then casefold). `total` counts what it keeps, and the page is taken from those.
+ */
+name_prefix?: string;
 };

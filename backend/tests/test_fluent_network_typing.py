@@ -8,12 +8,11 @@ from __future__ import annotations
 from typing import assert_type
 
 import tz_ps_pypsa
-from tz_ps_models import ComponentModel
+from tz_ps_models import AttributeFailure, ComponentModel
 from tz_ps_models.values import CurvePoints
 from tz_ps_pypsa.models import Bus, Generator
 
 from tz_ps_composer import ComponentHandle
-from tz_ps_composer.errors import AttributeFailure
 from tz_ps_composer.network import Network
 
 

@@ -95,3 +95,29 @@ def test_main_ignores_bare_host_and_port_env_vars(
     entrypoint.main()
 
     assert run.call_args.kwargs["port"] == 8081
+
+
+def test_main_serves_the_configured_allowed_origins(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    run = MagicMock()
+    monkeypatch.setattr("uvicorn.run", run)
+    origin = "https://example.github.io"
+    config_file = tmp_path / "config.json"
+    config_file.write_text(
+        json.dumps({"http_server": {"allowed_origins": [origin]}}), encoding="utf-8"
+    )
+    monkeypatch.setenv(ENV_VAR, str(config_file))
+    clear_dependencies()
+
+    # Act
+    entrypoint.main()
+
+    # Assert
+    served = TestClient(run.call_args.args[0])
+    response = served.options(
+        "/api/projects",
+        headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
+    )
+    assert response.headers["access-control-allow-origin"] == origin

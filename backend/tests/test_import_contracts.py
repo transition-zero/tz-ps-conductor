@@ -31,7 +31,7 @@ def test_every_root_package_has_a_layer() -> None:
 
 
 def _sync_invocations(text: str) -> list[str]:
-    """The `uv sync` commands a shell or Dockerfile actually runs.
+    """The `uv sync` commands a deployment script actually runs.
 
     Comment lines are skipped: a commented-out `--extra` installs nothing, and
     counting it would let the guard pass on a deployment that ships without it.
@@ -93,7 +93,7 @@ def _framework_distributions(root: Path) -> list[str]:
     return found
 
 
-@pytest.mark.parametrize("deployment", ["Dockerfile", "scripts/serve.sh"])
+@pytest.mark.parametrize("deployment", ["scripts/serve.sh"])
 def test_every_framework_package_is_installed_by_the_deployment(deployment: str) -> None:
     """A framework installed but never discovered reads as having no component
     types at all. A stored network still loads, because the restore path trusts

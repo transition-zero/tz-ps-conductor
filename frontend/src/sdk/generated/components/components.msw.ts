@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -58,18 +59,24 @@ import type {
 } from 'msw';
 
 import type {
-  Component,
+  ComponentBatchWrite,
   ComponentPage,
-  NetworkComponents
+  ComponentWrite,
+  NetworkComponents,
+  VersionedComponent
 } from '../model';
 
 import {
   getCreateComponentResponseMock,
+  getDeleteComponentResponseMock,
+  getEditComponentsResponseMock,
+  getGetComponentResponseMock,
   getListAllComponentsResponseMock,
-  getListComponentsResponseMock
+  getListComponentsResponseMock,
+  getUpdateComponentResponseMock
 } from './components.faker.ts';
 
-export { getListAllComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock } from './components.faker.ts';
+export { getListAllComponentsResponseMock, getEditComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock, getGetComponentResponseMock, getUpdateComponentResponseMock, getDeleteComponentResponseMock } from './components.faker.ts';
 
 
 export const getListAllComponentsMockHandler = (overrideResponse?: NetworkComponents | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkComponents> | NetworkComponents), options?: RequestHandlerOptions) => {
@@ -79,6 +86,18 @@ export const getListAllComponentsMockHandler = (overrideResponse?: NetworkCompon
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getListAllComponentsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getEditComponentsMockHandler = (overrideResponse?: ComponentBatchWrite | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ComponentBatchWrite> | ComponentBatchWrite), options?: RequestHandlerOptions) => {
+  return http.post('*/projects/:project/networks/:name/components\\:batch', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getEditComponentsResponseMock(),
       { status: 200
       })
   }, options)
@@ -96,7 +115,7 @@ export const getListComponentsMockHandler = (overrideResponse?: ComponentPage | 
   }, options)
 }
 
-export const getCreateComponentMockHandler = (overrideResponse?: Component | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Component> | Component), options?: RequestHandlerOptions) => {
+export const getCreateComponentMockHandler = (overrideResponse?: ComponentWrite | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ComponentWrite> | ComponentWrite), options?: RequestHandlerOptions) => {
   return http.post('*/projects/:project/networks/:name/components/:type', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
 
 
@@ -107,8 +126,48 @@ export const getCreateComponentMockHandler = (overrideResponse?: Component | ((i
       })
   }, options)
 }
+
+export const getGetComponentMockHandler = (overrideResponse?: VersionedComponent | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<VersionedComponent> | VersionedComponent), options?: RequestHandlerOptions) => {
+  return http.get('*/projects/:project/networks/:name/components/:type/:componentName', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetComponentResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getUpdateComponentMockHandler = (overrideResponse?: ComponentWrite | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<ComponentWrite> | ComponentWrite), options?: RequestHandlerOptions) => {
+  return http.patch('*/projects/:project/networks/:name/components/:type/:componentName', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getUpdateComponentResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getDeleteComponentMockHandler = (overrideResponse?: ComponentWrite | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<ComponentWrite> | ComponentWrite), options?: RequestHandlerOptions) => {
+  return http.delete('*/projects/:project/networks/:name/components/:type/:componentName', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getDeleteComponentResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getComponentsMock = () => [
   getListAllComponentsMockHandler(),
+  getEditComponentsMockHandler(),
   getListComponentsMockHandler(),
-  getCreateComponentMockHandler()
+  getCreateComponentMockHandler(),
+  getGetComponentMockHandler(),
+  getUpdateComponentMockHandler(),
+  getDeleteComponentMockHandler()
 ]

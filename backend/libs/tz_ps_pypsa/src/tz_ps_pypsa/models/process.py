@@ -80,8 +80,8 @@ class Process(ComponentModel):
             "Rate of energy transfer at `bus0` relative to internal power `p`. Can be "
             "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
             "`Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically "
-            "expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] A static "
-            "scalar, or a per-timestep series with one value per timestep."
+            "expanded as needed (e.g. `rate2`, `rate3`, etc.). A static scalar, or a "
+            "per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": -1},
     )
@@ -91,8 +91,8 @@ class Process(ComponentModel):
             "Rate of energy transfer at `bus1` relative to internal power `p`. Can be "
             "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
             "`Rate`s for further buses (e.g. `bus2`, `bus3`, etc.) are automatically "
-            "expanded as needed (e.g. `rate2`, `rate3`, etc.). [per unit] A static "
-            "scalar, or a per-timestep series with one value per timestep."
+            "expanded as needed (e.g. `rate2`, `rate3`, etc.). A static scalar, or a "
+            "per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -103,12 +103,12 @@ class Process(ComponentModel):
     )
     build_year: int | None = Field(
         default=None,
-        description="Build year [year]",
+        description="Build year",
         json_schema_extra={"registry_default": 0},
     )
     lifetime: ExtendedFloat | None = Field(
         default=None,
-        description="Lifetime [years]",
+        description="Lifetime",
         json_schema_extra={"registry_default": "Infinity"},
     )
     p_nom: float | None = Field(
@@ -117,13 +117,13 @@ class Process(ComponentModel):
             "Limit of internal power `p` which can pass through process (in units of "
             "`p`, which equals the flow at any bus whose `rate` is set to \u00b11; with "
             "the default `rate0=-1` this is the flow at `bus0`). Ignored if "
-            "`p_nom_extendable=True`. [MW]"
+            "`p_nom_extendable=True`."
         ),
         json_schema_extra={"registry_default": 0},
     )
     p_nom_mod: float | None = Field(
         default=None,
-        description="Unit size of process module (e.g. fixed blocks of 100 MW). [MW]",
+        description="Unit size of process module (e.g. fixed blocks of 100 MW).",
         json_schema_extra={"registry_default": 0},
     )
     p_nom_extendable: bool | None = Field(
@@ -133,39 +133,39 @@ class Process(ComponentModel):
     )
     p_nom_min: float | None = Field(
         default=None,
-        description="If `p_nom_extendable=True`, set its minimum value. [MW]",
+        description="If `p_nom_extendable=True`, set its minimum value.",
         json_schema_extra={"registry_default": 0},
     )
     p_nom_max: ExtendedFloat | None = Field(
         default=None,
-        description="If `p_nom_extendable=True`, set its maximum value. [MW]",
+        description="If `p_nom_extendable=True`, set its maximum value.",
         json_schema_extra={"registry_default": "Infinity"},
     )
     p_nom_set: float | None = Field(
         default=None,
-        description="If `p_nom` is extendable in optimization, set its value. [MW]",
+        description="If `p_nom` is extendable in optimization, set its value.",
     )
     p_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "The dispatch set point for `p0` of the process (for optimisation and "
-            "power flow). [MW] A static scalar, or a per-timestep series with one "
-            "value per timestep."
+            "power flow). A static scalar, or a per-timestep series with one value "
+            "per timestep."
         ),
     )
     p_init: float | None = Field(
         default=None,
         description=(
             "Active power used as a starting point for limiting the ramp in the very "
-            "first snapshot (for optimisation) [MW]"
+            "first snapshot (for optimisation)"
         ),
     )
     p_min_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Minimal dispatch per unit of `p_nom` for the process. Can also be "
-            "negative. [per unit of p_nom] A static scalar, or a per-timestep series "
-            "with one value per timestep."
+            "negative. A static scalar, or a per-timestep series with one value per "
+            "timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -173,8 +173,8 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Maximal dispatch per unit of `p_nom` for the process. Can also be "
-            "negative. [per unit of p_nom] A static scalar, or a per-timestep series "
-            "with one value per timestep."
+            "negative. A static scalar, or a per-timestep series with one value per "
+            "timestep."
         ),
         json_schema_extra={"registry_default": 1.0},
     )
@@ -184,7 +184,7 @@ class Process(ComponentModel):
             "Fixed period costs of extending `p_nom` by 1 MW (unit of internal power "
             "`p`, e.g. annuitized investment costs). Used directly unless "
             "`overnight_cost` is specified. Any `length` factor must already be "
-            "included. [currency/MW]"
+            "included."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -193,7 +193,7 @@ class Process(ComponentModel):
         description=(
             "Overnight (upfront) investment cost per MW (unit of internal power `p`). "
             "If specified, PyPSA calculates annuity using `discount_rate` and "
-            "`lifetime`. Takes precedence over `capital_cost`. [currency/MW]"
+            "`lifetime`. Takes precedence over `capital_cost`."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -201,7 +201,7 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
-            "Supports 0% rate (simple depreciation). [per unit]"
+            "Supports 0% rate (simple depreciation)."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -209,7 +209,7 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Fixed period operation and maintenance costs per MW (unit of internal "
-            "power `p`), added to annuitized investment cost. [currency/MW]"
+            "power `p`), added to annuitized investment cost."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -218,17 +218,16 @@ class Process(ComponentModel):
         description=(
             "Marginal cost of 1 MWh of internal power `p` (e.g. including variable "
             "operation and maintenance costs of an electrolyser but excluding "
-            "electricity costs). Equals the cost per MWh at `bus0` when `rate0=-1`. "
-            "[currency/MWh] A static scalar, or a per-timestep series with one value "
-            "per timestep."
+            "electricity costs). Equals the cost per MWh at `bus0` when `rate0=-1`. A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
     marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Quadratic marginal cost for 1 MWh of internal power `p`. [currency/MWh] "
-            "A static scalar, or a per-timestep series with one value per timestep."
+            "Quadratic marginal cost for 1 MWh of internal power `p`. A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -236,24 +235,21 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Stand-by cost for operating the process. This cost is incurred whenever "
-            "the status is 1 (including when dispatch decision is zero). [currency/h] "
-            "A static scalar, or a per-timestep series with one value per timestep."
+            "the status is 1 (including when dispatch decision is zero). A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
     length: float | None = Field(
         default=None,
         description=(
-            "Length of the process. Useful for calculating `capital_cost` for HVDC "
-            "connections. [km]"
+            "Length of the process. Useful for calculating `capital_cost` for HVDC connections."
         ),
         json_schema_extra={"registry_default": 0},
     )
     terrain_factor: float | None = Field(
         default=None,
-        description=(
-            "Terrain factor for increasing `capital_cost` calculated from `length`. [per unit]"
-        ),
+        description="Terrain factor for increasing `capital_cost` calculated from `length`.",
         json_schema_extra={"registry_default": 1},
     )
     committable: bool | None = Field(
@@ -263,19 +259,19 @@ class Process(ComponentModel):
     )
     start_up_cost: float | None = Field(
         default=None,
-        description=("Cost to start up the process. Only used if `committable=True`. [currency]"),
+        description="Cost to start up the process. Only used if `committable=True`.",
         json_schema_extra={"registry_default": 0},
     )
     shut_down_cost: float | None = Field(
         default=None,
-        description=("Cost to shut down the process. Only used if `committable=True`. [currency]"),
+        description="Cost to shut down the process. Only used if `committable=True`.",
         json_schema_extra={"registry_default": 0},
     )
     min_up_time: int | None = Field(
         default=None,
         description=(
             "Minimum number of snapshots for status to be 1.  Only used if "
-            "`committable=True`. Does not consider snapshot weightings. [snapshots]"
+            "`committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -283,7 +279,7 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Minimum number of snapshots for status to be 0.  Only used if "
-            "`committable=True`. Does not consider snapshot weightings. [snapshots]"
+            "`committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -292,7 +288,7 @@ class Process(ComponentModel):
         description=(
             "Number of snapshots that the process was online before network.snapshots "
             "start. Only read if `committable=True` and `min_up_time>0`. Does not "
-            "consider snapshot weightings. [snapshots]"
+            "consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -301,7 +297,7 @@ class Process(ComponentModel):
         description=(
             "Number of snapshots that the process was offline before "
             "network.snapshots start. Only read if `committable=True` and "
-            "`min_down_time>0`. Does not consider snapshot weightings. [snapshots]"
+            "`min_down_time>0`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -309,8 +305,8 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Maximum increase from one snapshot to the next, per unit of `p_nom`. "
-            "Ignored if NaN. Does not consider snapshot weightings. [per unit] A "
-            "static scalar, or a per-timestep series with one value per timestep."
+            "Ignored if NaN. Does not consider snapshot weightings. A static scalar, "
+            "or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -318,8 +314,8 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Maximum decrease from one snapshot to the next, per unit of `p_nom`. "
-            "Ignored if NaN. Does not consider snapshot weightings. [per unit] A "
-            "static scalar, or a per-timestep series with one value per timestep."
+            "Ignored if NaN. Does not consider snapshot weightings. A static scalar, "
+            "or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -327,7 +323,7 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Maximum increase at start up, per unit of `p_nom`. Only used if "
-            "`committable=True`. Ignored if NaN. [per unit]"
+            "`committable=True`. Ignored if NaN."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -335,7 +331,7 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Maximum decrease at shut down, per unit of `p_nom`. Only used if "
-            "`committable=True`. Ignored if NaN. [per unit]"
+            "`committable=True`. Ignored if NaN."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -349,7 +345,7 @@ class Process(ComponentModel):
         description=(
             "Elapsed time per maintenance event. Each event covers consecutive "
             "snapshots whose weightings sum to at least this value. Only if "
-            "`maintainable=True`. [hours]"
+            "`maintainable=True`."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -357,7 +353,7 @@ class Process(ComponentModel):
         default=None,
         description=(
             "Fraction of capacity unavailable during maintenance (0-1). Only if "
-            "`maintainable=True`. [per unit]"
+            "`maintainable=True`."
         ),
         json_schema_extra={"registry_default": 1.0},
     )
@@ -376,7 +372,7 @@ class Process(ComponentModel):
             "`n.snapshot_weightings.generators`. Energy withdrawn at snapshot `t` "
             "arrives at the first snapshot whose cumulative generator weighting start "
             "is at least `delay0` units later. Auto-expanded as `delay2`, `delay3`, "
-            "etc. for additional ports. [snapshot weighting units]"
+            "etc. for additional ports."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -397,7 +393,7 @@ class Process(ComponentModel):
             "`n.snapshot_weightings.generators`. Energy withdrawn at snapshot `t` "
             "arrives at the first snapshot whose cumulative generator weighting start "
             "is at least `delay1` units later. Auto-expanded as `delay2`, `delay3`, "
-            "etc. for additional ports. [snapshot weighting units]"
+            "etc. for additional ports."
         ),
         json_schema_extra={"registry_default": 0},
     )

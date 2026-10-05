@@ -10,8 +10,8 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
+import { tree } from "#/test/explorer";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
@@ -46,7 +46,9 @@ async function deleteFromRow(name: string) {
 	const actions = within(
 		await screen.findByTestId(gridTestId.cell(name, "actions")),
 	);
-	await openMenu(actions.getByRole("button", { name: `${name} actions` }));
+	await userEvent.click(
+		actions.getByRole("button", { name: `${name} actions` }),
+	);
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Delete network" }),
 	);
@@ -55,10 +57,6 @@ async function deleteFromRow(name: string) {
 			name: "Delete",
 		}),
 	);
-}
-
-function tree() {
-	return within(screen.getByRole("navigation", { name: "Projects" }));
 }
 
 test("deleting a network from its row takes it out of the grid and the tree", async () => {

@@ -174,4 +174,5 @@ def build_record(
         metadata=dict(document.get("metadata") or {}),
         version=version,
         timesteps=tuple(str(label) for label in document.get("timesteps") or ()),
+        description=str(document.get("description") or ""),
     )

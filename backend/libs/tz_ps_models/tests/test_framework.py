@@ -301,6 +301,37 @@ def test_owns_component_type_instance_method_mismatch() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Framework.version / Framework.revision
+# ---------------------------------------------------------------------------
+
+
+def test_a_framework_that_declares_no_version_reports_none() -> None:
+    # Arrange
+    framework = MockFramework("stub")
+
+    # Act
+    version = framework.version
+
+    # Assert
+    assert version is None
+
+
+def test_the_revision_moves_with_what_the_framework_describes_and_only_with_it() -> None:
+    # Arrange
+    with_bus = MockFramework("stub", component_types=(_component_type("Bus", "stub"),))
+    same = MockFramework("stub", component_types=(_component_type("Bus", "stub"),))
+    described = _component_type("Bus", "stub").model_copy(update={"description": "a node"})
+    redescribed = MockFramework("stub", component_types=(described,))
+
+    # Act
+    revisions = (with_bus.revision, same.revision, redescribed.revision)
+
+    # Assert
+    assert revisions[0] == revisions[1]
+    assert revisions[0] != revisions[2]
+
+
+# ---------------------------------------------------------------------------
 # get_series_fields — capability resolution
 # ---------------------------------------------------------------------------
 
