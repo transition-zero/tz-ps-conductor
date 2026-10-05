@@ -31,7 +31,7 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { nameInUse, projectNameProblem } from "./names";
-import { readProblem } from "./problem";
+import { toastProblem } from "./problem";
 import { ProjectActions } from "./project-actions";
 import { FIRST_PROJECTS_PAGE, laterProjectPageParams } from "./project-pages";
 import { isReservedProject, projectLabel } from "./reserved-project";
@@ -91,13 +91,11 @@ export function ProjectPage({ project }: { project: string }) {
 				data: { description },
 			});
 			queryClient.setQueryData(getGetProjectQueryKey(project), updated);
-			void queryClient.invalidateQueries({
+			await queryClient.invalidateQueries({
 				queryKey: getListProjectsQueryKey(),
 			});
 		} catch (error) {
-			toast.error(
-				readProblem(error)?.detail ?? "Could not save the description.",
-			);
+			toastProblem(error, "Could not save the description.");
 			throw error;
 		}
 	};
@@ -121,7 +119,7 @@ export function ProjectPage({ project }: { project: string }) {
 		try {
 			renamed = await updateProject.mutateAsync({ project, data: { name } });
 		} catch (error) {
-			toast.error(readProblem(error)?.detail ?? `Could not rename ${project}.`);
+			toastProblem(error, `Could not rename ${project}.`);
 			throw error;
 		}
 		// The old name's queries go only after leaving: the still-mounted page would
