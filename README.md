@@ -28,14 +28,68 @@ options for executing models.
 - **Python native.** All backend code will be developed in Python.
 - Has both a CLI (via Python) and UI (React-based front-end).
 
+## Try it
+
+Composer installs as one package, `tz-ps-composer`, that serves the app and its API
+from one process. A release is a wheel attached to a GitHub release of this repository.
+The repository is private, so downloading one needs a GitHub account with read access
+and the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`. Install
+it with [uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
+
+```bash
+gh release list --repo transition-zero/tz-ps-composer          # the versions
+gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.whl'
+uv tool install ./tz_ps_composer-X.Y.Z-py3-none-any.whl
+tz-ps-composer serve
+```
+
+`uv tool install` puts `tz-ps-composer` on the path in an environment of its own, and
+fetches a supported Python when the machine has none. Installing a later wheel the same
+way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.whl`
+into a virtualenv works too.
+
+`tz-ps-composer serve` serves http://127.0.0.1:8080/ and opens it in the browser.
+`--no-open` leaves the browser alone, `--port N` takes another port, and `--root PATH`
+keeps the data somewhere else for that run; neither flag can be used while
+`TZ_PS_COMPOSER_CONFIG` is set, so set them in that document instead.
+`tz-ps-composer seed` adds a `sample` project holding one small network to solve, and
+leaves an existing one alone.
+
+Everything is kept under `~/tz-ps-composer`:
+
+| Path | Holds |
+| --- | --- |
+| `projects/` | The current version of each project and its networks, one directory per record. |
+| `.git/` | Every version of each of them. |
+| `state/` | The run and job records, and the checkpoints that resume a solve after a restart. |
+| `objects/` | What a solve reads and writes while it runs. |
+| `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
+| `config.json` | Optional, and never written by Composer. See [Configuration](backend/README.md#configuration). |
+
+Versions are kept in git when `git` is on the path. Without it, and with
+`storage.warehouse_kind` unset, Composer still starts: it keeps one version of each
+network, has no `.git/`, and logs a warning saying so. A config that sets
+`warehouse_kind` to `GIT` needs git, and Composer will not start without it.
+Install git and restart to keep versions from then on; the projects and networks already
+stored are taken into git on that start.
+
+**Nightly builds.** When `main` has moved, a nightly pre-release is built from it,
+tagged `vX.Y.Z-nightly.YYYYMMDD`, where `X.Y.Z` is the newest release (`0.0.0` before
+the first). Its wheel's version is `X.Y.Z+nightly.YYYYMMDD`. The newest 7 are kept. A
+nightly is never the repository's latest release, and installs from its tag:
+
+```bash
+gh release download vX.Y.Z-nightly.YYYYMMDD --repo transition-zero/tz-ps-composer --pattern '*.whl'
+uv tool install ./tz_ps_composer-X.Y.Z+nightly.YYYYMMDD-py3-none-any.whl
+```
+
 ## Local development
 
 This is a monorepo: a Python `backend/` and a React `frontend/`. Cross-cutting
 config (CI, pre-commit, this README) lives at the repo root; stack-specific tooling
 lives in each subproject. Two further root directories are shared by both sides:
-`examples/` (input CSVs for sample PyPSA networks, extracted from the PyPSA docs
-notebooks) and `contracts/` (the generated OpenAPI schemas — see
-[Generated artefacts](#generated-artefacts)).
+`docs/` (committed designs under `specs/`, and example notebooks under `examples/`) and
+`contracts/` (the OpenAPI contract — see [Generated artefacts](#generated-artefacts)).
 
 ### Prerequisites
 
@@ -109,6 +163,44 @@ from a subproject or with `make -C <subproject> <target>`:
 
 See [`backend/README.md`](backend/README.md) and [`frontend/README.md`](frontend/README.md)
 for each side's layout and details.
+
+### Run it in Docker
+
+The root `Dockerfile` builds the whole app:
+
+```bash
+docker build -t tz-ps-composer .
+docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-composer
+```
+
+**Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
+(`-v "$PWD/data:/data"`). By default the server runs as the unprivileged user
+`10001:10001`. A named volume works as it is. A host folder must be writable for UID 10001
+(`mkdir data && sudo chown 10001:10001 data`), or run the container as the folder's
+owner (`--user "$(id -u):$(id -g)"`, which runs it as root when that owner is root);
+otherwise it stops at start with a permission error
+naming the folder. It holds the git-versioned warehouse, the run store, the
+object store and the logs (`/data/logs`), so a container can be replaced and started
+again on the same storage. Without a mount, Docker makes an anonymous volume, which
+`--rm` deletes with the container.
+
+**Frontend and API, or the API alone:** by default the container serves the frontend
+and its API on one port (`tz-ps-composer serve`). Set `TZ_PS_COMPOSER_MODE=api` to serve
+the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
+example behind a frontend hosted elsewhere. A frontend on another origin also needs that
+origin in `http_server.allowed_origins`, so pass a config that names it. Any other value
+of `TZ_PS_COMPOSER_MODE` stops the container before it seeds or serves.
+
+It builds the frontend, assembles the release wheel as `make -C backend release` does
+(versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
+that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
+anything non-empty runs `tz-ps-composer seed` before `serve`; seeding is safe to repeat
+on the same storage. The image ships its own config, `deploy/config.json`: storage under
+`/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
+console and to `/data/logs/tz-ps-composer.log`. To change the config, for example to the
+non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
+(`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
+or pass the JSON itself in that variable.
 
 ## Generated artefacts
 

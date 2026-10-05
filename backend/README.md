@@ -142,16 +142,19 @@ Once the service has started it logs one INFO line saying whether telemetry is o
 ## HTTP API
 
 `tz_ps_composer` is usable as a plain library with no web dependency. The HTTP
-adapter (`tz_ps_http`) is a separate package that sits on top of it and exposes the
-solve flow over HTTP — install it with `pip install "tz-ps-http[pypsa]"` (the
-`pypsa` extra adds a solver so runs actually solve). Because `tz_ps_http` depends on
-the composer, the composer carries no `http` extra; that would make the two packages
-depend on each other. It exposes:
+adapter (`tz_ps_http`) is a separate workspace member that sits on top of it. Because
+`tz_ps_http` depends on the composer, the composer carries no `http` extra; that would
+make the two packages depend on each other. Neither is published on its own: the one
+distribution, `tz-ps-composer`, carries every shipped member, the PyPSA framework and
+solver, and the built frontend (see [Try it](../README.md#try-it)).
 
-- `POST /projects/{project}/networks/{name}/runs` — run a stored network's latest version; returns a run id.
-- `GET /runs/{id}` — a run's status.
-- `GET /runs` — list runs.
-- `GET /runs/{id}/results` — a completed run's results.
+`contracts/openapi/core-api.yaml` is the whole API. Every path is under `/api`. The
+solve flow is:
+
+- `POST /api/projects/{project}/networks/{name}/runs` — run a stored network's latest version; returns a run id.
+- `GET /api/runs/{id}` — a run's status.
+- `GET /api/runs` — list runs.
+- `GET /api/runs/{id}/results` — a completed run's results.
 
 ### Run it locally (no Docker)
 
@@ -176,70 +179,49 @@ change to a stored vocabulary cannot read each other's records, so sharing one f
 across worktrees breaks whichever one is behind. Setting the variable turns this off, and
 the data of a checkout goes when the checkout does.
 
-If the workspace is already synced you can start the server directly — all three
-are equivalent, and each reads `TZ_PS_COMPOSER_CONFIG` as it stands, so export it first
-to get the same storage root `make serve` would pick:
+After `make install` you can start a server directly. `make serve`'s sync uninstalls
+`tz-ps-app`, which holds the `tz-ps-composer` command, and the dev tools, so run
+`make install` again after it. Each command reads `TZ_PS_COMPOSER_CONFIG` as it stands,
+so export it first to get the same storage root `make serve` would pick:
 
 ```bash
 export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
-uv run tz-ps-http
-uv run python -m tz_ps_http
-uv run uvicorn tz_ps_http.app:app --host 0.0.0.0 --port 8080
+uv run tz-ps-http                       # the API alone
+uv run python -m tz_ps_http             # the same
+uv run tz-ps-composer serve --no-open   # the API and the frontend `make bundle` last built
 ```
+
+`uvicorn tz_ps_http.app:app` serves the API too, but takes its address from uvicorn's
+own flags and never allows a cross-origin caller, whatever `http_server` says.
 
 ### Run it in Docker
 
-The image is the whole app, built from the `Dockerfile` at the repository root, not
-from this directory:
+The image is the whole app, built from the `Dockerfile` at the repository root; see
+[Run it in Docker](../README.md#run-it-in-docker).
 
-```bash
-cd ..
-docker build -t tz-ps-composer .
-docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-composer
-```
+### Try the API
 
-**Storage is whatever you mount at `/data`:** a named volume as above, or a host folder
-(`-v "$PWD/data:/data"`). The server runs as the unprivileged user `10001:10001`, never
-as root. A named volume works as it is. A host folder must be writable for UID 10001
-(`mkdir data && sudo chown 10001:10001 data`), or run the container as the folder's
-owner (`--user "$(id -u):$(id -g)"`); otherwise it stops at start with a permission error
-naming the folder. It holds the git-versioned warehouse, the run store, the
-object store and the logs (`/data/logs`), so a container can be replaced and started
-again on the same storage. Without a mount, Docker makes an anonymous volume, which
-`--rm` deletes with the container.
-
-**Frontend and API, or the API alone:** by default the container serves the frontend
-and its API on one port (`tz-ps-composer serve`). Set `TZ_PS_COMPOSER_MODE=api` to serve
-the API alone (`tz-ps-http`), under the same `/api` paths and on the same storage, for
-example behind a frontend hosted elsewhere. A frontend on another origin also needs that
-origin in `http_server.allowed_origins`, so pass a config that names it. Any other value
-of `TZ_PS_COMPOSER_MODE` stops the container before it seeds or serves.
-
-It builds the frontend, assembles the release wheel as `make release` does (versioned
-`0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs that wheel
-alone, so a submitted run is solved for real. `TZ_PS_COMPOSER_SEED` set to anything
-non-empty runs `tz-ps-composer seed` before `serve`. It ships its own config at
-`deploy/config.json`: storage under `/data` with every version kept in git, and logs
-to the console and to `/data/logs/tz-ps-composer.log`. Seeding is safe to repeat on the
-same storage: it leaves an existing sample project as it is. To change the config, for
-example to the non-versioned warehouse, mount a replacement and point
-`TZ_PS_COMPOSER_CONFIG` at it (`-v ./my-config.json:/app/my-config.json -e
-TZ_PS_COMPOSER_CONFIG=/app/my-config.json`), or pass the JSON itself in that variable.
-
-### Try it
-
-The API runs networks that are already in the warehouse, so create one first with the
-library (`Project.create` + `Network.save`), then:
+`tz-ps-composer seed` stores a `sample` project holding a network named `dispatch`. It
+seeds the root `TZ_PS_COMPOSER_CONFIG` names, or `~/tz-ps-composer` when the variable is
+unset, so export the variable above first to seed the root `make serve` uses. A store
+that already has a `sample` project is left as it is, even one without `dispatch`, and the
+POST below then answers 404. Seed, start a server, then:
 
 ```bash
 curl -s localhost:8080/api/runs                               # []
-curl -s -X POST localhost:8080/api/projects/acme/networks/baseline/runs
+curl -s -X POST localhost:8080/api/projects/sample/networks/dispatch/runs
 curl -s localhost:8080/api/runs                               # poll until the run is terminal
 ```
 
+A network of your own goes in through the library (`Project.create` + `Network.save`)
+or the API's project and network routes.
+
 A run is the solve itself, not one attempt at it, so a retried attempt reports under
 the same id and its results attach to the run. A run records the network and version
-it ran, so `GET /runs/{id}` reports which stored network produced it.
+it ran, and the version its results were written as (`output_version_id`), so
+`GET /api/runs/{id}` reports both. `output_version_id` can be null on a finished run whose
+completion was redelivered; `GET /api/runs/{id}/results` still finds its results by the
+version the run authored.
 
 ## Layout
 
@@ -267,6 +249,7 @@ backend/
 - `tz_ps_reader_pypsa` — the PyPSA file reader: `load_pypsa_network`, which satisfies the `FileLoader` contract.
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.
 - `tz_ps_duckdb_filesystem` — the fsspec filesystem DuckDB resolves an `objectstore://` URL through; fsspec lives only here.
+- `tz_ps_app` — the `tz-ps-composer` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_composer`.
 - `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
 
 ## Durable jobs
@@ -298,8 +281,10 @@ restarting it.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
-checkpoints) and `jobs.sqlite` (the run and job records), and a `results` directory
-of parquet files, one directory per run.
+checkpoints) and `jobs.sqlite` (the run and job records), and the object store at
+`objects`, which holds an attempt's input and output until the attempt is recorded,
+and a series upload until it is stored. Results are not kept there: a solve writes them
+as a version of the network it read, in the warehouse.
 
 ### Retrying a transient failure
 
@@ -324,14 +309,10 @@ reason `retries_exhausted`.
   Moving to Postgres is a connection-string change. This constrains DBOS only:
   because completion travels the runner's inbound seam rather than `DBOS.recv`, a
   future webhook or queue consumer reporting outcomes need not share that database.
-- **Results are parquet files under the storage root**, one directory per run, read
-  with DuckDB. A run that finished before a restart still answers for its objective
-  and its result parameters afterwards.
-- **A solve that ran before migration 0002 keeps no results.** Results lived in memory
-  before that revision, so upgrading a live database gives every earlier solve a run
-  with no parquet directory and no `finished_at`. The job still reads `succeeded`, and
-  `GET /runs/{id}/results` answers 409 `results-expired`. Run those solves again if the
-  numbers are still wanted.
+- **Results are the network version the run wrote**, so a run that finished before a
+  restart still answers for its objective and its outputs afterwards.
+  `GET /api/runs/{id}/results` answers 409 `run-unfinished` for a run that has
+  not succeeded, and 409 `results-expired` once that version, or its network, is deleted.
 - **The application version is pinned, and bumping it is a deliberate act.** DBOS
   recovers a workflow only when its executor id *and* application version match the
   current process. Left derived, that version is a hash of the workflow source, so
