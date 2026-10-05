@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
 
 from pydantic import (
+    BaseModel,
     ConfigDict,
     Field,
     PrivateAttr,
@@ -14,8 +15,13 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.errors import AttributeCollisionError, BreakpointOrderError
+from tz_ps_models.errors import (
+    AttachedComponentRenameError,
+    AttributeCollisionError,
+    BreakpointOrderError,
+)
 from tz_ps_models.parameter import (
+    FieldReference,
     Parameter,
     ParameterType,
     SeriesSupport,
@@ -176,6 +182,10 @@ class ComponentModel(NamedModel):
     A series is encoded in its component field instead, and projected back into a
     ``Parameter`` on read."""
 
+    _is_attached: bool = PrivateAttr(default=False)
+    """Set while a ``NetworkModel`` holds the component under its key, which a new
+    ``name`` would leave stale."""
+
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         """A copy with its own parameter stores.
 
@@ -186,6 +196,7 @@ class ComponentModel(NamedModel):
         """
         copied = super().model_copy(deep=deep)
         copied._explicit_parameters = dict(self._explicit_parameters)
+        copied._is_attached = False
         # The update is applied by assignment rather than handed to pydantic:
         # __setattr__ is where an attribute's guards and its slot bookkeeping
         # live, and an update that skipped them could leave the copy holding two
@@ -256,6 +267,11 @@ class ComponentModel(NamedModel):
             self._release_explicit_slot(name)
             return
 
+        if name == "name" and self._is_attached:
+            raise AttachedComponentRenameError(
+                f"{self.component_type} {self.name!r} is held by a network under its name; "
+                "rename it through the network, which also rewrites what names it"
+            )
         # Assignment is the other write path into an attribute, and without this
         # a second spelling is accepted here, saved, and refused only on reload.
         if name not in ("name", "component_type"):
@@ -760,6 +776,31 @@ class ComponentModel(NamedModel):
             extra[attribute] = value
 
 
+class PortFamily(BaseModel):
+    """Fields a multi-port type grows one numbered member of per port beyond ``base``.
+
+    Link's ``bus`` family grows ``bus2``, ``bus3`` from ``bus1``. An output family
+    (``input`` false) is a solved flow, matched by ``expanded_output_pattern``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    base: str
+    input: bool
+    references: FieldReference | None = None
+
+
+class StandardType(BaseModel):
+    """An entry of a framework's shipped catalogue for a type such as LineType, which an
+    ``also_catalogue`` reference may name in place of a component."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    values: dict[str, MetadataValue]
+
+
 class ComponentType(NamedModel):
     """a type of component within a Framework"""
 
@@ -795,6 +836,23 @@ class ComponentType(NamedModel):
     expands a multi-port flow, so a three-port link reports ``p2`` and a four-port one
     ``p3``, and no fixed list of parameter types reaches either.
     """
+
+    port_families: tuple[PortFamily, ...] = Field(
+        default=(), description="The families of fields that grow one member per port"
+    )
+
+    def find_reference(self, attribute: str) -> FieldReference | None:
+        """A declared field answers its own reference. Any other attribute that is an
+        input family's name followed by a port number (``bus2``) answers the family's,
+        so a declared ``bus1`` is never read as a member of the ``bus`` family."""
+        for parameter_type in self.parameter_types:
+            if parameter_type.name == attribute:
+                return parameter_type.references
+        for family in self.port_families:
+            port = attribute.removeprefix(family.name)
+            if family.input and port != attribute and port.isdecimal():
+                return family.references
+        return None
 
     def is_output_attribute(self, attribute: str) -> bool:
         declared = any(

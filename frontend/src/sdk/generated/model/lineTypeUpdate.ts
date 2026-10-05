@@ -6,8 +6,9 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create and list network components with
- *     strongly typed, per-type request and response schemas.
+ *   * **Components** — create, list, read, update, rename and delete
+ *     network components, one at a time or as a batch saved in one
+ *     version, with strongly typed, per-type request and response schemas.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -20,7 +21,7 @@
  * different type is rejected with 422. The available
  * component types and their fields are defined by the modelling
  * framework this deployment is configured with — discover them at
- * runtime via `GET /component-types`.
+ * runtime via `GET /frameworks/{framework}/component-types`.
  *
  * ### Conventions
  *
@@ -52,7 +53,7 @@
 import type { LineTypeUpdateComponentType } from './lineTypeUpdateComponentType.ts';
 
 /**
- * LineType partial-update schema -- LineTypeInput without required-field constraints, for JSON Merge Patch bodies (include `component_type` when discriminated codegen needs it).
+ * LineType partial-update schema -- LineTypeInput without required-field constraints, for JSON Merge Patch bodies, where `null` clears an attribute (include `component_type` when discriminated codegen needs it).
  */
 export interface LineTypeUpdate {
   /** Unique name */
@@ -60,19 +61,19 @@ export interface LineTypeUpdate {
   /** Component-type discriminator; always `LineType`. */
   component_type: LineTypeUpdateComponentType;
   /** Nominal frequency [Hz] */
-  f_nom?: number;
+  f_nom?: number | null;
   /** Series resistance per length [Ohm per km] */
-  r_per_length?: number;
+  r_per_length?: number | null;
   /** Series reactance per length [Ohm per km] */
-  x_per_length?: number;
+  x_per_length?: number | null;
   /** Shunt capacitance per length [nF per km] */
-  c_per_length?: number;
+  c_per_length?: number | null;
   /** Nominal current [kA] */
-  i_nom?: number;
+  i_nom?: number | null;
   /** Can be "ol" for overhead line or "cs" for cable */
-  mounting?: string;
+  mounting?: string | null;
   /** Wire cross-section [mm2] */
-  cross_section?: number;
+  cross_section?: number | null;
   /** References for electrical parameters */
-  references?: string;
+  references?: string | null;
 }

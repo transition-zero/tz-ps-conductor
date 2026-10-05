@@ -18,6 +18,10 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     NetworkRef,
     NetworkStatus,
+    ReferenceKind,
+    ReferenceStrength,
+    SeriesSupport,
+    ValueType,
     validate_addressable_name,
 )
 from tz_ps_models.values import MetadataValue
@@ -165,6 +169,14 @@ class NetworkCreate(BaseModel):
     of as an exception from inside a model the route has already called. Left empty the
     network has no time axis, and a solve runs against the one its framework invents."""
 
+    description: str = ""
+
+
+class NetworkUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str
+
 
 class Network(BaseModel):
     project: str
@@ -175,6 +187,7 @@ class Network(BaseModel):
     status: NetworkStatus = NetworkStatus.NOT_RUN
     metadata: dict[str, MetadataValue] = {}
     timesteps: list[str] = []
+    description: str = ""
 
 
 class NetworkPage(BaseModel):
@@ -213,17 +226,12 @@ class NetworkResults(BaseModel):
     outputs: OutputsByType
 
 
-class ComponentCreate(BaseModel):
+class _ComponentAttributes(BaseModel):
     """Deliberately not the generated discriminated union: import-linter forbids this
     package from importing a framework, so per-type validation happens at runtime
     against the registry, in the framework the network names."""
 
     model_config = ConfigDict(extra="allow")
-
-    component_type: str = Field(min_length=1)
-    # Not an AddressableName: a component is addressed by its collection, never by a
-    # path segment of its own, so a "/" in one costs nothing.
-    name: TrimmedName
 
     @model_validator(mode="before")
     @classmethod
@@ -257,21 +265,169 @@ class ComponentCreate(BaseModel):
         return dict(self.model_extra or {})
 
 
+class ComponentCreate(_ComponentAttributes):
+    component_type: str = Field(min_length=1)
+    # Not an AddressableName: the item route reads the rest of the path as the name, so
+    # a "/" in one is still reachable. Only "." and ".." are not, which the route refuses.
+    name: TrimmedName
+
+
+class ComponentUpdate(_ComponentAttributes):
+    """A JSON Merge Patch: an attribute holding ``None`` was sent as ``null``. Whether
+    ``name`` or ``component_type`` was sent at all is read from ``model_fields_set``."""
+
+    component_type: str | None = None
+    name: TrimmedName | None = None
+
+
+class ComponentOperationKind(StrEnum):
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
+
+
+class ComponentOperation(BaseModel):
+    """``type`` is the url token, as in an item route's path, and ``body`` is that route's
+    body: a create's attributes, or an update's merge patch."""
+
+    op: ComponentOperationKind
+    type: str = Field(min_length=1)
+    name: TrimmedName
+    body: ComponentUpdate | None = None
+
+    @model_validator(mode="after")
+    def _validate_no_delete_body(self) -> ComponentOperation:
+        if self.op is ComponentOperationKind.DELETE and self.body is not None:
+            raise ValueError("a delete carries no body")
+        return self
+
+
+class ComponentBatch(BaseModel):
+    operations: list[ComponentOperation] = Field(min_length=1)
+
+
 class ComponentPage(BaseModel):
+    version_id: str
     items: list[ComponentBody]
+    total: int
+    limit: int
+    offset: int
 
 
-class ComponentTypeSpelling(BaseModel):
-    url_token: str
-    """The plural `{type}` path segment, e.g. `buses`."""
+class VersionedComponent(BaseModel):
+    version_id: str
+    component: ComponentBody
 
+
+class WriteWarning(BaseModel):
+    type: str
+    location: str
+    message: str
+
+
+class RemovedComponent(BaseModel):
+    type: str
+    """The url token, as in an item route's path."""
+
+    name: str
+
+
+class ComponentWrite(BaseModel):
+    version_id: str
+    component: ComponentBody | None
+    warnings: list[WriteWarning]
+    removed: list[RemovedComponent]
+
+
+class ComponentBatchWrite(BaseModel):
+    version_id: str
+    components: list[ComponentBody | None]
+    """One per operation, in order: the component as that operation left it, or None for
+    a delete."""
+
+    warnings: list[WriteWarning]
+
+
+class Framework(BaseModel):
+    name: str
+    version: str | None
+    revision: str
+    component_type_count: int
+
+
+class FrameworkPage(BaseModel):
+    items: list[Framework]
+
+
+class ComponentTypeSummary(BaseModel):
     component_type: str
-    """The singular name a component body carries, e.g. `Bus`."""
+    url_token: str
+    description: str
+    field_count: int
 
 
-class ComponentTypesResponse(BaseModel):
-    registry_revision: str
-    component_types: list[ComponentTypeSpelling]
+class ComponentTypeSummaryPage(BaseModel):
+    items: list[ComponentTypeSummary]
+
+
+class StandardType(BaseModel):
+    name: str
+    values: dict[str, bool | int | float | str]
+
+
+class StandardTypePage(BaseModel):
+    items: list[StandardType]
+
+
+class CurveSupport(BaseModel):
+    x: str
+    scaled_by: str | None
+    one_sign: bool
+
+
+class FieldReference(BaseModel):
+    kind: ReferenceKind
+    component_types: list[str]
+    type_from_field: str | None
+    component_type: str | None
+    strength: ReferenceStrength | None
+    also_catalogue: bool
+
+
+class FieldDescription(BaseModel):
+    name: str
+    display_name: str
+    description: str
+    value_type: ValueType
+    unit: str | None
+    default: MetadataValue | None
+    required: bool | None
+    series_support: SeriesSupport
+    is_output: bool
+    curve: CurveSupport | None
+    references: FieldReference | None
+
+
+class PortFamily(BaseModel):
+    name: str
+    base: str
+    input: bool
+    references: FieldReference | None
+
+
+class IncomingReference(BaseModel):
+    component_type: str
+    field: str
+    port_family: bool
+
+
+class ComponentTypeDescription(BaseModel):
+    component_type: str
+    url_token: str
+    description: str
+    fields: list[FieldDescription]
+    port_families: list[PortFamily]
+    referenced_by: list[IncomingReference]
 
 
 class Run(BaseModel):

@@ -1,11 +1,9 @@
-import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import { failTheListing, tree } from "#/test/explorer";
 import { project, projectPage } from "#/test/fixtures";
-import { problemResponse } from "#/test/problem";
 import {
-	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -61,13 +59,6 @@ test("the projects grid lists every project, most recently updated first", async
 	).toHaveAttribute("href", "/projects/Iberia%202035");
 });
 
-// Under jsdom every pointer lands on the rail's resize handle, which takes focus,
-// so a click into the page cannot focus the filter; focus it directly.
-async function typeInFilter(text: string) {
-	act(() => screen.getByLabelText("Filter…").focus());
-	await userEvent.keyboard(text);
-}
-
 function threeProjects() {
 	server.use(
 		getListProjectsMockHandler(
@@ -90,7 +81,7 @@ test("the quick filter matches a date as the grid shows it", async () => {
 	await screen.findByTestId(gridTestId.cell("Sandbox", "name"));
 
 	// Act
-	await typeInFilter("20 Sep");
+	await userEvent.type(screen.getByLabelText("Filter…"), "20 Sep");
 
 	// Assert
 	await waitFor(() =>
@@ -110,7 +101,7 @@ test("the quick filter does not match the empty-description placeholder", async 
 	await screen.findByTestId(gridTestId.cell("Sandbox", "name"));
 
 	// Act
-	await typeInFilter("No description");
+	await userEvent.type(screen.getByLabelText("Filter…"), "No description");
 
 	// Assert
 	await waitFor(() =>
@@ -136,28 +127,12 @@ test("a warehouse holding only <No Project> shows the empty state", async () => 
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
 });
 
-function failTheListing() {
-	server.use(
-		http.get("*/projects", () =>
-			problemResponse(
-				503,
-				"storage-unavailable",
-				"The warehouse is unreachable.",
-			),
-		),
-	);
-}
-
 function restoreTheListing() {
 	server.use(
 		getListProjectsMockHandler(
 			projectPage([project("_unassigned"), project("Sandbox")]),
 		),
 	);
-}
-
-function rail() {
-	return within(screen.getByRole("navigation", { name: "Projects" }));
 }
 
 test("a listing that fails shows its detail, and Try again reloads it", async () => {
@@ -186,7 +161,7 @@ test("Try again on the page restores the rail too", async () => {
 	const main = within(await screen.findByRole("main"));
 	await main.findByText("Something went wrong");
 	expect(
-		await rail().findByText("Projects could not be loaded."),
+		await tree().findByText("Projects could not be loaded."),
 	).toBeInTheDocument();
 	restoreTheListing();
 
@@ -195,10 +170,10 @@ test("Try again on the page restores the rail too", async () => {
 
 	// Assert
 	expect(
-		await rail().findByRole("link", { name: "Sandbox" }),
+		await tree().findByRole("link", { name: "Sandbox" }),
 	).toBeInTheDocument();
 	expect(
-		rail().queryByText("Projects could not be loaded."),
+		tree().queryByText("Projects could not be loaded."),
 	).not.toBeInTheDocument();
 });
 
@@ -208,7 +183,7 @@ test("Try again in the rail restores the page too", async () => {
 	await renderWithRouter({ initialLocation: "/projects" });
 	const main = within(await screen.findByRole("main"));
 	await main.findByText("Something went wrong");
-	const retry = await rail().findByRole("button", { name: "Try again" });
+	const retry = await tree().findByRole("button", { name: "Try again" });
 	restoreTheListing();
 
 	// Act

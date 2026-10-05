@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from importlib.resources import files
 from pathlib import Path
 
@@ -37,8 +37,8 @@ class _FrontendRoute(Route):
         return match, child_scope
 
 
-def build_app(*, static_dir: Path | None = None) -> FastAPI:
-    app = build_api_app()
+def build_app(*, static_dir: Path | None = None, allowed_origins: Sequence[str] = ()) -> FastAPI:
+    app = build_api_app(allowed_origins=allowed_origins)
     static = static_dir or _build_packaged_static_dir()
     if (static / "index.html").is_file():
         app.mount("/assets", _ImmutableStaticFiles(directory=static / "assets", check_dir=False))

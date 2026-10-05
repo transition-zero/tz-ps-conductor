@@ -1,21 +1,29 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getGetNetworkQueryKey } from "#/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
+	getUpdateNetworkMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import { openMenu } from "#/test/menu";
+import {
+	network,
+	networkPage,
+	project,
+	projectPage,
+	version,
+} from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -31,14 +39,7 @@ test("the network page shows its name, framework and version", async () => {
 			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
 		),
 		getListNetworkVersionsMockHandler({
-			items: [
-				{
-					version_id: "v-7",
-					version_number: 7,
-					title: "Battery cost -18%",
-					created_at: "2026-08-11T09:00:00Z",
-				},
-			],
+			items: [version(7, "Battery cost -18%")],
 		}),
 	);
 
@@ -53,6 +54,22 @@ test("the network page shows its name, framework and version", async () => {
 	).toBeInTheDocument();
 	expect(screen.getByText("PyPSA")).toBeInTheDocument();
 	expect(await screen.findByText("Battery cost -18%")).toBeInTheDocument();
+});
+
+test("the network page's framework links to that framework's component types", async () => {
+	// Arrange
+	server.use(getGetNetworkMockHandler(network("Iberia 2035", "iberia-base")));
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
+		"href",
+		"/frameworks/PyPSA",
+	);
 });
 
 test("a missing network renders the not-found state naming it", async () => {
@@ -100,14 +117,7 @@ test("a version listing without the network's version says the version is unknow
 			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
 		),
 		getListNetworkVersionsMockHandler({
-			items: [
-				{
-					version_id: "v-6",
-					version_number: 6,
-					title: "Baseline",
-					created_at: "2026-08-10T09:00:00Z",
-				},
-			],
+			items: [version(6, "Baseline")],
 		}),
 	);
 
@@ -139,6 +149,255 @@ test("a version listing that fails says the version is unavailable", async () =>
 	expect(await screen.findByText("Version unavailable")).toBeInTheDocument();
 });
 
+function describedBase(description: string) {
+	const state = {
+		stored: network("Iberia 2035", "iberia-base", {
+			description,
+			version_id: "v-1",
+		}),
+		sent: [] as { ifMatch: string | null; body: unknown }[],
+		listings: 0,
+		versionListings: 0,
+	};
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getGetProjectMockHandler(project("Iberia 2035")),
+		getListNetworksMockHandler(() => {
+			state.listings += 1;
+			return networkPage([state.stored]);
+		}),
+		getListNetworkVersionsMockHandler(() => {
+			state.versionListings += 1;
+			return { items: [] };
+		}),
+		http.get("*/projects/:project/networks/:name", () =>
+			Response.json(state.stored),
+		),
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const body = (await request.json()) as { description: string };
+			state.sent.push({ ifMatch: request.headers.get("If-Match"), body });
+			state.stored = { ...state.stored, ...body, version_id: "v-2" };
+			return state.stored;
+		}),
+	);
+	return state;
+}
+
+async function editDescription(current: string, next: string) {
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: `Edit description: ${current}`,
+		}),
+	);
+	await userEvent.clear(screen.getByRole("textbox", { name: "Description" }));
+	await userEvent.keyboard(`${next}{Enter}`);
+}
+
+test("the network page shows the network's description", async () => {
+	// Arrange
+	describedBase("Hourly ES+PT");
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Edit description: Hourly ES+PT",
+		}),
+	).toHaveTextContent("Hourly ES+PT");
+});
+
+test("a network with no description says so", async () => {
+	// Arrange
+	describedBase("");
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Edit description: No description",
+		}),
+	).toHaveTextContent("No description");
+});
+
+test("a description edit saves with the version's If-Match and shows the new value", async () => {
+	// Arrange
+	const state = describedBase("Hourly ES+PT");
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	const listingsBefore = state.listings;
+	const versionListingsBefore = state.versionListings;
+
+	// Act
+	await editDescription("Hourly ES+PT", "Hourly, high VRE");
+
+	// Assert
+	expect(
+		await screen.findByText("Changed the description of iberia-base."),
+	).toBeInTheDocument();
+	expect(state.sent).toEqual([
+		{ ifMatch: '"v-1"', body: { description: "Hourly, high VRE" } },
+	]);
+	expect(
+		screen.getByRole("button", { name: "Edit description: Hourly, high VRE" }),
+	).toHaveTextContent("Hourly, high VRE");
+	await waitFor(() => expect(state.listings).toBeGreaterThan(listingsBefore));
+	await waitFor(() =>
+		expect(state.versionListings).toBeGreaterThan(versionListingsBefore),
+	);
+});
+
+test("a second edit sends the version the first one saved", async () => {
+	// Arrange
+	const state = describedBase("Hourly ES+PT");
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await editDescription("Hourly ES+PT", "Hourly, high VRE");
+	await screen.findByRole("button", {
+		name: "Edit description: Hourly, high VRE",
+	});
+
+	// Act
+	await editDescription("Hourly, high VRE", "Daily");
+
+	// Assert
+	await screen.findByRole("button", { name: "Edit description: Daily" });
+	expect(state.sent.map(({ ifMatch }) => ifMatch)).toEqual(['"v-1"', '"v-2"']);
+});
+
+test("an edit sends the version it was started on, though the network refreshed meanwhile", async () => {
+	// Arrange
+	const state = describedBase("Hourly ES+PT");
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Edit description: Hourly ES+PT",
+		}),
+	);
+	state.stored = {
+		...state.stored,
+		description: "Their edit",
+		version_id: "v-9",
+	};
+	await queryClient.refetchQueries({
+		queryKey: getGetNetworkQueryKey("Iberia 2035", "iberia-base"),
+	});
+
+	// Act
+	await userEvent.clear(screen.getByRole("textbox", { name: "Description" }));
+	await userEvent.keyboard("My edit{Enter}");
+
+	// Assert
+	await waitFor(() => expect(state.sent).toHaveLength(1));
+	expect(state.sent[0]?.ifMatch).toBe('"v-1"');
+});
+
+test("a stale description edit shows the conflict with Reload", async () => {
+	// Arrange
+	describedBase("Hourly ES+PT");
+	server.use(
+		http.patch("*/projects/:project/networks/:name", () =>
+			problemResponse(
+				412,
+				"precondition-failed",
+				"network 'iberia-base' has moved past version v-1",
+			),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await editDescription("Hourly ES+PT", "Hourly, high VRE");
+
+	// Assert
+	expect(
+		await screen.findByText("iberia-base changed since you opened it."),
+	).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+	expect(
+		screen.queryByText("network 'iberia-base' has moved past version v-1"),
+	).not.toBeInTheDocument();
+	expect(
+		screen.getByRole("button", { name: "Edit description: Hourly ES+PT" }),
+	).toHaveTextContent("Hourly ES+PT");
+});
+
+test("Reload after a conflict shows the other person's edit", async () => {
+	// Arrange
+	const state = describedBase("Hourly ES+PT");
+	server.use(
+		http.patch("*/projects/:project/networks/:name", () =>
+			problemResponse(412, "precondition-failed", "stale"),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	state.stored = {
+		...state.stored,
+		description: "Their edit",
+		version_id: "v-2",
+	};
+	await editDescription("Hourly ES+PT", "My edit");
+
+	// Act
+	// Not userEvent: its pointerdown reaches Sonner's toast, which calls
+	// setPointerCapture, and jsdom has none.
+	fireEvent.click(await screen.findByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Edit description: Their edit" }),
+	).toHaveTextContent("Their edit");
+	expect(screen.queryByText("My edit")).not.toBeInTheDocument();
+});
+
+test("a refused description edit says why and keeps the description", async () => {
+	// Arrange
+	describedBase("Hourly ES+PT");
+	server.use(
+		http.patch("*/projects/:project/networks/:name", () =>
+			problemResponse(
+				503,
+				"storage-unavailable",
+				"The warehouse is unreachable.",
+			),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await editDescription("Hourly ES+PT", "Hourly, high VRE");
+
+	// Assert
+	expect(
+		await screen.findByText("The warehouse is unreachable."),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: "Reload" }),
+	).not.toBeInTheDocument();
+	expect(
+		screen.getByRole("button", { name: "Edit description: Hourly ES+PT" }),
+	).toHaveTextContent("Hourly ES+PT");
+});
+
 function iberiaWithBase() {
 	const state = { deleted: false, networkReadsAfterDelete: 0 };
 	const base = network("Iberia 2035", "iberia-base");
@@ -167,7 +426,7 @@ function iberiaWithBase() {
 }
 
 async function deleteFromHeader() {
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Network actions" }),
 	);
 	await userEvent.click(
@@ -307,7 +566,7 @@ test("confirming from the tree while the header's delete is in flight sends no s
 	// Act
 	await deleteFromHeader();
 	await waitFor(() => expect(requests).toBe(1));
-	await openMenu(
+	await userEvent.click(
 		await tree.findByRole("button", { name: "iberia-base actions" }),
 	);
 	await userEvent.click(

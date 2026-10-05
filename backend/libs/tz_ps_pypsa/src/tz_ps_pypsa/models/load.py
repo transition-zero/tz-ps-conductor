@@ -40,16 +40,16 @@ class Load(ComponentModel):
     p_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Active power consumption (positive if the load is consuming power). [MW] "
-            "A static scalar, or a per-timestep series with one value per timestep."
+            "Active power consumption (positive if the load is consuming power). A "
+            "static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )
     q_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Reactive power consumption (positive if the load is inductive). [MVar] A "
-            "static scalar, or a per-timestep series with one value per timestep."
+            "Reactive power consumption (positive if the load is inductive). A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0},
     )

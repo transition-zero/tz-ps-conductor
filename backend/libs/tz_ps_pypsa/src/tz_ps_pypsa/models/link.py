@@ -77,8 +77,8 @@ class Link(ComponentModel):
             "time-dependent (e.g. to represent temperature-dependent heat pump COP). "
             "Further efficiency attributes for further buses (e.g. `bus2`, `bus3`, "
             "etc.) are automatically expanded as needed (e.g. `efficiency2`, "
-            "`efficiency3`, etc.). [per unit] A static scalar, or a per-timestep "
-            "series with one value per timestep."
+            "`efficiency3`, etc.). A static scalar, or a per-timestep series with one "
+            "value per timestep."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -89,25 +89,25 @@ class Link(ComponentModel):
     )
     build_year: int | None = Field(
         default=None,
-        description="Build year [year]",
+        description="Build year",
         json_schema_extra={"registry_default": 0},
     )
     lifetime: ExtendedFloat | None = Field(
         default=None,
-        description="Lifetime [years]",
+        description="Lifetime",
         json_schema_extra={"registry_default": "Infinity"},
     )
     p_nom: float | None = Field(
         default=None,
         description=(
             "Limit of power which can pass through link (in units of `bus0`). Ignored "
-            "if `p_nom_extendable=True`. [MW]"
+            "if `p_nom_extendable=True`."
         ),
         json_schema_extra={"registry_default": 0},
     )
     p_nom_mod: float | None = Field(
         default=None,
-        description="Unit size of link module (e.g. fixed blocks of 100 MW). [MW]",
+        description="Unit size of link module (e.g. fixed blocks of 100 MW).",
         json_schema_extra={"registry_default": 0},
     )
     p_nom_extendable: bool | None = Field(
@@ -117,23 +117,23 @@ class Link(ComponentModel):
     )
     p_nom_min: float | None = Field(
         default=None,
-        description="If `p_nom_extendable=True`, set its minimum value. [MW]",
+        description="If `p_nom_extendable=True`, set its minimum value.",
         json_schema_extra={"registry_default": 0},
     )
     p_nom_max: ExtendedFloat | None = Field(
         default=None,
-        description="If `p_nom_extendable=True`, set its maximum value. [MW]",
+        description="If `p_nom_extendable=True`, set its maximum value.",
         json_schema_extra={"registry_default": "Infinity"},
     )
     p_nom_set: float | None = Field(
         default=None,
-        description="If `p_nom` is extendable in optimization, set its value. [MW]",
+        description="If `p_nom` is extendable in optimization, set its value.",
     )
     p_set: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "The dispatch set point for `p0` of the link (for optimisation and power "
-            "flow). [MW] A static scalar, or a per-timestep series with one value per "
+            "flow). A static scalar, or a per-timestep series with one value per "
             "timestep."
         ),
     )
@@ -141,15 +141,14 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Active power used as a starting point for limiting the ramp in the very "
-            "first snapshot (for optimisation) [MW]"
+            "first snapshot (for optimisation)"
         ),
     )
     p_min_pu: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
             "Minimal dispatch per unit of `p_nom` for the link. Can also be negative. "
-            "[per unit of p_nom] A static scalar, or a per-timestep series with one "
-            "value per timestep."
+            "A static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -157,8 +156,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Maximal dispatch per unit of `p_nom` for the link. Can also be negative. "
-            "[per unit of p_nom] A static scalar, or a per-timestep series with one "
-            "value per timestep."
+            "A static scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 1.0},
     )
@@ -167,7 +165,7 @@ class Link(ComponentModel):
         description=(
             "Fixed period costs of extending `p_nom` by 1 MW (unit of `bus0`, e.g. "
             "annuitized investment costs). Used directly unless `overnight_cost` is "
-            "specified. Any `length` factor must already be included. [currency/MW]"
+            "specified. Any `length` factor must already be included."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -176,7 +174,7 @@ class Link(ComponentModel):
         description=(
             "Overnight (upfront) investment cost per MW (unit of `bus0`). If "
             "specified, PyPSA calculates annuity using `discount_rate` and "
-            "`lifetime`. Takes precedence over `capital_cost`. [currency/MW]"
+            "`lifetime`. Takes precedence over `capital_cost`."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -184,7 +182,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
-            "Supports 0% rate (simple depreciation). [per unit]"
+            "Supports 0% rate (simple depreciation)."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -192,7 +190,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Fixed period operation and maintenance costs per MW (unit of `bus0`), "
-            "added to annuitized investment cost. [currency/MW]"
+            "added to annuitized investment cost."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -201,17 +199,16 @@ class Link(ComponentModel):
         description=(
             "Marginal cost of 1 MWh consumption from `bus0` (e.g. including variable "
             "operation and maintenance costs of an electrolyser but excluding "
-            "electricity costs). [currency/MWh] A static scalar, or a per-timestep "
-            "series with one value per timestep."
+            "electricity costs). A static scalar, or a per-timestep series with one "
+            "value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
     marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
         description=(
-            "Quadratic marginal cost for 1 MWh of consumption from `bus0`. "
-            "[currency/MWh] A static scalar, or a per-timestep series with one value "
-            "per timestep."
+            "Quadratic marginal cost for 1 MWh of consumption from `bus0`. A static "
+            "scalar, or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
@@ -219,23 +216,21 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Stand-by cost for operating the link. This cost is incurred whenever the "
-            "status is 1 (including when dispatch decision is zero). [currency/h] A "
-            "static scalar, or a per-timestep series with one value per timestep."
+            "status is 1 (including when dispatch decision is zero). A static scalar, "
+            "or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": 0.0},
     )
     length: float | None = Field(
         default=None,
         description=(
-            "Length of the link. Useful for calculating `capital_cost` for HVDC connections. [km]"
+            "Length of the link. Useful for calculating `capital_cost` for HVDC connections."
         ),
         json_schema_extra={"registry_default": 0},
     )
     terrain_factor: float | None = Field(
         default=None,
-        description=(
-            "Terrain factor for increasing `capital_cost` calculated from `length`. [per unit]"
-        ),
+        description="Terrain factor for increasing `capital_cost` calculated from `length`.",
         json_schema_extra={"registry_default": 1},
     )
     committable: bool | None = Field(
@@ -253,7 +248,7 @@ class Link(ComponentModel):
         description=(
             "Elapsed time per maintenance event. Each event covers consecutive "
             "snapshots whose weightings sum to at least this value. Only if "
-            "`maintainable=True`. [hours]"
+            "`maintainable=True`."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -261,7 +256,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Fraction of capacity unavailable during maintenance (0-1). Only if "
-            "`maintainable=True`. [per unit]"
+            "`maintainable=True`."
         ),
         json_schema_extra={"registry_default": 1.0},
     )
@@ -275,19 +270,19 @@ class Link(ComponentModel):
     )
     start_up_cost: float | None = Field(
         default=None,
-        description="Cost to start up the link. Only used if `committable=True`. [currency]",
+        description="Cost to start up the link. Only used if `committable=True`.",
         json_schema_extra={"registry_default": 0},
     )
     shut_down_cost: float | None = Field(
         default=None,
-        description="Cost to shut down the link. Only used if `committable=True`. [currency]",
+        description="Cost to shut down the link. Only used if `committable=True`.",
         json_schema_extra={"registry_default": 0},
     )
     min_up_time: int | None = Field(
         default=None,
         description=(
             "Minimum number of snapshots for status to be 1.  Only used if "
-            "`committable=True`. Does not consider snapshot weightings. [snapshots]"
+            "`committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -295,7 +290,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Minimum number of snapshots for status to be 0.  Only used if "
-            "`committable=True`. Does not consider snapshot weightings. [snapshots]"
+            "`committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -304,7 +299,7 @@ class Link(ComponentModel):
         description=(
             "Number of snapshots that the link was online before network.snapshots "
             "start. Only read if `committable=True` and `min_up_time>0`. Does not "
-            "consider snapshot weightings. [snapshots]"
+            "consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 1},
     )
@@ -313,7 +308,7 @@ class Link(ComponentModel):
         description=(
             "Number of snapshots that the link was offline before network.snapshots "
             "start. Only read if `committable=True` and `min_down_time>0`. Does not "
-            "consider snapshot weightings. [snapshots]"
+            "consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -321,8 +316,8 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Maximum increase from one snapshot to the next, per unit of `p_nom`. "
-            "Ignored if NaN. Does not consider snapshot weightings. [per unit] A "
-            "static scalar, or a per-timestep series with one value per timestep."
+            "Ignored if NaN. Does not consider snapshot weightings. A static scalar, "
+            "or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -330,8 +325,8 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Maximum decrease from one snapshot to the next, per unit of `p_nom`. "
-            "Ignored if NaN. Does not consider snapshot weightings. [per unit] A "
-            "static scalar, or a per-timestep series with one value per timestep."
+            "Ignored if NaN. Does not consider snapshot weightings. A static scalar, "
+            "or a per-timestep series with one value per timestep."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -339,7 +334,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Maximum increase at start up, per unit of `p_nom`. Only used if "
-            "`committable=True`. Ignored if NaN. [per unit]"
+            "`committable=True`. Ignored if NaN."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -347,7 +342,7 @@ class Link(ComponentModel):
         default=None,
         description=(
             "Maximum decrease at shut down, per unit of `p_nom`. Only used if "
-            "`committable=True`. Ignored if NaN. [per unit]"
+            "`committable=True`. Ignored if NaN."
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
@@ -358,8 +353,7 @@ class Link(ComponentModel):
             "`n.snapshot_weightings.generators`. Energy withdrawn from `bus0` at "
             "snapshot `t` arrives at the first snapshot whose cumulative generator "
             "weighting start is at least `delay` units later. Auto-expanded as "
-            "`delay2`, `delay3`, etc. for additional ports. [snapshot weighting "
-            "units]"
+            "`delay2`, `delay3`, etc. for additional ports."
         ),
         json_schema_extra={"registry_default": 0},
     )

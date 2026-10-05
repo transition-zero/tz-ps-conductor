@@ -3,9 +3,13 @@ from tz_ps_models.component import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    PortFamily,
+    StandardType,
 )
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
+    AttachedComponentRenameError,
+    InvalidNetworkValuesError,
     InvalidObjectKeyError,
     MalformedParameterError,
     ModelsError,
@@ -36,12 +40,31 @@ from tz_ps_models.network import (
     list_output_parameters,
 )
 from tz_ps_models.object_key import ObjectKey
-from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind, ValueType
+from tz_ps_models.parameter import (
+    CurveSupport,
+    FieldReference,
+    Parameter,
+    ParameterType,
+    ReferenceKind,
+    ReferenceStrength,
+    SeriesSupport,
+    ValueKind,
+    ValueType,
+)
 from tz_ps_models.project import (
     UNASSIGNED_PROJECT_TOKEN,
     ProjectAlias,
     ProjectModel,
     ProjectRecord,
+)
+from tz_ps_models.references import (
+    IncomingReference,
+    Referrer,
+    UnresolvedReference,
+    list_dependents,
+    list_incoming_references,
+    list_referrers,
+    list_unresolved_references,
 )
 from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunView
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
@@ -78,6 +101,10 @@ __all__ = [
     "ComponentKey",
     "Config",
     "ComponentType",
+    "CurveSupport",
+    "FieldReference",
+    "AttachedComponentRenameError",
+    "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "MalformedParameterError",
     "ModelsError",
@@ -89,6 +116,13 @@ __all__ = [
     "ValueKindError",
     "Parameter",
     "ParameterType",
+    "PortFamily",
+    "StandardType",
+    "IncomingReference",
+    "ReferenceKind",
+    "Referrer",
+    "UnresolvedReference",
+    "ReferenceStrength",
     "SeriesSupport",
     "ValueKind",
     "ValueType",
@@ -113,4 +147,8 @@ __all__ = [
     "NetworkRef",
     "is_writable_outside_a_solve",
     "get_series_fields",
+    "list_dependents",
+    "list_incoming_references",
+    "list_referrers",
+    "list_unresolved_references",
 ]

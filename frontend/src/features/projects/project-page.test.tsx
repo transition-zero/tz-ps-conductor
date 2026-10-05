@@ -13,8 +13,13 @@ import {
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import { openMenu } from "#/test/menu";
+import {
+	network,
+	networkPage,
+	project,
+	projectPage,
+	version,
+} from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -74,6 +79,54 @@ test("the description saves on Enter", async () => {
 			name: "Edit description: Hourly, high VRE",
 		}),
 	).toHaveTextContent("Hourly, high VRE");
+});
+
+test("the description stays saving until the project listing has refreshed", async () => {
+	// Arrange
+	const record = projectWith("Iberia 2035", []);
+	let saved = false;
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			saved = true;
+			return project("Iberia 2035", { description: "Hourly, high VRE" });
+		}),
+		http.get("*/projects", async () => {
+			if (saved) {
+				await held;
+			}
+			return Response.json(projectPage([project("_unassigned"), record]));
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Edit description: Hourly ES+PT",
+		}),
+	);
+	await userEvent.clear(screen.getByRole("textbox", { name: "Description" }));
+	await userEvent.keyboard("Hourly, high VRE{Enter}");
+
+	// Assert
+	await waitFor(() => expect(saved).toBe(true));
+	expect(
+		await screen.findByRole("button", {
+			name: "Edit description: Hourly, high VRE",
+		}),
+	).toBeDisabled();
+	release();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", {
+				name: "Edit description: Hourly, high VRE",
+			}),
+		).toBeEnabled(),
+	);
 });
 
 test("a refused description reverts and says why", async () => {
@@ -422,20 +475,7 @@ test("the networks grid shows each network's framework, version and status", asy
 	]);
 	server.use(
 		getListNetworkVersionsMockHandler({
-			items: [
-				{
-					version_id: "v-1",
-					version_number: 1,
-					title: "create network",
-					created_at: "2026-08-20T09:00:00Z",
-				},
-				{
-					version_id: "v-2",
-					version_number: 2,
-					title: "Storage removed",
-					created_at: "2026-08-21T09:00:00Z",
-				},
-			],
+			items: [version(1, "create network"), version(2, "Storage removed")],
 		}),
 	);
 
@@ -472,26 +512,240 @@ test("a project with no networks says so", async () => {
 	);
 });
 
-test("delete is disabled while the project holds networks", async () => {
-	// Arrange
-	projectWith("Iberia 2035", [
+function iberiaWithTwoNetworks() {
+	const state = { deleted: false, cascades: [] as (string | null)[] };
+	const record = project("Iberia 2035");
+	const networks = [
 		network("Iberia 2035", "iberia-base"),
 		network("Iberia 2035", "iberia-highvre"),
-	]);
+	];
+	const gone = () =>
+		problemResponse(404, "project-not-found", "no project 'Iberia 2035'");
+	server.use(
+		getListProjectsMockHandler(() =>
+			projectPage(
+				state.deleted
+					? [project("_unassigned"), project("Acme")]
+					: [project("_unassigned"), project("Acme"), record],
+			),
+		),
+		http.get("*/projects/:project", () =>
+			state.deleted ? gone() : Response.json(record),
+		),
+		http.get("*/projects/:project/networks", () =>
+			state.deleted ? gone() : Response.json(networkPage(networks)),
+		),
+		http.get("*/projects/:project/networks/:name", () =>
+			state.deleted ? gone() : Response.json(networks[0]),
+		),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getDeleteProjectMockHandler(({ request }) => {
+			state.cascades.push(new URL(request.url).searchParams.get("cascade"));
+			state.deleted = true;
+		}),
+	);
+	return state;
+}
+
+async function openDeleteFromHeader() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Project actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project" }),
+	);
+	return within(await screen.findByRole("alertdialog"));
+}
+
+test("with networks, the delete dialog names the count and asks for the project's name", async () => {
+	// Arrange
+	iberiaWithTwoNetworks();
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Project actions" }),
+	);
+	const item = await screen.findByRole("menuitem", { name: "Delete project" });
+	expect(item).not.toHaveAttribute("aria-disabled");
 
 	// Act
-	await openMenu(
-		await screen.findByRole("button", { name: "Project actions" }),
+	await userEvent.click(item);
+
+	// Assert
+	const dialog = await screen.findByRole("alertdialog");
+	expect(dialog).toHaveTextContent(
+		"This deletes Iberia 2035 and its 2 networks, with all their versions.",
+	);
+	expect(
+		within(dialog).getByLabelText("Type Iberia 2035 to confirm"),
+	).toHaveValue("");
+	expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
+});
+
+test("with networks, a name that is not exactly the project's keeps Delete disabled", async () => {
+	// Arrange
+	const state = iberiaWithTwoNetworks();
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	const dialog = await openDeleteFromHeader();
+	const field = dialog.getByLabelText("Type Iberia 2035 to confirm");
+
+	// Act
+	await userEvent.type(field, "iberia 2035");
+
+	// Assert
+	const confirm = dialog.getByRole("button", { name: "Delete" });
+	expect(confirm).toBeDisabled();
+	await userEvent.clear(field);
+	await userEvent.type(field, "Iberia 2035 ");
+	expect(confirm).toBeDisabled();
+	await userEvent.click(confirm);
+	expect(state.cascades).toEqual([]);
+});
+
+test("with networks, the right name deletes them with the project and goes back to Projects", async () => {
+	// Arrange
+	const state = iberiaWithTwoNetworks();
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	const dialog = await openDeleteFromHeader();
+
+	// Act
+	await userEvent.type(
+		dialog.getByLabelText("Type Iberia 2035 to confirm"),
+		"Iberia 2035",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Projects" }),
+	).toBeInTheDocument();
+	expect(state.cascades).toEqual(["true"]);
+	expect(await screen.findByText("Deleted Iberia 2035.")).toBeInTheDocument();
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.rowNode("Iberia 2035")),
+		).not.toBeInTheDocument(),
+	);
+	expect(screen.getByTestId(gridTestId.rowNode("Acme"))).toBeInTheDocument();
+	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+async function cascadeFromHeader() {
+	const dialog = await openDeleteFromHeader();
+	await userEvent.type(
+		dialog.getByLabelText("Type Iberia 2035 to confirm"),
+		"Iberia 2035",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+	await screen.findByText("Deleted Iberia 2035.");
+}
+
+test("a network of a project deleted with its networks is not served from the cache", async () => {
+	// Arrange
+	iberiaWithTwoNetworks();
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await screen.findByRole("heading", { level: 1, name: "iberia-base" });
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project",
+			params: { project: "Iberia 2035" },
+		}),
+	);
+	await cascadeFromHeader();
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "Iberia 2035", name: "iberia-base" },
+		}),
 	);
 
 	// Assert
-	const item = await screen.findByRole("menuitem", { name: "Delete project" });
-	expect(item).toHaveAttribute("aria-disabled", "true");
-	await userEvent.hover(item);
+	expect(await screen.findByText("Project not found")).toBeInTheDocument();
+});
+
+test("a project made again under the name of one deleted with its networks starts with none", async () => {
+	// Arrange
+	iberiaWithTwoNetworks();
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+	await cascadeFromHeader();
+	projectWith("Iberia 2035", []);
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project",
+			params: { project: "Iberia 2035" },
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByText("No networks yet")).toBeInTheDocument();
+});
+
+test("a refused cascade says why and keeps the dialog open to try again", async () => {
+	// Arrange
+	const state = iberiaWithTwoNetworks();
+	let refusals = 0;
+	server.use(
+		http.delete("*/projects/:project", () => {
+			if (refusals > 0) {
+				return undefined;
+			}
+			refusals += 1;
+			return problemResponse(
+				503,
+				"storage-unavailable",
+				"The warehouse is unreachable.",
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	const dialog = await openDeleteFromHeader();
+	await userEvent.type(
+		dialog.getByLabelText("Type Iberia 2035 to confirm"),
+		"Iberia 2035",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
 	expect(
-		await screen.findByText("Iberia 2035 holds 2 networks. Delete them first."),
+		await screen.findByText("The warehouse is unreachable."),
 	).toBeInTheDocument();
+	expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+	expect(dialog.getByLabelText("Type Iberia 2035 to confirm")).toHaveValue(
+		"Iberia 2035",
+	);
+	expect(screen.queryByText("Deleted Iberia 2035.")).not.toBeInTheDocument();
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+	expect(await screen.findByText("Deleted Iberia 2035.")).toBeInTheDocument();
+	expect(state.cascades).toEqual(["true"]);
+});
+
+test("with no networks, the delete sends no cascade", async () => {
+	// Arrange
+	projectWith("Sandbox", []);
+	const cascades: (string | null)[] = [];
+	server.use(
+		getDeleteProjectMockHandler(({ request }) => {
+			cascades.push(new URL(request.url).searchParams.get("cascade"));
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+	const dialog = await openDeleteFromHeader();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(await screen.findByText("Deleted Sandbox.")).toBeInTheDocument();
+	expect(cascades).toEqual([null]);
 });
 
 test("deleting the project from its page goes back to Projects, without it", async () => {
@@ -517,7 +771,7 @@ test("deleting the project from its page goes back to Projects, without it", asy
 	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 	await userEvent.click(
@@ -562,7 +816,7 @@ test("a refused delete says why and leaves the project open", async () => {
 	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 	await userEvent.click(
@@ -619,7 +873,7 @@ test("the status column filters by the status as it is shown", async () => {
 	).toBeInTheDocument();
 });
 
-test("deleting a project's last network enables its delete", async () => {
+test("deleting a project's last network leaves the plain delete dialog", async () => {
 	// Arrange
 	let networkDeleted = false;
 	let projectDeleted = false;
@@ -640,16 +894,15 @@ test("deleting a project's last network enables its delete", async () => {
 		}),
 	);
 	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
-	await openMenu(
-		await screen.findByRole("button", { name: "Project actions" }),
+	const cascade = await openDeleteFromHeader();
+	expect(cascade.getByLabelText("Type Sandbox to confirm")).toBeInTheDocument();
+	await userEvent.click(cascade.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
 	);
-	expect(
-		await screen.findByRole("menuitem", { name: "Delete project" }),
-	).toHaveAttribute("aria-disabled", "true");
-	await userEvent.keyboard("{Escape}");
 
 	// Act
-	await openMenu(
+	await userEvent.click(
 		within(screen.getByTestId(gridTestId.cell("only", "actions"))).getByRole(
 			"button",
 			{ name: "only actions" },
@@ -664,17 +917,14 @@ test("deleting a project's last network enables its delete", async () => {
 		}),
 	);
 	await screen.findByText("Deleted only.");
-	await openMenu(screen.getByRole("button", { name: "Project actions" }));
-	const item = await screen.findByRole("menuitem", { name: "Delete project" });
-	expect(item).not.toHaveAttribute("aria-disabled");
-	await userEvent.click(item);
-	await userEvent.click(
-		within(await screen.findByRole("alertdialog")).getByRole("button", {
-			name: "Delete",
-		}),
-	);
+	const plain = await openDeleteFromHeader();
 
 	// Assert
+	expect(plain.queryByRole("textbox")).not.toBeInTheDocument();
+	expect(screen.getByRole("alertdialog")).toHaveTextContent(
+		"Sandbox holds no networks.",
+	);
+	await userEvent.click(plain.getByRole("button", { name: "Delete" }));
 	expect(
 		await screen.findByRole("heading", { name: "Projects" }),
 	).toBeInTheDocument();

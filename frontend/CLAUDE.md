@@ -1,8 +1,10 @@
 # Frontend
 
 A React SPA for Composer. Static build output, meant to reach the browser from the
-same origin as the API — in dev through Vite's proxy; serving the built assets from
-the API itself is not wired up yet. No authentication, no tenancy, no user concept.
+same origin as the API: in dev through Vite's proxy, and otherwise from `tz_ps_app`,
+which serves the build that `make bundle` copied in at `/` and the SPA's paths, beside
+the API under `/api`. No
+authentication, no tenancy, no user concept.
 
 See the root `CLAUDE.md` for what spans both subprojects — CI layout, pre-commit,
 secrets, specs, comments.
@@ -143,6 +145,9 @@ which is why the whitespace fixers in `.pre-commit-config.yaml` skip this direct
   path of the contract's server URL: `client.ts` puts it before every generated path
   and `vite.config.ts` proxies `/api` alone to the backend. No page lives under
   `/api`, so a page load or refresh on `/projects/...` reaches the app, not the API.
+- **`VITE_BASE_PATH` (default `/`) is Vite's `base`, and the router's `basepath` reads it
+  back as `import.meta.env.BASE_URL`.** A build for a project site sets it to
+  `/tz-ps-composer/`, and `VITE_API_BASE_URL` then names the API's origin plus `/api`.
 - **Orval generates suspense builders** (`override.query.useSuspenseQuery`). Use
   `getXSuspenseQueryOptions` with `useSuspenseQuery` and `ensureQueryData`: the plain
   `getXQueryOptions` admit `skipToken` and do not type-check against
@@ -232,6 +237,11 @@ hooks.
   off for those files only. A newly added component that trips a rule joins that
   list; its bans still apply. `scroll-area` arrives with an unused React import that
   `tsc` refuses; delete it.
+- **The shell has two sections, Projects and Frameworks.** `sectionOf` in
+  `src/features/shell/section.ts` reads the section from the path, and the root
+  crumb, its switcher and the rail all follow it: under `/frameworks` the rail is the
+  frameworks tree, everywhere else the project tree. A new section joins `SECTIONS`
+  there.
 - No domain types in `src/ui`. If a component needs to know about a `Network`, a `Run`
   or a `Component`, it belongs in `src/features`. The check enforces this through the
   import ban on `src/sdk`; it does not police identifiers by name.
@@ -244,6 +254,12 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
 - Columns take edition-neutral options: `filter: "set"`, `groupBy`, `numeric`. The
   wrapper translates them for the edition it has; community maps a set filter to a
   text filter and drops grouping. Never pass an enterprise option through.
+- A long text column sets `wrapText` and `autoHeight`, so its rows grow to fit.
+  `fitRows` sizes the grid to its rows instead of filling its parent, for a short
+  list on a page that scrolls.
+- `exportFileName` adds an Export CSV button, which downloads the rows the grid shows,
+  in its order, with each column's value (a `valueGetter`'s, not a renderer's). Excel
+  export is enterprise-only and is not offered.
 - Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
@@ -328,13 +344,15 @@ under jsdom, which fails every `renderWithRouter` test.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.
-- Open a menu inside the shell with `openMenu(trigger)` from `src/test/menu.ts`, not
-  `userEvent.click`. jsdom measures every element as zero, so every pointer lands on
-  the shell's resize handle, which calls `preventDefault` on the `pointerdown` a
-  Base UI menu opens on. Popovers and dialogs open on click and are unaffected.
+- Open a menu inside the shell with `await userEvent.click(trigger)`. jsdom measures
+  every element as zero, so without `src/test/setup.ts` moving each `role="separator"`
+  box off the origin, every pointer would land on the shell's resize handle, which calls
+  `preventDefault` on the `pointerdown` a Base UI menu opens on.
 - Keep the reserved-project default listing in `src/test/server.ts` ahead of the
   generated handlers: the explorer reads pages until `total`, and the generated
   `total` is a random integer, so without it every test that renders the shell hangs.
+  The default framework listing beside it, PyPSA alone, keeps the frameworks rail and
+  the framework picker (shown only for more than one) the same on every run.
 - MSW is set to `onUnhandledRequest: "error"` in `src/test/setup.ts` — a test hitting an
   unmocked endpoint is a missing handler, not a warning. `check:boundaries` fails if
   that setting changes.

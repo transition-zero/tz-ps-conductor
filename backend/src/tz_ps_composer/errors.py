@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from tz_ps_models import NetworkKey
+from tz_ps_models import ComponentKey, NetworkKey, Referrer
 
 
 class ComposerError(ValueError): ...
@@ -41,6 +41,16 @@ class TelemetryConfigConflictError(ComposerError): ...
 class ComponentNotFoundError(ComposerError): ...
 
 
+class ComponentHasReferrersError(ComposerError):
+    def __init__(self, component: ComponentKey, referrers: tuple[Referrer, ...]) -> None:
+        super().__init__(
+            f"{component.component_type} {component.name!r} is still required by "
+            + ", ".join(referrer.location for referrer in referrers)
+        )
+        self.component = component
+        self.referrers = referrers
+
+
 class ProjectMismatchError(ComposerError): ...
 
 
@@ -66,14 +76,3 @@ class NetworkNotSolvedError(ComposerError):
             f"network {name!r} in project {project!r} has no results to report (status {status})"
         )
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
-
-
-class AmbiguousComponentTypeError(ComposerError):
-    """The catalogue's two spellings do not pair up one to one: a url token naming more
-    than one component type, or a type addressed by more than one url token.
-
-    Nothing forbids it. A framework declares its own vocabulary and knows nothing of its
-    siblings, and one framework can declare the clash by itself. It is refused rather
-    than resolved because either answer would be wrong for one of them, and which one
-    survived would depend on registration order.
-    """

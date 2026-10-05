@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -28,6 +29,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
+    InvalidNetworkValuesError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueCountError,
@@ -36,6 +38,7 @@ from tz_ps_models import (
 from tz_ps_runner import RunNotFinishedError
 
 from tz_ps_composer import (
+    ComponentHasReferrersError,
     ComponentNotFoundError,
     CurrentVersionCannotBeDeletedError,
     DuplicateComponentError,
@@ -52,7 +55,7 @@ from tz_ps_composer import (
     get_runner,
     get_warehouse,
 )
-from tz_ps_composer.errors import AmbiguousComponentTypeError, NetworkNotSolvedError
+from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
@@ -61,6 +64,8 @@ from tz_ps_composer.telemetry import (
 )
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
+    BatchRefusedError,
+    ComponentNameReservedError,
     ComponentTypeMismatchError,
     PreconditionFailedError,
     UnreportableObjectiveError,
@@ -187,6 +192,26 @@ def _build_refused_series(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_required_referrers(exc: Exception) -> dict[str, Any]:
+    refused = cast(ComponentHasReferrersError, exc)
+    errors = [
+        LocatedError(
+            location=referrer.location,
+            message=f"requires {refused.component.component_type} {refused.component.name!r}",
+        )
+        for referrer in refused.referrers
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
+def _build_unresolved_references(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(location=unresolved.location, message=unresolved.message)
+        for unresolved in cast(InvalidNetworkValuesError, exc).unresolved
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 @dataclass(frozen=True)
 class Problem:
     """How one kind of error is reported to the client, as an RFC 9457 problem document.
@@ -238,6 +263,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ComponentNotFoundError: Problem(404, "component-not-found", "Component not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     DuplicateComponentError: Problem(409, "component-exists", "Component already exists"),
+    ComponentHasReferrersError: Problem(
+        409,
+        "component-has-referrers",
+        "Component is still required",
+        members=_build_required_referrers,
+    ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
     ProjectHasNetworksError: Problem(409, "project-has-networks", "Project still has networks"),
@@ -279,26 +310,28 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     # The body was well formed and the network it would make is not: a value whose
-    # kind or length the framework refuses, or a curve it cannot build a model from.
-    # Reported per value, so both share one problem type.
+    # kind or length the framework refuses, a curve it cannot build a model from, or a
+    # required reference naming nothing. Reported per value, so all share one type.
     ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
     ValueCountError: Problem(422, "invalid-network-values", "Invalid network values"),
+    InvalidNetworkValuesError: Problem(
+        422,
+        "invalid-network-values",
+        "Invalid network values",
+        members=_build_unresolved_references,
+    ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
-    # 500 rather than a client error: the deployment registered two frameworks that
-    # disagree, and nothing the caller sent is wrong. Mapped rather than left to the
-    # catch-all so the response carries the `ambiguous-component-type` slug a client can
-    # match on; either way the unexpected-error handler would log the detail.
     CorruptRecordError: Problem(
         500,
         "stored-network-unreadable",
         "Stored network cannot be read",
         _unreadable_record,
     ),
-    AmbiguousComponentTypeError: Problem(
-        500, "ambiguous-component-type", "Ambiguous component type"
-    ),
     ComponentTypeMismatchError: Problem(
         422, "component-type-mismatch", "Component type does not match the path"
+    ),
+    ComponentNameReservedError: Problem(
+        422, "component-name-reserved", "Component name is reserved"
     ),
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     PreconditionFailedError: Problem(
@@ -318,6 +351,52 @@ _PROBLEM_BY_STATUS = {
     404: Problem(404, "not-found", "Not found"),
     405: Problem(405, "method-not-allowed", "Method not allowed"),
 }
+
+
+def _find_problem(error: Exception) -> Problem | None:
+    return next(
+        (
+            problem
+            for error_type in type(error).__mro__
+            if (problem := _PROBLEM_BY_ERROR.get(error_type)) is not None
+        ),
+        None,
+    )
+
+
+async def _handle_refused_batch(request: Request, exc: Exception) -> JSONResponse:
+    """The cause's own problem document, with each location moved onto the operation."""
+    refused = cast(BatchRefusedError, exc)
+    problem = _find_problem(refused.cause)
+    if problem is None:
+        return await _handle_unexpected(request, refused.cause)
+    detail = problem.detail(refused.cause)
+    members = problem.members(refused.cause)
+    errors = [
+        {**error, "location": _relocate(error["location"], refused)}
+        for error in members.get("errors", [])
+    ]
+    if refused.operation is not None:
+        errors = errors or [_build_operation_error(refused, detail)]
+        detail = f"{refused.operation}: {detail}"
+    if errors:
+        members["errors"] = errors
+    return problem.respond(request, detail, **members)
+
+
+def _relocate(location: str, refused: BatchRefusedError) -> str:
+    if location in refused.relocated:
+        return refused.relocated[location]
+    if refused.operation is not None and (location == "body" or location.startswith("body.")):
+        return refused.operation + location.removeprefix("body")
+    return location
+
+
+def _build_operation_error(refused: BatchRefusedError, detail: str) -> dict[str, Any]:
+    location = refused.operation or ""
+    if refused.field is not None:
+        location += f".{refused.field}"
+    return LocatedError(location=location, message=detail).model_dump()
 
 
 async def _handle_invalid_request(request: Request, exc: Exception) -> JSONResponse:
@@ -387,7 +466,9 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     await asyncio.to_thread(stop_telemetry)
 
 
-def build_app() -> FastAPI:
+def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
+    """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
+    is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version="0.1.0",
@@ -398,9 +479,17 @@ def build_app() -> FastAPI:
         swagger_ui_oauth2_redirect_url=f"{API_PREFIX}/docs/oauth2-redirect",
     )
     app.add_middleware(CorrelationIdMiddleware)
+    if allowed_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(allowed_origins),
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
     app.include_router(router, prefix=API_PREFIX)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
         app.add_exception_handler(error_type, problem.build_handler())
+    app.add_exception_handler(BatchRefusedError, _handle_refused_batch)
     app.add_exception_handler(RequestValidationError, _handle_invalid_request)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)

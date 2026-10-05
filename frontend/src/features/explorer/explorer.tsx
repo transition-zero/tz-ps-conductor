@@ -4,9 +4,10 @@ import {
 	useSuspenseQueries,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useLocation, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
+import { FrameworksTree } from "#/features/explorer/frameworks-tree";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { NetworkActions } from "#/features/networks/network-actions";
 import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
@@ -22,6 +23,7 @@ import {
 	projectLabel,
 	RESERVED_PROJECT,
 } from "#/features/projects/reserved-project";
+import { sectionOf } from "#/features/shell/section";
 import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
 import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
@@ -43,13 +45,21 @@ import {
 } from "#/ui/components/sidebar";
 
 export function Explorer() {
+	const section = sectionOf(useLocation({ select: (l) => l.pathname }));
+
 	return (
 		<ScrollArea className="min-h-0 flex-1">
-			<nav aria-label="Projects" className="px-1 py-2">
-				<ProjectsBoundary fallback={<ExplorerSkeleton />}>
-					<ExplorerTree />
-				</ProjectsBoundary>
-			</nav>
+			{section === "frameworks" ? (
+				<nav aria-label="Frameworks" className="px-1 py-2">
+					<FrameworksTree />
+				</nav>
+			) : (
+				<nav aria-label="Projects" className="px-1 py-2">
+					<ProjectsBoundary fallback={<ExplorerSkeleton />}>
+						<ExplorerTree />
+					</ProjectsBoundary>
+				</nav>
+			)}
 		</ScrollArea>
 	);
 }
