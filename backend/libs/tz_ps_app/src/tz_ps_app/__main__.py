@@ -101,7 +101,11 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     http_server = get_config(HttpServerConfig)
     url = build_url(http_server.host, http_server.port)
     server = uvicorn.Server(
-        uvicorn.Config(build_app(), host=http_server.host, port=http_server.port)
+        uvicorn.Config(
+            build_app(allowed_origins=http_server.allowed_origins),
+            host=http_server.host,
+            port=http_server.port,
+        )
     )
     print(f"Serving Composer at {url}", flush=True)
     if not args.no_open:

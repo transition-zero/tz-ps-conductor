@@ -11,6 +11,8 @@ tz-ps-composer/
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
                  # and the frontend generates its client from it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
+  deploy/        # the image's config.json and entrypoint.sh
+  Dockerfile     # the full-stack image: frontend, release wheel, slim runtime
   ci_scripts/    # repo-wide hook scripts (check_action_pins.sh, trufflehog.sh)
   .github/
     workflows/   # CI lives here — see below.
@@ -57,7 +59,14 @@ required check pending forever.
   `backend/tests/test_generate_registry.py` pins that neither job, nor the drift job's
   `registry-check` step, carries an `if`, so the check cannot be switched off while
   still reading as declared. `versions` is in it because the drift job `needs` it, and
-  a job whose `needs` is skipped is skipped with it.
+  a job whose `needs` is skipped is skipped with it. `backend/tests/test_release_manifest.py`
+  pins the same for the drift job's `release-manifest-check` step.
+- **`release.yml` runs only on dispatch, `nightly-release.yml` on dispatch and a
+  schedule, `build-wheel.yml` only when a workflow calls it, and `deploy-pages.yml` on
+  dispatch or when `release.yml` calls it**, so none carries the draft guard. A real
+  release or nightly refuses to start off `main`; a dry run may start from any branch.
+  `deploy-pages.yml` deploys nothing while the repository variable `PAGES_API_BASE_URL`
+  is unset.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
   backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would
@@ -247,3 +256,13 @@ points at a deleted file is worse than no comment.
 - For any risky or hard-to-reverse git operation (`reset`, `rebase`, force-push,
   discarding changes), if the desired end state isn't fully specified, ask before
   acting rather than guessing at scope.
+- **`git checkout -- <file>` is one of those operations.** It restores the file from the
+  index, discarding *every* unstaged change, not just the one you meant to undo. The
+  case that bites is reverting a deliberate temporary edit (a sabotage check, a debug
+  print) in a file that also carries the fix you just wrote. Run `git status --short`
+  first, and undo a temporary edit with its inverse rather than with `checkout`.
+- **Check that a commit landed before relying on its SHA.** A pre-commit hook that
+  reformats writes its fix to the working tree and aborts the commit, leaving the change
+  unstaged, and a later `git push` then reports success for the *previous* head, so
+  nothing looks wrong. After committing, `git status --short` must be empty and
+  `git log --oneline -1` must be your commit.
