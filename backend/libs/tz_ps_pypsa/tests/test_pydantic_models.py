@@ -568,9 +568,9 @@ class TestACurveOnAGeneratedModel:
 
     @pytest.mark.parametrize("key", [" 5 ", "1_0", "\t2", "5\n"])
     def test_a_breakpoint_the_contract_does_not_publish_is_refused(self, key: str) -> None:
-        # A declared curve field is typed ``Mapping[float, float]``, and pydantic's
-        # own coercion is looser than the published key pattern: it reads
-        # surrounding whitespace, and reads "1_0" as 10.0.
+        # Pydantic keeps all-string keys as written, so the breakpoint guard is what
+        # holds them to the published key pattern. Pydantic's own float coercion would
+        # read surrounding whitespace, and read "1_0" as 10.0.
         spelling = json.dumps(key)
         written = json.loads(
             f'{{"name": "g", "bus": "b", "capital_cost": {{{spelling}: 0.0, "500": 1.0}}}}'
@@ -587,7 +587,7 @@ class TestACurveOnAGeneratedModel:
         generator = Generator(name="g", bus="b")
 
         with pytest.raises(ValueError, match="not all numbers"):
-            generator.capital_cost = {key: 0.0, "500": 1.0}  # type: ignore[dict-item]
+            generator.capital_cost = {key: 0.0, "500": 1.0}
 
     def test_a_repeated_breakpoint_carrying_unlike_values_is_refused(self) -> None:
         # Sorting the (x, y) pairs compares the y values wherever two x values
@@ -794,18 +794,25 @@ class TestTheOrderOfAWrittenCurve:
     """
 
     def test_a_curve_given_out_of_order_is_sorted(self) -> None:
-        generator = Generator(name="g", bus="b", capital_cost={"1": 75.0, "0": 0.0})  # type: ignore[dict-item]
+        generator = Generator(name="g", bus="b", capital_cost={"1": 75.0, "0": 0.0})
 
         curve = generator.find_parameter("capital_cost")
         assert curve is not None
         assert curve.x_values == (0.0, 1.0)
         assert curve.values == (0.0, 75.0)
 
+    def test_integer_keys_become_float_breakpoints(self) -> None:
+        generator = Generator(name="g", bus="b", capital_cost={0: 0.0, 500: 400.0})
+
+        curve = generator.find_parameter("capital_cost")
+        assert curve is not None
+        assert curve.x_values == (0.0, 500.0)
+
     def test_the_pairing_survives_the_sort(self) -> None:
         generator = Generator(
             name="g",
             bus="b",
-            capital_cost={"1.0": 75.0, "0.5": 30.0, "0.0": 0.0},  # type: ignore[dict-item]
+            capital_cost={"1.0": 75.0, "0.5": 30.0, "0.0": 0.0},
         )
 
         curve = generator.find_parameter("capital_cost")

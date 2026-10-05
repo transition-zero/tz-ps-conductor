@@ -133,10 +133,10 @@ def normalise_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
 def validate_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
     """Read a written curve's keys as written, before pydantic coerces them.
 
-    A declared curve field is typed ``Mapping[float, float]``, and pydantic gets
-    to it first: it collapses two keys naming one breakpoint, and its own
-    string-to-float coercion is looser than the grammar the contract publishes.
-    Both are invisible downstream once that has happened.
+    When a curve's keys mix types, pydantic reads it as ``Mapping[float, float]``.
+    That collapses two keys naming one breakpoint, and reads strings more loosely
+    than the grammar the contract publishes. Pydantic keeps all-string keys as
+    written, so this check is also what holds them to the grammar.
     """
     unreadable = [key for key in curve if not is_breakpoint(key)]
     if unreadable:
