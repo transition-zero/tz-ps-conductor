@@ -26,10 +26,13 @@ from tz_ps_models import (
     Outcome,
     ParameterType,
     ProjectRecord,
+    ReferenceStrength,
+    Referrer,
     Run,
     ValueKind,
     VersionId,
     VersionInfo,
+    list_incoming_references,
 )
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
@@ -685,6 +688,64 @@ def update_component(
     )
 
 
+@router.delete(
+    "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
+    operation_id="delete_component",
+    response_model=schemas.ComponentWrite,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
+    tags=["components"],
+    description=(
+        "Delete one component, saving a new version. Refused while a required reference "
+        "names it; an advisory reference that would name nothing is reported as a warning."
+    ),
+)
+def delete_component(
+    project: ProjectSegment,
+    name: str,
+    component_type: ComponentTypeSegment,
+    component_name: ComponentNameSegment,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.ComponentWrite:
+    network = _get_network(project, name, projects)
+    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    held = _get_component(
+        network, spellings.get_component_type_by_url_token(component_type), component_name
+    )
+    _refuse_a_stale_if_match(network, if_match)
+    network.validate_no_required_referrers(held.component_type, held.name)
+    advisory = [
+        referrer
+        for referrer in network.list_referrers(held.component_type, held.name)
+        if referrer.strength is ReferenceStrength.ADVISORY
+    ]
+    network.remove_component_by_name(held.component_type, held.name)
+    with _validate_if_match(if_match):
+        info = network.save(
+            title=f"delete {component_type} {held.name}",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return schemas.ComponentWrite(
+        version_id=info.version_id,
+        component=None,
+        warnings=[_build_unresolved_reference_warning(referrer, held) for referrer in advisory],
+    )
+
+
+def _build_unresolved_reference_warning(
+    referrer: Referrer, removed: ComponentModel
+) -> schemas.WriteWarning:
+    return schemas.WriteWarning(
+        type="unresolved-advisory-reference",
+        location=referrer.location,
+        message=f"names {removed.component_type} {removed.name!r}, which is no longer held",
+    )
+
+
 @router.get(
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="list_components",
@@ -930,10 +991,12 @@ def _list_incoming_references(
     target: ComponentType, declared: tuple[ComponentType, ...]
 ) -> list[schemas.IncomingReference]:
     return [
-        schemas.IncomingReference(component_type=referrer.name, field=field.name)
-        for referrer in sorted(declared, key=lambda component_type: component_type.url_token)
-        for field in referrer.parameter_types
-        if field.references is not None and target.name in field.references.component_types
+        schemas.IncomingReference(
+            component_type=incoming.component_type,
+            field=incoming.field,
+            port_family=incoming.port_family,
+        )
+        for incoming in list_incoming_references(target, declared)
     ]
 
 
@@ -1052,6 +1115,14 @@ def _get_component(
     raise ComponentNotFoundError(
         f"network {network.name!r} holds no {declared.name} {component_name!r}"
     )
+
+
+def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> None:
+    """Raise 412 when `If-Match` names another version. Call this before any refusal that
+    depends on the network's content: a client that read an older version may no longer
+    see that refusal after re-reading."""
+    if if_match is not None and if_match != _get_version_id(network):
+        raise PreconditionFailedError(if_match, _get_version_id(network))
 
 
 def _get_version_id(network: Network) -> str:

@@ -451,6 +451,15 @@ repeated here.
   `invalid-component-attributes` at `body.name`. A patch that changes nothing writes
   nothing and answers 200 with the current version, whatever `If-Match` says. A change is
   titled `update {token} {name}`.
+- **A component is deleted by `DELETE …/components/{type}/{name}`, answering 200
+  `ComponentWrite` with `component: null`.** A delete is titled `delete {token} {name}`.
+  A component that is not there is 404 `component-not-found`, not a no-op, because the
+  client named it. While a `required` reference of another component names it,
+  `Network.validate_no_required_referrers` raises `ComponentHasReferrersError`, 409
+  `component-has-referrers`, with one `errors` entry per referrer located as
+  `Generator.gas.bus`. An `advisory` referrer does not block it and comes back as an
+  `unresolved-advisory-reference` warning at the same location. The route never searches
+  for referrers itself: `Network.list_referrers` does, below the transport.
 - **A URL addresses the collection in the plural, a body names the type in the
   singular.** The `{type}` segment is the component type's `url_token` (`buses`, the
   registry's `list_name`); a body's
@@ -489,8 +498,9 @@ repeated here.
   write that loses a race stays 409 `version-conflict`. `ENTITY_TAG_PATTERN` refuses a
   weak tag, a list, `*` and a tag starting with `@` with 422. **The guard is the
   warehouse's, never the route's:** `NetworkWarehouse.update(expected_version_id=...)`
-  compares under the same lock or ref transaction as the write. `DELETE` takes no
-  `If-Match`.
+  compares under the same lock or ref transaction as the write. A project or network
+  `DELETE` takes no `If-Match`, because its storage takes no guard. A component
+  `DELETE` is a network update, so it takes one as every other component write does.
 - **A network's description is a field of `NetworkModel`, so a change saves a version.**
   `PATCH …/networks/{name}` takes `{"description": …}` alone and titles its version
   `change description`. It compares against `get_network_record` first, and a
@@ -632,6 +642,14 @@ repeated here.
   `NOT_RUN`, `SUCCEEDED`, `FAILED`, `INVALID`, `INFEASIBLE` — is its own `StrEnum`, not
   `JobStatus` or the HTTP `RunStatus`. A network stored before the field reads back as
   `NOT_RUN`.
+- **What a value names is read from `FieldReference`, the one declaration.**
+  `ComponentType.find_reference(attribute)` answers a declared field's reference, or, for
+  an attribute that is an input port family's name and a port number (`bus2`), the
+  family's. `tz_ps_models.references` holds both searches over it:
+  `list_incoming_references` for a type (the framework route's `referenced_by`) and
+  `list_referrers` for one component of a network. A `type_from_field` reference (a
+  Shape's `idx`) names a component of the type its other field holds, so at type level it
+  is listed for every type. An `attribute` reference names no component and is skipped.
 - **Looking a component up by its class:** `network.find_component(Bus, "b1")` and
   `network.list_components(Bus)` overload the string forms and return the
   concrete class. They match on `isinstance`, so a component stored as a plain

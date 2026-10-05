@@ -817,6 +817,19 @@ class ComponentType(NamedModel):
         default=(), description="The families of fields that grow one member per port"
     )
 
+    def find_reference(self, attribute: str) -> FieldReference | None:
+        """A declared field answers its own reference. Any other attribute that is an
+        input family's name followed by a port number (``bus2``) answers the family's,
+        so a declared ``bus1`` is never read as a member of the ``bus`` family."""
+        for parameter_type in self.parameter_types:
+            if parameter_type.name == attribute:
+                return parameter_type.references
+        for family in self.port_families:
+            port = attribute.removeprefix(family.name)
+            if family.input and port != attribute and port.isdecimal():
+                return family.references
+        return None
+
     def is_output_attribute(self, attribute: str) -> bool:
         declared = any(
             parameter_type.name == attribute and parameter_type.is_output_field

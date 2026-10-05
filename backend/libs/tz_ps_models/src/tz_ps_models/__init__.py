@@ -54,6 +54,12 @@ from tz_ps_models.project import (
     ProjectModel,
     ProjectRecord,
 )
+from tz_ps_models.references import (
+    IncomingReference,
+    Referrer,
+    list_incoming_references,
+    list_referrers,
+)
 from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunView
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
 from tz_ps_models.series_table import SERIES_COLUMNS, SeriesIdentity, SolvedSeriesFile
@@ -103,7 +109,9 @@ __all__ = [
     "Parameter",
     "ParameterType",
     "PortFamily",
+    "IncomingReference",
     "ReferenceKind",
+    "Referrer",
     "ReferenceStrength",
     "SeriesSupport",
     "ValueKind",
@@ -129,4 +137,6 @@ __all__ = [
     "NetworkRef",
     "is_writable_outside_a_solve",
     "get_series_fields",
+    "list_incoming_references",
+    "list_referrers",
 ]

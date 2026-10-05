@@ -53,6 +53,8 @@
 export interface IncomingReference {
   /** The singular name of the type declaring the field, e.g. `Generator`. */
   component_type: string;
-  /** The field whose value names the component, e.g. `bus`. */
+  /** The field whose value names the component, e.g. `bus`, or the name of the port family whose members do, e.g. `bus` for Link's `bus2`, `bus3` and on. */
   field: string;
+  /** Whether `field` names a port family rather than one field. */
+  port_family: boolean;
 }

@@ -903,3 +903,92 @@ export const useUpdateComponent = <TError = ErrorType<Error>,
       > => {
       return useMutation(getUpdateComponentMutationOptions(options), queryClient);
     }
+    export const getDeleteComponentUrl = (project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}/${encodeURIComponent(String(componentName))}`
+}
+
+/**
+ * Removes the component and its series, saving a new version, so the
+ * network's results are dropped and it reports `not_run`, as for any
+ * other edit. The body's `component` is null.
+ *
+ * Refused while a required reference of another component names it,
+ * such as a generator's `bus` or a link's `bus2`: delete or change those
+ * components first. A reference whose framework only warns when it names
+ * nothing, such as a `carrier`, does not stop the delete; each one is
+ * listed in `warnings` as `unresolved-advisory-reference`, located as
+ * `<component_type>.<name>.<attribute>`.
+ * @summary Delete a component.
+ */
+export const deleteComponent = async (project: string,
+    name: string,
+    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    componentName: string, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
+
+  return customFetch<ComponentWrite>(getDeleteComponentUrl(project,name,type,componentName),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteComponentMutationKey = () => ['deleteComponent'] as const;
+
+export const getDeleteComponentMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteComponent>>, TError,DeleteComponentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteComponent>>, TError,DeleteComponentMutationVariables, TContext> => {
+
+const mutationKey = getDeleteComponentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteComponent>>, DeleteComponentMutationVariables> = (props) => {
+          const {project,name,type,componentName} = props ?? {};
+
+          return  deleteComponent(project,name,type,componentName,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteComponentMutationResult = NonNullable<Awaited<ReturnType<typeof deleteComponent>>>
+
+    export type DeleteComponentMutationError = ErrorType<Error>
+    export type DeleteComponentMutationVariables = {project: string;name: string;type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types';componentName: string}
+
+    /**
+ * @summary Delete a component.
+ */
+export const useDeleteComponent = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteComponent>>, TError,DeleteComponentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteComponent>>,
+        TError,
+        DeleteComponentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteComponentMutationOptions(options), queryClient);
+    }

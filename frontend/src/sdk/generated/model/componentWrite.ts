@@ -55,7 +55,8 @@ import type { WriteWarning } from './writeWarning.ts';
 export interface ComponentWrite {
   /** The version the write saved, which an `If-Match` on the next write repeats. */
   version_id: string;
-  component: Component;
+  /** The component as the write left it, or null for a delete. */
+  component: Component | null;
   /** What the write saved but was warned about. A warning never stops a write. */
   warnings: WriteWarning[];
 }
