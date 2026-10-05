@@ -82,7 +82,7 @@ class TestListUnresolvedReferences:
         ]
 
         # Act
-        unresolved = list_unresolved_references(components, DECLARED)
+        unresolved = list_unresolved_references(components, DECLARED, {})
 
         # Assert
         assert [(each.location, each.strength) for each in unresolved] == [
@@ -95,7 +95,7 @@ class TestListUnresolvedReferences:
         components = [_component("BUS", "b"), _component("generator", "g", bus="b")]
 
         # Act
-        unresolved = list_unresolved_references(components, DECLARED)
+        unresolved = list_unresolved_references(components, DECLARED, {})
 
         # Assert
         assert unresolved == []
@@ -105,7 +105,7 @@ class TestListUnresolvedReferences:
         components = [_component("Generator", "g", bus="")]
 
         # Act
-        unresolved = list_unresolved_references(components, DECLARED)
+        unresolved = list_unresolved_references(components, DECLARED, {})
 
         # Assert
         assert unresolved == []
@@ -119,7 +119,7 @@ class TestListUnresolvedReferences:
         ]
 
         # Act
-        unresolved = list_unresolved_references(components, DECLARED)
+        unresolved = list_unresolved_references(components, DECLARED, {})
 
         # Assert
         assert [(each.location, each.target_types) for each in unresolved] == [
@@ -131,7 +131,7 @@ class TestListUnresolvedReferences:
         components = [_component("Shape", "s", component="", idx="anything")]
 
         # Act
-        unresolved = list_unresolved_references(components, DECLARED)
+        unresolved = list_unresolved_references(components, DECLARED, {})
 
         # Assert
         assert unresolved == []
