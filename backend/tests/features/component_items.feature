@@ -26,6 +26,18 @@ Feature: One component, and the version every component route answers
     Then the API answers 200
     And the component read is bus "north/south"
 
+  Scenario Outline: A <method> on a component list's URL with a trailing slash is redirected to the list
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "buses/" of "acme"/"baseline" is sent a <method> without following a redirect
+    Then the API answers 307
+    And the Location header ends "/api/projects/acme/networks/baseline/components/buses"
+
+    Examples:
+      | method |
+      | GET    |
+      | PATCH  |
+
   Scenario: A component the network does not hold is not found
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
