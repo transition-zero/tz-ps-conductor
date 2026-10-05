@@ -649,7 +649,8 @@ def get_component(
     response_model=schemas.ComponentWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 503),
     tags=["components"],
-    # Before the body is validated, so a body in another media type answers 415.
+    # Before the body is validated, so a JSON body in another media type answers 415. A
+    # body that is not JSON answers 422 whatever its media type: FastAPI decodes it first.
     dependencies=[Depends(validate_merge_patch_media_type)],
     description=(
         "Change one component with a JSON Merge Patch, saving a new version. A key the "
