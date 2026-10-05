@@ -10,6 +10,7 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
+import { failTheListing, tree } from "#/test/explorer";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
 import { openMenu } from "#/test/menu";
 import { problemResponse } from "#/test/problem";
@@ -22,10 +23,6 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
-
-function tree() {
-	return within(screen.getByRole("navigation", { name: "Projects" }));
-}
 
 async function projectItem(name: string) {
 	const item = (await tree().findByRole("link", { name })).closest("li");
@@ -259,25 +256,6 @@ test("while the first page loads the rail shows skeleton rows", async () => {
 		await tree().findByRole("link", { name: "<No Project>" }),
 	).toBeInTheDocument();
 });
-
-function failTheListing() {
-	server.use(
-		http.get("*/projects", () =>
-			HttpResponse.json(
-				{
-					type: "/problems/internal",
-					title: "Internal",
-					status: 500,
-					detail: "boom",
-				},
-				{
-					status: 500,
-					headers: { "content-type": "application/problem+json" },
-				},
-			),
-		),
-	);
-}
 
 test("a failed listing shows an error in the rail and leaves the shell standing", async () => {
 	// Arrange

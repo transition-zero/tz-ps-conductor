@@ -16,6 +16,7 @@ from typing import Any, NamedTuple
 
 import pytest
 import uvicorn
+from fastapi.testclient import TestClient
 from tz_ps_app.__main__ import build_parser, build_url, configure_run, main
 
 from tz_ps_composer.dependencies import (
@@ -279,3 +280,29 @@ def test_serve_answers_and_stops_cleanly(served: _Served) -> None:
     assert f"Serving Composer at http://127.0.0.1:{served.port}/" in output
     assert "Application shutdown complete." in output
     assert (served.root / "logs" / "tz-ps-composer.log").is_file()
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_serve_allows_the_configured_origins(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    origin = "https://example.github.io"
+    _write_default_config(json.dumps({"http_server": {"allowed_origins": [origin]}}))
+    served: list[Any] = []
+
+    def _capture(server: uvicorn.Server) -> None:
+        served.append(server.config.app)
+        server.started = True
+
+    monkeypatch.setattr(uvicorn.Server, "run", _capture)
+
+    # Act
+    main(["serve", "--no-open"])
+
+    # Assert
+    response = TestClient(served[0]).options(
+        "/api/projects",
+        headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
+    )
+    assert response.headers["access-control-allow-origin"] == origin

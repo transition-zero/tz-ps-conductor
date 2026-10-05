@@ -40,11 +40,15 @@ next still runs.
 1. **Triage (Opus).** Give new issues one `type:` and one `size:` label; flag issues with
    no acceptance criteria.
 2. **Builds (Sonnet).** Up to two, `agent:build` first, then `size:S` bugs and features;
-   built in a worktree, reviewed by Opus, opened as a draft PR.
-3. **Digest.** One comment on the pinned issue: labels set, draft PRs opened, and what was
-   skipped and why.
+   built in a worktree, reviewed by Opus, opened as a draft PR. An issue whose only blocker
+   is an open PR of the owner's is built on that PR's branch.
+3. **Housekeeping.** Report only: issues a merged PR fixed but left open, backup branches
+   whose PR is finished, and epics to close or `/epic sync`.
+4. **Digest.** A `### Needs you` checklist comment, edited in place, and one comment a
+   night on what changed since the last.
 
-The pinned issue is both the input (the pause switch) and the output (the digest).
+The pinned issue is both the input (the pause switch) and the output (the checklist and
+the digest).
 
 ## Labels and classification
 
@@ -86,23 +90,29 @@ marked ready, or asks a reviewer.
 2. Issues classified `size:S` and `type:bug` or `type:feature`, with acceptance criteria,
    oldest first.
 
-**Skipped** from the queue: an issue assigned to someone, one with an open PR that
-references it, or one the digest already reported as blocked.
+**Skipped** from the queue: an issue assigned to someone, or one with an open PR that
+references it. An issue reported as blocked is checked again each night and built once its
+blocker has gone; the digest mentions it again only when its reason changes.
+
+**Stacked builds:** an issue whose only blocker is unmerged work in one open PR of the
+owner's is built on that PR's branch and opened as a draft onto it, as an epic's rungs are.
+It never stacks on someone else's PR or on one labelled `hold`.
 
 **How a build runs:**
 
 1. A Sonnet sub-agent gets the issue, a fresh worktree on `issue-<number>-<slug>` from
-   `main`, and the repo's rules (`CLAUDE.md`, the subproject `CLAUDE.md`).
+   `main` (or the stacked PR's branch), and the repo's rules (`CLAUDE.md`, the subproject `CLAUDE.md`).
 2. It writes the failing test first, implements, proves the test fails without the fix,
    and runs the subproject's `make check`.
 3. Opus reviews the diff against the issue and the rules. One round of fixes is allowed; a
    build that still fails review opens no PR and is reported.
 4. The PR opens as a draft labelled `nightly:generated`, with `Closes #<number>`; a UI
-   change is marked "screenshots needed" and listed for your local session.
+   change is marked "screenshots needed" and listed in the checklist.
 
 **A build stops and reports instead of guessing** when it would add a dependency, choose a
-convention the repo has not recorded (the Decisions rule in `CLAUDE.md`), change the
-OpenAPI contract, or touch more than the issue asks.
+convention the repo has not recorded (the Decisions rule in `CLAUDE.md`), change CI, hooks,
+a skill or a `CLAUDE.md`, or touch more than the issue asks. It may change the OpenAPI contract,
+and then regenerates the SDK.
 
 ## The digest
 
@@ -123,16 +133,21 @@ A night's comment, in this order (the numbers and names are illustrative):
 **Builds** — 1 of 2
 - #289 → draft #341 (tests proven, `make check` green)
 
-**For your local session**
-- [ ] #341: screenshots needed — take light and dark at 1440x860 and embed them
+**Housekeeping** — 2 findings, 1 new (in the checklist)
 
 **Left for tomorrow** — triage cap reached: 9 issues still unlabelled
 ```
 
-**For your local session** holds what the cloud cannot finish: screenshots for a UI build,
-or a build blocked on a decision. Each line is a task with its PR and what
-to do, so a local session told "work through last night's local tasks" can read it with
-`gh` and tick each item off as it lands.
+The digest reports only what changed since the last run. An issue labelled earlier is not
+listed again unless the run now disagrees with a label, and a still-blocked issue is not
+listed again for the same reason.
+
+**The checklist** is one comment headed `### Needs you`, edited in place each night. It
+holds what the cloud cannot finish or a person must decide: screenshots for a UI build, a
+build that failed review, a decision a build needs, the housekeeping findings, the pin
+request. A line leaves it when the owner ticks it or its task is done, so a task appears
+once however long it waits, and a local session told "work through the checklist" can read
+it with `gh`.
 
 ## Budget
 
@@ -193,7 +208,7 @@ is where to look when a night misbehaves.
   one repo and one directory.
 - **Run time:** `0 0 * * *` in UTC, which is 01:00 in summer and midnight in winter.
 - **UI builds:** the cloud has no browser, so a UI build opens its draft PR marked
-  "screenshots needed" and is listed under "For your local session".
+  "screenshots needed" and is listed in the checklist.
 - **Teammates' issues:** every issue is triaged and eligible to build, whoever wrote it.
 - **One scheduler:** one person runs the routine for the repo. A second person's routine
   finds another login on the pinned issue's "Scheduled by" line, says so, and does nothing.
