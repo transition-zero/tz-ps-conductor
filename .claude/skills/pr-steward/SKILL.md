@@ -351,7 +351,10 @@ here would leave an hour's slot unused.
 3. Build `{pulls, reviewed, owner: ME}`. Here `reviewed` holds the numbers of owner PRs
    that are ready for review and for which `coderabbit.sh reviewed` says `reviewed`. Pipe
    it to `bash .claude/skills/pr-steward/promote.sh`. It promotes only the owner's drafts,
-   and only another of the owner's PRs in review holds it back.
+   and only another of the owner's PRs in review holds it back. A draft is promoted when
+   its base is `main`, a PR with `coderabbit done`, or a branch that no open PR heads. That
+   last case is a stack on a combined branch: it gets reviewed now, and step 3 never merges
+   it, because step 3 only takes PRs based on `main`.
 4. **Check the draft it printed before promoting it.** Read `gh api "$R/pulls/<n>"`,
    retrying while `mergeable_state` is `unknown` (5 seconds, up to three times). If it is
    `dirty`, the draft conflicts with its base and cannot be reviewed or merged as it

@@ -1,9 +1,8 @@
-import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import { failTheListing, tree } from "#/test/explorer";
 import { project, projectPage } from "#/test/fixtures";
-import { problemResponse } from "#/test/problem";
 import {
 	act,
 	renderWithRouter,
@@ -136,28 +135,12 @@ test("a warehouse holding only <No Project> shows the empty state", async () => 
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
 });
 
-function failTheListing() {
-	server.use(
-		http.get("*/projects", () =>
-			problemResponse(
-				503,
-				"storage-unavailable",
-				"The warehouse is unreachable.",
-			),
-		),
-	);
-}
-
 function restoreTheListing() {
 	server.use(
 		getListProjectsMockHandler(
 			projectPage([project("_unassigned"), project("Sandbox")]),
 		),
 	);
-}
-
-function rail() {
-	return within(screen.getByRole("navigation", { name: "Projects" }));
 }
 
 test("a listing that fails shows its detail, and Try again reloads it", async () => {
@@ -186,7 +169,7 @@ test("Try again on the page restores the rail too", async () => {
 	const main = within(await screen.findByRole("main"));
 	await main.findByText("Something went wrong");
 	expect(
-		await rail().findByText("Projects could not be loaded."),
+		await tree().findByText("Projects could not be loaded."),
 	).toBeInTheDocument();
 	restoreTheListing();
 
@@ -195,10 +178,10 @@ test("Try again on the page restores the rail too", async () => {
 
 	// Assert
 	expect(
-		await rail().findByRole("link", { name: "Sandbox" }),
+		await tree().findByRole("link", { name: "Sandbox" }),
 	).toBeInTheDocument();
 	expect(
-		rail().queryByText("Projects could not be loaded."),
+		tree().queryByText("Projects could not be loaded."),
 	).not.toBeInTheDocument();
 });
 
@@ -208,7 +191,7 @@ test("Try again in the rail restores the page too", async () => {
 	await renderWithRouter({ initialLocation: "/projects" });
 	const main = within(await screen.findByRole("main"));
 	await main.findByText("Something went wrong");
-	const retry = await rail().findByRole("button", { name: "Try again" });
+	const retry = await tree().findByRole("button", { name: "Try again" });
 	restoreTheListing();
 
 	// Act

@@ -42,3 +42,19 @@ def test_the_config_declares_the_key_it_is_read_from() -> None:
 
 def test_binds_to_the_loopback_address_by_default() -> None:
     assert DEFAULT_HOST == "127.0.0.1"
+
+
+def test_allows_no_cross_origin_caller_by_default() -> None:
+    assert HttpServerConfig().allowed_origins == []
+
+
+def test_reads_the_allowed_origins_from_its_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _use_config(
+        monkeypatch, tmp_path, {"http_server": {"allowed_origins": ["https://example.github.io"]}}
+    )
+
+    config = get_config(HttpServerConfig)
+
+    assert config.allowed_origins == ["https://example.github.io"]
