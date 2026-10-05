@@ -918,10 +918,9 @@ class _ComponentEdits:
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
             )
-        self._network.add_component(declared.name, component_name, **body.attributes)
-        component = self._network.find_component(declared.name, component_name)
-        assert component is not None
-        return component
+        return _add_component_from_body(
+            self._network, declared.name, component_name, body.attributes
+        )
 
     def _update(
         self, declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
