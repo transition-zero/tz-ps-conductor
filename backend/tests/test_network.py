@@ -271,6 +271,21 @@ class TestRemoveWithDependents:
         # Assert
         assert len(network.components) == 7
 
+    def test_on_an_unregistered_framework_only_the_named_component_is_removed(self) -> None:
+        # Arrange
+        network = Network(framework="unknown", name="n")
+        network.add_component(ComponentModel(component_type="Bus", name="b"))
+        network.add_component(
+            ComponentModel.model_validate({"component_type": "Generator", "name": "g", "bus": "b"})
+        )
+
+        # Act
+        removed = network.remove_component_and_dependents("Bus", "b")
+
+        # Assert
+        assert [component.name for component in removed] == ["b"]
+        assert [component.name for component in network.components] == ["g"]
+
 
 class TestLookup:
     def test_get_hit_and_miss(self) -> None:
