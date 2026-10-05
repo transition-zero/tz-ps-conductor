@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
+from starlette.convertors import PathConvertor, register_url_convertor
 from tz_ps_datawarehouse import VersionConflictError, Warehouse
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
@@ -117,6 +118,15 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 ComponentTypeSegment = Annotated[str, Path(alias="type")]
 ComponentNameSegment = Annotated[str, Path(min_length=1)]
 RunIdSegment = Annotated[str, Path(alias="id")]
+
+
+class _NamePathConvertor(PathConvertor):
+    regex = ".+"
+
+
+# Starlette's `path` also matches an empty name, which would take `…/components/buses/`
+# from the trailing-slash redirect to the list.
+register_url_convertor("name_path", _NamePathConvertor())
 
 # The contract's server URL, the frontend's base URL and its dev proxy name the same prefix.
 API_PREFIX = "/api"
@@ -594,7 +604,7 @@ def create_component(
 
 
 @router.get(
-    "/projects/{project}/networks/{name}/components/{type}/{component_name:path}",
+    "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
     operation_id="get_component",
     response_model=schemas.VersionedComponent,
     responses=schemas.build_problem_responses(404, 422, 503),
