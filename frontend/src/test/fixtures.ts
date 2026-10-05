@@ -6,6 +6,7 @@ import type { Framework } from "#/sdk/generated/model/framework";
 import type { FrameworkPage } from "#/sdk/generated/model/frameworkPage";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkPage } from "#/sdk/generated/model/networkPage";
+import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Project } from "#/sdk/generated/model/project";
 import type { ProjectPage } from "#/sdk/generated/model/projectPage";
 
@@ -122,6 +123,20 @@ export function componentTypeDescription(
 		fields: [],
 		port_families: [],
 		referenced_by: [],
+		...overrides,
+	};
+}
+
+export function version(
+	versionNumber: number,
+	title: string,
+	overrides: Partial<NetworkVersion> = {},
+): NetworkVersion {
+	return {
+		version_id: `v-${versionNumber}`,
+		version_number: versionNumber,
+		title,
+		created_at: "2026-08-11T09:00:00Z",
 		...overrides,
 	};
 }
