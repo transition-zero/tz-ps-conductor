@@ -8,6 +8,7 @@ carries no version; ``--stage`` stamps one into a copy beside the packages.
 Usage:
     uv run python ci_scripts/generate_release_manifest.py
     uv run python ci_scripts/generate_release_manifest.py --check
+    uv run python ci_scripts/generate_release_manifest.py --validate-version X.Y.Z
     uv run python ci_scripts/generate_release_manifest.py --stage build/release --version X.Y.Z
 """
 
@@ -33,6 +34,7 @@ _DEV_ONLY = frozenset({"tz-ps-testing"})
 
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?")
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
+_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\+[a-z0-9]+(?:\.[a-z0-9]+)*)?")
 _HEADER = (
     "# GENERATED FILE -- DO NOT EDIT.\n"
     "# Folded from the workspace members by backend/ci_scripts/generate_release_manifest.py.\n"
@@ -103,11 +105,24 @@ def _dependencies(members: dict[str, Member], shipped: list[Member]) -> list[str
     return sorted(third_party, key=lambda requirement: (_parse(requirement)[0], requirement))
 
 
+def _merge(merged: dict[str, str], entries: dict[str, str], table: str) -> None:
+    for name, target in entries.items():
+        if merged.setdefault(name, target) != target:
+            raise ValueError(f"{table}: {name!r} points at both {merged[name]!r} and {target!r}")
+
+
+def _scripts(shipped: list[Member]) -> dict[str, str]:
+    merged: dict[str, str] = {}
+    for member in shipped:
+        _merge(merged, member.project.get("scripts", {}), "scripts")
+    return merged
+
+
 def _entry_points(shipped: list[Member]) -> dict[str, dict[str, str]]:
     merged: dict[str, dict[str, str]] = {}
     for member in shipped:
         for group, entries in member.project.get("entry-points", {}).items():
-            merged.setdefault(group, {}).update(entries)
+            _merge(merged.setdefault(group, {}), entries, f"entry-points.{group}")
     return merged
 
 
@@ -124,11 +139,7 @@ def build_manifest(backend: Path) -> dict[str, Any]:
             "description": DESCRIPTION,
             "requires-python": root["project"]["requires-python"],
             "dependencies": _dependencies(members, shipped),
-            "scripts": {
-                name: target
-                for m in shipped
-                for name, target in m.project.get("scripts", {}).items()
-            },
+            "scripts": _scripts(shipped),
             "entry-points": _entry_points(shipped),
         },
         "tool": {
@@ -188,13 +199,29 @@ def stage(destination: Path, version: str) -> None:
         )
 
 
+def _release_version(version: str) -> str:
+    if _VERSION.fullmatch(version) is None:
+        raise argparse.ArgumentTypeError(
+            f"{version!r} is not X.Y.Z or X.Y.Z+<local>, e.g. 0.1.0+nightly.20261005"
+        )
+    return version
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Generate the release manifest.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="fail if the manifest is stale")
     mode.add_argument("--stage", type=Path, metavar="DIR", help="stage the release project")
-    parser.add_argument("--version", help="the version --stage stamps into the manifest")
+    mode.add_argument(
+        "--validate-version", type=_release_version, metavar="VERSION", help="check a version"
+    )
+    parser.add_argument(
+        "--version", type=_release_version, help="the version --stage stamps into the manifest"
+    )
     args = parser.parse_args(argv)
+
+    if args.validate_version is not None:
+        return 0
 
     if args.stage is not None:
         if args.version is None:

@@ -11,6 +11,11 @@ case "$mode" in
     ;;
 esac
 
+[ -w /data ] || {
+  echo "/data must be writable by UID $(id -u)" >&2
+  exit 73
+}
+
 if [ -n "${TZ_PS_COMPOSER_SEED:-}" ]; then
   tz-ps-composer seed
 fi
