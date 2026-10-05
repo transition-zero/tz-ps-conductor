@@ -16,7 +16,6 @@ backend/
   tests/                  # pytest suite; shared fixtures live in tests/conftest.py
   ci_scripts/             # dev/CI scripts (e.g. maintainability_report.py)
   scripts/                # developer entry points (serve.sh)
-  deploy/, Dockerfile     # deployed config.json and the container build
 ```
 
 A member library keeps its own `src/` and `tests/` under `libs/<name>/`, so a
@@ -47,9 +46,36 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make openapi-check` | Verify the committed schemas match the registry (CI drift check). |
 | `make models` | Project the same registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
+| `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
+| `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
+| `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
+| `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
 | `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
+
+### The gate
+
+Before committing, opening a PR, or reporting work finished, run the whole gate and show
+the output: `make lint`, `make test`, `make test-bdd`, `make openapi-check`,
+`make registry-check`, `make registry-narrowing-check`, `make maintainability`. Never
+report a task done on reasoning alone: a scoped test run plus a grep is not evidence that
+nothing else broke, because `src/` and `libs/` are imported widely.
+
+`make openapi-check` proves only that the generated OpenAPI components match the
+generator's output. It does **not** see route-level schemas or message content, so a
+change to an error's `detail` passes it.
+
+### Two things that will waste a round
+
+- **Stage before `make lint`.** It runs `pre-commit run --all-files`, which stashes
+  unstaged work; a hook that reformats then reports "hook(s) made changes" against a tree
+  you did not mean to lint. Staging first makes the run mean what it says.
+- **A file written through Bash bypasses the formatting hook.** `.claude/settings.json`
+  runs `ruff format`/`ruff check --fix`/`mypy` on `Write|Edit`, not on a heredoc or `sed`
+  through Bash. Anything written that way reaches the pre-commit hook unformatted, where
+  it aborts the commit. Run `uv run ruff format <file> && uv run ruff check --fix <file>`
+  yourself after writing a file that way.
 
 ## Docstrings
 
@@ -83,6 +109,14 @@ repeated here.
 
 ### Tests
 
+- **A test must be shown to fail for the reason its name gives.** A green test proves
+  nothing by itself. When adding one to pin a behaviour, name the single change to
+  production code that should break it, make that change, and confirm *that* test fails,
+  then restore. The failure mode is almost never a missing assertion; it is a fixture too
+  thin to discriminate: one matching row where the filter cannot be distinguished from no
+  filter, a fixture where every record carrying A also carries B, or an assertion on a
+  count where the right number of wrong answers passes. The `prove-the-test` skill carries
+  the full loop.
 - **Shared fixtures go in `tests/conftest.py`, not in test modules.** A fixture more
   than one member needs goes in `libs/tz_ps_testing`, which registers itself as a plugin
   through a `pytest11` entry point — `--import-mode=importlib` resolves every `tests/`
@@ -289,8 +323,16 @@ repeated here.
   variables stay live (`OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_HEADERS`,
   `OTEL_SDK_DISABLED`, batch sizes, the metric export interval), so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
+- **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
+  CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
+  config, because the module-level `app` is built at import, before
+  `tz-ps-composer serve` lays its flags over the document. The two `__main__`s pass it,
+  so `uvicorn tz_ps_http.app:app` never allows a cross-origin caller.
 - **`logging`:** with no `file`, the log goes to `<root>/logs/tz-ps-composer.log` at
-  INFO, resolved in the composition root, and `"file": null` turns it off.
+  INFO, resolved in the composition root, and `"file": null` turns it off. The image's
+  `deploy/config.json` sets `console_level` INFO and a file at
+  `/data/logs/tz-ps-composer.log`, so a container logs to its console and to the storage
+  mounted at `/data`.
 - **Nothing below the composition root reads config.** The root reads it and hands
   values down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
   `SolverDependencies`.

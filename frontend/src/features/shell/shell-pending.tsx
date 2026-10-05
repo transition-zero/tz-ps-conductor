@@ -6,7 +6,7 @@ export function ShellPending() {
 			aria-label="Loading"
 			className="absolute inset-0 grid place-items-center"
 		>
-			<AppMark className="size-10 animate-pulse text-primary dark:text-foreground" />
+			<AppMark className="size-10 animate-pulse" />
 		</output>
 	);
 }

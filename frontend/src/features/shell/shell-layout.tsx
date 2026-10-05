@@ -10,7 +10,7 @@ export function ShellLayout() {
 		<AppShell
 			brand={
 				<Link to="/projects" className="flex items-center gap-2">
-					<AppMark className="size-[18px] shrink-0 text-primary dark:text-foreground" />
+					<AppMark className="size-4.5 shrink-0" />
 					<span className="group-data-collapsed/rail:sr-only">Composer</span>
 				</Link>
 			}
