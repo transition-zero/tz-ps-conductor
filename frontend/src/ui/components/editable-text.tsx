@@ -13,6 +13,7 @@ export interface EditableTextProps {
 	 * reporting the refusal is the caller's job.
 	 */
 	commit: (next: string) => Promise<unknown>;
+	/** Runs once when an edit opens, before the draft is taken from `value`. */
 	onStart?: () => void;
 	className?: string;
 }

@@ -131,3 +131,25 @@ test("a second edit waits for the pending save", async () => {
 	await waitFor(() => expect(trigger).toBeEnabled());
 	expect(commit).toHaveBeenCalledTimes(1);
 });
+
+test("opening an edit calls onStart once", async () => {
+	// Arrange
+	const onStart = vi.fn();
+	renderWithQuery(
+		<EditableText
+			value="Old"
+			label="Description"
+			commit={vi.fn().mockResolvedValue(undefined)}
+			onStart={onStart}
+		/>,
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Edit description: Old" }),
+	);
+	await userEvent.keyboard("er");
+
+	// Assert
+	expect(onStart).toHaveBeenCalledOnce();
+});
