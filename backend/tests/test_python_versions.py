@@ -1,7 +1,6 @@
 """Tests for the CI matrix derived from ``requires-python``.
 
-Loaded by file path because ci_scripts is not part of the installed package
-(see test_generate_openapi_components.py for the same pattern).
+Loaded by file path because ci_scripts is not part of the installed package.
 """
 
 from __future__ import annotations

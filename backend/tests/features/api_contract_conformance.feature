@@ -22,3 +22,13 @@ Feature: The running API matches the published contract
 
   Scenario: Every required field of a success body is present
     Then each documented success body requires the fields the contract requires
+
+  Scenario: The contract is one document
+    Then no reference in the contract leaves it
+
+  Scenario: Every request body is described as the app takes it
+    Then each documented request body requires the fields the app requires
+    And each documented request body admits extra members exactly where the app does
+
+  Scenario: Every path parameter is described as the app takes it
+    Then each path parameter has the type the app gives it, and no list of values the app lacks

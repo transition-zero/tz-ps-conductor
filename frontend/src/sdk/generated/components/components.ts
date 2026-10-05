@@ -8,20 +8,21 @@
  *   * **Networks** — create and inspect modelling networks.
  *   * **Components** — create, list, read, update, rename and delete
  *     network components, one at a time or as a batch saved in one
- *     version, with strongly typed, per-type request and response schemas.
+ *     version, with one generic body for every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
  *     progress, and retrieve objective values and result series.
  *
- * Component request and response bodies are strongly typed per
- * component type and form a discriminated union: the `component_type`
- * property selects the concrete schema and must name the same component
- * type as the `{type}` path segment - `Link` for `links`. Naming a
- * different type is rejected with 422. The available
- * component types and their fields are defined by the modelling
- * framework this deployment is configured with — discover them at
- * runtime via `GET /frameworks/{framework}/component-types`.
+ * Every component type shares one generic body: `component_type` and
+ * `name`, plus the type's attributes keyed by name. `component_type`
+ * must name the same component type as the `{type}` path segment -
+ * `Link` for `links`. Naming a different type is rejected with 422. The
+ * available component types are defined by the modelling framework a
+ * network is built on: discover them at runtime via
+ * `GET /frameworks/{framework}/component-types`, and read the fields one
+ * type accepts from `GET /frameworks/{framework}/component-types/{type}`.
+ * The server checks a body against them on every write.
  *
  * ### Conventions
  *
@@ -43,10 +44,10 @@
  *     when the run succeeded but its results are gone.
  *   * Component attributes are stored sparsely: supply only the
  *     fields you intend to set. Unset fields take their default
- *     values, documented per field in the component schemas.
+ *     values, documented per field by the framework's component-type
+ *     description.
  *   * Non-finite numeric values are encoded as the JSON strings
- *     `"Infinity"`, `"-Infinity"` and `"NaN"` (see `ExtendedFloat`
- *     in the component schemas).
+ *     `"Infinity"`, `"-Infinity"` and `"NaN"` (see `ExtendedFloat`).
  *
  * OpenAPI spec version: 0.1.0
  */
@@ -76,9 +77,9 @@ import type {
 import type {
   ComponentBatch,
   ComponentBatchWrite,
-  ComponentInput,
+  ComponentCreate,
   ComponentPage,
-  ComponentUpdate,
+  ComponentPatch,
   ComponentWrite,
   DeleteComponentParams,
   Error,
@@ -419,7 +420,7 @@ export const useEditComponents = <TError = ErrorType<Error>,
     }
     export const getListComponentsUrl = (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -440,7 +441,7 @@ export const useEditComponents = <TError = ErrorType<Error>,
  */
 export const listComponents = async (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams, options?: Parameters<typeof customFetch>[1]): Promise<ComponentPage> => {
 
   return customFetch<ComponentPage>(getListComponentsUrl(project,name,type,params),
@@ -458,7 +459,7 @@ export const listComponents = async (project: string,
 
 export const getListComponentsQueryKey = (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams,) => {
     return [
     `/projects/${project}/networks/${name}/components/${type}`, ...(params ? [params] : [])
@@ -468,7 +469,7 @@ export const getListComponentsQueryKey = (project: string,
 
 export const getListComponentsQueryOptions = <TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -494,7 +495,7 @@ export type ListComponentsQueryError = ErrorType<Error>
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params: undefined |  ListComponentsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listComponents>>,
@@ -507,7 +508,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listComponents>>,
@@ -520,7 +521,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -531,7 +532,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -550,7 +551,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
 
 export const getListComponentsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -576,21 +577,21 @@ export type ListComponentsSuspenseQueryError = ErrorType<Error>
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params: undefined |  ListComponentsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -601,7 +602,7 @@ export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof list
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -620,7 +621,7 @@ export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof list
 
 export const getCreateComponentUrl = (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',) => {
+    type: string,) => {
 
 
 
@@ -629,11 +630,12 @@ export const getCreateComponentUrl = (project: string,
 }
 
 /**
- * The body's `component_type` discriminator must name the same
- * component type as the `{type}` path segment: `Link` for `links`.
- * Attributes are stored sparsely — supply only the fields you intend
- * to set. Unset fields take their default values, documented per
- * field in the component schemas.
+ * The body's `component_type` must name the same component type as
+ * the `{type}` path segment: `Link` for `links`. The attributes it
+ * accepts are the fields of
+ * `GET /frameworks/{framework}/component-types/{type}`. Attributes are
+ * stored sparsely — supply only the fields you intend to set. Unset
+ * fields take their default values, documented per field there.
  *
  * A body carries no series: an array for any attribute is refused
  * with 422 `invalid-component-attributes`. Send a per-timestep series
@@ -642,8 +644,8 @@ export const getCreateComponentUrl = (project: string,
  */
 export const createComponent = async (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
-    componentInput: ComponentInput, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
+    type: string,
+    componentCreate: ComponentCreate, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -664,7 +666,7 @@ return customFetch<ComponentWrite>(getCreateComponentUrl(project,name,type),
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(componentInput)
+    body: JSON.stringify(componentCreate)
   }
 );}
 
@@ -702,9 +704,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type CreateComponentMutationResult = NonNullable<Awaited<ReturnType<typeof createComponent>>>
-    export type CreateComponentMutationBody = ComponentInput
+    export type CreateComponentMutationBody = ComponentCreate
     export type CreateComponentMutationError = ErrorType<Error>
-    export type CreateComponentMutationVariables = {project: string;name: string;type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types';data: ComponentInput}
+    export type CreateComponentMutationVariables = {project: string;name: string;type: string;data: ComponentCreate}
 
     /**
  * @summary Create a component.
@@ -721,7 +723,7 @@ export const useCreateComponent = <TError = ErrorType<Error>,
     }
     export const getGetComponentUrl = (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string,) => {
 
 
@@ -737,7 +739,7 @@ export const useCreateComponent = <TError = ErrorType<Error>,
  */
 export const getComponent = async (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options?: Parameters<typeof customFetch>[1]): Promise<VersionedComponent> => {
 
   return customFetch<VersionedComponent>(getGetComponentUrl(project,name,type,componentName),
@@ -755,7 +757,7 @@ export const getComponent = async (project: string,
 
 export const getGetComponentQueryKey = (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string,) => {
     return [
     `/projects/${project}/networks/${name}/components/${type}/${componentName}`
@@ -765,7 +767,7 @@ export const getGetComponentQueryKey = (project: string,
 
 export const getGetComponentQueryOptions = <TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -791,7 +793,7 @@ export type GetComponentQueryError = ErrorType<Error>
 export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getComponent>>,
@@ -804,7 +806,7 @@ export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>
 export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getComponent>>,
@@ -817,7 +819,7 @@ export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>
 export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -828,7 +830,7 @@ export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>
 export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -847,7 +849,7 @@ export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>
 
 export const getGetComponentSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -873,21 +875,21 @@ export type GetComponentSuspenseQueryError = ErrorType<Error>
 export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -898,7 +900,7 @@ export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getCom
 export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -917,7 +919,7 @@ export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getCom
 
 export const getUpdateComponentUrl = (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string,) => {
 
 
@@ -954,9 +956,9 @@ export const getUpdateComponentUrl = (project: string,
  */
 export const updateComponent = async (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string,
-    componentUpdate: ComponentUpdate, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
+    componentPatch: ComponentPatch, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -977,7 +979,7 @@ return customFetch<ComponentWrite>(getUpdateComponentUrl(project,name,type,compo
     ...options,
     method: 'PATCH',
     headers: { 'Content-Type': 'application/merge-patch+json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(componentUpdate)
+    body: JSON.stringify(componentPatch)
   }
 );}
 
@@ -1015,9 +1017,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type UpdateComponentMutationResult = NonNullable<Awaited<ReturnType<typeof updateComponent>>>
-    export type UpdateComponentMutationBody = ComponentUpdate
+    export type UpdateComponentMutationBody = ComponentPatch
     export type UpdateComponentMutationError = ErrorType<Error>
-    export type UpdateComponentMutationVariables = {project: string;name: string;type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types';componentName: string;data: ComponentUpdate}
+    export type UpdateComponentMutationVariables = {project: string;name: string;type: string;componentName: string;data: ComponentPatch}
 
     /**
  * @summary Change a component.
@@ -1034,7 +1036,7 @@ export const useUpdateComponent = <TError = ErrorType<Error>,
     }
     export const getDeleteComponentUrl = (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string,
     params?: DeleteComponentParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -1071,7 +1073,7 @@ export const useUpdateComponent = <TError = ErrorType<Error>,
  */
 export const deleteComponent = async (project: string,
     name: string,
-    type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types',
+    type: string,
     componentName: string,
     params?: DeleteComponentParams, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
 
@@ -1120,7 +1122,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteComponentMutationResult = NonNullable<Awaited<ReturnType<typeof deleteComponent>>>
 
     export type DeleteComponentMutationError = ErrorType<Error>
-    export type DeleteComponentMutationVariables = {project: string;name: string;type: 'buses' | 'carriers' | 'generators' | 'global_constraints' | 'lines' | 'line_types' | 'links' | 'loads' | 'processes' | 'shapes' | 'shunt_impedances' | 'storage_units' | 'stores' | 'transformers' | 'transformer_types';componentName: string;params?: DeleteComponentParams}
+    export type DeleteComponentMutationVariables = {project: string;name: string;type: string;componentName: string;params?: DeleteComponentParams}
 
     /**
  * @summary Delete a component.

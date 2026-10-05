@@ -5,8 +5,8 @@ Feature: Building a component with more ports than the registry lists
   PyPSA lets a Link or a Process grow extra ports per network instance - bus2,
   efficiency2 and so on - from a rule in its code rather than a row in its
   component_attrs CSVs. Sector-coupling models need them: power-to-gas, CHP, an
-  electrolyser recovering waste heat. The registry carries the rule so both
-  projections admit the same family, and neither stops catching a plain typo.
+  electrolyser recovering waste heat. The registry carries the rule so the models
+  admit the family, and still catch a plain typo.
 
   Scenario: An electrolyser with waste-heat recovery is attached
     Given a PyPSA network with buses "elec", "h2" and "heat"
@@ -60,16 +60,6 @@ Feature: Building a component with more ports than the registry lists
     When a link "spare" is attached with an empty bus2
     Then the link is attached
     And its wire body carries bus2 as an empty name
-
-  Scenario Outline: The published schema agrees about <payload>
-    Given the generated OpenAPI component schemas
-    When a <payload> link body is checked against both projections
-    Then both <verdict> it
-
-    Examples:
-      | payload    | verdict |
-      | multi-port | accept  |
-      | mistyped   | reject  |
 
   # The framework's own list of attributes that may be set per timestep cannot
   # name efficiency2, because the family has no upper bound. So the component's
