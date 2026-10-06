@@ -45,6 +45,17 @@ function sortValue(field: FieldDescription, row: ComponentBody | undefined) {
 	return typeof value === "object" ? display(value) : String(value);
 }
 
+function timestepsOf(
+	field: FieldDescription,
+	row: ComponentBody | undefined,
+	series: TypeSeries,
+): number | undefined {
+	return row === undefined ? undefined : series[field.name]?.[row.name];
+}
+
+const seriesChip = (timesteps: number) =>
+	`series · ${NUMBER.format(timesteps)}`;
+
 function targetToken(
 	reference: FieldReference | null,
 	tokens: ReadonlyMap<string, string>,
@@ -63,11 +74,11 @@ function fieldCell(field: FieldDescription, context: GridContext) {
 		if (data === undefined) {
 			return null;
 		}
-		const timesteps = context.series[field.name]?.[data.name];
+		const timesteps = timestepsOf(field, data, context.series);
 		if (timesteps !== undefined) {
 			return (
 				<Badge variant="outline" className="font-mono">
-					series · {NUMBER.format(timesteps)}
+					{seriesChip(timesteps)}
 				</Badge>
 			);
 		}
@@ -148,7 +159,20 @@ export function componentColumns(
 				colId: field.name,
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
-				valueGetter: ({ data }) => sortValue(field, data),
+				valueGetter: ({ data }) =>
+					timestepsOf(field, data, context.series) === undefined
+						? sortValue(field, data)
+						: null,
+				...(context.series[field.name] === undefined
+					? {}
+					: {
+							valueFormatter: ({ data, value }) => {
+								const timesteps = timestepsOf(field, data, context.series);
+								return timesteps === undefined
+									? String(value ?? "")
+									: seriesChip(timesteps);
+							},
+						}),
 				cellRenderer: fieldCell(field, context),
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),

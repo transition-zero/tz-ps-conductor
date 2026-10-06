@@ -252,8 +252,10 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `fitRows` sizes the grid to its rows instead of filling its parent, for a short
   list on a page that scrolls.
 - `exportFileName` adds an Export CSV button, which downloads the rows the grid shows,
-  in its order, with each column's value (a `valueGetter`'s, not a renderer's). Excel
-  export is enterprise-only and is not offered.
+  in its order, with each column's value (a `valueFormatter`'s if it has one, else a
+  `valueGetter`'s, never a renderer's). A text value that opens with `=`, `+`, `-`,
+  `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not run it
+  as a formula. Excel export is enterprise-only and is not offered.
 - Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.

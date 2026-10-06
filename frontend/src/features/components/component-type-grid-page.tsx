@@ -146,6 +146,11 @@ export function ComponentTypeGridPage({
 				rowId={rowId}
 				filterPlaceholder="Filter rows…"
 				exportFileName={`${network}-${type}.csv`}
+				summary={
+					seriesIndex.isError
+						? "Could not read the network's series."
+						: undefined
+				}
 				actions={
 					<ColumnChooser fields={fields} visible={visible} onChange={choose} />
 				}
