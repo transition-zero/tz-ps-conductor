@@ -47,6 +47,8 @@ _WANTED_FROM_THE_UPDATE = "wanted_from_the_update"
 _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 """Two copies can be live in one statement, so each names its own table."""
 
+_KEPT_TIMESTEPS = "kept_timesteps"
+
 _READ_CHUNK_ROWS = 100_000
 """Rows per fetch. Whole-result fetchall built about four times the memory of the
 values it produced, and nothing needs the rows at once."""
@@ -64,13 +66,20 @@ class SeriesToCopy(Generic[_Parquet]):
     parquet: _Parquet
     series: list[SeriesIdentity]
 
+    kept_timesteps: tuple[int, ...] | None = None
+    """The source's timestep indexes to copy, in the order the copy numbers them from 0.
+    None copies every row as it is."""
+
     @classmethod
     def build_if_any(
-        cls, parquet: _Parquet | None, series: Sequence[SeriesIdentity]
+        cls,
+        parquet: _Parquet | None,
+        series: Sequence[SeriesIdentity],
+        kept_timesteps: tuple[int, ...] | None = None,
     ) -> SeriesToCopy[_Parquet] | None:
         if parquet is None or not series:
             return None
-        return cls(parquet, list(series))
+        return cls(parquet, list(series), kept_timesteps)
 
 
 @dataclass(frozen=True)
@@ -154,6 +163,40 @@ def _build_identity(parameter: dict[str, Any]) -> SeriesIdentity:
         str(parameter.get("component_name", "")),
         str(parameter["attribute"]),
     )
+
+
+def build_document_with_kept_timesteps(
+    document: dict[str, Any], kept: Sequence[int]
+) -> dict[str, Any]:
+    """``document`` cut to the timesteps at ``kept``: the axis, each inline series' values,
+    and each parquet series' length. The parquet itself is cut by the copy that
+    ``SeriesToCopy.kept_timesteps`` names.
+
+    Raises ValueError when ``kept`` is empty, not strictly increasing, or runs past the
+    axis: the caller maps labels to indexes, so none of these reaches a person.
+    """
+    timesteps = list(document.get("timesteps") or [])
+    _validate_kept_timesteps(kept, len(timesteps))
+    cut = deepcopy(document)
+    cut["timesteps"] = [timesteps[index] for index in kept]
+    for parameter in cut.get(_PARAMETERS, []) or []:
+        if not _is_a_series(parameter):
+            continue
+        if parameter.get(_FORM) == _PARQUET:
+            parameter[_LENGTH] = len(kept)
+        else:
+            values = parameter.get(_VALUES) or []
+            parameter[_VALUES] = [values[index] for index in kept]
+    return cut
+
+
+def _validate_kept_timesteps(kept: Sequence[int], count: int) -> None:
+    if not kept:
+        raise ValueError("a slice keeps at least one timestep")
+    if any(later <= earlier for earlier, later in zip(kept, kept[1:], strict=False)):
+        raise ValueError(f"the kept timestep indexes {list(kept)} are not strictly increasing")
+    if kept[0] < 0 or kept[-1] >= count:
+        raise ValueError(f"the kept timestep indexes run outside the {count} timestep(s) held")
 
 
 def holds_a_partition(document: dict[str, Any]) -> bool:
@@ -358,6 +401,20 @@ def _create_wanted_tables(
         _create_wanted_table(
             connection, copy_from_previous_version.series, _WANTED_FROM_THE_PREVIOUS_VERSION
         )
+        if copy_from_previous_version.kept_timesteps is not None:
+            _create_kept_timesteps_table(connection, copy_from_previous_version.kept_timesteps)
+
+
+def _create_kept_timesteps_table(
+    connection: duckdb.DuckDBPyConnection, kept: Sequence[int]
+) -> None:
+    connection.execute(
+        f"CREATE TABLE {_KEPT_TIMESTEPS} (source_index INTEGER, timestep_index INTEGER)"
+    )
+    connection.executemany(
+        f"INSERT INTO {_KEPT_TIMESTEPS} VALUES (?, ?)",
+        [[source, position] for position, source in enumerate(kept)],
+    )
 
 
 def _build_rows_to_write_query(
@@ -371,7 +428,9 @@ def _build_rows_to_write_query(
     if copy_from_previous_version is not None and copy_from_previous_version.series:
         parts.append(
             _build_previous_version_rows_query(
-                copy_from_previous_version.parquet, _WANTED_FROM_THE_PREVIOUS_VERSION
+                copy_from_previous_version.parquet,
+                _WANTED_FROM_THE_PREVIOUS_VERSION,
+                copy_from_previous_version.kept_timesteps is not None,
             )
         )
     return " UNION ALL BY NAME ".join(parts)
@@ -398,14 +457,24 @@ def _build_update_rows_query(table: str) -> str:
     )
 
 
-def _build_previous_version_rows_query(parquet: StoredSeries, table: str) -> str:
+def _build_previous_version_rows_query(
+    parquet: StoredSeries, table: str, renumbers: bool = False
+) -> str:
     """``hive_partitioning`` because the component type and the attribute are in the
-    directory names, not in the files."""
+    directory names, not in the files. ``renumbers`` joins the table
+    ``_create_kept_timesteps_table`` made, which drops every other timestep."""
     partitions = _encode_sql_literal(f"{parquet.location.as_posix()}/**/*.parquet")
-    return (
+    held = (
         f"SELECT {', '.join(SERIES_COLUMNS)} "
         f"FROM read_parquet({partitions}, hive_partitioning=true) "
         f"SEMI JOIN {table} USING ({', '.join(_IDENTITY_COLUMNS)})"
+    )
+    if not renumbers:
+        return held
+    return (
+        f"SELECT {', '.join(_IDENTITY_COLUMNS)}, kept.timestep_index, held.value "
+        f"FROM ({held}) AS held "
+        f"JOIN {_KEPT_TIMESTEPS} AS kept ON held.timestep_index = kept.source_index"
     )
 
 

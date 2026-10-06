@@ -44,6 +44,7 @@ from tz_ps_composer.errors import (
     NetworkNotSolvedError,
     TimestepsHaveSeriesError,
 )
+from tz_ps_composer.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -805,6 +806,30 @@ class Network:
         if held:
             self._model.timesteps = previous
             raise TimestepsHaveSeriesError(tuple(held))
+        self._model.clear_results()
+
+    def slice_timesteps(self, keep: Sequence[str]) -> None:
+        """Keep only the timesteps labelled ``keep``, in axis order, and cut every series
+        to them. Drops the results, unless every label is kept.
+
+        Raises TimestepsSliceRefusedError, changing nothing, when a label is not on the
+        axis, repeats, or is out of axis order, or when ``keep`` is empty.
+
+        Every number passes through Python here. ``Project.slice_timesteps`` cuts a stored
+        network without reading one.
+        """
+        kept = build_kept_indices(self._model.timesteps, keep)
+        if len(kept) == len(self._model.timesteps):
+            return
+        for component in self._model.components:
+            for parameter in component.parameters:
+                if parameter.value_kind is not ValueKind.SERIES:
+                    continue
+                values = tuple(parameter.values[index] for index in kept)
+                component.set_parameter(
+                    parameter.model_copy(update={"values": values}), check_capability=False
+                )
+        self._model.timesteps = tuple(self._model.timesteps[index] for index in kept)
         self._model.clear_results()
 
     def solve(

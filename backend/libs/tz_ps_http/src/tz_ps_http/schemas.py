@@ -189,6 +189,12 @@ class NetworkTimesteps(BaseModel):
     timesteps: Timesteps
 
 
+class TimestepsSlice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    keep: Annotated[Timesteps, Field(min_length=1)]
+
+
 class Network(BaseModel):
     project: str
     name: str

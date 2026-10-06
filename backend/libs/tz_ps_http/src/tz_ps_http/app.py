@@ -50,6 +50,7 @@ from tz_ps_composer import (
     ProjectNotFoundError,
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
+    TimestepsSliceRefusedError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
     clear_runner,
@@ -234,6 +235,19 @@ def _build_series_in_the_way(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_refused_timesteps(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(
+            location=_build_location(
+                ("body", "keep") if refused.position is None else ("body", "keep", refused.position)
+            ),
+            message=refused.reason,
+        )
+        for refused in cast(TimestepsSliceRefusedError, exc).refused
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 def _build_unresolved_references(exc: Exception) -> dict[str, Any]:
     errors = [
         LocatedError(location=unresolved.location, message=unresolved.message)
@@ -306,6 +320,15 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "Timesteps have series",
         _series_in_the_way,
         _build_series_in_the_way,
+    ),
+    # The labels are judged against the network's axis, so the body schema cannot refuse
+    # them; reported as the schema's own refusals are, at the label.
+    TimestepsSliceRefusedError: Problem(
+        422,
+        "validation-failed",
+        "Validation failed",
+        lambda _exc: "the request is not valid",
+        _build_refused_timesteps,
     ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),

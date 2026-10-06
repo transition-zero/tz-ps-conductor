@@ -590,6 +590,22 @@ repeated here.
   412. An output does not count (`NetworkModel.list_input_series` skips one), so a network
   solved with no axis can still take one. **The `Network.timesteps` setter keeps the same
   rule** and restores the old axis before it raises; a change it allows drops the results.
+- **`POST …/networks/{name}/timesteps:slice` keeps the timesteps `{keep}` names and cuts
+  every series to them,** in one version titled `slice timesteps` that holds no results,
+  answering `NetworkVersion` and taking `If-Match`. A label not on the axis or out of axis
+  order is `TimestepsSliceRefusedError`, which `app.py` reports as 422 `validation-failed`
+  at `body.keep.<n>`; a repeated label and an empty `keep` are refused by the schema at
+  `body.keep`. A refusal under a stale `If-Match` is 412. Keeping every label writes
+  nothing. `Project.slice_timesteps` maps labels to indexes off the record and writes a
+  `TimestepsChange`, guarded on the version it read when no `If-Match` is sent, so a
+  concurrent change is 409 `version-conflict` rather than a cut at the wrong positions.
+  A network holding no series goes the same way. `Network.slice_timesteps` is the
+  in-memory twin, and makes a Python float per number.
+- **Results stop at an axis change.** `Project.get_results(name)` with neither `run_id`
+  nor `parent_version_id` raises `NetworkNotSolvedError` when the latest succeeded version
+  holds other timesteps than the current version, so `GET …/results` answers 409 after a
+  slice until the network is solved again, however it was edited since; `?version=` still
+  reads the earlier results.
 - **`GET …/series` reads a network's input series in the shape `PATCH` takes,** with
   `timesteps` and `version_id` beside them and the version as the `ETag`. No component body
   carries one. `?type=&attribute=&component=` narrow it, each repeatable, ANDed; a `type`
@@ -866,14 +882,19 @@ repeated here.
   reachable from current. It is a required field of the stored document
   (`stored_network.py`); a document missing it is `CorruptRecordError`.
 - **`update` takes the new version's content in whichever form the caller has it** —
-  `NetworkModel | SolveResult | SeriesChange | None` — and the
+  `NetworkModel | SolveResult | SeriesChange | TimestepsChange | None` — and the
   `NetworkWarehouse.update` docstring is the contract. Each form carries its own facts,
   so the signature cannot express a wrong combination: a `SolveResult` holds the run's
   `RunAttempt` and its handover, or no handover for a solve that produced no results, and
   a `SeriesChange` holds one parquet object of input series and the series to remove. A
   `SeriesChange` version is the parent carrying the change with the parent's outputs
   dropped, so a change is an edit and the status reads `not_run` again. A series the
-  change does not name is carried from the parent's own parquet. The traps:
+  change does not name is carried from the parent's own parquet. A `TimestepsChange`
+  holds the parent's timestep indexes a slice keeps: the document's axis, inline values and
+  parquet `length` tags are cut by `build_document_with_kept_timesteps`, and the parent's
+  parquet is filtered and renumbered in the copy (`SeriesToCopy.kept_timesteps`), so no
+  stored number becomes a Python object. A series stays in the form it had, so a sliced
+  parquet series can be shorter than the inline limit. The traps:
   - `status` wins over the content's own status; left None it comes from the content. A
     call carrying neither numbers nor status raises `ValueError` in
     `validate_update_arguments`, which keeps the return `VersionInfo` rather than
@@ -1716,6 +1737,7 @@ belongs to a different step of that path. The qualifier says which step.
 | What a solve reads its input from and writes its output to | `NetworkHandover` | `tz_ps_ports` |
 | One object in the object store, reached without its key | `StoredObject` | `tz_ps_ports` |
 | What a person's change to series is, as the warehouse takes it | `SeriesChange` | `tz_ps_datawarehouse` |
+| What a person's slice of the time axis is, as the warehouse takes it | `TimestepsChange` | `tz_ps_datawarehouse` |
 | The directory a solve wrote | `SolvedSeriesFile` | `tz_ps_models` |
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
 | Incoming parquet, from a solve or a change, as the warehouse reads it | `ParquetSeriesReader` | `tz_ps_datawarehouse` |

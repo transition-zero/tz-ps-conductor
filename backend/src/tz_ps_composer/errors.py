@@ -63,6 +63,23 @@ class TimestepsHaveSeriesError(ComposerError):
         self.series = series
 
 
+class RefusedTimestep(NamedTuple):
+    position: int | None
+    """Where the label sits in the labels a slice was asked to keep; None when the
+    refusal is of the whole list."""
+
+    label: str
+    reason: str
+
+
+class TimestepsSliceRefusedError(ComposerError):
+    def __init__(self, refused: tuple[RefusedTimestep, ...]) -> None:
+        super().__init__(
+            "the timesteps cannot be sliced: " + "; ".join(label.reason for label in refused)
+        )
+        self.refused = refused
+
+
 class ComponentHasReferrersError(ComposerError):
     def __init__(self, component: ComponentKey, referrers: tuple[Referrer, ...]) -> None:
         super().__init__(

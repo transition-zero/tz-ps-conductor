@@ -94,7 +94,8 @@ import type {
   NetworkVersion,
   NetworkVersionPage,
   SeriesPatch,
-  SeriesValues
+  SeriesValues,
+  TimestepsSlice
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -821,6 +822,103 @@ export const useWriteNetworkTimesteps = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getWriteNetworkTimestepsMutationOptions(options), queryClient);
+    }
+    export const getSliceNetworkTimestepsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/timesteps:slice`
+}
+
+/**
+ * Saves one new version holding only the timesteps named in `keep`. Every
+ * series, inline or not, keeps the values at those timesteps, in order. The
+ * network holds no results afterwards and reports `not_run`, and
+ * `GET …/results` with no `version` answers 409 `network-not-solved` until it is
+ * solved again; the results of earlier versions stay readable with `version`.
+ * Keeping every label writes nothing, and the body reports the current version,
+ * whatever `If-Match` says. A network holding no series is sliced the same way.
+ * @summary Keep some of a network's timesteps, cutting every series to them.
+ */
+export const sliceNetworkTimesteps = async (project: string,
+    name: string,
+    timestepsSlice: TimestepsSlice, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NetworkVersion>(getSliceNetworkTimestepsUrl(project,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(timestepsSlice)
+  }
+);}
+
+
+
+
+
+export const getSliceNetworkTimestepsMutationKey = () => ['sliceNetworkTimesteps'] as const;
+
+export const getSliceNetworkTimestepsMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sliceNetworkTimesteps>>, TError,SliceNetworkTimestepsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sliceNetworkTimesteps>>, TError,SliceNetworkTimestepsMutationVariables, TContext> => {
+
+const mutationKey = getSliceNetworkTimestepsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sliceNetworkTimesteps>>, SliceNetworkTimestepsMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  sliceNetworkTimesteps(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SliceNetworkTimestepsMutationResult = NonNullable<Awaited<ReturnType<typeof sliceNetworkTimesteps>>>
+    export type SliceNetworkTimestepsMutationBody = TimestepsSlice
+    export type SliceNetworkTimestepsMutationError = ErrorType<Error>
+    export type SliceNetworkTimestepsMutationVariables = {project: string;name: string;data: TimestepsSlice}
+
+    /**
+ * @summary Keep some of a network's timesteps, cutting every series to them.
+ */
+export const useSliceNetworkTimesteps = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sliceNetworkTimesteps>>, TError,SliceNetworkTimestepsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sliceNetworkTimesteps>>,
+        TError,
+        SliceNetworkTimestepsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSliceNetworkTimestepsMutationOptions(options), queryClient);
     }
     export const getGetNetworkSeriesUrl = (project: string,
     name: string,
