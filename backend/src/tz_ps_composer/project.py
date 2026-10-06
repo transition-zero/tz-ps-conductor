@@ -339,7 +339,7 @@ class Project:
         type the framework no longer declares, which ``read_series`` leaves out."""
         key = NetworkKey(project=self.name, name=name)
         spellings = ComponentTypeSpellings.build_for_framework(
-            self._warehouse.networks.get_record(key).framework_name
+            self._warehouse.networks.get_record(key, version_id=version_id).framework_name
         )
         return self._warehouse.networks.get_series_index(
             key,

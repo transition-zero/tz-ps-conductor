@@ -80,3 +80,29 @@ def test_a_read_at_an_earlier_version_keys_its_series_by_that_versions_framework
     # Assert
     held = json.loads(b"".join(read.iterate_json()))
     assert held["series"] == {"loads": {"p_set": {"demand": [1.0, 2.0]}}}
+
+
+def test_the_index_at_an_earlier_version_keys_its_series_by_that_versions_framework(
+    renaming_framework: None,
+) -> None:
+    # Arrange
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name="acme"))
+    warehouse.networks.add(_build_network(tz_ps_pypsa.FRAMEWORK_NAME), "create network")
+    body = json.dumps({"loads": {"p_set": {"demand": [1.0, 2.0]}}}).encode("utf-8")
+    written = Project.get("acme").write_series("baseline", [body], title="update series")
+    warehouse.networks.update(
+        NetworkKey(project="acme", name="baseline"),
+        _build_network(_RENAMING_FRAMEWORK),
+        "change framework",
+    )
+
+    # Act
+    index = Project.get("acme").get_series_index(
+        "baseline", version_id=written.version_id, url_tokens=("loads",)
+    )
+
+    # Assert
+    assert [(held.identity.identifier, held.length) for held in index.series] == [
+        ("Load.demand.p_set", 2)
+    ]
