@@ -5,14 +5,13 @@ import pickle
 
 import pytest
 import tz_ps_models
-from tz_ps_models import InvalidNetworkValuesError
+from tz_ps_models import Inconsistency, InvalidNetworkValuesError
 from tz_ps_models import errors as models_errors
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.references import UnresolvedReference
 
 
 def _build_error() -> InvalidNetworkValuesError:
-    Inconsistency = models_errors.Inconsistency  # noqa: N806
     reference = UnresolvedReference(
         "Generator", "wind", "bus", "ghost", ("Bus",), ReferenceStrength.REQUIRED
     )

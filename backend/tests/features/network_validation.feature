@@ -217,9 +217,10 @@ Feature: Network.validate() lists every consistency problem
     Given a PyPSA network "n" with no timesteps
     And it holds Bus "a"
     And it holds Link "l" with bus0="a", bus1="ghost"
-    And it holds Generator "zeta" with bus="ghost"
+    And it holds Generator "zeta" with bus="ghost", p_max_pu=[0.1, 0.4]
     And it holds Generator "alpha" with bus="ghost"
+    And its timesteps have since been set to "t0", "t1" and "t2"
     When validate() runs
     Then the call raises InvalidNetworkValuesError
-    And the error holds 3 problems
-    And the problems are located, in this order, at "Generator.alpha.bus", "Generator.zeta.bus" and "Link.l.bus1"
+    And the error holds 4 problems
+    And the problems are located, in this order, at "Generator.alpha.bus", "Generator.zeta.bus", "Generator.zeta.p_max_pu" and "Link.l.bus1"
