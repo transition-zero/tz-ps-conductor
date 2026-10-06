@@ -35,6 +35,7 @@ const config = defineConfig(({ mode }) => ({
 		rolldownOptions: {
 			output: {
 				codeSplitting: {
+					// ag-grid changes rarely, so it gets its own chunk and stays cached across app deploys. It still loads on first visit.
 					groups: [{ name: "ag-grid", test: /node_modules[\\/]ag-grid-/ }],
 				},
 			},
