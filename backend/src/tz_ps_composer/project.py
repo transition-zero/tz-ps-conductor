@@ -338,12 +338,11 @@ class Project:
         ``read_series`` does and raises what it raises, but keeps a series whose component
         type the framework no longer declares, which ``read_series`` leaves out."""
         key = NetworkKey(project=self.name, name=name)
-        spellings = ComponentTypeSpellings.build_for_framework(
-            self._warehouse.networks.get_record(key, version_id=version_id).framework_name
-        )
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
+        spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
         return self._warehouse.networks.get_series_index(
             key,
-            version_id=version_id,
+            version_id=record.version.version_id,
             selection=build_selection(spellings, url_tokens, attributes, component_names),
         )
 
