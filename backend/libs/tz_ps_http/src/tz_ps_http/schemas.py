@@ -205,6 +205,7 @@ class Network(BaseModel):
     metadata: dict[str, MetadataValue] = {}
     timesteps: list[str] = []
     description: str = ""
+    component_counts: dict[str, int] = {}
 
 
 class NetworkPage(BaseModel):

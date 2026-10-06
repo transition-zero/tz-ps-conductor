@@ -568,6 +568,12 @@ repeated here.
   whatever `If-Match` says, since there is no write to guard. `Network.description`'s
   setter drops the results, as any edit does. `NetworkRecord.description` is read off
   the stored document, so a listing and a `GET` report it without loading the model.
+- **A network body counts its components per type, by url token, without loading the
+  model.** `NetworkRecord.component_counts` is read off the stored document and keyed by
+  `component_type` as stored, since the warehouse knows no framework; the route maps it
+  with `ComponentTypeSpellings.count_by_url_token`, which folds the casings of one
+  declared type together and leaves out a type the framework does not declare, or every
+  type when the framework is not registered. A type held by no component is absent.
 - **`update_network_series` reads its body as bytes and never parses it.** FastAPI would
   make a Python float for each number, which is the cost this route exists to avoid, so
   the route hands the bytes to `Project.write_series` and DuckDB reads them. It is

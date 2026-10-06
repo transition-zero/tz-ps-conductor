@@ -90,6 +90,7 @@ export * from './listNetworkVersionsParams.ts';
 export * from './listNetworkVersionsStatus.ts';
 export * from './listProjectsParams.ts';
 export * from './network.ts';
+export * from './networkComponentCounts.ts';
 export * from './networkComponents.ts';
 export * from './networkComponentsComponents.ts';
 export * from './networkComponentsComponentsItem.ts';

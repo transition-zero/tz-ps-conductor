@@ -8,6 +8,8 @@ renames a component type changes what the API accepts with no change to this pac
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from tz_ps_models import ComponentType, Framework, NamedModel, UnknownComponentTypeError
@@ -64,6 +66,15 @@ class ComponentTypeSpellings:
             ),
             None,
         )
+
+    def count_by_url_token(self, counts_by_type_name: Mapping[str, int]) -> dict[str, int]:
+        """A type this framework does not declare is left out."""
+        counts: Counter[str] = Counter()
+        for type_name, count in counts_by_type_name.items():
+            declared = self.find_declared_type(type_name) if type_name.strip() else None
+            if declared is not None:
+                counts[declared.url_token] += count
+        return dict(counts)
 
     def get_declared_type(self, type_name: str) -> ComponentType:
         """As ``find_declared_type``, for a caller that cannot go on without one."""
