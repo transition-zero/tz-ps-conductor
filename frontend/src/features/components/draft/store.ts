@@ -1,4 +1,9 @@
-import type { Draft, DraftEntry, EntryKey } from "./draft";
+import {
+	type Draft,
+	type DraftEntry,
+	type EntryKey,
+	emptyDraft,
+} from "./draft";
 
 const storageKey = (project: string, network: string) =>
 	`composer.draft.${project}/${network}`;
@@ -122,4 +127,18 @@ export function subscribeDrafts(listener: () => void): () => void {
 			window.removeEventListener("storage", onStorage);
 		}
 	};
+}
+
+// A draft started here holds `baseVersion`; one already kept holds its own.
+export function updateDraft(
+	project: string,
+	network: string,
+	baseVersion: string,
+	change: (draft: Draft) => Draft,
+): void {
+	writeDraft(
+		project,
+		network,
+		change(readDraft(project, network) ?? emptyDraft(baseVersion)),
+	);
 }

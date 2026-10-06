@@ -46,9 +46,12 @@ export interface IncomingField {
 
 export type RowStatus = "created" | "updated" | "deleted";
 
+// `key` is the entry key's name; `saved` is the component as the base version holds
+// it, absent for one the draft creates.
 export interface DraftRow {
 	key: string;
 	body: ComponentBody;
+	saved?: ComponentBody;
 	status?: RowStatus;
 	changed: readonly string[];
 }
@@ -402,7 +405,13 @@ export function overlayRows(
 		const key = { type, name: body.name };
 		const entry = findEntry(draft, key);
 		if (entry?.op === "delete" || takenByCascade(draft, key)) {
-			return { key: body.name, status: "deleted", changed: [], body };
+			return {
+				key: body.name,
+				status: "deleted",
+				changed: [],
+				body,
+				saved: body,
+			};
 		}
 		if (entry?.op === "update") {
 			return {
@@ -410,9 +419,10 @@ export function overlayRows(
 				status: "updated",
 				changed: Object.keys(entry.patch),
 				body: { ...body, ...entry.patch } as ComponentBody,
+				saved: body,
 			};
 		}
-		return { key: body.name, changed: [], body };
+		return { key: body.name, changed: [], body, saved: body };
 	});
 	return [...created, ...overlaid];
 }

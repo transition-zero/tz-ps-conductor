@@ -2,11 +2,13 @@ import {
 	CellStyleModule,
 	ClientSideRowModelModule,
 	CsvExportModule,
+	CustomEditorModule,
 	DateFilterModule,
 	type Module,
 	NumberFilterModule,
 	QuickFilterModule,
 	RowAutoHeightModule,
+	RowStyleModule,
 	TextFilterModule,
 } from "ag-grid-community";
 
@@ -33,6 +35,8 @@ export async function loadGridEdition(): Promise<GridEdition> {
 			CellStyleModule,
 			RowAutoHeightModule,
 			CsvExportModule,
+			CustomEditorModule,
+			RowStyleModule,
 		],
 	};
 }

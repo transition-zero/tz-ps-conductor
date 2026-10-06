@@ -2,6 +2,7 @@ import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import type {
 	GetRowIdParams,
 	ProcessCellForExportParams,
+	RowClassParams,
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
@@ -21,6 +22,7 @@ export interface DataGridProps<TRow> {
 	actions?: ReactNode;
 	exportFileName?: string;
 	fitRows?: boolean;
+	rowClass?: (row: TRow) => string | undefined;
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
@@ -56,6 +58,7 @@ export function DataGrid<TRow>({
 	actions,
 	exportFileName,
 	fitRows = false,
+	rowClass,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const [quickFilter, setQuickFilter] = useState("");
@@ -67,6 +70,14 @@ export function DataGrid<TRow>({
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
 		[rowId],
+	);
+	const getRowClass = useMemo(
+		() =>
+			rowClass === undefined
+				? undefined
+				: ({ data }: RowClassParams<TRow>) =>
+						data === undefined ? undefined : rowClass(data),
+		[rowClass],
 	);
 
 	if (rows.length === 0 && empty !== undefined) {
@@ -129,6 +140,7 @@ export function DataGrid<TRow>({
 					defaultColDef={DEFAULT_COLUMN}
 					rowData={rows}
 					getRowId={getRowId}
+					getRowClass={getRowClass}
 					quickFilterText={quickFilter}
 					domLayout={fitRows ? "autoHeight" : "normal"}
 				/>
