@@ -7,6 +7,7 @@ import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import { Badge } from "#/ui/components/badge";
 import type { DraftRow } from "../draft/draft";
+import { refusalAt, useComponentsEditor } from "../editor-context";
 import {
 	type EditContext,
 	nameEditor,
@@ -124,6 +125,35 @@ function Revertible({
 	);
 }
 
+// The server's message for a refused save, verbatim, until that cell is edited.
+function Refusal({
+	type,
+	row,
+	field,
+	children,
+}: {
+	type: string;
+	row: DraftRow;
+	field: string;
+	children: ReactNode;
+}) {
+	const { refusals } = useComponentsEditor();
+	const refusal = refusalAt(refusals, type, row.key, field);
+	if (refusal === undefined) {
+		return children;
+	}
+	return (
+		<span title={refusal.message} className="flex w-full items-center">
+			<span
+				aria-hidden
+				className="pointer-events-none absolute inset-0 bg-destructive/10 ring-2 ring-destructive ring-inset"
+			/>
+			<span className="min-w-0 flex-1">{children}</span>
+			<span className="sr-only">Refused: {refusal.message}</span>
+		</span>
+	);
+}
+
 function fieldCell(field: FieldDescription, context: GridContext) {
 	const target = targetToken(field.references, context.tokens);
 
@@ -132,15 +162,17 @@ function fieldCell(field: FieldDescription, context: GridContext) {
 			return null;
 		}
 		return (
-			<Revertible
-				row={row}
-				field={field.name}
-				label={field.display_name}
-				numeric={isNumeric(field)}
-				context={context}
-			>
-				<FieldValue row={row} />
-			</Revertible>
+			<Refusal type={context.type} row={row} field={field.name}>
+				<Revertible
+					row={row}
+					field={field.name}
+					label={field.display_name}
+					numeric={isNumeric(field)}
+					context={context}
+				>
+					<FieldValue row={row} />
+				</Revertible>
+			</Refusal>
 		);
 	};
 
@@ -203,15 +235,17 @@ function nameColumn(context: GridContext): DataGridColumn<DraftRow> {
 		valueGetter: ({ data }) => data?.body.name,
 		cellRenderer: ({ data: row }: DataGridCellProps<DraftRow>) =>
 			row === undefined ? null : (
-				<Revertible
-					row={row}
-					field="name"
-					label="Name"
-					numeric={false}
-					context={context}
-				>
-					{row.body.name}
-				</Revertible>
+				<Refusal type={context.type} row={row} field="name">
+					<Revertible
+						row={row}
+						field="name"
+						label="Name"
+						numeric={false}
+						context={context}
+					>
+						{row.body.name}
+					</Revertible>
+				</Refusal>
 			),
 		pinned: "left",
 		filter: "text",

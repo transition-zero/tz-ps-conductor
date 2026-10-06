@@ -31,6 +31,7 @@ import {
 	revertField,
 } from "./draft/draft";
 import { updateDraft } from "./draft/store";
+import { useComponentsEditor } from "./editor-context";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import { componentColumns } from "./grid/columns";
 import {
@@ -144,6 +145,14 @@ export function ComponentTypeGridPage({
 			new Map(types.items.map((item) => [item.component_type, item.url_token])),
 		[types],
 	);
+	const { clearRefusal, focus } = useComponentsEditor();
+	const focusCell = useMemo(
+		() =>
+			focus?.type === type
+				? { rowId: focus.key, colId: focus.field }
+				: undefined,
+		[focus, type],
+	);
 	const incoming = useMemo(
 		() =>
 			description.referenced_by.flatMap((reference): IncomingField[] => {
@@ -171,14 +180,18 @@ export function ComponentTypeGridPage({
 			componentType: description.component_type,
 			tokens,
 			series,
-			edit: (row, field, value) =>
+			edit: (row, field, value) => {
+				clearRefusal(type, row.key, field);
 				updateDraft(project, network, base, (draft) =>
 					editField(draft, keyOf(row), field, value, row.saved),
-				),
-			rename: (row, name) =>
+				);
+			},
+			rename: (row, name) => {
+				clearRefusal(type, row.key, "name");
 				updateDraft(project, network, base, (draft) =>
 					renameComponent(draft, keyOf(row), name, row.saved, incoming),
-				),
+				);
+			},
 			revert: (row, field) =>
 				updateDraft(project, network, base, (draft) =>
 					revertField(draft, keyOf(row), field, incoming),
@@ -196,6 +209,7 @@ export function ComponentTypeGridPage({
 		series,
 		versionId,
 		incoming,
+		clearRefusal,
 	]);
 
 	return (
@@ -227,6 +241,7 @@ export function ComponentTypeGridPage({
 				rows={rows}
 				rowId={rowId}
 				rowClass={rowClass}
+				focusCell={focusCell}
 				filterPlaceholder="Filter rows…"
 				exportFileName={`${network}-${type}.csv`}
 				summary={
