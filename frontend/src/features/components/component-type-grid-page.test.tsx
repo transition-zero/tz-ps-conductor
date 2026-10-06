@@ -25,7 +25,7 @@ import {
 	network,
 	networkPage,
 } from "#/test/fixtures";
-import { renderWithRouter, screen, within } from "#/test/render";
+import { renderWithRouter, screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
 
 const PYPSA_TYPES = componentTypeSummaryPage([
@@ -157,6 +157,172 @@ test("a type's route deep-links to its grid under the network", async () => {
 	).toBeInTheDocument();
 });
 
+test("a value the component sets is in full ink, and one it leaves out shows the default, muted", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
+	const set = within(cell("ES1-ccgt", "marginal_cost")).getByText("61");
+	expect(set).not.toHaveClass("text-muted-foreground");
+	expect(set).not.toHaveClass("italic");
+	const defaulted = within(cell("ES1-solar", "marginal_cost")).getByText("0");
+	expect(defaulted).toHaveClass("text-muted-foreground", "italic");
+	const noDefault = within(cell("ES1-ccgt", "location")).getByText("—");
+	expect(noDefault).toHaveClass("text-muted-foreground");
+	expect(cell("ES1-solar", "p_nom")).toHaveTextContent("4,200");
+	expect(cell("ES1-solar", "p_nom")).toHaveClass("tabular-nums");
+});
+
+test("a header shows the field's display name with its unit beneath", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	const header = within(
+		await screen.findByTestId(gridTestId.headerCell("p_nom")),
+	);
+	expect(await header.findByText("P Nom")).toBeInTheDocument();
+	expect(header.getByText("MW")).toBeInTheDocument();
+	expect(
+		within(screen.getByTestId(gridTestId.headerCell("name"))).getByText("Name"),
+	).toBeInTheDocument();
+});
+
+test("a component reference links to the target type's grid", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
+	expect(
+		within(cell("ES1-solar", "bus")).getByRole("link", { name: "ES1" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/components/buses",
+	);
+});
+
+test("a field that holds a series for a component shows a chip with its length", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	expect(
+		await within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
+		).findByText("series · 8,760"),
+	).toBeInTheDocument();
+	expect(cell("ES1-ccgt", "p_max_pu")).toHaveTextContent("1");
+});
+
+test("a field a solve writes has no column, though a row holds it", async () => {
+	// Arrange
+	arrange({
+		rows: [component("Generator", "ES1-ccgt", { bus: "ES1", p: 3000 })],
+	});
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("bus"));
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("p")),
+	).not.toBeInTheDocument();
+});
+
+test("the default columns are the name, the required fields and any field a row sets", async () => {
+	// Arrange
+	arrange({
+		rows: [component("Generator", "ES1-solar", { p_nom: 4200 })],
+		series: {},
+	});
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("p_nom"));
+	for (const shown of ["name", "bus", "p_nom"]) {
+		expect(screen.getByTestId(gridTestId.headerCell(shown))).toBeVisible();
+	}
+	for (const hidden of ["marginal_cost", "p_max_pu", "location"]) {
+		expect(
+			screen.queryByTestId(gridTestId.headerCell(hidden)),
+		).not.toBeInTheDocument();
+	}
+	expect(screen.getByRole("button", { name: "Columns 3 / 7" })).toBeVisible();
+});
+
+test("the column chooser's choice is remembered for the type", async () => {
+	// Arrange
+	arrange();
+	const { unmount } = await renderGrid();
+	await screen.findByTestId(gridTestId.headerCell("location"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+	await userEvent.click(
+		await screen.findByRole("menuitemcheckbox", { name: "Location" }),
+	);
+	await userEvent.keyboard("{Escape}");
+	unmount();
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("p_nom"));
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("location")),
+	).not.toBeInTheDocument();
+	expect(screen.getByTestId(gridTestId.headerCell("bus"))).toBeVisible();
+});
+
+test("every column can be sorted and filtered", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("p_nom"));
+	for (const column of [
+		"name",
+		"bus",
+		"p_nom",
+		"marginal_cost",
+		"location",
+		"capital_cost",
+	]) {
+		expect(
+			screen.getByTestId(gridTestId.headerFilterButton(column)),
+		).toBeInTheDocument();
+	}
+	await userEvent.click(
+		await within(screen.getByTestId(gridTestId.headerCell("p_nom"))).findByText(
+			"P Nom",
+		),
+	);
+	expect(
+		screen
+			.getByTestId(gridTestId.rowNode("ES1-ccgt"))
+			.getAttribute("row-index"),
+	).toBe("0");
+});
+
 test("a type larger than one page is read whole, every page at the first page's version", async () => {
 	// Arrange
 	arrange();
@@ -202,6 +368,54 @@ test("a type larger than one page is read whole, every page at the first page's 
 			.filter((params) => params.get("offset") !== "0")
 			.map((params) => params.get("version")),
 	).toEqual(["v-9", "v-9"]);
+});
+
+test("a port-family member a row sets gets a column of its own", async () => {
+	// Arrange
+	const link = componentTypeDescription("Link", "links", {
+		fields: [
+			field("bus0", {
+				display_name: "Bus0",
+				value_type: "string",
+				required: true,
+				references: componentReference("Bus"),
+			}),
+			field("bus1", {
+				display_name: "Bus1",
+				value_type: "string",
+				required: true,
+				references: componentReference("Bus"),
+			}),
+		],
+		port_families: [
+			{
+				name: "bus",
+				base: "bus1",
+				input: true,
+				references: componentReference("Bus"),
+			},
+		],
+	});
+	arrange({
+		description: link,
+		rows: [
+			component("Link", "chp", { bus0: "gas", bus1: "ES1", bus2: "heat" }),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderGrid("links");
+
+	// Assert
+	const header = await screen.findByTestId(gridTestId.headerCell("bus2"));
+	expect(await within(header).findByText("Bus2")).toBeInTheDocument();
+	expect(
+		within(cell("chp", "bus2")).getByRole("link", { name: "heat" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/components/buses",
+	);
 });
 
 test("a type with no components says so", async () => {
