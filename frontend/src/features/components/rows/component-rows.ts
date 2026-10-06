@@ -8,6 +8,9 @@ import type { ComponentPage } from "#/sdk/generated/model/componentPage";
 
 // The API's maximum page size; step by this, not the echoed `limit`.
 const PAGE_SIZE = 200;
+// Each request rebuilds the type's list on the server, so a large type must not
+// send all its pages at once.
+const PAGES_IN_FLIGHT = 8;
 
 async function readWholeType(
 	project: string,
@@ -28,17 +31,23 @@ async function readWholeType(
 	}
 	// Later pages are read at the first page's version, so a save between two
 	// requests cannot shift a component across a page boundary.
-	const later = await Promise.all(
-		offsets.map((offset) =>
-			listComponents(
-				project,
-				network,
-				type,
-				{ limit: PAGE_SIZE, offset, version: first.version_id },
-				{ signal },
-			),
-		),
-	);
+	const later: ComponentPage[] = [];
+	for (let start = 0; start < offsets.length; start += PAGES_IN_FLIGHT) {
+		const batch = await Promise.all(
+			offsets
+				.slice(start, start + PAGES_IN_FLIGHT)
+				.map((offset) =>
+					listComponents(
+						project,
+						network,
+						type,
+						{ limit: PAGE_SIZE, offset, version: first.version_id },
+						{ signal },
+					),
+				),
+		);
+		later.push(...batch);
+	}
 	const items = [first, ...later].flatMap((page) => page.items);
 	return { ...first, items, limit: items.length };
 }

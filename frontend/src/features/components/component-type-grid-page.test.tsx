@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
@@ -202,6 +202,43 @@ test("a type larger than one page is read whole, every page at the first page's 
 			.filter((params) => params.get("offset") !== "0")
 			.map((params) => params.get("version")),
 	).toEqual(["v-9", "v-9"]);
+});
+
+test("a type of many pages is read a few pages at a time", async () => {
+	// Arrange
+	arrange();
+	let inFlight = 0;
+	let mostInFlight = 0;
+	const offsets: number[] = [];
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/generators",
+			async ({ request }) => {
+				const offset = Number(new URL(request.url).searchParams.get("offset"));
+				offsets.push(offset);
+				inFlight += 1;
+				mostInFlight = Math.max(mostInFlight, inFlight);
+				await delay(5);
+				inFlight -= 1;
+				return HttpResponse.json(
+					componentPage(
+						[component("Generator", `G-${offset}`, { bus: "ES1" })],
+						{ total: 4001, offset, versionId: "v-9" },
+					),
+				);
+			},
+		),
+	);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.rowNode("G-4000")),
+	).toBeInTheDocument();
+	expect(offsets).toHaveLength(21);
+	expect(mostInFlight).toBeLessThanOrEqual(8);
 });
 
 test("a type with no components says so", async () => {
