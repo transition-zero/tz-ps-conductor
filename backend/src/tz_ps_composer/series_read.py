@@ -66,19 +66,21 @@ class NetworkSeriesRead:
         return self.record.timesteps[self.start : self.stop]
 
     def iterate_json(self) -> Iterator[bytes]:
-        """The whole body, one series to a chunk."""
+        """The whole body, one series to a chunk. The query runs before the first chunk is
+        yielded, so taking that chunk is what surfaces a failing query."""
         import duckdb
 
         try:
-            yield (
-                b'{"version_id": '
-                + _encode(str(self.version_id))
-                + b', "timesteps": '
-                + json.dumps(list(self.timesteps)).encode("utf-8")
-                + b', "series": {'
-            )
             with duckdb.connect() as connection:
-                yield from _iterate_series_json(connection, self)
+                found = _query_series(connection, self)
+                yield (
+                    b'{"version_id": '
+                    + _encode(str(self.version_id))
+                    + b', "timesteps": '
+                    + json.dumps(list(self.timesteps)).encode("utf-8")
+                    + b', "series": {'
+                )
+                yield from _iterate_series_json(found)
             yield b"}}"
         finally:
             self.discard()
@@ -87,15 +89,16 @@ class NetworkSeriesRead:
         self.staging.discard()
 
 
-def _iterate_series_json(
-    connection: DuckDBPyConnection, read: NetworkSeriesRead
-) -> Iterator[bytes]:
+def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
     from tz_ps_duckdb_filesystem import StoredObjectFileSystem
 
     _apply_limits(connection, read.staging.limits)
     _create_type_lookup_table(connection, read.staging.spellings)
     connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
-    found = connection.execute(_build_series_query(), [read.start, read.stop])
+    return connection.execute(_build_series_query(), [read.start, read.stop])
+
+
+def _iterate_series_json(found: DuckDBPyConnection) -> Iterator[bytes]:
     token: str | None = None
     attribute: str | None = None
     while row := found.fetchone():

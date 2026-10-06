@@ -139,3 +139,13 @@ Feature: Reading a network's input series
     And the series of the read network are read
     Then the API answers 200
     And the object store holds no staged object
+
+  Scenario: A read whose query fails answers a problem, not a truncated body
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And every series query fails
+    And the series of the read network are read
+    Then the API answers 500
+    And the problem is a "internal-error"
+    And the object store holds no staged object

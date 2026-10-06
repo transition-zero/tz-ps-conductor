@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse import RefusedSeries, SeriesChange, SeriesChangeRefusedError
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_models import SERIES_COLUMNS, NetworkKey, ObjectKey, SeriesIdentity
+from tz_ps_models import SERIES_COLUMNS, ExtendedFloat, NetworkKey, ObjectKey, SeriesIdentity
 from tz_ps_ports import ObjectStore, StoredObject
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -28,7 +28,7 @@ from tz_ps_composer.errors import MalformedSeriesChangeError
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
 
-SeriesPatch = Mapping[str, Mapping[str, Mapping[str, Sequence[float] | None]]]
+SeriesPatch = Mapping[str, Mapping[str, Mapping[str, Sequence[ExtendedFloat] | None]]]
 """Url token, then attribute, then component name, then the series or ``None``.
 
 ``{"generators": {"p_max_pu": {"gas": [0.1, 0.2]}}}`` sets one series. ``None`` and an

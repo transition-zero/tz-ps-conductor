@@ -17,6 +17,7 @@ from tests.steps.api_client import (
     patch_bytes,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tz_ps_composer import series_read
 
 SeriesByToken = dict[str, dict[str, dict[str, list[Any]]]]
 
@@ -94,6 +95,11 @@ def _(lifecycle_context: LifecycleContext, series_read_context: SeriesReadContex
         json.dumps(series_read_context.written).encode("utf-8"),
         JSON_MEDIA_TYPE,
     )
+
+
+@when("every series query fails")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(series_read, "_build_series_query", lambda: "SELECT * FROM no_such_table")
 
 
 @when("the version the write answered is remembered")

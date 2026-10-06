@@ -311,7 +311,7 @@ class Project:
         UnknownComponentTypeError for a url token the framework does not declare.
         """
         key = NetworkKey(project=self.name, name=name)
-        staging = self._build_staging(key, staging_id)
+        staging = self._build_staging(key, staging_id, version_id=version_id)
         try:
             selection = build_selection(staging.spellings, url_tokens, attributes, component_names)
             record = self._warehouse.networks.write_input_series(
@@ -324,8 +324,10 @@ class Project:
         start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
         return NetworkSeriesRead(record, staging, start, max(start, stop))
 
-    def _build_staging(self, key: NetworkKey, staging_id: str | None) -> SeriesChangeStaging:
-        record = self._warehouse.networks.get_record(key)
+    def _build_staging(
+        self, key: NetworkKey, staging_id: str | None, *, version_id: VersionId | None = None
+    ) -> SeriesChangeStaging:
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
         return self._projects.staging_space.build_staging(
             staging_id or str(uuid4()),
             ComponentTypeSpellings.build_for_framework(record.framework_name),
