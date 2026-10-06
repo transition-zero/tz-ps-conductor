@@ -312,11 +312,18 @@ class ComponentOperation(BaseModel):
     type: str = Field(min_length=1)
     name: TrimmedName
     body: ComponentUpdate | None = None
+    cascade: bool = False
 
     @model_validator(mode="after")
     def _validate_no_delete_body(self) -> ComponentOperation:
         if self.op is ComponentOperationKind.DELETE and self.body is not None:
             raise ValueError("a delete carries no body")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_cascade_only_on_delete(self) -> ComponentOperation:
+        if self.cascade and self.op is not ComponentOperationKind.DELETE:
+            raise ValueError("only a delete takes cascade")
         return self
 
 
@@ -372,6 +379,28 @@ class ComponentBatchWrite(BaseModel):
     a delete."""
 
     warnings: list[WriteWarning]
+    removed: list[RemovedComponent]
+    """Every component the batch deleted, in operation order, each cascade after the
+    component its operation named."""
+
+
+class ComponentReferrer(BaseModel):
+    type: str
+    """The url token, as in an item route's path."""
+
+    name: str
+    attribute: str
+
+
+class ComponentReferrers(BaseModel):
+    version_id: str
+    required: list[ComponentReferrer]
+    cascade: list[RemovedComponent]
+    """What a delete with cascade removes besides the component itself, in the order its
+    ``removed`` lists them."""
+
+    advisory: list[ComponentReferrer]
+    """Every referrer that is not required, which a delete keeps, naming nothing."""
 
 
 class Framework(BaseModel):

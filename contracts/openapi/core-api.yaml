@@ -766,6 +766,14 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ComponentUpdate'
             - type: 'null'
+        cascade:
+          type: boolean
+          default: false
+          description: >-
+            Only on a delete: delete with the component every component that
+            requires it, directly or through another, as the item route's
+            `cascade=true` does, at this operation's point in the order. A
+            create or update with `cascade: true` is refused with 422.
 
     ComponentBatch:
       type: object
@@ -789,7 +797,7 @@ components:
 
     ComponentBatchWrite:
       type: object
-      required: [version_id, components, warnings]
+      required: [version_id, components, warnings, removed]
       properties:
         version_id:
           type: string
@@ -811,6 +819,55 @@ components:
           description: >-
             The network's advisory references that name nothing, as a single
             component write lists them.
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/RemovedComponent'}
+          description: >-
+            Every component the batch deleted, in operation order: for each
+            delete, the component it names, then, with `cascade`, each component
+            that required it, as the item route's `removed` lists them. Empty
+            when the batch deletes nothing.
+
+    ComponentReferrer:
+      type: object
+      required: [type, name, attribute]
+      properties:
+        type:
+          type: string
+          description: The referring component's url token, as in an item path (`generators`).
+        name: {type: string}
+        attribute:
+          type: string
+          description: The attribute whose value names the component, e.g. `bus1`.
+
+    ComponentReferrers:
+      type: object
+      required: [version_id, required, cascade, advisory]
+      properties:
+        version_id:
+          type: string
+          description: The version read.
+        required:
+          type: array
+          items: {$ref: '#/components/schemas/ComponentReferrer'}
+          description: >-
+            Each reference that requires the component, one per attribute, by
+            type name, then name, then attribute. While any is held, a delete
+            without `cascade` is refused with 409 `component-has-referrers`.
+        cascade:
+          type: array
+          items: {$ref: '#/components/schemas/RemovedComponent'}
+          description: >-
+            Every component a delete with `cascade` removes besides this one:
+            each that requires it, directly or through another such component,
+            in the order that delete's `removed` lists them after it.
+        advisory:
+          type: array
+          items: {$ref: '#/components/schemas/ComponentReferrer'}
+          description: >-
+            Each reference to the component that does not require it. A delete
+            keeps these components, so each is left naming nothing and is
+            reported as a warning.
 
     Framework:
       type: object
@@ -2351,6 +2408,72 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/components:referrers:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [components]
+      operationId: get_component_referrers
+      summary: List what refers to one component, and what a cascade delete takes.
+      description: |
+        What a delete of the component would meet: each required reference to
+        it, the components a delete with `cascade=true` removes with it, and
+        each reference that does not require it. The lists are those the item
+        `DELETE` and a batch delete act on, read at the same version.
+
+        A verb on the network rather than on the component's path, because a
+        component name may hold `:` and `/`, so `…/{component_name}:referrers`
+        is already the path of another component.
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: >-
+            The component type's url token, as in an item path (`buses`). A token
+            the framework does not declare is refused with 422
+            `unknown-component-type`.
+        - name: name
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: The component's name.
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+      responses:
+        '200':
+          description: What refers to the component, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentReferrers'}
+        '404':
+          description: >-
+            Project, network, version or component not found
+            (`project-not-found`, `network-not-found`, `version-not-found`,
+            `component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `type` or `name` is missing or empty (`validation-failed`), or `type`
+            is not a component type of the network's framework, or that framework
+            is not registered in this deployment (`unknown-component-type`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot read its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/components:batch:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -2380,6 +2503,13 @@ paths:
         reference. A delete is refused while a required reference still names
         the component once every operation has applied, so a bus and the
         generators on it can be deleted together.
+
+        A delete with `cascade: true` also deletes every component that
+        requires the component, directly or through another, as the item
+        route's `cascade=true` does. It takes them at its point in the order,
+        so a referrer an earlier operation moved to another component is kept,
+        and a later operation naming one it took is answered 404. `removed`
+        lists every component the batch deleted.
 
         A create and an update follow the rules of their item routes: a body
         carries no series, an update's body is a JSON Merge Patch, and a `name`
@@ -2432,7 +2562,8 @@ paths:
         '422':
           description: |
             The body is not a list of at least one operation, a delete carries a
-            body, or the `If-Match` is not one strong entity-tag
+            body, a create or update carries `cascade: true`, or the `If-Match`
+            is not one strong entity-tag
             (`validation-failed`). An operation would be refused by its item
             route: an unknown `type` (`unknown-component-type`), a body whose
             `component_type` is another type (`component-type-mismatch`), a name
