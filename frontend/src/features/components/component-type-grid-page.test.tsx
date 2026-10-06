@@ -68,7 +68,7 @@ const GENERATOR = componentTypeDescription("Generator", "generators", {
 		}),
 		field("location", { display_name: "Location", value_type: "string" }),
 		field("capital_cost", {
-			display_name: "Capital Cost",
+			display_name: "Capex",
 			unit: "currency/MW",
 			default: 0,
 		}),
@@ -193,6 +193,30 @@ test("a header shows the field's display name with its unit beneath", async () =
 	expect(
 		within(screen.getByTestId(gridTestId.headerCell("name"))).getByText("Name"),
 	).toBeInTheDocument();
+});
+
+function headerWidth(column: string) {
+	return Number.parseFloat(
+		screen.getByTestId(gridTestId.headerCell(column)).style.width,
+	);
+}
+
+test("a column is wide enough for its header's name, or its unit where that is longer", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("marginal_cost"));
+	expect(headerWidth("marginal_cost")).toBeGreaterThanOrEqual(
+		"currency/MWh".length * 7 + 60,
+	);
+	expect(headerWidth("capital_cost")).toBeGreaterThanOrEqual(
+		"currency/MW".length * 7 + 60,
+	);
+	expect(headerWidth("marginal_cost")).toBeGreaterThan(headerWidth("p_nom"));
 });
 
 test("a component reference links to the target type's grid", async () => {

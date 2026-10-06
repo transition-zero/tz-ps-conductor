@@ -123,12 +123,16 @@ const NAME_COLUMN: DataGridColumn<ComponentBody> = {
 	width: 170,
 };
 
-// A chip reads "series · 8,760"; a column holding none stays as narrow as a number.
-function columnWidth(field: FieldDescription, series: TypeSeries): number {
-	if (series[field.name] !== undefined) {
-		return 160;
-	}
-	return field.value_type === "bool" ? 140 : 110;
+// About 7px a character at the header's 12px, plus the cell padding and the filter
+// button; a series chip needs 160.
+function columnWidth(
+	field: FieldDescription,
+	subtitle: string | undefined,
+	series: TypeSeries,
+): number {
+	const longest = Math.max(field.display_name.length, subtitle?.length ?? 0);
+	const header = Math.min(longest * 7 + 60, 240);
+	return Math.max(header, series[field.name] === undefined ? 110 : 160);
 }
 
 export function componentColumns(
@@ -138,18 +142,19 @@ export function componentColumns(
 ): DataGridColumn<ComponentBody>[] {
 	return [
 		NAME_COLUMN,
-		...fields.map(
-			(field): DataGridColumn<ComponentBody> => ({
+		...fields.map((field): DataGridColumn<ComponentBody> => {
+			const subtitle = headerSubtitle(field, context.tokens);
+			return {
 				colId: field.name,
 				headerName: field.display_name,
-				headerSubtitle: headerSubtitle(field, context.tokens),
+				headerSubtitle: subtitle,
 				valueGetter: ({ data }) => sortValue(field, data),
 				cellRenderer: fieldCell(field, context),
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),
-				width: columnWidth(field, context.series),
-			}),
-		),
+				width: columnWidth(field, subtitle, context.series),
+			};
+		}),
 	];
 }
