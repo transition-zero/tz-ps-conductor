@@ -23,6 +23,8 @@ Feature: A framework nothing registers is refused when a network is built, and t
     When Network.load_network_file(that instance, the two-zone NetCDF file) runs
     Then the call returns a network on framework "PyPSA"
     And its bus "zone_1" is a tz_ps_pypsa Bus
+    And reading its framework raises UnknownFrameworkError naming "pypsa"
+    And a bus "zone_9" added to it afterwards is a generic ComponentModel
 
   Scenario: A document on an unregistered framework loads through parse_model
     Given a network document on framework "acme-fw", holding bus "zone_1" with a v_nom of 110.0

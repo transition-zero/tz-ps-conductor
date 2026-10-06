@@ -1,6 +1,7 @@
-"""A network is built or imported on a registered framework. One that is loaded may name
-a framework this process lacks, and its components are then built as generic
-`ComponentModel`s, without the framework's checks.
+"""A network is built on a registered framework, and imported through a registered name
+or a `Framework` instance used as given. One that is loaded, or imported through an
+instance nothing registers, may name a framework this process lacks, and its later
+components are then built as generic `ComponentModel`s, without the framework's checks.
 Solving needs a solver registered for the framework, a separate registry; solve()
 reports its absence as a failed job rather than raising.
 """
