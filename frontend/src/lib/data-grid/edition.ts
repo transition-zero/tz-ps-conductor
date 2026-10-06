@@ -9,6 +9,7 @@ import {
 	QuickFilterModule,
 	RowApiModule,
 	RowAutoHeightModule,
+	RowSelectionModule,
 	RowStyleModule,
 	ScrollApiModule,
 	TextFilterModule,
@@ -40,6 +41,7 @@ export async function loadGridEdition(): Promise<GridEdition> {
 			CustomEditorModule,
 			RowStyleModule,
 			RowApiModule,
+			RowSelectionModule,
 			ScrollApiModule,
 		],
 	};

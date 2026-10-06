@@ -9,6 +9,7 @@ import {
 	getListComponentsQueryKey,
 	useEditComponents,
 } from "#/sdk/generated/components/components";
+import type { RemovedComponent } from "#/sdk/generated/model/removedComponent";
 import type { WriteWarning } from "#/sdk/generated/model/writeWarning";
 import {
 	getGetNetworkQueryKey,
@@ -60,9 +61,7 @@ function details(entry: DraftEntry): string {
 		case "create":
 			return `${Object.keys(entry.body).length} fields set`;
 		case "delete":
-			return entry.cascade
-				? `and ${entry.referrers.length} that require it`
-				: "";
+			return "";
 		case "update": {
 			const fields = Object.entries(entry.patch)
 				.filter(([field]) => field !== "name")
@@ -128,6 +127,7 @@ export function SaveVersionDialog({
 	const [settling, setSettling] = useState(false);
 	// isPending reaches React a tick after mutateAsync, so a second click can land first.
 	const sending = useRef(false);
+	const [expanded, setExpanded] = useState<string>();
 	const save = useEditComponents({
 		mutation: {
 			mutationFn: ({ project, name, data }) =>
@@ -223,7 +223,11 @@ export function SaveVersionDialog({
 					)?.version_number,
 				() => undefined,
 			);
-		toastSaved(number, written.warnings);
+		toastSaved(
+			number,
+			written.warnings,
+			removedDifference(draft, written.removed, typeName),
+		);
 		setSettling(false);
 		onClose();
 	};
@@ -345,6 +349,7 @@ export function SaveVersionDialog({
 							if (entry === undefined) {
 								return null;
 							}
+							const id = `${key.type}/${key.name}`;
 							const refused = refusals.filter(
 								(refusal) =>
 									refusal.entry.type === key.type &&
@@ -354,7 +359,7 @@ export function SaveVersionDialog({
 								<li
 									key={`${key.type}/${key.name}`}
 									className={cn(
-										"flex items-center gap-2 px-3 py-2 text-sm",
+										"flex flex-wrap items-center gap-2 px-3 py-2 text-sm",
 										refused.length > 0 && "bg-destructive/10",
 									)}
 								>
@@ -377,6 +382,20 @@ export function SaveVersionDialog({
 													.join(", ")}{" "}
 												— refused
 											</span>
+										) : entry.op === "delete" && entry.cascade ? (
+											<button
+												type="button"
+												aria-expanded={expanded === id}
+												className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+												onClick={() =>
+													setExpanded(expanded === id ? undefined : id)
+												}
+											>
+												and {entry.referrers.length}{" "}
+												{entry.referrers.length === 1
+													? "referrer"
+													: "referrers"}
+											</button>
 										) : (
 											details(entry)
 										)}
@@ -403,6 +422,18 @@ export function SaveVersionDialog({
 									>
 										<ArrowCounterClockwiseIcon />
 									</Button>
+									{entry.op === "delete" && expanded === id && (
+										<ul
+											aria-label={`Referrers of ${typeName(key.type)} ${key.name}`}
+											className="basis-full ps-14 font-mono text-muted-foreground text-xs"
+										>
+											{entry.referrers.map((referrer) => (
+												<li key={`${referrer.type}/${referrer.name}`}>
+													{typeName(referrer.type)} {referrer.name}
+												</li>
+											))}
+										</ul>
+									)}
 								</li>
 							);
 						})}
@@ -424,30 +455,67 @@ export function SaveVersionDialog({
 	);
 }
 
+// What the save removed against what the draft's previews listed: a cascade the
+// draft changed after its preview can take more or fewer.
+function removedDifference(
+	draft: Draft,
+	removed: readonly RemovedComponent[],
+	typeName: (type: string) => string,
+): string[] {
+	const id = ({ type, name }: EntryKey) => `${type}/${name}`;
+	const previewed = draft.entries.flatMap((entry) =>
+		entry.op !== "delete"
+			? []
+			: [entry, ...(entry.cascade ? entry.referrers : [])],
+	);
+	const previewedIds = new Set(previewed.map(id));
+	const removedIds = new Set(removed.map(id));
+	const label = (components: readonly EntryKey[]) =>
+		components.map(({ type, name }) => `${typeName(type)} ${name}`).join(", ");
+	const extra = removed.filter((component) => !previewedIds.has(id(component)));
+	const missing = previewed.filter(
+		(component) => !removedIds.has(id(component)),
+	);
+	return [
+		...(extra.length > 0 ? [`Also removed: ${label(extra)}.`] : []),
+		...(missing.length > 0 ? [`Not removed: ${label(missing)}.`] : []),
+	];
+}
+
 function toastSaved(
 	versionNumber: number | undefined,
 	warnings: readonly WriteWarning[],
+	removed: readonly string[],
 ) {
 	const saved =
 		versionNumber === undefined
 			? "Saved a new version"
 			: `Saved v${versionNumber}`;
-	if (warnings.length === 0) {
+	if (warnings.length === 0 && removed.length === 0) {
 		toast.success(`${saved}.`);
 		return;
 	}
 	toast.success(
-		`${saved} · ${warnings.length} ${warnings.length === 1 ? "warning" : "warnings"}.`,
+		warnings.length === 0
+			? `${saved}.`
+			: `${saved} · ${warnings.length} ${warnings.length === 1 ? "warning" : "warnings"}.`,
 		{
 			duration: 15_000,
 			description: (
-				<ul className="list-disc ps-4">
-					{warnings.map((warning) => (
-						<li key={`${warning.location}-${warning.message}`}>
-							{warning.location}: {warning.message}
-						</li>
+				<div className="flex flex-col gap-1">
+					{removed.map((line) => (
+						<p key={line}>{line}</p>
 					))}
-				</ul>
+					{warnings.length > 0 && (
+						<ul className="list-disc ps-4">
+							{warnings.map((warning) => (
+								<li key={`${warning.location}-${warning.message}`}>
+									{warning.location}: {warning.message}
+								</li>
+							))}
+						</ul>
+					)}
+				</div>
 			),
 		},
 	);

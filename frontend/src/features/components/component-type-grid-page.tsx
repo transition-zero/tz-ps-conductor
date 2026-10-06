@@ -1,11 +1,14 @@
-import { PlusIcon } from "@phosphor-icons/react";
+import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
+	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { readProblem } from "#/features/projects/problem";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
 import {
@@ -27,14 +30,23 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { AddComponentSheet } from "./add/add-component-sheet";
+import { DeleteComponentsDialog } from "./delete/delete-dialog";
+import {
+	applyDeletePlan,
+	type DeletePlan,
+	planDeletes,
+	readDeletePlan,
+} from "./delete/plan";
 import {
 	type DraftRow,
+	type EntryKey,
 	editField,
 	type IncomingField,
 	renameComponent,
+	restoreComponent,
 	revertField,
 } from "./draft/draft";
-import { updateDraft } from "./draft/store";
+import { readDraft, updateDraft } from "./draft/store";
 import { useComponentsEditor } from "./editor-context";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import { componentColumns, referenceTargets } from "./grid/columns";
@@ -83,19 +95,17 @@ export async function loadComponentTypeGridPage(
 
 const NO_SERIES: TypeSeries = {};
 
+const NONE: string[] = [];
+
 const rowId = (row: DraftRow) => row.key;
 
 // AG Grid's theme styles rows outside Tailwind's layers, so a row's look is set on
 // its cells, and with `!` where the theme sets the same property.
 const ROW_CLASSES = {
-	created: "[&_.ag-cell]:bg-success/10",
-	deleted:
-		"[&_.ag-cell]:bg-destructive/10 [&_.ag-cell]:text-muted-foreground! [&_.ag-cell]:line-through",
-	updated: undefined,
-} as const;
-
-const rowClass = (row: DraftRow) =>
-	row.status === undefined ? undefined : ROW_CLASSES[row.status];
+	"[&_.ag-cell]:bg-success/10": (row: DraftRow) => row.status === "created",
+	"[&_.ag-cell]:bg-destructive/10 [&_.ag-cell]:text-muted-foreground! [&_.ag-cell]:line-through":
+		(row: DraftRow) => row.status === "deleted",
+};
 
 export function ComponentTypeGridPage({
 	project,
@@ -131,6 +141,7 @@ export function ComponentTypeGridPage({
 			),
 		[rows],
 	);
+	const savedCount = rows.filter((row) => row.status !== "created").length;
 	const seriesIndex = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(project, network),
 	);
@@ -151,6 +162,23 @@ export function ComponentTypeGridPage({
 		[types],
 	);
 	const [adding, setAdding] = useState(false);
+	const queryClient = useQueryClient();
+	const [selection, setSelection] = useState<{ type: string; ids: string[] }>({
+		type,
+		ids: [],
+	});
+	const selected = selection.type === type ? selection.ids : NONE;
+	const select = useCallback(
+		(ids: string[]) => setSelection({ type, ids }),
+		[type],
+	);
+	const [plan, setPlan] = useState<DeletePlan>();
+	const [reading, setReading] = useState(false);
+	const typeNames = useMemo(
+		() =>
+			new Map(types.items.map((item) => [item.url_token, item.component_type])),
+		[types],
+	);
 	const { clearRefusal, focus } = useComponentsEditor();
 	const focusCell = useMemo(
 		() =>
@@ -175,6 +203,65 @@ export function ComponentTypeGridPage({
 			}),
 		[description, tokens],
 	);
+	const startDelete = useCallback(
+		async (chosen: readonly DraftRow[]) => {
+			const base = versionId ?? "";
+			const live = chosen.filter((row) => row.status !== "deleted");
+			const keys = (rows: DraftRow[]): EntryKey[] =>
+				rows.map((row) => ({ type, name: row.key }));
+			const created = keys(live.filter((row) => row.status === "created"));
+			const saved = keys(live.filter((row) => row.status !== "created"));
+			if (live.length === 0) {
+				return;
+			}
+			const draft = readDraft(project, network);
+			if (saved.length === 0) {
+				updateDraft(project, network, base, (current) =>
+					applyDeletePlan(current, planDeletes(current, [], created), incoming),
+				);
+				select([]);
+				return;
+			}
+			setReading(true);
+			try {
+				setPlan(
+					await readDeletePlan(
+						queryClient,
+						{
+							project,
+							network,
+							version: draft?.baseVersion ?? versionId ?? undefined,
+						},
+						draft ?? { baseVersion: base, entries: [] },
+						saved,
+						created,
+					),
+				);
+			} catch (error) {
+				toast.error(
+					readProblem(error)?.detail ??
+						"Could not read what requires these components.",
+				);
+			} finally {
+				setReading(false);
+			}
+		},
+		[queryClient, project, network, versionId, type, incoming, select],
+	);
+	const confirmDelete = () => {
+		if (plan !== undefined) {
+			updateDraft(project, network, versionId ?? "", (draft) =>
+				applyDeletePlan(draft, plan, incoming),
+			);
+		}
+		setPlan(undefined);
+		select([]);
+	};
+	const selectedRows = useMemo(() => {
+		const ids = new Set(selected);
+		return rows.filter((row) => ids.has(row.key) && row.status !== "deleted");
+	}, [rows, selected]);
+
 	const columns = useMemo(() => {
 		const base = versionId ?? "";
 		const keyOf = (row: DraftRow) => ({ type, name: row.key });
@@ -202,6 +289,11 @@ export function ComponentTypeGridPage({
 				updateDraft(project, network, base, (draft) =>
 					revertField(draft, keyOf(row), field, incoming),
 				),
+			remove: (row) => void startDelete([row]),
+			restore: (row) =>
+				updateDraft(project, network, base, (draft) =>
+					restoreComponent(draft, keyOf(row)),
+				),
 		});
 	}, [
 		fields,
@@ -216,6 +308,7 @@ export function ComponentTypeGridPage({
 		versionId,
 		incoming,
 		clearRefusal,
+		startDelete,
 	]);
 
 	const addLabel = `Add ${singular(description.component_type)}`;
@@ -233,7 +326,7 @@ export function ComponentTypeGridPage({
 					<PageHeaderTitle className="flex items-baseline gap-2">
 						{description.component_type}
 						<span className="font-normal text-base text-muted-foreground tabular-nums">
-							{rows.length}
+							{savedCount}
 						</span>
 					</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
@@ -255,17 +348,35 @@ export function ComponentTypeGridPage({
 				columns={columns}
 				rows={rows}
 				rowId={rowId}
-				rowClass={rowClass}
+				rowClasses={ROW_CLASSES}
 				focusCell={focusCell}
 				filterPlaceholder="Filter rows…"
 				exportFileName={`${network}-${type}.csv`}
+				selection={{ selected, onChange: select }}
 				summary={
 					seriesIndex.isError
 						? "Could not read the network's series."
-						: undefined
+						: selected.length > 0
+							? `${selected.length} selected`
+							: undefined
 				}
 				actions={
-					<ColumnChooser fields={fields} visible={visible} onChange={choose} />
+					<>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={selectedRows.length === 0 || reading}
+							onClick={() => void startDelete(selectedRows)}
+						>
+							<TrashIcon data-icon="inline-start" />
+							Delete
+						</Button>
+						<ColumnChooser
+							fields={fields}
+							visible={visible}
+							onChange={choose}
+						/>
+					</>
 				}
 				empty={
 					<div className="flex flex-col items-start gap-3">
@@ -276,6 +387,16 @@ export function ComponentTypeGridPage({
 					</div>
 				}
 			/>
+			{plan !== undefined && (
+				<DeleteComponentsDialog
+					plan={plan}
+					type={type}
+					componentType={description.component_type}
+					typeNames={typeNames}
+					onConfirm={confirmDelete}
+					onCancel={() => setPlan(undefined)}
+				/>
+			)}
 			<AddComponentSheet
 				open={adding}
 				onOpenChange={setAdding}

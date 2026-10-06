@@ -201,7 +201,7 @@ async function typeInto(
 	await userEvent.type(input, text);
 }
 
-test("Add puts a create in the draft, shown first in the grid and counted in the tree", async () => {
+test("Add puts a create in the draft, shown first in the grid, and the counts stay saved counts", async () => {
 	// Arrange
 	arrange();
 	await renderGrid();
@@ -229,9 +229,40 @@ test("Add puts a create in the draft, shown first in the grid and counted in the
 		},
 	]);
 	const types = tree().getByRole("list", { name: "iberia-base types" });
-	expect(
-		within(types).getByRole("link", { name: /^Generator/ }),
-	).toHaveAccessibleName(/3\s*components/);
+	const generators = within(types).getByRole("link", { name: /^Generator/ });
+	expect(generators).toHaveAccessibleName(/2\s*components/);
+	expect(generators).toHaveTextContent("unsaved changes");
+	expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+		"Generator2",
+	);
+});
+
+test("a type with no saved components stays in the tree while the draft creates one", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Carrier", "carriers"),
+				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Load", "loads"),
+				componentTypeSummary("Store", "stores"),
+			]),
+		),
+	);
+	storeDraft([{ op: "create", type: "loads", name: "ES1-load", body: {} }]);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	const types = tree().getByRole("list", { name: "iberia-base types" });
+	const loads = await within(types).findByRole("link", { name: /^Load/ });
+	expect(loads).toHaveAccessibleName(/0\s*components/);
+	expect(loads).toHaveTextContent("unsaved changes");
+	expect(within(types).queryByRole("link", { name: /^Store/ })).toBeNull();
+	expect(within(types).getByText("+ 1 empty type")).toBeVisible();
 });
 
 test("the sheet offers the required and common fields first, then all, never series or outputs", async () => {

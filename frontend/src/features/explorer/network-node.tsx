@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
-import { createCounts, typeCounts } from "#/features/components/draft/draft";
+import { typeCounts } from "#/features/components/draft/draft";
 import { useDraft } from "#/features/components/use-draft";
 import { NetworkActions } from "#/features/networks/network-actions";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
@@ -102,7 +102,6 @@ export function NetworkNode({
 							types={types.data.items}
 							currentType={current ? currentType : undefined}
 							changed={draft === undefined ? NO_CHANGES : typeCounts(draft)}
-							created={draft === undefined ? NO_CHANGES : createCounts(draft)}
 						/>
 					)}
 				</SidebarMenuSub>
@@ -128,24 +127,23 @@ function TypeItems({
 	types,
 	currentType,
 	changed,
-	created,
 }: {
 	project: string;
 	network: Network;
 	types: ComponentTypeSummary[];
 	currentType: string | undefined;
 	changed: ReadonlyMap<string, number>;
-	created: ReadonlyMap<string, number>;
 }) {
 	const [unfolded, setUnfolded] = useState(false);
 	const counts = network.component_counts ?? {};
-	// Draft creates count, as the type's page counts their rows.
-	const countOf = (type: ComponentTypeSummary) =>
-		(counts[type.url_token] ?? 0) + (created.get(type.url_token) ?? 0);
+	const countOf = (type: ComponentTypeSummary) => counts[type.url_token] ?? 0;
 	const folded = unfolded
 		? []
 		: types.filter(
-				(type) => countOf(type) === 0 && type.url_token !== currentType,
+				(type) =>
+					countOf(type) === 0 &&
+					type.url_token !== currentType &&
+					!changed.has(type.url_token),
 			);
 	const listed = types.filter((type) => !folded.includes(type));
 
