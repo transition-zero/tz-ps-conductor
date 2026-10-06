@@ -402,3 +402,22 @@ describe("editing", () => {
 		expect(screen.getByTestId(gridTestId.rowNode("p2"))).not.toHaveClass("big");
 	});
 });
+
+test("a cell to focus is focused once the rows render", async () => {
+	// Act
+	renderWithQuery(
+		<DataGrid
+			columns={COLUMNS}
+			rows={PLANTS}
+			rowId={plantId}
+			focusCell={{ rowId: "p3", colId: "capacity" }}
+		/>,
+	);
+
+	// Assert
+	const cell = await screen.findByTestId(gridTestId.cell("p3", "capacity"));
+	await waitFor(() => expect(cell).toHaveClass("ag-cell-focus"));
+	expect(screen.getByTestId(gridTestId.cell("p1", "capacity"))).not.toHaveClass(
+		"ag-cell-focus",
+	);
+});

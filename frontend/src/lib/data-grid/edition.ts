@@ -7,8 +7,10 @@ import {
 	type Module,
 	NumberFilterModule,
 	QuickFilterModule,
+	RowApiModule,
 	RowAutoHeightModule,
 	RowStyleModule,
+	ScrollApiModule,
 	TextFilterModule,
 } from "ag-grid-community";
 
@@ -37,6 +39,8 @@ export async function loadGridEdition(): Promise<GridEdition> {
 			CsvExportModule,
 			CustomEditorModule,
 			RowStyleModule,
+			RowApiModule,
+			ScrollApiModule,
 		],
 	};
 }

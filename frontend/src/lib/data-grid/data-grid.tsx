@@ -1,11 +1,19 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import type {
 	GetRowIdParams,
+	GridApi,
 	ProcessCellForExportParams,
 	RowClassParams,
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { Button } from "#/ui/components/button";
 import { Input } from "#/ui/components/input";
 import { type DataGridColumn, toColDef } from "./columns";
@@ -23,6 +31,21 @@ export interface DataGridProps<TRow> {
 	exportFileName?: string;
 	fitRows?: boolean;
 	rowClass?: (row: TRow) => string | undefined;
+	// Scrolled to and focused when it is set or changes, and once the rows render.
+	focusCell?: { rowId: string; colId: string };
+}
+
+function focusOn(
+	api: GridApi | undefined,
+	target: { rowId: string; colId: string } | undefined,
+) {
+	const node = target === undefined ? undefined : api?.getRowNode(target.rowId);
+	if (api === undefined || target === undefined || node?.rowIndex == null) {
+		return;
+	}
+	api.ensureNodeVisible(node);
+	api.ensureColumnVisible(target.colId);
+	api.setFocusedCell(node.rowIndex, target.colId);
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
@@ -59,6 +82,7 @@ export function DataGrid<TRow>({
 	exportFileName,
 	fitRows = false,
 	rowClass,
+	focusCell,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const [quickFilter, setQuickFilter] = useState("");
@@ -79,6 +103,10 @@ export function DataGrid<TRow>({
 						data === undefined ? undefined : rowClass(data),
 		[rowClass],
 	);
+
+	useEffect(() => {
+		focusOn(grid.current?.api, focusCell);
+	}, [focusCell]);
 
 	if (rows.length === 0 && empty !== undefined) {
 		return <>{empty}</>;
@@ -141,6 +169,7 @@ export function DataGrid<TRow>({
 					rowData={rows}
 					getRowId={getRowId}
 					getRowClass={getRowClass}
+					onFirstDataRendered={({ api }) => focusOn(api, focusCell)}
 					quickFilterText={quickFilter}
 					domLayout={fitRows ? "autoHeight" : "normal"}
 				/>

@@ -14,8 +14,10 @@ import {
 } from "#/ui/components/alert-dialog";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
+import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
 import { writeDraft } from "./draft/store";
+import { SaveVersionDialog } from "./save/save-dialog";
 import { useDraft } from "./use-draft";
 
 export function changesLabel(count: number): string {
@@ -25,12 +27,17 @@ export function changesLabel(count: number): string {
 export function DraftBar({
 	project,
 	network,
+	onRefused,
+	onGoTo,
 }: {
 	project: string;
 	network: string;
+	onRefused: (refusals: BatchRefusal[]) => void;
+	onGoTo: (refusal: BatchRefusal) => void;
 }) {
 	const draft = useDraft(project, network);
 	const [discarding, setDiscarding] = useState(false);
+	const [saving, setSaving] = useState(false);
 	const framework = useQuery(getGetNetworkQueryOptions(project, network)).data
 		?.framework;
 	const types = useQuery({
@@ -61,10 +68,35 @@ export function DraftBar({
 				{byType} — runs and results use the last saved version
 			</span>
 			<div className="ms-auto flex items-center gap-2">
+				<Button variant="outline" size="sm" onClick={() => setSaving(true)}>
+					Review changes
+				</Button>
 				<Button variant="outline" size="sm" onClick={() => setDiscarding(true)}>
 					Discard
 				</Button>
+				<Button
+					size="sm"
+					disabled={framework === undefined || types.data === undefined}
+					onClick={() => setSaving(true)}
+				>
+					Save version…
+				</Button>
 			</div>
+			{saving && framework !== undefined && types.data !== undefined && (
+				<SaveVersionDialog
+					project={project}
+					network={network}
+					framework={framework}
+					draft={draft}
+					componentTypes={names}
+					onClose={() => setSaving(false)}
+					onRefused={onRefused}
+					onGoTo={(refusal) => {
+						setSaving(false);
+						onGoTo(refusal);
+					}}
+				/>
+			)}
 			<AlertDialog open={discarding} onOpenChange={setDiscarding}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
