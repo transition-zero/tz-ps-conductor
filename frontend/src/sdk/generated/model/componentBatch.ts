@@ -56,4 +56,11 @@ import type { ComponentOperation } from './componentOperation.ts';
 export interface ComponentBatch {
   /** @minItems 1 */
   operations: ComponentOperation[];
+  /**
+     * The saved version's title. A blank title is rejected with 422. Left out, the title counts the operations, as `edit 3 components`.
+     * @minLength 1
+     */
+  title?: string;
+  /** The saved version's description. Left out or blank, the description is the request's note, `request urn:uuid:<id>`. */
+  description?: string;
 }

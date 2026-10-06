@@ -320,8 +320,16 @@ class ComponentOperation(BaseModel):
         return self
 
 
+def _validate_not_blank(text: str) -> str:
+    if not text.strip():
+        raise ValueError("the text is blank")
+    return text
+
+
 class ComponentBatch(BaseModel):
     operations: list[ComponentOperation] = Field(min_length=1)
+    title: Annotated[str, AfterValidator(_validate_not_blank)] | None = None
+    description: str | None = None
 
 
 class ComponentPage(BaseModel):

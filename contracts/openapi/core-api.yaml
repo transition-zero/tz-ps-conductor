@@ -775,6 +775,17 @@ components:
           type: array
           minItems: 1
           items: {$ref: '#/components/schemas/ComponentOperation'}
+        title:
+          type: string
+          minLength: 1
+          description: >-
+            The saved version's title. A blank title is rejected with 422. Left out,
+            the title counts the operations, as `edit 3 components`.
+        description:
+          type: string
+          description: >-
+            The saved version's description. Left out or blank, the description is
+            the request's note, `request urn:uuid:<id>`.
 
     ComponentBatchWrite:
       type: object
