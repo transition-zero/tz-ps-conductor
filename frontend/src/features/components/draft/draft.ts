@@ -169,9 +169,13 @@ export function editField(
 }
 
 function namesTheType(attribute: string, incoming: IncomingField): boolean {
-	return incoming.portFamily
-		? new RegExp(`^${incoming.field}([2-9]|[1-9]\\d+)$`).test(attribute)
-		: attribute === incoming.field;
+	if (!incoming.portFamily) {
+		return attribute === incoming.field;
+	}
+	return (
+		attribute.startsWith(incoming.field) &&
+		/^([2-9]|[1-9]\d+)$/.test(attribute.slice(incoming.field.length))
+	);
 }
 
 function rewrite(

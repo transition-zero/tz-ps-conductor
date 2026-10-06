@@ -1,4 +1,4 @@
-import type { Draft, DraftEntry } from "./draft";
+import type { Draft, DraftEntry, EntryKey } from "./draft";
 
 const storageKey = (project: string, network: string) =>
 	`composer.draft.${project}/${network}`;
@@ -10,17 +10,36 @@ const parsed = new Map<string, { raw: string; draft: Draft | undefined }>();
 // Drafts written while storage refused them; they last until the page closes.
 const unstored = new Map<string, Draft | undefined>();
 
-const OPS = new Set(["create", "update", "delete"]);
+function isObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isKey(value: unknown): value is Record<string, unknown> & EntryKey {
+	return (
+		isObject(value) &&
+		typeof value.type === "string" &&
+		typeof value.name === "string"
+	);
+}
 
 function isEntry(value: unknown): value is DraftEntry {
-	const entry = value as Partial<DraftEntry> | null;
-	return (
-		typeof entry === "object" &&
-		entry !== null &&
-		OPS.has(entry.op ?? "") &&
-		typeof entry.type === "string" &&
-		typeof entry.name === "string"
-	);
+	if (!isKey(value)) {
+		return false;
+	}
+	switch (value.op) {
+		case "create":
+			return isObject(value.body);
+		case "update":
+			return isObject(value.patch) && isObject(value.before);
+		case "delete":
+			return (
+				typeof value.cascade === "boolean" &&
+				Array.isArray(value.referrers) &&
+				value.referrers.every(isKey)
+			);
+		default:
+			return false;
+	}
 }
 
 function parse(raw: string): Draft | undefined {

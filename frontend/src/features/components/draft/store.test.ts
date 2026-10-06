@@ -70,6 +70,33 @@ test("a stored value that is not a draft reads as none", () => {
 	expect(drafts).toEqual([undefined, undefined, undefined]);
 });
 
+test.each([
+	["a create without a body", { op: "create" }],
+	["an update without a patch", { op: "update", before: {} }],
+	["an update without its before-values", { op: "update", patch: {} }],
+	["a delete without a cascade flag", { op: "delete", referrers: [] }],
+	["a delete without referrers", { op: "delete", cascade: true }],
+	[
+		"a delete with a referrer that is not a key",
+		{ op: "delete", cascade: true, referrers: [{ type: "links" }] },
+	],
+])("a stored draft holding %s reads as none", (_, fields) => {
+	// Arrange
+	localStorage.setItem(
+		"composer.draft.p/n",
+		JSON.stringify({
+			baseVersion: "v-1",
+			entries: [{ type: "buses", name: "b", ...fields }],
+		}),
+	);
+
+	// Act
+	const draft = readDraft("p", "n");
+
+	// Assert
+	expect(draft).toBeUndefined();
+});
+
 test("a write tells every subscriber", () => {
 	// Arrange
 	const listener = vi.fn();
