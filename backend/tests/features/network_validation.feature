@@ -82,6 +82,17 @@ Feature: Network.validate() lists every consistency problem
     And the error holds 1 problem
     And the error holds a problem located at "Generator.g.p_max_pu" whose message names "2 values" and "3 timesteps"
 
+  Scenario: A loaded network on an unregistered framework is checked for where a curve starts
+    Given a document on framework "stub-fw" with 2 timesteps
+    And the document holds Generator "g"
+    And the document's Generator "g" holds a capital_cost curve through (100.0, 0.0) and (500.0, 4.0)
+    And no framework named "stub-fw" is registered
+    And the document is read through parse_model
+    When validate() runs
+    Then the call raises InvalidNetworkValuesError
+    And the error holds 1 problem
+    And the error holds a problem located at "Generator.g.capital_cost" whose message names "start at 0"
+
   Scenario: A loaded network on an unregistered framework skips the checks that need a framework
     Given a document on framework "stub-fw" with 2 timesteps
     And the document holds Generator "g" with bus="ghost"
