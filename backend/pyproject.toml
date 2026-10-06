@@ -41,8 +41,6 @@ pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
 # from (see ci_scripts/generate_registry.py). Never installed at runtime;
 # exists so Dependabot proposes version bumps as reviewable registry diffs.
 registry = ["pypsa==1.3.0"]
-# Deps for the codegen scripts in ci_scripts/ (OpenAPI schema generation).
-codegen = ["pyyaml>=6"]
 
 dev = [
     "ipykernel>=7.3.0",

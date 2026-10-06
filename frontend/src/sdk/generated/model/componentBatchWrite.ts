@@ -8,20 +8,21 @@
  *   * **Networks** — create and inspect modelling networks.
  *   * **Components** — create, list, read, update, rename and delete
  *     network components, one at a time or as a batch saved in one
- *     version, with strongly typed, per-type request and response schemas.
+ *     version, with one generic body for every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
  *     progress, and retrieve objective values and result series.
  *
- * Component request and response bodies are strongly typed per
- * component type and form a discriminated union: the `component_type`
- * property selects the concrete schema and must name the same component
- * type as the `{type}` path segment - `Link` for `links`. Naming a
- * different type is rejected with 422. The available
- * component types and their fields are defined by the modelling
- * framework this deployment is configured with — discover them at
- * runtime via `GET /frameworks/{framework}/component-types`.
+ * Every component type shares one generic body: `component_type` and
+ * `name`, plus the type's attributes keyed by name. `component_type`
+ * must name the same component type as the `{type}` path segment -
+ * `Link` for `links`. Naming a different type is rejected with 422. The
+ * available component types are defined by the modelling framework a
+ * network is built on: discover them at runtime via
+ * `GET /frameworks/{framework}/component-types`, and read the fields one
+ * type accepts from `GET /frameworks/{framework}/component-types/{type}`.
+ * The server checks a body against them on every write.
  *
  * ### Conventions
  *
@@ -43,21 +44,21 @@
  *     when the run succeeded but its results are gone.
  *   * Component attributes are stored sparsely: supply only the
  *     fields you intend to set. Unset fields take their default
- *     values, documented per field in the component schemas.
+ *     values, documented per field by the framework's component-type
+ *     description.
  *   * Non-finite numeric values are encoded as the JSON strings
- *     `"Infinity"`, `"-Infinity"` and `"NaN"` (see `ExtendedFloat`
- *     in the component schemas).
+ *     `"Infinity"`, `"-Infinity"` and `"NaN"` (see `ExtendedFloat`).
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { Component } from './component.ts';
+import type { ComponentBody } from './componentBody.ts';
 import type { WriteWarning } from './writeWarning.ts';
 
 export interface ComponentBatchWrite {
   /** The version the batch saved, or the current version when the batch changed nothing. */
   version_id: string;
   /** One per operation, in order: the component as that operation left it, or null for a delete. */
-  components: (Component | null)[];
+  components: (ComponentBody | null)[];
   /** The network's advisory references that name nothing, as a single component write lists them. */
   warnings: WriteWarning[];
 }

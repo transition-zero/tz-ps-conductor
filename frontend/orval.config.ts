@@ -1,18 +1,17 @@
 import { defineConfig } from "orval";
-import { bundleSpec } from "./src/sdk/bundle-spec";
 
 export default defineConfig({
 	core: {
 		input: {
-			target: bundleSpec(
-				"../contracts/openapi/core-api.yaml",
-				"./components.gen.yaml",
-			),
+			target: "../contracts/openapi/core-api.yaml",
 		},
 		output: {
 			target: "./src/sdk/generated",
 			schemas: "./src/sdk/generated/model",
 			mode: "tags-split",
+			// Orval otherwise leaves behind every file it no longer generates, and the
+			// drift check in CI only sees changed and untracked files.
+			clean: true,
 			client: "react-query",
 			httpClient: "fetch",
 			mock: true,

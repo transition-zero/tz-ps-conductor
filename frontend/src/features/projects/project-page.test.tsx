@@ -2,6 +2,7 @@ import { delay, http } from "msw";
 import { expect, test } from "vitest";
 import { gridEdition } from "#/lib/data-grid";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getListComponentsQueryKey } from "#/sdk/generated/components/components";
 import {
 	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
@@ -929,4 +930,39 @@ test("deleting a project's last network leaves the plain delete dialog", async (
 		await screen.findByRole("heading", { name: "Projects" }),
 	).toBeInTheDocument();
 	expect(projectDeleted).toBe(true);
+});
+
+test("a project deleted with its networks leaves none of their component lists cached", async () => {
+	// Arrange
+	iberiaWithTwoNetworks();
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+	await screen.findByTestId(gridTestId.rowNode("iberia-base"));
+	const kept = getListComponentsQueryKey("Acme", "acme-base", "techs");
+	for (const queryKey of [
+		getListComponentsQueryKey("Iberia 2035", "iberia-base", "techs"),
+		getListComponentsQueryKey("Iberia 2035", "iberia-highvre", "buses"),
+		kept,
+	]) {
+		queryClient.setQueryData(queryKey, {
+			version_id: "v1",
+			items: [],
+			total: 0,
+			limit: 50,
+			offset: 0,
+		});
+	}
+
+	// Act
+	await cascadeFromHeader();
+
+	// Assert
+	expect(
+		queryClient
+			.getQueryCache()
+			.findAll()
+			.map(({ queryKey }) => String(queryKey[0]))
+			.filter((key) => key.includes("/components")),
+	).toEqual([kept[0]]);
 });

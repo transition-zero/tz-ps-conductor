@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check openapi openapi-check models models-check release-manifest release-manifest-check release release-smoke serve
+.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -54,12 +54,6 @@ registry-check:
 NARROWING_ARGS ?=
 registry-narrowing-check:
 	uv run python ci_scripts/check_registry_narrowing.py $(NARROWING_ARGS)
-
-openapi:
-	uv run --group codegen python ci_scripts/generate_openapi_components.py
-
-openapi-check:
-	uv run --group codegen python ci_scripts/generate_openapi_components.py --check
 
 models:
 	uv run python ci_scripts/generate_pydantic_models.py
