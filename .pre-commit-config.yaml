@@ -1,0 +1,11 @@
+# pr-assets holds only PR screenshots, so the one hook is the secret scan.
+# ci_scripts/trufflehog.sh is a copy of main's; keep its pinned version in step.
+repos:
+  - repo: local
+    hooks:
+      - id: trufflehog
+        name: trufflehog (secret scan)
+        entry: ci_scripts/trufflehog.sh
+        language: script
+        pass_filenames: true
+        require_serial: true
