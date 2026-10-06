@@ -22,6 +22,7 @@ import {
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -440,4 +441,163 @@ test("a network name already in the project in any case is refused before it is 
 		await within(dialog).findByText("A network named scratch already exists."),
 	).toBeInTheDocument();
 	expect(posted).toBe(false);
+});
+
+async function fillTimeAxis(
+	dialog: HTMLElement,
+	{
+		start,
+		count,
+		frequency,
+	}: { start: string; count: string; frequency?: string },
+) {
+	fireEvent.change(within(dialog).getByLabelText("First timestep"), {
+		target: { value: start },
+	});
+	const countField = within(dialog).getByLabelText("Count");
+	await userEvent.clear(countField);
+	await userEvent.type(countField, count);
+	if (frequency !== undefined) {
+		await userEvent.click(within(dialog).getByLabelText("Frequency"));
+		await userEvent.click(
+			await screen.findByRole("option", { name: frequency }),
+		);
+	}
+}
+
+function createScratch() {
+	const sent: { body?: unknown } = {};
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent.body = await request.json();
+			return network("Sandbox", "scratch");
+		}),
+		getGetNetworkMockHandler(network("Sandbox", "scratch")),
+	);
+	return sent;
+}
+
+test("hourly timesteps are generated from the first one, across a year's end, and sent", async () => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await fillTimeAxis(dialog, { start: "2030-12-31T22:00", count: "3" });
+
+	// Assert
+	expect(
+		within(dialog).getByText("Hourly, the last at 2031-01-01T00:00."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent.body).toEqual({
+		name: "scratch",
+		framework: "PyPSA",
+		timesteps: ["2030-12-31T22:00", "2030-12-31T23:00", "2031-01-01T00:00"],
+	});
+});
+
+test("daily timesteps step a day at a time, across a month's end", async () => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await fillTimeAxis(dialog, {
+		start: "2030-02-27T00:00",
+		count: "3",
+		frequency: "Daily",
+	});
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent.body).toEqual({
+		name: "scratch",
+		framework: "PyPSA",
+		timesteps: ["2030-02-27T00:00", "2030-02-28T00:00", "2030-03-01T00:00"],
+	});
+});
+
+test.each([
+	["0", "Enter a whole number of at least 1, or leave it empty."],
+	["1.5", "Enter a whole number of at least 1, or leave it empty."],
+	["100001", "At most 100,000 timesteps."],
+])("a count of %s is refused before it is sent", async (count, message) => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await fillTimeAxis(dialog, { start: "2030-01-01T00:00", count });
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	expect(await within(dialog).findByText(message)).toBeInTheDocument();
+	expect(sent.body).toBeUndefined();
+});
+
+test("a count with no first timestep is refused before it is sent", async () => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await fillTimeAxis(dialog, { start: "", count: "24" });
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Enter the first timestep."),
+	).toBeInTheDocument();
+	expect(sent.body).toBeUndefined();
+});
+
+test("a refused time axis is shown on the count field", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		http.post("*/projects/:project/networks", () =>
+			problemResponse(422, "validation-failed", "the request is not valid", {
+				errors: [
+					{ location: "body.timesteps", message: "timesteps must be distinct" },
+				],
+			}),
+		),
+	);
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await fillTimeAxis(dialog, { start: "2030-01-01T00:00", count: "2" });
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("timesteps must be distinct"),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Count")).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
 });
