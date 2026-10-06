@@ -1,0 +1,165 @@
+import { expect, test } from "vitest";
+import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "#/sdk/generated/registry/registry.msw";
+import { tree } from "#/test/explorer";
+import {
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	network,
+	networkPage,
+	project,
+	projectPage,
+} from "#/test/fixtures";
+import { renderWithRouter, userEvent, within } from "#/test/render";
+import { server } from "#/test/server";
+
+const PYPSA_TYPES = componentTypeSummaryPage([
+	componentTypeSummary("Bus", "buses"),
+	componentTypeSummary("Carrier", "carriers"),
+	componentTypeSummary("Generator", "generators"),
+	componentTypeSummary("Line", "lines"),
+	componentTypeSummary("Store", "stores"),
+]);
+
+const IBERIA = network("Iberia 2035", "iberia-base", {
+	component_counts: { buses: 412, generators: 60, carriers: 9 },
+});
+
+function arrange({ onTypes }: { onTypes?: () => void } = {}) {
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getListNetworksMockHandler(networkPage([IBERIA])),
+		getGetNetworkMockHandler(IBERIA),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-1", series: {} }),
+		getListFrameworkComponentTypesMockHandler(() => {
+			onTypes?.();
+			return PYPSA_TYPES;
+		}),
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators"),
+		),
+		getListComponentsMockHandler(componentPage([])),
+	);
+}
+
+function typeLinks() {
+	const types = tree().getByRole("list", { name: "iberia-base types" });
+	return within(types)
+		.getAllByRole("link")
+		.map((link) => link.textContent);
+}
+
+test("on a type's route the network is open to its types, with counts and the empty ones folded", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+
+	// Assert
+	const generator = await tree().findByRole("link", { name: /^Generator/ });
+	expect(generator).toHaveAttribute("aria-current", "page");
+	expect(generator).toHaveTextContent("Generator60 components");
+	expect(typeLinks()).toEqual([
+		"Bus412 components",
+		"Carrier9 components",
+		"Generator60 components",
+	]);
+	expect(tree().getByRole("link", { name: "iberia-base" })).not.toHaveAttribute(
+		"aria-current",
+	);
+
+	await userEvent.click(
+		tree().getByRole("button", { name: "+ 2 empty types" }),
+	);
+	expect(typeLinks()).toEqual([
+		"Bus412 components",
+		"Carrier9 components",
+		"Generator60 components",
+		"Line0 components",
+		"Store0 components",
+	]);
+});
+
+test("a type in the tree links to its grid", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+
+	// Assert
+	expect(await tree().findByRole("link", { name: /^Bus/ })).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/components/buses",
+	);
+});
+
+test("an empty type that is open is not folded away", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/stores",
+	});
+
+	// Assert
+	expect(await tree().findByRole("link", { name: /^Store/ })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	expect(
+		tree().getByRole("button", { name: "+ 1 empty type" }),
+	).toBeInTheDocument();
+});
+
+test("a network's types load only once it is expanded", async () => {
+	// Arrange
+	let requests = 0;
+	arrange({
+		onTypes: () => {
+			requests += 1;
+		},
+	});
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await tree().findByRole("link", { name: "iberia-base" });
+	expect(requests).toBe(0);
+
+	// Act
+	await userEvent.click(
+		tree().getByRole("button", { name: "Expand iberia-base" }),
+	);
+
+	// Assert
+	expect(
+		await tree().findByRole("link", { name: /^Generator/ }),
+	).toBeInTheDocument();
+	expect(requests).toBe(1);
+	expect(tree().getByRole("link", { name: "iberia-base" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+});

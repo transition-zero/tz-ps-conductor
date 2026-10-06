@@ -8,8 +8,8 @@ import { Link, useLocation, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { FrameworksTree } from "#/features/explorer/frameworks-tree";
+import { NetworkNode } from "#/features/explorer/network-node";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
-import { NetworkActions } from "#/features/networks/network-actions";
 import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
 import { DeleteProjectDialog } from "#/features/projects/delete-project-dialog";
 import { NewProjectButton } from "#/features/projects/new-project-dialog";
@@ -40,8 +40,6 @@ import {
 	SidebarMenuItem,
 	SidebarMenuSkeleton,
 	SidebarMenuSub,
-	SidebarMenuSubButton,
-	SidebarMenuSubItem,
 } from "#/ui/components/sidebar";
 
 export function Explorer() {
@@ -81,9 +79,11 @@ function ExplorerTree() {
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
 	const projects = useSuspenseQueries(laterProjectPages(first));
-	const { project: current, name: currentNetwork } = useParams({
-		strict: false,
-	});
+	const {
+		project: current,
+		name: currentNetwork,
+		type: currentType,
+	} = useParams({ strict: false });
 	const others = projects.filter((project) => !isReservedProject(project.name));
 
 	return (
@@ -96,6 +96,7 @@ function ExplorerTree() {
 							name={name}
 							current={name === current}
 							currentNetwork={name === current ? currentNetwork : undefined}
+							currentType={name === current ? currentType : undefined}
 						/>
 					),
 				)}
@@ -114,9 +115,15 @@ interface ProjectNodeProps {
 	name: string;
 	current: boolean;
 	currentNetwork: string | undefined;
+	currentType: string | undefined;
 }
 
-function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
+function ProjectNode({
+	name,
+	current,
+	currentNetwork,
+	currentType,
+}: ProjectNodeProps) {
 	const [open, setOpen] = useState(current);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [creating, setCreating] = useState(false);
@@ -227,31 +234,13 @@ function ProjectNode({ name, current, currentNetwork }: ProjectNodeProps) {
 						</li>
 					)}
 					{networks.data?.items.map((network) => (
-						<SidebarMenuSubItem key={network.name}>
-							<SidebarMenuSubButton
-								isActive={network.name === currentNetwork}
-								className="pe-7"
-								render={
-									<Link
-										to="/projects/$project/networks/$name"
-										params={{ project: name, name: network.name }}
-									/>
-								}
-							>
-								<span>{network.name}</span>
-							</SidebarMenuSubButton>
-							<NetworkActions
-								project={name}
-								name={network.name}
-								align="start"
-								trigger={
-									<SidebarMenuAction
-										aria-label={`${network.name} actions`}
-										className="top-1 group-focus-within/menu-sub-item:opacity-100 group-hover/menu-sub-item:opacity-100 aria-expanded:opacity-100 md:opacity-0"
-									/>
-								}
-							/>
-						</SidebarMenuSubItem>
+						<NetworkNode
+							key={network.name}
+							project={name}
+							network={network}
+							current={network.name === currentNetwork}
+							currentType={currentType}
+						/>
 					))}
 				</SidebarMenuSub>
 			)}
