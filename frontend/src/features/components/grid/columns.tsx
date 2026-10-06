@@ -1,0 +1,155 @@
+import { Link } from "@tanstack/react-router";
+import type { DataGridCellProps, DataGridColumn } from "#/lib/data-grid";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "#/sdk/generated/model/fieldReference";
+import { Badge } from "#/ui/components/badge";
+import { isSet, type TypeSeries } from "./grid-fields";
+
+export interface GridContext {
+	project: string;
+	network: string;
+	// component_type -> url token
+	tokens: ReadonlyMap<string, string>;
+	series: TypeSeries;
+}
+
+const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
+
+const isNumeric = (field: FieldDescription) =>
+	field.value_type === "float" || field.value_type === "int";
+
+function display(value: unknown): string {
+	if (typeof value === "number") {
+		return NUMBER.format(value);
+	}
+	if (typeof value === "object" && value !== null) {
+		return `curve · ${Object.keys(value).length} points`;
+	}
+	return String(value);
+}
+
+function sortValue(field: FieldDescription, row: ComponentBody | undefined) {
+	if (row === undefined) {
+		return null;
+	}
+	const value = isSet(row, field.name) ? row[field.name] : field.default;
+	if (value === null || value === undefined) {
+		return null;
+	}
+	if (isNumeric(field)) {
+		return typeof value === "number" || typeof value === "string"
+			? Number(value)
+			: null;
+	}
+	return typeof value === "object" ? display(value) : String(value);
+}
+
+function targetToken(
+	reference: FieldReference | null,
+	tokens: ReadonlyMap<string, string>,
+): string | undefined {
+	if (reference?.kind !== "component") {
+		return undefined;
+	}
+	const [only, ...others] = reference.component_types;
+	return only === undefined || others.length > 0 ? undefined : tokens.get(only);
+}
+
+function fieldCell(field: FieldDescription, context: GridContext) {
+	const target = targetToken(field.references, context.tokens);
+
+	return function FieldCell({ data }: DataGridCellProps<ComponentBody>) {
+		if (data === undefined) {
+			return null;
+		}
+		const timesteps = context.series[field.name]?.[data.name];
+		if (timesteps !== undefined) {
+			return (
+				<Badge variant="outline" className="font-mono">
+					series · {NUMBER.format(timesteps)}
+				</Badge>
+			);
+		}
+		if (!isSet(data, field.name)) {
+			return field.default === null ? (
+				<span className="text-muted-foreground">—</span>
+			) : (
+				<span className="text-muted-foreground italic">
+					{display(field.default)}
+				</span>
+			);
+		}
+		const value = display(data[field.name]);
+		if (target === undefined) {
+			return <span>{value}</span>;
+		}
+		return (
+			<Link
+				to="/projects/$project/networks/$name/components/$type"
+				params={{
+					project: context.project,
+					name: context.network,
+					type: target,
+				}}
+				className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary dark:text-foreground dark:decoration-foreground/30"
+			>
+				{value}
+			</Link>
+		);
+	};
+}
+
+function headerSubtitle(
+	field: FieldDescription,
+	tokens: ReadonlyMap<string, string>,
+): string | undefined {
+	if (field.unit !== null) {
+		return field.unit;
+	}
+	const target = targetToken(field.references, tokens);
+	return target === undefined || field.references === null
+		? undefined
+		: `→ ${field.references.component_types[0]}`;
+}
+
+const NAME_COLUMN: DataGridColumn<ComponentBody> = {
+	colId: "name",
+	field: "name",
+	headerName: "Name",
+	pinned: "left",
+	filter: "text",
+	cellClass: "font-medium",
+	width: 170,
+};
+
+// A chip reads "series · 8,760"; a column holding none stays as narrow as a number.
+function columnWidth(field: FieldDescription, series: TypeSeries): number {
+	if (series[field.name] !== undefined) {
+		return 160;
+	}
+	return field.value_type === "bool" ? 140 : 110;
+}
+
+export function componentColumns(
+	fields: readonly FieldDescription[],
+	visible: ReadonlySet<string>,
+	context: GridContext,
+): DataGridColumn<ComponentBody>[] {
+	return [
+		NAME_COLUMN,
+		...fields.map(
+			(field): DataGridColumn<ComponentBody> => ({
+				colId: field.name,
+				headerName: field.display_name,
+				headerSubtitle: headerSubtitle(field, context.tokens),
+				valueGetter: ({ data }) => sortValue(field, data),
+				cellRenderer: fieldCell(field, context),
+				filter: isNumeric(field) ? "number" : "text",
+				numeric: isNumeric(field),
+				hide: !visible.has(field.name),
+				width: columnWidth(field, context.series),
+			}),
+		),
+	];
+}

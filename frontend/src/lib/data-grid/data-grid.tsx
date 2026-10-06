@@ -15,6 +15,7 @@ export interface DataGridProps<TRow> {
 	empty?: ReactNode;
 	filterPlaceholder?: string;
 	summary?: ReactNode;
+	actions?: ReactNode;
 	exportFileName?: string;
 	fitRows?: boolean;
 }
@@ -31,6 +32,7 @@ export function DataGrid<TRow>({
 	empty,
 	filterPlaceholder,
 	summary,
+	actions,
 	exportFileName,
 	fitRows = false,
 }: DataGridProps<TRow>) {
@@ -53,6 +55,7 @@ export function DataGrid<TRow>({
 	const toolbar =
 		filterPlaceholder !== undefined ||
 		summary !== undefined ||
+		actions !== undefined ||
 		exportFileName !== undefined;
 
 	return (
@@ -77,19 +80,23 @@ export function DataGrid<TRow>({
 					{summary !== undefined && (
 						<span className="text-muted-foreground text-xs">{summary}</span>
 					)}
-					{exportFileName !== undefined && (
-						<Button
-							variant="outline"
-							size="sm"
-							className="ms-auto"
-							onClick={() =>
-								grid.current?.api.exportDataAsCsv({ fileName: exportFileName })
-							}
-						>
-							<DownloadSimpleIcon data-icon="inline-start" />
-							Export CSV
-						</Button>
-					)}
+					<div className="ms-auto flex items-center gap-2">
+						{actions}
+						{exportFileName !== undefined && (
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() =>
+									grid.current?.api.exportDataAsCsv({
+										fileName: exportFileName,
+									})
+								}
+							>
+								<DownloadSimpleIcon data-icon="inline-start" />
+								Export CSV
+							</Button>
+						)}
+					</div>
 				</div>
 			)}
 			<div className={fitRows ? undefined : "min-h-0 flex-1"}>
