@@ -159,13 +159,16 @@ def _validate_distinct_timesteps(timesteps: list[str]) -> list[str]:
     return timesteps
 
 
+Timesteps = Annotated[list[TrimmedText], AfterValidator(_validate_distinct_timesteps)]
+
+
 class NetworkCreate(BaseModel):
     name: AddressableName
     # Trimmed for the same reason a name is: Framework.get strips before it looks the
     # name up, so " " would reach it as "" and raise from below the route.
     framework: TrimmedName
 
-    timesteps: Annotated[list[TrimmedText], AfterValidator(_validate_distinct_timesteps)] = []
+    timesteps: Timesteps = []
     """The labels a per-timestep series is written against. Restated here, rather than
     left to the model, so a repeated label arrives as a 422 with a field entry instead
     of as an exception from inside a model the route has already called. Left empty the
@@ -178,6 +181,12 @@ class NetworkUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     description: str
+
+
+class NetworkTimesteps(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    timesteps: Timesteps
 
 
 class Network(BaseModel):

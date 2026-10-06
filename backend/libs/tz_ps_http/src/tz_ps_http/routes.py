@@ -52,6 +52,7 @@ from tz_ps_composer import (
     ProjectFactory,
     SeriesItem,
     SeriesStagingSpace,
+    TimestepsHaveSeriesError,
     get_runner,
     get_series_staging_space,
     get_warehouse,
@@ -360,6 +361,59 @@ def update_network(
     record = holder.get_network_record(name)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/timesteps",
+    operation_id="write_network_timesteps",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's time axis, saving a new version, while it holds no input "
+        "series. While it holds any, every change is refused; an output a solve wrote does "
+        "not count, and the results of the previous version are dropped, as they are for "
+        "any other edit. The axis it already holds writes nothing."
+    ),
+)
+def write_network_timesteps(
+    project: ProjectSegment,
+    name: str,
+    body: schemas.NetworkTimesteps,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    holder = projects.get(project)
+    with (
+        _refuse_a_stale_read_before_timesteps_refusal(holder, name, if_match),
+        _validate_if_match(if_match),
+    ):
+        info = holder.update_timesteps(
+            name,
+            body.timesteps,
+            title="replace timesteps",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+@contextmanager
+def _refuse_a_stale_read_before_timesteps_refusal(
+    holder: Project, name: str, if_match: VersionId | None
+) -> Iterator[None]:
+    try:
+        yield
+    except TimestepsHaveSeriesError as refusal:
+        if if_match is None:
+            raise
+        current = holder.get_network_record(name).version.version_id
+        if if_match != current:
+            raise PreconditionFailedError(if_match, current) from refusal
+        raise
 
 
 @router.delete(
