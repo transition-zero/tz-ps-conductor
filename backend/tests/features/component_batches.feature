@@ -113,6 +113,26 @@ Feature: Several component edits in one version
     When network "baseline" of "acme" is fetched
     Then the network body is at version "before"
 
+  Scenario: A curve the batch leaves unsolvable is refused at the operation that wrote it
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "p_nom": 100, "marginal_cost": {"0": 0.0, "0.5": 50.0}}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "operations[1].marginal_cost"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+  Scenario: The server log names each problem of a refused batch
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    And the server log is captured at INFO
+    When {"operations": [{"op": "create", "type": "generators", "name": "wind", "body": {"bus": "ghost"}}, {"op": "create", "type": "generators", "name": "solar", "body": {"bus": "shadow"}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the server log names "ghost"
+    And the server log names "shadow"
+
   Scenario: A batch fixes a network whose generator names a missing bus
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline"

@@ -856,7 +856,7 @@ def edit_components(
     version_id = _get_version_id(network)
     if edits.has_changed:
         count = len(batch.operations)
-        with _validate_if_match(if_match), _locate_unresolved_references(edits.written_by):
+        with _validate_if_match(if_match), _locate_network_values_problems(edits.written_by):
             version_id = network.save(
                 title=f"edit {count} component{'' if count == 1 else 's'}",
                 description=_build_request_note(request),
@@ -991,15 +991,18 @@ def _refuse_a_stale_read_before_a_refusal(
 
 
 @contextmanager
-def _locate_unresolved_references(written_by: Mapping[tuple[str, str], int]) -> Iterator[None]:
-    """A reference held by a component no operation wrote keeps its own location."""
+def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -> Iterator[None]:
+    """A problem held by a component no operation wrote keeps its own location.
+
+    Reads the three fields of each problem: a component name may hold a ``.``, so the
+    location cannot be split back into its parts."""
     try:
         yield
     except InvalidNetworkValuesError as refused:
         relocated = {
-            unresolved.location: f"operations[{index}].{unresolved.attribute}"
-            for unresolved in refused.problems
-            if (index := written_by.get((unresolved.component_type, unresolved.name))) is not None
+            problem.location: f"operations[{index}].{problem.attribute}"
+            for problem in refused.problems
+            if (index := written_by.get((problem.component_type, problem.name))) is not None
         }
         raise BatchRefusedError(refused, relocated=relocated) from refused
 
