@@ -143,12 +143,14 @@ class ComponentHandle(Generic[_ComponentT_co]):
         self._validate_component_is_held()
         return self._held.find_value(attribute)
 
-    def find_curve(self, attribute: str) -> dict[float, ExtendedFloat] | None:
+    def find_curve(self, attribute: str) -> dict[float, float] | None:
         self._validate_component_is_held()
         parameter = self._held.find_parameter(attribute)
         if parameter is None or parameter.value_kind is not ValueKind.CURVE:
             return None
-        return dict(zip(parameter.x_values, parameter.values, strict=True))
+        # A curve refuses a non-finite number, so each value is a plain float. Typed as one
+        # so that a curve read here can be written back through set_curve.
+        return {x: float(y) for x, y in zip(parameter.x_values, parameter.values, strict=True)}
 
     def _validate_component_is_held(self) -> None:
         found = self._network.find_component(self._held.component_type, self._held.name)

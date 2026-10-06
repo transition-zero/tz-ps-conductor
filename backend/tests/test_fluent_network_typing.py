@@ -48,6 +48,19 @@ def test_set_curve_takes_each_curve_points_form() -> None:
     assert chained is handle
 
 
+def test_a_curve_read_with_find_curve_can_be_written_back_with_set_curve() -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.add_component("Generator", "g", bus="a")
+    handle = network.get_component_handle("Generator", "g")
+    handle.set_curve(capital_cost={0.0: 0.0, 500.0: 400.0})
+
+    curve = handle.find_curve("capital_cost")
+    assert curve is not None
+    handle.set_curve(capital_cost=curve)
+
+    assert handle.find_curve("capital_cost") == {0.0: 0.0, 500.0: 400.0}
+
+
 def test_a_handle_reached_by_class_is_typed_by_it() -> None:
     network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.add_component("Generator", "wind", bus="a")
