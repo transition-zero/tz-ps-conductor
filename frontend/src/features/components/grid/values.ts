@@ -1,4 +1,5 @@
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { DraftRow } from "../draft/draft";
 
 const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
 
@@ -79,4 +80,29 @@ export function nameProblem(
 	return name !== own && inUse.has(name)
 		? `${name} is already in use.`
 		: undefined;
+}
+
+// A saved name a rename gave up stays taken until the save, so a create or another
+// rename can never share an entry key with the renamed component.
+export function namesInUse(rows: readonly DraftRow[]): Set<string> {
+	return new Set(
+		rows.flatMap((row) => [row.body.name, row.saved?.name ?? row.key]),
+	);
+}
+
+// As `nextNewName` does for projects, but compared exactly, as the API compares
+// component names.
+export function nextFreeName(base: string, names: Iterable<string>): string {
+	let highest = 0;
+	for (const name of names) {
+		if (name === base) {
+			highest = Math.max(highest, 1);
+		} else if (name.startsWith(`${base} `)) {
+			const rest = name.slice(base.length + 1);
+			if (/^\d+$/.test(rest)) {
+				highest = Math.max(highest, Number(rest));
+			}
+		}
+	}
+	return `${base} ${highest + 1}`;
 }
