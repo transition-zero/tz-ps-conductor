@@ -1171,11 +1171,10 @@ def edit_components(
         edits.validate_no_required_referrers()
     version_id = _get_version_id(network)
     if edits.has_changed:
-        count = len(batch.operations)
         with _validate_if_match(if_match), _locate_unresolved_references(edits.written_by):
             version_id = network.save(
-                title=f"edit {count} component{'' if count == 1 else 's'}",
-                description=_build_request_note(request),
+                title=_build_batch_title(batch),
+                description=_build_batch_description(batch, request),
                 expected_version_id=if_match,
             ).version_id
     _set_etag(response, version_id)
@@ -1184,6 +1183,19 @@ def edit_components(
         components=edits.components,
         warnings=_list_reference_warnings(network),
     )
+
+
+def _build_batch_title(batch: schemas.ComponentBatch) -> str:
+    if batch.title is not None:
+        return batch.title
+    count = len(batch.operations)
+    return f"edit {count} component{'' if count == 1 else 's'}"
+
+
+def _build_batch_description(batch: schemas.ComponentBatch, request: Request) -> str:
+    if batch.description and batch.description.strip():
+        return batch.description
+    return _build_request_note(request)
 
 
 class _ComponentEdits:

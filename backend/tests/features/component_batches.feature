@@ -49,6 +49,47 @@ Feature: Several component edits in one version
     And version "batched" of network "baseline" of "acme" is read
     Then the version body is titled "edit 1 component"
 
+  Scenario: A batch saves the title and description it is given
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline"
+    When {"title": "Add the north bus", "description": "For the 2030 run", "operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    And the version the body reports is remembered as "batched"
+    And version "batched" of network "baseline" of "acme" is read
+    Then the version body is titled "Add the north bus"
+    And the version body is described as "For the 2030 run"
+
+  Scenario Outline: A batch without a description is described by its request note
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline"
+    When {<fields>"operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    And the version the body reports is remembered as "batched"
+    And version "batched" of network "baseline" of "acme" is read
+    Then the version body is titled "<title>"
+    And the version body is described by its request note
+
+    Examples:
+      | fields                                  | title            |
+      |                                         | edit 1 component |
+      | "title": "Add b", "description": null,  | Add b            |
+      | "title": "Add b", "description": "",    | Add b            |
+      | "title": "Add b", "description": "  ",  | Add b            |
+
+  Scenario Outline: A blank title is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"title": <title>, "operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "body.title"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+    Examples:
+      | title |
+      | ""    |
+      | "   " |
+
   Scenario: A failing operation writes nothing, and the refusal names it
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components

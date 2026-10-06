@@ -3,6 +3,7 @@ does, and keep only the version ids a scenario names in ``versions_context``."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -174,6 +175,18 @@ def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, la
 def _(lifecycle_context: LifecycleContext, title: str) -> None:
     body: Any = _body(lifecycle_context)
     assert body["title"] == title, body
+
+
+@then(parsers.parse('the version body is described as "{description}"'))
+def _(lifecycle_context: LifecycleContext, description: str) -> None:
+    body: Any = _body(lifecycle_context)
+    assert body["description"] == description, body
+
+
+@then("the version body is described by its request note")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body: Any = _body(lifecycle_context)
+    assert re.fullmatch(r"request urn:uuid:[0-9a-f-]{36}", body["description"]), body
 
 
 @then(parsers.parse("the version listing holds {count:d} versions"))
