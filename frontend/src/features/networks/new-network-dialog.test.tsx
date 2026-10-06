@@ -506,6 +506,27 @@ test("hourly timesteps are generated from the first one, across a year's end, an
 	});
 });
 
+test("a first timestep before the year 100 keeps its year", async () => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await fillTimeAxis(dialog, { start: "0099-01-01T00:00", count: "2" });
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent.body).toEqual({
+		name: "scratch",
+		framework: "PyPSA",
+		timesteps: ["0099-01-01T00:00", "0099-01-01T01:00"],
+	});
+});
+
 test("daily timesteps step a day at a time, across a month's end", async () => {
 	// Arrange
 	const sent = createScratch();
