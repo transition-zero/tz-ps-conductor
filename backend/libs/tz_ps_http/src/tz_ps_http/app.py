@@ -49,6 +49,7 @@ from tz_ps_composer import (
     ProjectMismatchError,
     ProjectNotFoundError,
     SeriesNotFoundError,
+    TimestepsHaveSeriesError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
     clear_runner,
@@ -210,6 +211,29 @@ def _build_required_referrers(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+# One per series, so a network of thousands of series still answers a small document;
+# `detail` gives the whole count.
+SERIES_IN_THE_WAY_LISTED = 20
+
+
+def _series_in_the_way(exc: Exception) -> str:
+    count = len(cast(TimestepsHaveSeriesError, exc).series)
+    listed = min(count, SERIES_IN_THE_WAY_LISTED)
+    return (
+        f"the network holds {count} input series aligned to its timesteps, so the axis "
+        f"can only be sliced until they are removed; {listed} of them are listed in errors"
+    )
+
+
+def _build_series_in_the_way(exc: Exception) -> dict[str, Any]:
+    series = cast(TimestepsHaveSeriesError, exc).series[:SERIES_IN_THE_WAY_LISTED]
+    errors = [
+        LocatedError(location=identity.identifier, message="holds a series on the timesteps")
+        for identity in series
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 def _build_unresolved_references(exc: Exception) -> dict[str, Any]:
     errors = [
         LocatedError(location=unresolved.location, message=unresolved.message)
@@ -275,6 +299,13 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "component-has-referrers",
         "Component is still required",
         members=_build_required_referrers,
+    ),
+    TimestepsHaveSeriesError: Problem(
+        409,
+        "timesteps-have-series",
+        "Timesteps have series",
+        _series_in_the_way,
+        _build_series_in_the_way,
     ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),

@@ -104,6 +104,7 @@ export * from './networkSeriesIndexSeries.ts';
 export * from './networkSeriesItem.ts';
 export * from './networkSeriesSeries.ts';
 export * from './networkStatus.ts';
+export * from './networkTimesteps.ts';
 export * from './networkUpdate.ts';
 export * from './networkVersion.ts';
 export * from './networkVersionPage.ts';

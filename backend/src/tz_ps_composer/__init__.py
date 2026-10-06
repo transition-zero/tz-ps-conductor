@@ -32,6 +32,7 @@ from tz_ps_composer.errors import (
     NetworkNotSolvedError,
     ProjectMismatchError,
     SeriesNotFoundError,
+    TimestepsHaveSeriesError,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project, ProjectFactory
@@ -66,6 +67,7 @@ __all__ = [
     "ComponentHasReferrersError",
     "ComponentNotFoundError",
     "SeriesNotFoundError",
+    "TimestepsHaveSeriesError",
     "CurrentVersionCannotBeDeletedError",
     "LastVersionError",
     "NetworkAlreadyExistsError",

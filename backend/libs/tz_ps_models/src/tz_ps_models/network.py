@@ -40,6 +40,7 @@ from tz_ps_models.framework import Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
 from tz_ps_models.references import UnresolvedReference, list_unresolved_references
 from tz_ps_models.run_result import OBJECTIVE
+from tz_ps_models.series_table import SeriesIdentity
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
@@ -444,6 +445,24 @@ class NetworkModel(NamedModel):
             for _, component in self._components_by_key()
             for parameter in component.parameters
         )
+
+    def list_input_series(self) -> list[SeriesIdentity]:
+        """Every series a solve did not write, in component key order. A component type
+        the framework does not declare cannot name an output, so all its series count."""
+        held: list[SeriesIdentity] = []
+        for key, component in self._components_by_key():
+            component_type = self.find_component_type(key.component_type)
+            held += [
+                SeriesIdentity(key.component_type, key.name, parameter.attribute)
+                for parameter in component.parameters
+                if parameter.value_kind is ValueKind.SERIES
+                and parameter.values
+                and not (
+                    component_type is not None
+                    and component_type.is_output_attribute(parameter.attribute)
+                )
+            ]
+        return held
 
     @model_serializer(mode="wrap")
     def _serialize_model(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:

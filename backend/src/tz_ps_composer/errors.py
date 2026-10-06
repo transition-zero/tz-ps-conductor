@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from tz_ps_models import ComponentKey, NetworkKey, Referrer
+from tz_ps_models import ComponentKey, NetworkKey, Referrer, SeriesIdentity
 
 
 class ComposerError(ValueError): ...
@@ -42,6 +42,25 @@ class ComponentNotFoundError(ComposerError): ...
 
 
 class SeriesNotFoundError(ComposerError): ...
+
+
+_SERIES_NAMED_IN_A_MESSAGE = 5
+
+
+class TimestepsHaveSeriesError(ComposerError):
+    """``series`` holds every input series in the way, so a caller can count them; the
+    message names only the first few."""
+
+    def __init__(self, series: tuple[SeriesIdentity, ...]) -> None:
+        named = ", ".join(identity.identifier for identity in series[:_SERIES_NAMED_IN_A_MESSAGE])
+        more = len(series) - _SERIES_NAMED_IN_A_MESSAGE
+        super().__init__(
+            f"{len(series)} input series are aligned to the timesteps ({named}"
+            + (f" and {more} more" if more > 0 else "")
+            + "), so while they are held the axis can only be sliced; remove them first "
+            "to replace it"
+        )
+        self.series = series
 
 
 class ComponentHasReferrersError(ComposerError):
