@@ -31,6 +31,16 @@ def test_clear_empties_a_constant_expanded_port() -> None:
     assert handle.component.model_dump()["bus2"] == "c"
 
 
+def test_set_writes_an_expanded_port() -> None:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.add_component("Link", "l3", bus0="a", bus1="b", bus2="c")
+    handle = network.get_component_handle("Link", "l3")
+
+    handle.set(efficiency2=0.8)
+
+    assert handle.find_value("efficiency2") == 0.8
+
+
 def _generator_network() -> Network:
     network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.set_timesteps(["t0", "t1"])
