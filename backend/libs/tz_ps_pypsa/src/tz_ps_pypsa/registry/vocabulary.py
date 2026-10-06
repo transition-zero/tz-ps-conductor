@@ -7,10 +7,6 @@ constructor normalises whitespace and validates the ``type``/``status``
 vocabulary — an unknown token raises rather than silently mis-projecting,
 so a future framework bump that introduces new vocabulary fails loudly
 wherever the registry is consumed.
-
-Moved from ``ci_scripts/generate_openapi_components.py`` so that the
-OpenAPI projection, the Pydantic model generator and (in time) runtime
-registry validation interpret rows identically.
 """
 
 from __future__ import annotations

@@ -355,6 +355,7 @@ The framework routes now exist (`routes.py:660-770`), so the catalogue can hang 
 ### 14. Typed or generic routes (#24) — **Decided** (owner, 2026-10-02)
 
 - **Option A: keep one generic `{type}` route family with typed, discriminated bodies,** as today (`core-api.yaml:1432-1544`; `components.gen.yaml:4273-4382`). Orval emits one hook per operation, with a union type. The server stays framework-neutral (`schemas.py:229-232`). The base strengthens this option: a client now builds a form for any type at run time from `GET /frameworks/{f}/component-types/{type}`, which is what #454's reference view does.
+  *Superseded by #520:* the `{type}` routes stay, but their bodies are one generic component body, not typed, discriminated schemas (`docs/specs/2026-10-05-generic-component-bodies-design.md`).
 - **Option B: per-type paths** (`/components/generators`), as Adam suggested on #24. The SDK gets per-type hooks. But the contract grows by about 15 types × 5 operations, it is framework-specific in a neutral layer, and it must be regenerated on every registry change.
 - **Option C: A on the wire, plus thin per-type wrappers in the frontend** over the generated union hooks.
 
