@@ -50,7 +50,7 @@ test("the reserved project is shown as <No Project>, never by its token", async 
 	expect(screen.queryByText("_unassigned")).not.toBeInTheDocument();
 });
 
-test("the theme toggle puts the dark class on the root", async () => {
+test("the theme toggle switches to the dark theme", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: "/projects" });
 
