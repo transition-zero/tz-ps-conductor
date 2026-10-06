@@ -1,0 +1,422 @@
+import type { ComponentBatch } from "#/sdk/generated/model/componentBatch";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentOperation } from "#/sdk/generated/model/componentOperation";
+
+// `type` is the url token; `name` is the component's name in the saved version, or a
+// create's own name, whatever the draft renames it to.
+export interface EntryKey {
+	type: string;
+	name: string;
+}
+
+export type Attributes = Record<string, unknown>;
+
+export interface UpdateEntry extends EntryKey {
+	op: "update";
+	patch: Attributes;
+	// Each patched field's saved value, null where the component left it unset.
+	before: Attributes;
+}
+
+export interface CreateEntry extends EntryKey {
+	op: "create";
+	body: Attributes;
+}
+
+export interface DeleteEntry extends EntryKey {
+	op: "delete";
+	cascade: boolean;
+	referrers: readonly EntryKey[];
+}
+
+export type DraftEntry = UpdateEntry | CreateEntry | DeleteEntry;
+
+export interface Draft {
+	baseVersion: string;
+	entries: readonly DraftEntry[];
+}
+
+// A field, of any type, whose value names a component of the renamed type; a port
+// family's `field` is its prefix, matching each member (`bus` for `bus2`).
+export interface IncomingField {
+	type: string;
+	field: string;
+	portFamily: boolean;
+}
+
+export type RowStatus = "created" | "updated" | "deleted";
+
+export interface DraftRow {
+	key: string;
+	body: ComponentBody;
+	status?: RowStatus;
+	changed: readonly string[];
+}
+
+export function emptyDraft(baseVersion: string): Draft {
+	return { baseVersion, entries: [] };
+}
+
+export function isEmpty(draft: Draft): boolean {
+	return draft.entries.length === 0;
+}
+
+const sameKey = (a: EntryKey, b: EntryKey) =>
+	a.type === b.type && a.name === b.name;
+
+export function findEntry(draft: Draft, key: EntryKey): DraftEntry | undefined {
+	return draft.entries.find((entry) => sameKey(entry, key));
+}
+
+export function currentName(entry: DraftEntry): string {
+	return entry.op === "update" && typeof entry.patch.name === "string"
+		? entry.patch.name
+		: entry.name;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+	if (a === b) {
+		return true;
+	}
+	if (
+		typeof a !== "object" ||
+		typeof b !== "object" ||
+		a === null ||
+		b === null
+	) {
+		return false;
+	}
+	const aKeys = Object.keys(a);
+	const bKeys = Object.keys(b);
+	return (
+		aKeys.length === bKeys.length &&
+		aKeys.every((key) =>
+			sameValue(
+				(a as Record<string, unknown>)[key],
+				(b as Record<string, unknown>)[key],
+			),
+		)
+	);
+}
+
+function replaceEntry(
+	draft: Draft,
+	key: EntryKey,
+	next: DraftEntry | undefined,
+): Draft {
+	const index = draft.entries.findIndex((entry) => sameKey(entry, key));
+	const entries = [...draft.entries];
+	if (index === -1) {
+		if (next !== undefined) {
+			entries.push(next);
+		}
+	} else if (next === undefined) {
+		entries.splice(index, 1);
+	} else {
+		entries[index] = next;
+	}
+	return { ...draft, entries };
+}
+
+function withField(
+	entry: UpdateEntry | undefined,
+	key: EntryKey,
+	field: string,
+	value: unknown,
+	saved: ComponentBody | undefined,
+): UpdateEntry | undefined {
+	const before =
+		entry !== undefined && field in entry.before
+			? entry.before[field]
+			: (saved?.[field] ?? null);
+	const patch = { ...entry?.patch };
+	const befores = { ...entry?.before };
+	if (sameValue(value, before)) {
+		delete patch[field];
+		delete befores[field];
+	} else {
+		patch[field] = value;
+		befores[field] = before;
+	}
+	return Object.keys(patch).length === 0
+		? undefined
+		: { op: "update", ...key, patch, before: befores };
+}
+
+// `value` null resets the field to its default. `saved` is the component as the base
+// version holds it, undefined for one the draft creates.
+export function editField(
+	draft: Draft,
+	key: EntryKey,
+	field: string,
+	value: unknown,
+	saved: ComponentBody | undefined,
+): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op === "delete") {
+		return draft;
+	}
+	if (entry?.op === "create") {
+		const body = { ...entry.body };
+		if (value === null) {
+			delete body[field];
+		} else {
+			body[field] = value;
+		}
+		return replaceEntry(draft, key, { ...entry, body });
+	}
+	return replaceEntry(draft, key, withField(entry, key, field, value, saved));
+}
+
+function namesTheType(attribute: string, incoming: IncomingField): boolean {
+	return incoming.portFamily
+		? new RegExp(`^${incoming.field}([2-9]|[1-9]\\d+)$`).test(attribute)
+		: attribute === incoming.field;
+}
+
+function rewrite(
+	attributes: Attributes,
+	type: string,
+	from: string,
+	to: string,
+	incoming: readonly IncomingField[],
+): Attributes {
+	const fields = incoming.filter((field) => field.type === type);
+	let rewritten: Attributes | undefined;
+	for (const [attribute, value] of Object.entries(attributes)) {
+		if (
+			value === from &&
+			fields.some((field) => namesTheType(attribute, field))
+		) {
+			rewritten ??= { ...attributes };
+			rewritten[attribute] = to;
+		}
+	}
+	return rewritten ?? attributes;
+}
+
+function rewriteReferences(
+	draft: Draft,
+	renamed: EntryKey,
+	from: string,
+	to: string,
+	incoming: readonly IncomingField[],
+): Draft {
+	if (from === to) {
+		return draft;
+	}
+	return {
+		...draft,
+		entries: draft.entries.map((entry) => {
+			if (sameKey(entry, renamed)) {
+				return entry;
+			}
+			if (entry.op === "create") {
+				const body = rewrite(entry.body, entry.type, from, to, incoming);
+				return body === entry.body ? entry : { ...entry, body };
+			}
+			if (entry.op === "update") {
+				const patch = rewrite(entry.patch, entry.type, from, to, incoming);
+				return patch === entry.patch ? entry : { ...entry, patch };
+			}
+			return entry;
+		}),
+	};
+}
+
+// `incoming` lists the fields that can name a component of `key.type`: a reference
+// to the old name inside another draft entry follows the rename. The server rewrites
+// saved components itself.
+export function renameComponent(
+	draft: Draft,
+	key: EntryKey,
+	newName: string,
+	saved: ComponentBody | undefined,
+	incoming: readonly IncomingField[],
+): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op === "delete") {
+		return draft;
+	}
+	const from = entry === undefined ? key.name : currentName(entry);
+	const rewritten = rewriteReferences(draft, key, from, newName, incoming);
+	if (entry?.op === "create") {
+		return replaceEntry(rewritten, key, { ...entry, name: newName });
+	}
+	return replaceEntry(
+		rewritten,
+		key,
+		withField(entry, key, "name", newName, saved),
+	);
+}
+
+export function revertField(
+	draft: Draft,
+	key: EntryKey,
+	field: string,
+	incoming: readonly IncomingField[],
+): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op !== "update" || !(field in entry.patch)) {
+		return draft;
+	}
+	if (field === "name") {
+		return renameComponent(draft, key, key.name, undefined, incoming);
+	}
+	return replaceEntry(
+		draft,
+		key,
+		withField(entry, key, field, entry.before[field], undefined),
+	);
+}
+
+export function revertEntry(
+	draft: Draft,
+	key: EntryKey,
+	incoming: readonly IncomingField[],
+): Draft {
+	return replaceEntry(
+		revertField(draft, key, "name", incoming),
+		key,
+		undefined,
+	);
+}
+
+export function createComponent(
+	draft: Draft,
+	type: string,
+	{ name, ...body }: Attributes & { name: string },
+): Draft {
+	return replaceEntry(
+		draft,
+		{ type, name },
+		{ op: "create", type, name, body },
+	);
+}
+
+// A cascade's `referrers` are the components it takes with the deleted one; an entry
+// for any of them leaves the draft, since the server answers a later operation on
+// one with 404.
+export function deleteComponent(
+	draft: Draft,
+	key: EntryKey,
+	{ cascade, referrers }: { cascade: boolean; referrers: readonly EntryKey[] },
+	incoming: readonly IncomingField[],
+): Draft {
+	const created = findEntry(draft, key)?.op === "create";
+	const reverted = revertEntry(draft, key, incoming);
+	if (created) {
+		return reverted;
+	}
+	const covered = cascade ? referrers : [];
+	const kept = reverted.entries.filter(
+		(entry) =>
+			entry.op === "create" ||
+			!covered.some((referrer) => sameKey(referrer, entry)),
+	);
+	return {
+		...reverted,
+		entries: [
+			...kept,
+			{ op: "delete", ...key, cascade, referrers: [...referrers] },
+		],
+	};
+}
+
+const isRename = (entry: DraftEntry) =>
+	entry.op === "update" && "name" in entry.patch;
+
+function toOperation(entry: DraftEntry): ComponentOperation {
+	const { op, type, name } = entry;
+	switch (entry.op) {
+		case "create":
+			return { op, type, name, body: entry.body };
+		case "update":
+			return { op, type, name, body: entry.patch };
+		case "delete":
+			return entry.cascade
+				? { op, type, name, cascade: true }
+				: { op, type, name };
+	}
+}
+
+// Renames go first so that every reference the batch carries already uses the new
+// names, and deletes last, when the server checks referrers.
+export function toBatch(
+	draft: Draft,
+	title: string,
+	description: string,
+): { batch: ComponentBatch; sources: EntryKey[] } {
+	const ordered = [
+		...draft.entries.filter(isRename),
+		...draft.entries.filter(
+			(entry) => entry.op !== "delete" && !isRename(entry),
+		),
+		...draft.entries.filter((entry) => entry.op === "delete"),
+	];
+	return {
+		batch: {
+			title,
+			...(description.trim() === "" ? {} : { description }),
+			operations: ordered.map(toOperation),
+		},
+		sources: ordered.map(({ type, name }) => ({ type, name })),
+	};
+}
+
+function takenByCascade(draft: Draft, key: EntryKey): boolean {
+	return draft.entries.some(
+		(entry) =>
+			entry.op === "delete" &&
+			entry.cascade &&
+			entry.referrers.some((referrer) => sameKey(referrer, key)),
+	);
+}
+
+export function overlayRows(
+	draft: Draft,
+	type: string,
+	componentType: string,
+	saved: readonly ComponentBody[],
+): DraftRow[] {
+	const created = draft.entries
+		.filter((entry): entry is CreateEntry => entry.op === "create")
+		.filter((entry) => entry.type === type)
+		.map(
+			(entry): DraftRow => ({
+				key: entry.name,
+				status: "created",
+				changed: [],
+				body: {
+					component_type: componentType,
+					name: entry.name,
+					...entry.body,
+				},
+			}),
+		);
+	const overlaid = saved.map((body): DraftRow => {
+		const key = { type, name: body.name };
+		const entry = findEntry(draft, key);
+		if (entry?.op === "delete" || takenByCascade(draft, key)) {
+			return { key: body.name, status: "deleted", changed: [], body };
+		}
+		if (entry?.op === "update") {
+			return {
+				key: body.name,
+				status: "updated",
+				changed: Object.keys(entry.patch),
+				body: { ...body, ...entry.patch } as ComponentBody,
+			};
+		}
+		return { key: body.name, changed: [], body };
+	});
+	return [...created, ...overlaid];
+}
+
+export function typeCounts(draft: Draft): Map<string, number> {
+	const counts = new Map<string, number>();
+	for (const entry of draft.entries) {
+		counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
+	}
+	return counts;
+}
