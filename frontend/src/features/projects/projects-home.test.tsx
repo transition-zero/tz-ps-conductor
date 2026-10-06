@@ -35,6 +35,7 @@ test("the projects grid lists every project, most recently updated first", async
 	const order = ["_unassigned", "Iberia 2035", "Sandbox"].map((name) =>
 		screen.getByTestId(gridTestId.rowNode(name)).getAttribute("aria-rowindex"),
 	);
+	// aria-rowindex starts at 1 and the header row takes 1, so the first data row is 2.
 	expect(order).toEqual(["2", "3", "4"]);
 	expect(
 		screen.getByText("2 projects", {
