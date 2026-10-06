@@ -559,7 +559,11 @@ class Network:
         self, first: str | ComponentModel, name: str | None = None, /, **attributes: object
     ) -> Network:
         """Raises ``DuplicateComponentError`` if the network already holds the component,
-        and ``TypeError`` if a model comes with a name or attributes.
+        ``UnknownComponentTypeError`` if the framework does not declare its type, and
+        ``TypeError`` if a model comes with a name or attributes. In the keyword form, an
+        attribute the framework refuses raises ``InvalidComponentAttributesError``, and a
+        curve given as a mapping raises ``ValueShapeError``: a curve is written through
+        ``ComponentHandle.set_curve``.
         """
         component = self._build_component_from_arguments(first, name, attributes)
         self._validate_component_type(component.component_type)
@@ -839,7 +843,9 @@ class Network:
     def remove_component(
         self, first: str | ComponentModel, name: str | None = None, /
     ) -> ComponentModel:
-        """Raises ``ComponentNotFoundError`` when the network does not hold it. No
+        """Raises ``ComponentNotFoundError`` when the network does not hold it. In the
+        model form, a type the framework does not declare raises
+        ``UnknownComponentTypeError``, as ``remove_component_if_present`` does. No
         cross-reference cleanup: a removed bus may still be named by lines or
         generators.
         """
@@ -918,7 +924,9 @@ class Network:
 
     def set_timesteps(self, index: Iterable[object]) -> Network:
         """Takes any iterable of labels, such as a pandas ``DatetimeIndex``."""
-        self.timesteps = tuple(index)
+        # A string is passed on unchanged so the setter refuses it: tuple() would split it
+        # into one timestep per character.
+        self.timesteps = index if isinstance(index, (str, bytes)) else tuple(index)
         return self
 
     def solve(

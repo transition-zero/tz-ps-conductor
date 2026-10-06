@@ -83,6 +83,7 @@ Feature: Several component edits in one version
       | {"op": "create", "type": "buses", "name": ".."}                                                        | 422    | component-name-reserved      | operations[1].name         |
       | {"op": "create", "type": "buses", "name": "c", "body": {"component_type": "Generator"}}                | 422    | component-type-mismatch      | operations[1].component_type |
       | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "p_max_pu": [0.5, 0.6]}}      | 422    | invalid-component-attributes | operations[1].p_max_pu     |
+      | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "capital_cost": {"0": 0.0, "0.0": 1.0}}} | 422 | invalid-component-attributes | operations[1].capital_cost |
       | {"op": "update", "type": "generators", "name": "gas", "body": {"bus": null}}                           | 422    | invalid-component-attributes | operations[1].bus          |
       | {"op": "delete", "type": "buses", "name": "b", "body": {}}                                             | 422    | validation-failed            | body.operations.1          |
 

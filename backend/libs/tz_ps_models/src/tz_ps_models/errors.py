@@ -52,8 +52,10 @@ class BreakpointOrderError(ValueShapeError):
     them on import, so a curve stored out of order is read back meaning something
     else.
 
-    A ValueShapeError so that a refusal carrying ``failures`` is reported per
-    attribute wherever the other shape refusals are.
+    A ValueShapeError so that the HTTP problem mapping, which finds an error by its
+    class, reports it as 422 invalid-component-attributes with the other shape refusals.
+    It also refuses a curve holding a non-finite number, because a curve is published
+    as an object of number to number and neither half has a spelling for one.
     """
 
 

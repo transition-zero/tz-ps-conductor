@@ -31,6 +31,12 @@ def test_value_shape_error_is_exported_from_the_package_root() -> None:
     assert tz_ps_models.ValueShapeError is errors.ValueShapeError
 
 
+def test_a_breakpoint_order_error_is_a_value_shape_error() -> None:
+    # The HTTP problem mapping finds a ValueShapeError by class, so this keeps a breakpoint
+    # refusal on 422 invalid-component-attributes.
+    assert issubclass(errors.BreakpointOrderError, errors.ValueShapeError)
+
+
 def test_a_breakpoint_written_twice_in_two_spellings_is_refused_by_name() -> None:
     with pytest.raises(errors.BreakpointOrderError, match="capital_cost"):
         values.validate_written_breakpoints("capital_cost", {"0": 0.0, "0.0": 9.0, "500": 4.0})
