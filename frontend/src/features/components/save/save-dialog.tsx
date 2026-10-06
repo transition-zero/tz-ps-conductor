@@ -18,7 +18,6 @@ import {
 	getListNetworkVersionsQueryKey,
 	getListNetworkVersionsQueryOptions,
 } from "#/sdk/generated/networks/networks";
-import { getGetFrameworkComponentTypeQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -31,10 +30,10 @@ import {
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
 import { Textarea } from "#/ui/components/textarea";
+import { changeDetails, OP_BADGE } from "../change-details";
 import { type BatchRefusal, mapBatchProblem } from "../draft/batch-problem";
 import {
 	type Draft,
-	type DraftEntry,
 	type EntryKey,
 	findEntry,
 	type IncomingField,
@@ -43,47 +42,8 @@ import {
 } from "../draft/draft";
 import { updateDraft, writeDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
+import { readIncomingFields } from "../incoming";
 import { suggestTitle } from "./suggest-title";
-
-const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
-
-function shown(value: unknown): string {
-	if (value === null || value === undefined) {
-		return "default";
-	}
-	if (typeof value === "number") {
-		return NUMBER.format(value);
-	}
-	return typeof value === "object" ? "curve" : String(value);
-}
-
-function details(entry: DraftEntry): string {
-	switch (entry.op) {
-		case "create":
-			return `${Object.keys(entry.body).length} fields set`;
-		case "delete":
-			return "";
-		case "update": {
-			const fields = Object.entries(entry.patch)
-				.filter(([field]) => field !== "name")
-				.map(
-					([field, value]) =>
-						`${field} ${shown(entry.before[field])} → ${shown(value)}`,
-				);
-			const renamed =
-				typeof entry.patch.name === "string"
-					? [`renamed ${entry.name} → ${entry.patch.name} · references follow`]
-					: [];
-			return [...renamed, ...fields].join(" · ");
-		}
-	}
-}
-
-const OP_BADGE = {
-	create: "bg-success/15 text-success",
-	update: "bg-warning/20 text-warning",
-	delete: "bg-destructive/15 text-destructive",
-} as const;
 
 type Outcome =
 	| {
@@ -93,7 +53,6 @@ type Outcome =
 			form?: string;
 			title?: string;
 	  }
-	| { kind: "stale"; draft: Draft }
 	| { kind: "failed"; draft: Draft; message: string; title?: string };
 
 function Banner({ children }: { children: ReactNode }) {
@@ -116,6 +75,7 @@ export function SaveVersionDialog({
 	onClose,
 	onRefused,
 	onGoTo,
+	onStale,
 }: {
 	project: string;
 	network: string;
@@ -126,6 +86,7 @@ export function SaveVersionDialog({
 	onClose: () => void;
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;
+	onStale: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const { clearRefusal } = useComponentsEditor();
@@ -147,7 +108,7 @@ export function SaveVersionDialog({
 	const busy = save.isPending || settling;
 	const { sources } = toBatch(draft, title, description);
 	const refusals = outcome?.kind === "refused" ? outcome.refusals : [];
-	const titleProblem = outcome?.kind === "stale" ? undefined : outcome?.title;
+	const titleProblem = outcome?.title;
 	const unchangedSinceRefusal =
 		outcome !== undefined &&
 		outcome.kind !== "failed" &&
@@ -186,7 +147,7 @@ export function SaveVersionDialog({
 			}
 			const slug = problemSlug(problem);
 			if (slug === "precondition-failed" || slug === "version-conflict") {
-				setOutcome({ kind: "stale", draft });
+				onStale();
 				return;
 			}
 			const mapped = mapBatchProblem(problem, sent, draft, tokens);
@@ -247,7 +208,9 @@ export function SaveVersionDialog({
 		const renamed = entry?.op === "update" && "name" in entry.patch;
 		let incoming: IncomingField[] = [];
 		try {
-			incoming = renamed ? await incomingOf(key.type) : [];
+			incoming = renamed
+				? await readIncomingFields(queryClient, framework, key.type, tokens)
+				: [];
 		} catch (error) {
 			toast.error(
 				readProblem(error)?.detail ?? "Could not read what refers to it.",
@@ -258,24 +221,6 @@ export function SaveVersionDialog({
 		updateDraft(project, network, draft.baseVersion, (current) =>
 			revertEntry(current, key, incoming),
 		);
-	};
-
-	const incomingOf = async (type: string): Promise<IncomingField[]> => {
-		const description = await queryClient.fetchQuery(
-			getGetFrameworkComponentTypeQueryOptions(framework, type),
-		);
-		return description.referenced_by.flatMap((reference) => {
-			const holder = tokens.get(reference.component_type);
-			return holder === undefined
-				? []
-				: [
-						{
-							type: holder,
-							field: reference.field,
-							portFamily: reference.port_family,
-						},
-					];
-		});
 	};
 
 	return (
@@ -296,14 +241,6 @@ export function SaveVersionDialog({
 							: "Nothing was saved. Your draft is kept."}
 					</DialogDescription>
 				</DialogHeader>
-				{outcome?.kind === "stale" && (
-					<Banner>
-						<p>
-							{network} has a newer version than the one this draft started
-							from. Save is refused until the draft is brought up to date.
-						</p>
-					</Banner>
-				)}
 				{outcome?.kind === "failed" && (
 					<Banner>
 						<p>{outcome.message}</p>
@@ -413,7 +350,7 @@ export function SaveVersionDialog({
 													: "referrers"}
 											</button>
 										) : (
-											details(entry)
+											changeDetails(entry)
 										)}
 									</span>
 									{refused[0] !== undefined && (

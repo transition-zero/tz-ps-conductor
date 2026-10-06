@@ -43,7 +43,6 @@ import {
 	type EntryKey,
 	editField,
 	emptyDraft,
-	type IncomingField,
 	renameComponent,
 	restoreComponent,
 	revertField,
@@ -57,6 +56,7 @@ import {
 	gridFields,
 	type TypeSeries,
 } from "./grid/grid-fields";
+import { incomingFields } from "./incoming";
 import {
 	componentRowsQueryOptions,
 	useComponentRows,
@@ -214,19 +214,7 @@ export function ComponentTypeGridPage({
 		[focus, type],
 	);
 	const incoming = useMemo(
-		() =>
-			description.referenced_by.flatMap((reference): IncomingField[] => {
-				const holder = tokens.get(reference.component_type);
-				return holder === undefined
-					? []
-					: [
-							{
-								type: holder,
-								field: reference.field,
-								portFamily: reference.port_family,
-							},
-						];
-			}),
+		() => incomingFields(description, tokens),
 		[description, tokens],
 	);
 	const startDelete = useCallback(

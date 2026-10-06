@@ -1,0 +1,331 @@
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWrite";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	network,
+	networkPage,
+	version,
+} from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import { server } from "#/test/server";
+
+const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
+
+const GENERATORS = componentTypeDescription("Generator", "generators", {
+	fields: [
+		field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+		field("marginal_cost", { display_name: "Marginal Cost", default: 0 }),
+	],
+});
+
+const AT_V8: ComponentBody[] = [
+	component("Generator", "ES1-ccgt", { p_nom: 3300, marginal_cost: 58.4 }),
+	component("Generator", "ES1-coal", { p_nom: 1200 }),
+];
+
+const AT_V9: ComponentBody[] = [
+	component("Generator", "ES1-ccgt", { p_nom: 3300, marginal_cost: 63 }),
+];
+
+const IBERIA = network("Iberia 2035", "iberia-base", {
+	version_id: "v-8",
+	component_counts: { generators: 2 },
+});
+
+const EDIT_P_NOM = {
+	op: "update",
+	type: "generators",
+	name: "ES1-ccgt",
+	patch: { p_nom: 3450 },
+	before: { p_nom: 3300 },
+};
+
+const EDIT_BOTH = {
+	...EDIT_P_NOM,
+	patch: { p_nom: 3450, marginal_cost: 61 },
+	before: { p_nom: 3300, marginal_cost: 58.4 },
+};
+
+const DELETE_COAL = {
+	op: "delete",
+	type: "generators",
+	name: "ES1-coal",
+	cascade: false,
+	referrers: [],
+};
+
+interface Sent {
+	ifMatch: string | null;
+	body: unknown;
+}
+
+// The network stands at `at`, moves to v9 when `refuseFirst` refuses the first save,
+// and to v10 when a save is written.
+function arrange({
+	at = "v-8",
+	refuseFirst = false,
+}: {
+	at?: "v-8" | "v-9";
+	refuseFirst?: boolean;
+} = {}) {
+	const sent: Sent[] = [];
+	let current: string = at;
+	server.use(
+		getGetNetworkMockHandler(() => ({ ...IBERIA, version_id: current })),
+		getListNetworksMockHandler(networkPage([IBERIA])),
+		getListNetworkVersionsMockHandler({
+			items: [
+				version(10, "Edit 1 generator", { version_id: "v-10" }),
+				version(9, "Coal retirement 2033", { version_id: "v-9" }),
+				version(8, "Update series", { version_id: "v-8" }),
+			],
+		}),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/:type", () =>
+			HttpResponse.json(GENERATORS),
+		),
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			HttpResponse.json(
+				componentPage(current === "v-8" ? AT_V8 : AT_V9, {
+					versionId: current,
+				}),
+			),
+		),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+		http.post(
+			"*/projects/:project/networks/:name/components\\:batch",
+			async ({ request }) => {
+				sent.push({
+					ifMatch: request.headers.get("If-Match"),
+					body: await request.json(),
+				});
+				if (refuseFirst && sent.length === 1) {
+					current = "v-9";
+					return problemResponse(
+						412,
+						"precondition-failed",
+						"The network is no longer at that version.",
+					);
+				}
+				current = "v-10";
+				const written: ComponentBatchWrite = {
+					version_id: "v-10",
+					components: [],
+					warnings: [],
+					removed: [],
+				};
+				return HttpResponse.json(written);
+			},
+		),
+	);
+	return sent;
+}
+
+function storeDraft(entries: unknown[]) {
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({ baseVersion: "v-8", entries }),
+	);
+}
+
+async function renderGrid() {
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+	await screen.findByRole("heading", { level: 1 });
+}
+
+async function openRebase() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Re-apply on v9…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Re-apply your changes on v9",
+	});
+	await within(dialog).findByRole("list", { name: "Changes" });
+	return within(dialog);
+}
+
+async function saveAfterRebase(dialog: ReturnType<typeof within>) {
+	await userEvent.click(dialog.getByRole("button", { name: "Save version…" }));
+	const save = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(save.getByRole("button", { name: "Save version" }));
+	await screen.findByText("Saved v10.");
+}
+
+test("the draft bar turns stale when the network has moved on from the draft's base", async () => {
+	// Arrange
+	arrange({ at: "v-9" });
+	storeDraft([EDIT_P_NOM, DELETE_COAL]);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(
+		await within(bar).findByText("iberia-base changed to v9 while you edited"),
+	).toBeInTheDocument();
+	expect(bar).toHaveTextContent("STALE");
+	expect(bar).toHaveTextContent("Your 2 changes were drafted on v8.");
+	expect(
+		within(bar).getByRole("button", { name: "Re-apply on v9…" }),
+	).toBeEnabled();
+	expect(
+		within(bar).queryByRole("button", { name: "Save version…" }),
+	).not.toBeInTheDocument();
+});
+
+test("a 412 on save opens the rebase with the field changed on both sides flagged", async () => {
+	// Arrange
+	arrange({ refuseFirst: true });
+	storeDraft([EDIT_BOTH]);
+	await renderGrid();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save version…" }),
+	);
+	const save = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+
+	// Act
+	await userEvent.click(save.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Re-apply your changes on v9",
+		}),
+	);
+	const row = await dialog.findByRole("listitem", {
+		name: "update Generator ES1-ccgt",
+	});
+	expect(row).toHaveTextContent(
+		"marginal_cost: v9 has 63 · you set 61 from 58.4",
+	);
+	expect(
+		within(row).getByRole("button", { name: "Keep mine (61)" }),
+	).toBeInTheDocument();
+	expect(
+		within(row).getByRole("button", { name: "Take theirs (63)" }),
+	).toBeInTheDocument();
+	expect(
+		dialog.getByRole("button", { name: "Save version… (1 to resolve)" }),
+	).toBeDisabled();
+});
+
+test("resolving the conflict and saving posts against the new version", async () => {
+	// Arrange
+	const sent = arrange({ refuseFirst: true });
+	storeDraft([EDIT_BOTH]);
+	await renderGrid();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save version…" }),
+	);
+	const save = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(save.getByRole("button", { name: "Save version" }));
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Re-apply your changes on v9",
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Keep mine (61)" }),
+	);
+	await saveAfterRebase(dialog);
+
+	// Assert
+	expect(sent).toHaveLength(2);
+	expect(sent[1]).toEqual({
+		ifMatch: '"v-9"',
+		body: {
+			title: "Edit 1 generator",
+			operations: [
+				{
+					op: "update",
+					type: "generators",
+					name: "ES1-ccgt",
+					body: { p_nom: 3450, marginal_cost: 61 },
+				},
+			],
+		},
+	});
+	expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+});
+
+test("an edit nobody else made carries over with nothing to resolve", async () => {
+	// Arrange
+	const sent = arrange({ at: "v-9" });
+	storeDraft([EDIT_P_NOM]);
+	await renderGrid();
+
+	// Act
+	const dialog = await openRebase();
+
+	// Assert
+	expect(
+		dialog.getByRole("listitem", { name: "update Generator ES1-ccgt" }),
+	).toHaveTextContent("p_nom 3,300 → 3,450carries over");
+	await saveAfterRebase(dialog);
+	expect(sent).toEqual([
+		{
+			ifMatch: '"v-9"',
+			body: {
+				title: "Edit 1 generator",
+				operations: [
+					{
+						op: "update",
+						type: "generators",
+						name: "ES1-ccgt",
+						body: { p_nom: 3450 },
+					},
+				],
+			},
+		},
+	]);
+});
+
+test("a delete of a component already gone is dropped and noted", async () => {
+	// Arrange
+	const sent = arrange({ at: "v-9" });
+	storeDraft([EDIT_P_NOM, DELETE_COAL]);
+	await renderGrid();
+
+	// Act
+	const dialog = await openRebase();
+
+	// Assert
+	expect(
+		dialog.getByRole("listitem", { name: "delete Generator ES1-coal" }),
+	).toHaveTextContent("already deleted in v9dropped");
+	await saveAfterRebase(dialog);
+	expect(sent[0]?.body).toMatchObject({
+		operations: [{ op: "update", name: "ES1-ccgt" }],
+	});
+});
