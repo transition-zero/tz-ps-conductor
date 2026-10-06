@@ -59,6 +59,7 @@ import type {
   Network,
   NetworkPage,
   NetworkResults,
+  NetworkSeries,
   NetworkVersion,
   NetworkVersionPage
 } from '../model';
@@ -79,6 +80,8 @@ export const getGetNetworkResponseMock = (overrideResponse: Partial<Extract<Netw
 export const getUpdateNetworkResponseMock = (overrideResponse: Partial<Extract<Network, object>> = {}): Network => ({project: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), framework: faker.string.alpha({length: {min: 10, max: 20}}), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined]), metadata: faker.helpers.arrayElement([{
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),])
       }, undefined]), timesteps: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), undefined]), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), ...overrideResponse})
+
+export const getGetNetworkSeriesResponseMock = (overrideResponse: Partial<Extract<NetworkSeries, object>> = {}): NetworkSeries => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), series: { loads: { p_set: { demand: [1.5, 'Infinity', 'NaN'], }, }, }, ...overrideResponse})
 
 export const getUpdateNetworkSeriesResponseMock = (overrideResponse: Partial<Extract<NetworkVersion, object>> = {}): NetworkVersion => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), version_number: faker.number.int(), title: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', parent_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined]), ...overrideResponse})
 

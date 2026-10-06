@@ -10,12 +10,14 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    RootModel,
     ValidationError,
     model_validator,
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
+    ExtendedFloat,
     NetworkRef,
     NetworkStatus,
     ReferenceKind,
@@ -446,6 +448,26 @@ SeriesByField = dict[str, SeriesByComponent]
 
 OutputsByType = dict[str, SeriesByField]
 """Public component-type name to the fields its components report."""
+
+
+InputSeriesByType = dict[str, dict[str, dict[str, list[ExtendedFloat]]]]
+"""Url token, then attribute, then component name, then one value per timestep."""
+
+
+class NetworkSeries(BaseModel):
+    version_id: str
+    timesteps: list[str]
+    series: InputSeriesByType
+
+
+# Never validated: `update_network_series` reads its body as bytes. It exists so the
+# served description files the schema that route's body names.
+class SeriesPatch(RootModel[dict[str, dict[str, dict[str, list[ExtendedFloat] | None]]]]):
+    pass
+
+
+def build_series_patch_schemas() -> dict[str, Any]:
+    return {"SeriesPatch": SeriesPatch.model_json_schema(ref_template=_COMPONENT_REF)}
 
 
 class RunResults(BaseModel):

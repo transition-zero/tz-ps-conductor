@@ -51,6 +51,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ExtendedFloat } from './extendedFloat.ts';
 
 /**
  * Url token, then attribute, then component name, then the series: one
@@ -65,5 +66,9 @@
  * component, leaving the attribute unset. An attribute holds one value, so
  * a series written here replaces any static value it had and a removal
  * never uncovers one.
+ *
+ * A value is a JSON number or one of the strings `"Infinity"`,
+ * `"-Infinity"` and `"NaN"` (see `ExtendedFloat`). A boolean, any other
+ * string, an array or an object is refused.
  */
-export interface SeriesPatch {[key: string]: {[key: string]: {[key: string]: number[] | null}}}
+export interface SeriesPatch {[key: string]: {[key: string]: {[key: string]: ExtendedFloat[] | null}}}

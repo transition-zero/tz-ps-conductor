@@ -408,13 +408,43 @@ components:
         component, leaving the attribute unset. An attribute holds one value, so
         a series written here replaces any static value it had and a removal
         never uncovers one.
+
+        A value is a JSON number or one of the strings `"Infinity"`,
+        `"-Infinity"` and `"NaN"` (see `ExtendedFloat`). A boolean, any other
+        string, an array or an object is refused.
       additionalProperties:
         type: object
         additionalProperties:
           type: object
           additionalProperties:
             type: [array, 'null']
-            items: {type: number}
+            items: {$ref: '#/components/schemas/ExtendedFloat'}
+
+    NetworkSeries:
+      type: object
+      required: [version_id, timesteps, series]
+      properties:
+        version_id:
+          type: string
+          description: The version the series were read at, as the `ETag` repeats it.
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The labels the series are aligned to, one per value.
+        series:
+          type: object
+          description: |
+            The network's input series, keyed as `SeriesPatch` keys them: url
+            token, then attribute, then component name, then one value per entry of
+            `timesteps`. No series a solve wrote is included. A non-finite value is
+            its `ExtendedFloat` string.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties:
+                type: array
+                items: {$ref: '#/components/schemas/ExtendedFloat'}
 
     NetworkCreate:
       type: object
@@ -1431,6 +1461,109 @@ paths:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
       - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_series
+      summary: Read the per-timestep series of a network.
+      description: |
+        The network's input series in the shape `PATCH` takes, with the timesteps
+        they are aligned to and the version they were read at, so a client can send
+        a read straight back. No series a solve wrote is included; those are read
+        from `GET /projects/{project}/networks/{name}/results`.
+
+        `type`, `attribute` and `component` each narrow the read to the series
+        naming one of the values given, and may each be repeated; the three AND
+        together. A component that is not held, or an attribute no series names,
+        narrows to nothing rather than being refused.
+
+        `offset` and `limit` take a window of the timesteps by index: `timesteps`
+        holds only the window, and every series is cut to it. A window starting
+        past the last timestep holds no timesteps, and every series is then `[]`,
+        which a `PATCH` reads as a removal.
+
+        The body is streamed as the server builds it, without making a Python
+        object for any number.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            Keep the series of the component types this url token addresses. A token
+            the framework does not declare is refused with 422
+            `unknown-component-type`.
+        - name: attribute
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of these attributes.
+        - name: component
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of the components with these names.
+        - name: offset
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, default: 0}
+          description: The index of the first timestep to read. Below zero is a 422.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1}
+          description: >-
+            The most timesteps to read. Left out, the window runs to the last one.
+            Below one is a 422.
+      responses:
+        '200':
+          description: The series, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeries'}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A `type` names no component type the framework declares
+            (`unknown-component-type`), or `offset` or `limit` is out of range
+            (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
     patch:
       tags: [networks]
       operationId: update_network_series
@@ -1455,9 +1588,9 @@ paths:
 
         Every series in the body must name a url token the framework declares,
         name a component the network holds, name an attribute the framework lets
-        carry a series and that a solve does not write, hold one number per
-        timestep of the network with no `null` among them, and be named once in
-        the body. A body failing any of these is refused whole with 422
+        carry a series and that a solve does not write, hold one value per
+        timestep of the network with no `null` among them, each a JSON number or
+        `"Infinity"`, `"-Infinity"` or `"NaN"`, and be named once in the body. A body failing any of these is refused whole with 422
         `invalid-uploaded-series`, whose `errors` member names each failing
         series as `<component_type>.<component_name>.<attribute>`. A url token
         that no component type answers is named in the caller's own spelling, as
