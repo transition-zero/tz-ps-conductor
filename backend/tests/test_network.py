@@ -34,6 +34,7 @@ from tz_ps_composer.errors import (
     DuplicateComponentError,
     InvalidComponentAttributesError,
     TimestepsHaveSeriesError,
+    TimestepsSliceRefusedError,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -628,6 +629,63 @@ class TestTimestepsWhileSeriesAreHeld:
         assert solved.model.status is NetworkStatus.NOT_RUN
         assert solved.model.metadata == {}
         assert "p" not in {parameter.attribute for parameter in solved.model.parameters}
+
+
+class TestSlicingTheTimesteps:
+    @staticmethod
+    def _with_series() -> Network:
+        network = _dispatch_over(("t0", "t1", "t2"))
+        load = network.find_component(Load, "demand")
+        assert load is not None
+        load.p_set = [30.0, 20.0, 10.0]
+        return network
+
+    def test_every_series_keeps_the_values_at_the_kept_labels(self) -> None:
+        # Arrange
+        network = self._with_series()
+
+        # Act
+        network.slice_timesteps(["t0", "t2"])
+
+        # Assert
+        load = network.find_component(Load, "demand")
+        assert load is not None
+        assert network.timesteps == ("t0", "t2")
+        assert load.p_set == (30.0, 10.0)
+        network.model.validate_values()
+
+    def test_a_slice_drops_the_results(self) -> None:
+        # Arrange
+        document = self._with_series().model.model_dump()
+        document["status"] = NetworkStatus.SUCCEEDED.value
+        document["metadata"] = {"objective": 1500.0}
+        solved = Network.parse_model(document)
+
+        # Act
+        solved.slice_timesteps(["t1"])
+
+        # Assert
+        assert solved.model.status is NetworkStatus.NOT_RUN
+        assert solved.model.metadata == {}
+
+    @pytest.mark.parametrize(
+        ("keep", "position"),
+        [(["t0", "t9"], 1), (["t2", "t0"], 1), (["t0", "t0"], 1), ([], None)],
+        ids=["unknown", "out-of-order", "repeated", "empty"],
+    )
+    def test_labels_the_axis_cannot_keep_are_refused_and_change_nothing(
+        self, keep: list[str], position: int | None
+    ) -> None:
+        # Arrange
+        network = self._with_series()
+
+        # Act
+        with pytest.raises(TimestepsSliceRefusedError) as refused:
+            network.slice_timesteps(keep)
+
+        # Assert
+        assert [label.position for label in refused.value.refused] == [position]
+        assert network.timesteps == ("t0", "t1", "t2")
 
 
 class TestSeries:

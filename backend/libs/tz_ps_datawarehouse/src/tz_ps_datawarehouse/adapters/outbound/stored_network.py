@@ -71,13 +71,15 @@ def build_split_record(
     reader: SeriesReader | None = None,
     carried_from: StoredSeries | None = None,
     removed_series: frozenset[SeriesIdentity] = frozenset(),
+    kept_timesteps: tuple[int, ...] | None = None,
 ) -> SplitRecord:
     """The same split a ``StoredNetwork`` dump makes, for a caller holding the document
     itself: the warehouse authors a run's version without ever building the model.
 
     ``carried_from`` is the parquet of the version ``document`` came from. A caller that
     holds a fresh ``NetworkModel`` dump passes none, because such a document holds every
-    one of its numbers.
+    one of its numbers. ``kept_timesteps`` cuts what is copied from ``carried_from`` to
+    a sliced axis, which ``document`` already holds.
     """
     version_to_write = build_version_without_removed_series(
         build_version_with_incoming_series(
@@ -94,7 +96,7 @@ def build_split_record(
         version_to_write.rows,
         version_to_write.series_to_copy_from_update,
         SeriesToCopy.build_if_any(
-            carried_from, version_to_write.series_to_copy_from_previous_version
+            carried_from, version_to_write.series_to_copy_from_previous_version, kept_timesteps
         ),
     )
 

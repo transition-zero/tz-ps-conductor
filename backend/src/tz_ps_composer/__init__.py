@@ -31,8 +31,10 @@ from tz_ps_composer.errors import (
     MalformedSeriesChangeError,
     NetworkNotSolvedError,
     ProjectMismatchError,
+    RefusedTimestep,
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
+    TimestepsSliceRefusedError,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project, ProjectFactory
@@ -68,6 +70,8 @@ __all__ = [
     "ComponentNotFoundError",
     "SeriesNotFoundError",
     "TimestepsHaveSeriesError",
+    "TimestepsSliceRefusedError",
+    "RefusedTimestep",
     "CurrentVersionCannotBeDeletedError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
