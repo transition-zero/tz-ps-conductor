@@ -23,7 +23,11 @@ function parseStart(start: string): number | undefined {
 		number,
 		number,
 	];
-	return Date.UTC(year, month - 1, day, hour, minute);
+	// Not Date.UTC, which reads a year from 0 to 99 as 1900 to 1999.
+	const at = new Date(0);
+	at.setUTCFullYear(year, month - 1, day);
+	at.setUTCHours(hour, minute, 0, 0);
+	return at.getTime();
 }
 
 function label(at: number): string {
