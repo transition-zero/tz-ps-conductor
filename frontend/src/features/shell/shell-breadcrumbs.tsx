@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from "@tanstack/react-router";
 import { ProjectPicker } from "#/features/explorer/project-picker";
 import { FrameworkPicker } from "#/features/frameworks/framework-picker";
 import { projectLabel } from "#/features/projects/reserved-project";
+import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	Breadcrumb,
@@ -84,7 +85,34 @@ export function ShellBreadcrumbs() {
 					<>
 						<BreadcrumbSeparator>/</BreadcrumbSeparator>
 						<BreadcrumbItem>
-							<BreadcrumbPage className="px-2 py-1">{name}</BreadcrumbPage>
+							{type === undefined ? (
+								<BreadcrumbPage className="px-2 py-1">{name}</BreadcrumbPage>
+							) : (
+								<BreadcrumbLink
+									render={
+										<Link
+											to="/projects/$project/networks/$name"
+											params={{ project, name }}
+										/>
+									}
+								>
+									{name}
+								</BreadcrumbLink>
+							)}
+						</BreadcrumbItem>
+					</>
+				)}
+				{project !== undefined && name !== undefined && type !== undefined && (
+					<>
+						<BreadcrumbSeparator>/</BreadcrumbSeparator>
+						<BreadcrumbItem>
+							<BreadcrumbPage className="px-2 py-1">
+								<NetworkTypeLabel
+									project={project}
+									network={name}
+									urlToken={type}
+								/>
+							</BreadcrumbPage>
 						</BreadcrumbItem>
 					</>
 				)}
@@ -106,5 +134,22 @@ function TypeLabel({
 	return (
 		data?.items.find((item) => item.url_token === urlToken)?.component_type ??
 		urlToken
+	);
+}
+
+function NetworkTypeLabel({
+	project,
+	network,
+	urlToken,
+}: {
+	project: string;
+	network: string;
+	urlToken: string;
+}) {
+	const { data } = useQuery(getGetNetworkQueryOptions(project, network));
+	return data === undefined ? (
+		urlToken
+	) : (
+		<TypeLabel framework={data.framework} urlToken={urlToken} />
 	);
 }
