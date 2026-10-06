@@ -998,7 +998,7 @@ def _locate_unresolved_references(written_by: Mapping[tuple[str, str], int]) -> 
     except InvalidNetworkValuesError as refused:
         relocated = {
             unresolved.location: f"operations[{index}].{unresolved.attribute}"
-            for unresolved in refused.unresolved
+            for unresolved in refused.problems
             if (index := written_by.get((unresolved.component_type, unresolved.name))) is not None
         }
         raise BatchRefusedError(refused, relocated=relocated) from refused

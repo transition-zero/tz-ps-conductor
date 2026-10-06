@@ -33,7 +33,6 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueCountError,
-    ValueKindError,
     ValueShapeError,
 )
 from tz_ps_runner import RunNotFinishedError
@@ -210,7 +209,7 @@ def _build_required_referrers(exc: Exception) -> dict[str, Any]:
 def _build_unresolved_references(exc: Exception) -> dict[str, Any]:
     errors = [
         LocatedError(location=unresolved.location, message=unresolved.message)
-        for unresolved in cast(InvalidNetworkValuesError, exc).unresolved
+        for unresolved in cast(InvalidNetworkValuesError, exc).problems
     ]
     return {"errors": [error.model_dump() for error in errors]}
 
@@ -321,7 +320,6 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, a curve it cannot build a model from, or a
     # required reference naming nothing. Reported per value, so all share one type.
-    ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
     ValueCountError: Problem(
         422,
         "invalid-network-values",

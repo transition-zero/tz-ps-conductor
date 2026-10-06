@@ -11,7 +11,14 @@ from tz_ps_datawarehouse import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_models import ComponentKey, ComponentModel, ComponentType, Framework
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    ComponentType,
+    Framework,
+    Inconsistency,
+    InvalidNetworkValuesError,
+)
 
 from tz_ps_composer.component_handle import ComponentHandle
 from tz_ps_composer.dependencies import (
@@ -58,8 +65,10 @@ __all__ = [
     "Framework",
     "ComposerError",
     "DuplicateComponentError",
+    "Inconsistency",
     "InvalidComponentAttributesError",
     "InvalidConfigError",
+    "InvalidNetworkValuesError",
     "MalformedSeriesChangeError",
     "NetworkNotSolvedError",
     "ProjectMismatchError",

@@ -27,6 +27,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import Parameter, ValueKind
+from tz_ps_models.references import UnresolvedReference
 from tz_ps_models.types import NetworkStatus
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
@@ -819,15 +820,15 @@ class TestValidationOnSaveAndSolve:
         return network
 
     def test_saving_validates_first(self) -> None:
-        from tz_ps_models.errors import ValueCountError
+        from tz_ps_models.errors import InvalidNetworkValuesError
 
-        with pytest.raises(ValueCountError, match="2 values.*3 timesteps"):
+        with pytest.raises(InvalidNetworkValuesError, match="2 values.*3 timesteps"):
             self._misaligned().save(title="should not persist")
 
     def test_solving_validates_first(self) -> None:
-        from tz_ps_models.errors import ValueCountError
+        from tz_ps_models.errors import InvalidNetworkValuesError
 
-        with pytest.raises(ValueCountError, match="2 values.*3 timesteps"):
+        with pytest.raises(InvalidNetworkValuesError, match="2 values.*3 timesteps"):
             self._misaligned().solve()
 
 
@@ -842,9 +843,33 @@ class TestReferencesOnSave:
             network.save(title="v1")
 
         # Assert
-        assert [unresolved.location for unresolved in refused.value.unresolved] == [
-            "Generator.g.bus"
+        assert [problem.location for problem in refused.value.problems] == ["Generator.g.bus"]
+
+    def test_each_problem_of_an_invalid_network_gives_a_location_and_a_message(self) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.add_component("Bus", "a")
+        network.add_component("Generator", "wind", bus="ghost")
+        network.add_component("Generator", "solar", bus="a", p_max_pu=[0.1, 0.4])
+        network.set_timesteps(["t0", "t1", "t2"])
+
+        # Act
+        with pytest.raises(InvalidNetworkValuesError) as refused:
+            network.validate()
+
+        # Assert
+        problems = {problem.location: problem for problem in refused.value.problems}
+        assert all(problem.message for problem in problems.values())
+        assert [(p.component_type, p.name, p.attribute) for p in refused.value.problems] == [
+            ("Generator", "solar", "p_max_pu"),
+            ("Generator", "wind", "bus"),
         ]
+        wind = problems["Generator.wind.bus"]
+        assert isinstance(wind, UnresolvedReference)
+        assert wind.strength is ReferenceStrength.REQUIRED
+        assert "ghost" in wind.message
+        assert "2 values" in problems["Generator.solar.p_max_pu"].message
+        assert "3 timesteps" in problems["Generator.solar.p_max_pu"].message
 
     def test_a_required_reference_added_before_its_target_saves(self) -> None:
         # Arrange
@@ -892,7 +917,7 @@ class TestReferencesOnSave:
             network.save(title="v1")
 
         # Assert
-        assert [unresolved.location for unresolved in refused.value.unresolved] == ["Line.l.type"]
+        assert [problem.location for problem in refused.value.problems] == ["Line.l.type"]
 
     def test_a_line_type_matches_a_standard_type_by_case(self) -> None:
         # Arrange
@@ -911,9 +936,7 @@ class TestReferencesOnSave:
             network.save(title="v1")
 
         # Assert
-        assert [unresolved.location for unresolved in refused.value.unresolved] == [
-            "Line.lowered.type"
-        ]
+        assert [problem.location for problem in refused.value.problems] == ["Line.lowered.type"]
 
     def test_an_advisory_reference_naming_nothing_saves_and_is_listed(self) -> None:
         # Arrange

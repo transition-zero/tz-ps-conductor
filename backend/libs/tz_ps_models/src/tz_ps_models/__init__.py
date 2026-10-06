@@ -10,6 +10,7 @@ from tz_ps_models.config import Config
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
+    Inconsistency,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
     MalformedParameterError,
@@ -19,7 +20,6 @@ from tz_ps_models.errors import (
     UnknownFrameworkError,
     UnpinnedNetworkError,
     ValueCountError,
-    ValueKindError,
     ValueShapeError,
 )
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
@@ -106,6 +106,7 @@ __all__ = [
     "CurveSupport",
     "FieldReference",
     "AttachedComponentRenameError",
+    "Inconsistency",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "MalformedParameterError",
@@ -115,7 +116,6 @@ __all__ = [
     "UnknownFrameworkError",
     "UnpinnedNetworkError",
     "ValueCountError",
-    "ValueKindError",
     "ValueShapeError",
     "AttributeFailure",
     "Parameter",

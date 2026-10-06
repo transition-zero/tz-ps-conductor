@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
@@ -60,9 +61,6 @@ class BreakpointOrderError(ValueShapeError):
 class AttributeCollisionError(ModelsError): ...
 
 
-class ValueKindError(ModelsError): ...
-
-
 class UnpinnedNetworkError(ModelsError): ...
 
 
@@ -75,10 +73,39 @@ class InvalidObjectKeyError(ModelsError): ...
 class MalformedParameterError(ModelsError): ...
 
 
+class Inconsistency(NamedTuple):
+    """A value, count or curve problem. A reference that names nothing is an
+    ``UnresolvedReference`` instead."""
+
+    component_type: str
+    name: str
+    attribute: str
+    message: str
+
+    @property
+    def location(self) -> str:
+        return f"{self.component_type}.{self.name}.{self.attribute}"
+
+
 class InvalidNetworkValuesError(ModelsError):
-    def __init__(self, unresolved: tuple[UnresolvedReference, ...]) -> None:
-        super().__init__(
-            "required references name nothing: "
-            + ", ".join(f"{each.location} {each.message}" for each in unresolved)
-        )
-        self.unresolved = unresolved
+    def __init__(self, problems: Iterable[UnresolvedReference | Inconsistency]) -> None:
+        self.problems = tuple(problems)
+        if not self.problems:
+            raise ValueError("an InvalidNetworkValuesError needs at least one problem")
+        listed = "; ".join(f"{problem.location} {problem.message}" for problem in self.problems)
+        super().__init__(f"{self.summary}: {listed}")
+
+    @property
+    def summary(self) -> str:
+        count = len(self.problems)
+        return f"the network holds {count} problem{'' if count == 1 else 's'}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[
+        type[InvalidNetworkValuesError],
+        tuple[tuple[UnresolvedReference | Inconsistency, ...]],
+    ]:
+        return (type(self), (self.problems,))

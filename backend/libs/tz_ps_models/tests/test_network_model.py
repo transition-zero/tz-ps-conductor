@@ -1270,7 +1270,7 @@ class _SeriesComponent(ComponentModel):
 def test_a_series_must_hold_one_value_per_timestep(
     framework: Framework, count: int, valid: bool
 ) -> None:
-    from tz_ps_models.errors import ValueCountError
+    from tz_ps_models.errors import InvalidNetworkValuesError
 
     network = _network(timesteps=("2025", "2030", "2035"))
     component = _SeriesComponent(name="g1", component_type="bus")
@@ -1280,17 +1280,17 @@ def test_a_series_must_hold_one_value_per_timestep(
     if valid:
         network.validate_values()
         return
-    with pytest.raises(ValueCountError) as raised:
+    with pytest.raises(InvalidNetworkValuesError) as raised:
         network.validate_values()
-    message = str(raised.value)
-    assert "g1" in message and "p_max_pu" in message
-    assert str(count) in message and "3" in message
+    (problem,) = raised.value.problems
+    assert problem.location == "bus.g1.p_max_pu"
+    assert str(count) in problem.message and "3" in problem.message
 
 
 def test_validation_is_explicit_so_a_network_can_be_built_in_any_order(
     framework: Framework,
 ) -> None:
-    from tz_ps_models.errors import ValueCountError
+    from tz_ps_models.errors import InvalidNetworkValuesError
 
     network = _network()
     component = _SeriesComponent(name="g1", component_type="bus")
@@ -1299,7 +1299,7 @@ def test_validation_is_explicit_so_a_network_can_be_built_in_any_order(
     # to know them, so requiring them first would force a build order.
     network.add_or_replace(component)
 
-    with pytest.raises(ValueCountError, match="3 values.*0 timesteps"):
+    with pytest.raises(InvalidNetworkValuesError, match="3 values.*0 timesteps"):
         network.validate_values()
 
     network.timesteps = ("2025", "2030", "2035")
@@ -1331,7 +1331,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
     # `SeriesSupport.REQUIRED` is what says that. `OPTIONAL` means either kind is
     # legal, which is no opinion to contradict.
     from tz_ps_models.component import ComponentType
-    from tz_ps_models.errors import ValueKindError
+    from tz_ps_models.errors import InvalidNetworkValuesError
     from tz_ps_models.parameter import ValueKind
 
     class _KindFramework(Framework):
@@ -1382,7 +1382,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
     )
     network.add_or_replace(component)
 
-    with pytest.raises(ValueKindError, match="varies"):
+    with pytest.raises(InvalidNetworkValuesError, match="varies"):
         network.validate_values()
 
 
