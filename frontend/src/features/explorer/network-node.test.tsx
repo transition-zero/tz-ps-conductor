@@ -21,7 +21,7 @@ import {
 	project,
 	projectPage,
 } from "#/test/fixtures";
-import { renderWithRouter, userEvent, within } from "#/test/render";
+import { act, renderWithRouter, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
 
 const PYPSA_TYPES = componentTypeSummaryPage([
@@ -111,6 +111,36 @@ test("a type in the tree links to its grid", async () => {
 	expect(await tree().findByRole("link", { name: /^Bus/ })).toHaveAttribute(
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base/components/buses",
+	);
+});
+
+test("a collapsed network opens again when another of its types is opened", async () => {
+	// Arrange
+	arrange();
+	const { router } = await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+	await tree().findByRole("link", { name: /^Generator/ });
+	await userEvent.click(
+		tree().getByRole("button", { name: "Collapse iberia-base" }),
+	);
+	expect(
+		tree().queryByRole("list", { name: "iberia-base types" }),
+	).not.toBeInTheDocument();
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components/$type",
+			params: { project: "Iberia 2035", name: "iberia-base", type: "buses" },
+		}),
+	);
+
+	// Assert
+	expect(await tree().findByRole("link", { name: /^Bus/ })).toHaveAttribute(
+		"aria-current",
+		"page",
 	);
 });
 

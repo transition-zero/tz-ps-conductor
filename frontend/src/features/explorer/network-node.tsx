@@ -29,18 +29,17 @@ export function NetworkNode({
 	currentType,
 }: NetworkNodeProps) {
 	const { name } = network;
-	const onType = current && currentType !== undefined;
-	const [open, setOpen] = useState(onType);
+	const [open, setOpen] = useState(current && currentType !== undefined);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
 		enabled: open,
 	});
 
 	useEffect(() => {
-		if (onType) {
+		if (current && currentType !== undefined) {
 			setOpen(true);
 		}
-	}, [onType]);
+	}, [current, currentType]);
 
 	return (
 		<SidebarMenuSubItem>
