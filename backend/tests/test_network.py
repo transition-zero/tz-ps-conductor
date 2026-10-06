@@ -491,6 +491,23 @@ class TestUnregisteredFramework:
         with pytest.raises(ValueError, match="Invalid component attributes"):
             n.add_component("Bus", "zone_1", tags=["a", "b"])
 
+    def test_add_names_each_refused_attribute(self) -> None:
+        n = _load_on_unregistered_framework()
+        with pytest.raises(InvalidComponentAttributesError) as refused:
+            n.add_component("Bus", "zone_1", v_nom=110.0, tags=["a"], owner=object())
+        assert [failure.attribute for failure in refused.value.failures] == ["tags", "owner"]
+
+    @pytest.mark.parametrize("values", [[0.1, 0.2, 0.3], [0.1, 0.2]])
+    def test_add_refuses_a_series_for_holding_none_not_for_its_length(
+        self, values: list[float]
+    ) -> None:
+        # A generic component takes no series, so a list is refused for that whatever its
+        # length, as on a registered framework's attribute that takes no series.
+        n = _load_on_unregistered_framework().set_timesteps(["t0", "t1", "t2"])
+        with pytest.raises(InvalidComponentAttributesError) as refused:
+            n.add_component("Generator", "g", p_max_pu=values)
+        assert [failure.attribute for failure in refused.value.failures] == ["p_max_pu"]
+
     def test_component_methods_permissive_for_unregistered_framework(self) -> None:
         n = _load_on_unregistered_framework()
         widget = ComponentModel(component_type="Widget", name="w1")

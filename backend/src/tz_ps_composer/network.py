@@ -438,8 +438,18 @@ class Network:
             }
 
             if len(non_none_attributes) != len(meta):
-                list_keys = ", ".join(k for k in non_none_attributes if k not in meta)
-                raise InvalidComponentAttributesError("Invalid component attributes: " + list_keys)
+                refused = [k for k in non_none_attributes if k not in meta]
+                # A failure per attribute, as a framework gives, so that a refused series is
+                # reported for being one rather than for its length.
+                raise InvalidComponentAttributesError(
+                    "Invalid component attributes: " + ", ".join(refused),
+                    tuple(
+                        AttributeFailure(
+                            key, "is not metadata, the only value a generic component holds"
+                        )
+                        for key in refused
+                    ),
+                )
 
             component = ComponentModel(component_type=component_type, name=name, **meta)
         return component
