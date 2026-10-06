@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Generic, NamedTuple, Self, TypeVar
 
 from pydantic import ValidationError
@@ -61,7 +61,13 @@ def _build_undeclared_refusal(component: ComponentModel, attribute: str) -> _Ref
     )
 
 
-def _build_validation_refusal(attribute: str, error: ValidationError) -> _Refusal:
+def _name_item(position: int) -> str:
+    return f"item {position}"
+
+
+def _build_validation_refusal(
+    attribute: str, error: ValidationError, name_item: Callable[[int], str] = _name_item
+) -> _Refusal:
     # A union reports each of its alternatives against the same item, so one is kept.
     messages: dict[tuple[object, int | None], str] = {}
     for detail in error.errors():
@@ -72,7 +78,7 @@ def _build_validation_refusal(attribute: str, error: ValidationError) -> _Refusa
         AttributeFailure(
             attribute,
             "; ".join(
-                message if position is None else f"item {position}: {message}"
+                message if position is None else f"{name_item(position)}: {message}"
                 for (_, position), message in messages.items()
             ),
         )
@@ -211,7 +217,11 @@ class ComponentHandle(Generic[_ComponentT_co]):
                 attribute=attribute, value_kind=ValueKind.CURVE, x_values=x_values, values=values
             )
         except ValidationError as error:
-            return _build_validation_refusal(attribute, error)
+            # The curve was sorted above, so a position would name no item the caller
+            # wrote; its x value does, whatever order the breakpoints were given in.
+            return _build_validation_refusal(
+                attribute, error, lambda position: f"x {x_values[position]}"
+            )
         dry_run.set_parameter(parameter)
         return parameter
 

@@ -116,6 +116,22 @@ def test_a_refused_series_names_the_item_that_failed() -> None:
     )
 
 
+def test_a_refused_curve_names_the_breakpoint_that_failed_by_its_x_value() -> None:
+    # Written out of order: the curve is sorted before it is checked, so a position would
+    # name the sorted curve rather than anything the caller wrote.
+    handle = _generator_network().get_component_handle("Generator", "wind")
+
+    with pytest.raises(ValueShapeError) as refused:
+        handle.set_curve(capital_cost={500.0: "abc", 0.0: 0.0, 1000.0: 4.0})  # type: ignore[arg-type]
+
+    (failure,) = refused.value.failures
+    assert failure.attribute == "capital_cost"
+    assert (
+        failure.message
+        == "x 500.0: Input should be a valid number, unable to parse string as a number"
+    )
+
+
 def test_set_reports_a_case_only_clash_beside_the_other_refusals() -> None:
     network = Network(name="n", framework="unregistered-framework")
     network.add_component("Thing", "t", foo=1.0)
