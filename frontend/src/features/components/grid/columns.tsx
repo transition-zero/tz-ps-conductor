@@ -263,7 +263,7 @@ function nameColumn(context: GridContext): DataGridColumn<DraftRow> {
 	};
 }
 
-function referenceTargets(
+export function referenceTargets(
 	reference: FieldReference | null,
 	tokens: ReadonlyMap<string, string>,
 ): ReferenceTarget[] {

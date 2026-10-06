@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { DataGridEditorProps } from "#/lib/data-grid";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
@@ -14,18 +15,26 @@ import {
 	CommandSeparator,
 } from "#/ui/components/command";
 import { Input } from "#/ui/components/input";
-import { type DraftRow, emptyDraft, overlayRows } from "../draft/draft";
+import {
+	type Draft,
+	type DraftRow,
+	emptyDraft,
+	overlayRows,
+} from "../draft/draft";
 import {
 	componentRowsQueryOptions,
 	useComponentRows,
 } from "../rows/component-rows";
 import { useDraft } from "../use-draft";
-import { nameProblem, parseValue } from "./values";
+import { nameProblem, namesInUse, parseValue } from "./values";
 
-export interface EditContext {
+export interface NetworkScope {
 	project: string;
 	network: string;
 	framework: string;
+}
+
+export interface EditContext extends NetworkScope {
 	type: string;
 	componentType: string;
 	edit: (row: DraftRow, field: string, value: unknown) => void;
@@ -62,7 +71,7 @@ function editorTitle(field: FieldDescription): string {
 		: `${field.display_name} · ${field.unit}`;
 }
 
-function defaultLabel(field: FieldDescription): string {
+export function defaultLabel(field: FieldDescription): string {
 	return field.default === null || field.default === ""
 		? "Reset to default"
 		: `Reset to default (${String(field.default)})`;
@@ -209,13 +218,59 @@ function ResetButton({
 	);
 }
 
+function listedNames(
+	draft: Draft | undefined,
+	target: ReferenceTarget,
+	saved: readonly ComponentBody[],
+): string[] {
+	return overlayRows(
+		draft ?? NO_DRAFT,
+		target.token,
+		target.componentType,
+		saved,
+	)
+		.filter((row) => row.status !== "deleted")
+		.map((row) => row.body.name);
+}
+
+// Every name a reference field may take, as the draft leaves them; undefined until
+// each target type and standard-type list has loaded.
+export function useListedNames(
+	scope: NetworkScope,
+	targets: readonly ReferenceTarget[],
+	catalogue: boolean,
+): ReadonlySet<string> | undefined {
+	const draft = useDraft(scope.project, scope.network);
+	const rows = useQueries({
+		queries: targets.map((target) =>
+			componentRowsQueryOptions(scope.project, scope.network, target.token),
+		),
+	});
+	const standard = useQueries({
+		queries: (catalogue ? targets : []).map((target) =>
+			getListFrameworkStandardTypesQueryOptions(scope.framework, target.token),
+		),
+	});
+	if ([...rows, ...standard].some((query) => query.data === undefined)) {
+		return undefined;
+	}
+	return new Set([
+		...targets.flatMap((target, index) =>
+			listedNames(draft, target, rows[index]?.data?.items ?? []),
+		),
+		...standard.flatMap(
+			(query) => query.data?.items.map((item) => item.name) ?? [],
+		),
+	]);
+}
+
 function TargetNames({
 	context,
 	target,
 	current,
 	onPick,
 }: {
-	context: EditContext;
+	context: NetworkScope;
 	target: ReferenceTarget;
 	current: unknown;
 	onPick: (name: string) => void;
@@ -223,7 +278,7 @@ function TargetNames({
 	const rows = useQuery(
 		componentRowsQueryOptions(context.project, context.network, target.token),
 	);
-	const draft = useDraft(context.project, context.network) ?? NO_DRAFT;
+	const draft = useDraft(context.project, context.network);
 	if (rows.data === undefined) {
 		return (
 			<CommandGroup heading={target.componentType}>
@@ -233,15 +288,9 @@ function TargetNames({
 			</CommandGroup>
 		);
 	}
-	const names = overlayRows(
-		draft,
-		target.token,
-		target.componentType,
-		rows.data.items,
-	)
-		.filter((row) => row.status !== "deleted")
-		.map((row) => row.body.name)
-		.sort((a, b) => a.localeCompare(b));
+	const names = listedNames(draft, target, rows.data.items).sort((a, b) =>
+		a.localeCompare(b),
+	);
 	return (
 		<CommandGroup heading={`${target.componentType} (${names.length})`}>
 			{names.map((name) => (
@@ -265,7 +314,7 @@ function StandardTypes({
 	current,
 	onPick,
 }: {
-	context: EditContext;
+	context: NetworkScope;
 	target: ReferenceTarget;
 	current: unknown;
 	onPick: (name: string) => void;
@@ -294,58 +343,107 @@ function StandardTypes({
 	);
 }
 
+// `free` offers the text searched for as a value of its own, for a reference that
+// may name a component that does not exist.
+export function ReferenceCommand({
+	scope,
+	field,
+	targets,
+	current,
+	onPick,
+	resetLabel,
+	free = false,
+	listed,
+}: {
+	scope: NetworkScope;
+	field: FieldDescription;
+	targets: readonly ReferenceTarget[];
+	current: unknown;
+	onPick: (value: string | null) => void;
+	resetLabel?: string;
+	free?: boolean;
+	listed?: ReadonlySet<string>;
+}) {
+	const [search, setSearch] = useState("");
+	const typed = search.trim();
+	const catalogue = field.references?.also_catalogue === true;
+	return (
+		<Command
+			className="rounded-md! p-0"
+			label={`Find a name for ${field.display_name}`}
+		>
+			<CommandInput
+				value={search}
+				onValueChange={setSearch}
+				placeholder={`Find ${targets.map((target) => target.componentType).join(" or ")}…`}
+			/>
+			<CommandList>
+				<CommandEmpty>No name matches.</CommandEmpty>
+				{free && typed !== "" && listed?.has(typed) !== true && (
+					<CommandGroup>
+						<CommandItem
+							value={`free:${typed}`}
+							keywords={[typed]}
+							onSelect={() => onPick(typed)}
+						>
+							Use “{typed}”
+						</CommandItem>
+					</CommandGroup>
+				)}
+				{targets.map((target) => (
+					<TargetNames
+						key={target.token}
+						context={scope}
+						target={target}
+						current={current}
+						onPick={onPick}
+					/>
+				))}
+				{catalogue &&
+					targets.map((target) => (
+						<StandardTypes
+							key={target.token}
+							context={scope}
+							target={target}
+							current={current}
+							onPick={onPick}
+						/>
+					))}
+				{field.required !== true && resetLabel !== undefined && (
+					<>
+						<CommandSeparator />
+						<CommandGroup>
+							<CommandItem value="reset" onSelect={() => onPick(null)}>
+								{resetLabel}
+							</CommandItem>
+						</CommandGroup>
+					</>
+				)}
+			</CommandList>
+		</Command>
+	);
+}
+
 export function referenceEditor(
 	field: FieldDescription,
 	targets: readonly ReferenceTarget[],
 	context: EditContext,
 ) {
-	const catalogue = field.references?.also_catalogue === true;
 	return function ReferenceEditor({ row, close }: EditorProps) {
-		const current = row.body[field.name];
 		const pick = (value: string | null) => {
 			context.edit(row, field.name, value);
 			close();
 		};
 		return (
 			<EditorPanel title={field.display_name}>
-				<Command className="rounded-md! p-0">
-					<CommandInput
-						placeholder={`Find ${targets.map((target) => target.componentType).join(" or ")}…`}
-						aria-label={`Find a name for ${field.display_name}`}
-					/>
-					<CommandList>
-						<CommandEmpty>No name matches.</CommandEmpty>
-						{targets.map((target) => (
-							<TargetNames
-								key={target.token}
-								context={context}
-								target={target}
-								current={current}
-								onPick={pick}
-							/>
-						))}
-						{catalogue &&
-							targets.map((target) => (
-								<StandardTypes
-									key={target.token}
-									context={context}
-									target={target}
-									current={current}
-									onPick={pick}
-								/>
-							))}
-						{field.required !== true && (
-							<>
-								<CommandSeparator />
-								<CommandGroup>
-									<CommandItem value="reset" onSelect={() => pick(null)}>
-										{defaultLabel(field)}
-									</CommandItem>
-								</CommandGroup>
-							</>
-						)}
-					</CommandList>
-				</Command>
+				<ReferenceCommand
+					scope={context}
+					field={field}
+					targets={targets}
+					current={row.body[field.name]}
+					onPick={pick}
+					resetLabel={defaultLabel(field)}
+				/>
 			</EditorPanel>
 		);
 	};
@@ -359,13 +457,7 @@ export function nameEditor(context: EditContext) {
 			context.type,
 			context.componentType,
 		);
-		// A saved name a rename gave up stays taken, so a create can never share an
-		// entry key with a renamed component.
-		const inUse = new Set(
-			rows
-				.filter((other) => other.key !== row.key)
-				.flatMap((other) => [other.body.name, other.saved?.name ?? other.key]),
-		);
+		const inUse = namesInUse(rows.filter((other) => other.key !== row.key));
 		return (
 			<EditorPanel title="Name">
 				<TextEditor

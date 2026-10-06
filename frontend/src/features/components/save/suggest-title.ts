@@ -1,11 +1,7 @@
 import { type Draft, typeCounts } from "../draft/draft";
+import { singular } from "../type-label";
 
-// `Generator` -> `generator`, `StorageUnit` -> `storage unit`; a url token is already
-// the plural, `storage_units` -> `storage units`.
-function singular(componentType: string): string {
-	return componentType.replace(/(?<=[a-z])(?=[A-Z])/g, " ").toLowerCase();
-}
-
+// A url token is already the plural, `storage_units` -> `storage units`.
 export function suggestTitle(
 	draft: Draft,
 	componentTypes: ReadonlyMap<string, string>,

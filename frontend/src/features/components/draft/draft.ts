@@ -434,3 +434,10 @@ export function typeCounts(draft: Draft): Map<string, number> {
 	}
 	return counts;
 }
+
+export function createCounts(draft: Draft): Map<string, number> {
+	return typeCounts({
+		...draft,
+		entries: draft.entries.filter((entry) => entry.op === "create"),
+	});
+}

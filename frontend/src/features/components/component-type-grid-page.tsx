@@ -1,10 +1,11 @@
+import { PlusIcon } from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
 import {
@@ -16,13 +17,16 @@ import {
 	getListFrameworkComponentTypesSuspenseQueryOptions,
 } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
+import { Button } from "#/ui/components/button";
 import {
 	PageBody,
 	PageHeader,
+	PageHeaderActions,
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { AddComponentSheet } from "./add/add-component-sheet";
 import {
 	type DraftRow,
 	editField,
@@ -33,7 +37,7 @@ import {
 import { updateDraft } from "./draft/store";
 import { useComponentsEditor } from "./editor-context";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
-import { componentColumns } from "./grid/columns";
+import { componentColumns, referenceTargets } from "./grid/columns";
 import {
 	defaultColumns,
 	gridFields,
@@ -43,6 +47,7 @@ import {
 	componentRowsQueryOptions,
 	useComponentRows,
 } from "./rows/component-rows";
+import { singular } from "./type-label";
 
 export async function loadComponentTypeGridPage(
 	queryClient: QueryClient,
@@ -145,6 +150,7 @@ export function ComponentTypeGridPage({
 			new Map(types.items.map((item) => [item.component_type, item.url_token])),
 		[types],
 	);
+	const [adding, setAdding] = useState(false);
 	const { clearRefusal, focus } = useComponentsEditor();
 	const focusCell = useMemo(
 		() =>
@@ -212,6 +218,14 @@ export function ComponentTypeGridPage({
 		clearRefusal,
 	]);
 
+	const addLabel = `Add ${singular(description.component_type)}`;
+	const addButton = (
+		<Button onClick={() => setAdding(true)}>
+			<PlusIcon />
+			{addLabel}
+		</Button>
+	);
+
 	return (
 		<PageBody>
 			<PageHeader>
@@ -235,6 +249,7 @@ export function ComponentTypeGridPage({
 						</Badge>
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
+				<PageHeaderActions>{addButton}</PageHeaderActions>
 			</PageHeader>
 			<DataGrid
 				columns={columns}
@@ -253,10 +268,25 @@ export function ComponentTypeGridPage({
 					<ColumnChooser fields={fields} visible={visible} onChange={choose} />
 				}
 				empty={
-					<p className="text-muted-foreground text-sm">
-						No {type.replaceAll("_", " ")} yet.
-					</p>
+					<div className="flex flex-col items-start gap-3">
+						<p className="text-muted-foreground text-sm">
+							No {type.replaceAll("_", " ")} yet.
+						</p>
+						{addButton}
+					</div>
 				}
+			/>
+			<AddComponentSheet
+				open={adding}
+				onOpenChange={setAdding}
+				scope={{ project, network, framework }}
+				baseVersion={versionId ?? ""}
+				type={type}
+				componentType={description.component_type}
+				fields={fields}
+				gridDefaults={defaults}
+				rows={rows}
+				targetsOf={(field) => referenceTargets(field.references, tokens)}
 			/>
 		</PageBody>
 	);

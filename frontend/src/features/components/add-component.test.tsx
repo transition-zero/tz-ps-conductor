@@ -1,0 +1,427 @@
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { FieldReference } from "#/sdk/generated/model/fieldReference";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { tree } from "#/test/explorer";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	network,
+	networkPage,
+	project,
+	projectPage,
+	version,
+} from "#/test/fixtures";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+
+const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
+
+function componentReference(
+	componentType: string,
+	strength: FieldReference["strength"],
+): FieldReference {
+	return {
+		kind: "component",
+		component_types: [componentType],
+		type_from_field: null,
+		component_type: null,
+		strength,
+		also_catalogue: false,
+	};
+}
+
+const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
+	generators: componentTypeDescription("Generator", "generators", {
+		fields: [
+			field("bus", {
+				display_name: "Bus",
+				value_type: "string",
+				required: true,
+				references: componentReference("Bus", "required"),
+			}),
+			field("carrier", {
+				display_name: "Carrier",
+				value_type: "string",
+				default: "",
+				references: componentReference("Carrier", "advisory"),
+			}),
+			field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+			field("marginal_cost", {
+				display_name: "Marginal Cost",
+				unit: "currency/MWh",
+				default: 0,
+			}),
+			field("efficiency", { display_name: "Efficiency", default: 1 }),
+			field("p_max_pu", {
+				display_name: "P Max Pu",
+				default: 1,
+				series_support: "required",
+			}),
+			field("p", { display_name: "P", is_output: true }),
+		],
+	}),
+	buses: componentTypeDescription("Bus", "buses", {
+		fields: [field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 })],
+		referenced_by: [
+			{ component_type: "Generator", field: "bus", port_family: false },
+		],
+	}),
+	carriers: componentTypeDescription("Carrier", "carriers"),
+};
+
+const SAVED: Record<string, ComponentBody[]> = {
+	generators: [
+		component("Generator", "ES1-solar", {
+			bus: "ES1",
+			carrier: "solar",
+			p_nom: 4200,
+		}),
+		component("Generator", "New generator 1", { bus: "ES1" }),
+	],
+	buses: [component("Bus", "ES1"), component("Bus", "ES2")],
+	carriers: [component("Carrier", "solar")],
+};
+
+const IBERIA = network("Iberia 2035", "iberia-base", {
+	version_id: "v-8",
+	component_counts: { generators: 2, buses: 2, carriers: 1 },
+});
+
+function arrange(saved: Record<string, ComponentBody[]> = SAVED) {
+	const sent: unknown[] = [];
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getGetNetworkMockHandler(IBERIA),
+		getListNetworksMockHandler(networkPage([IBERIA])),
+		getListNetworkVersionsMockHandler({
+			items: [version(9, "Edit", { version_id: "v-9" })],
+		}),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Carrier", "carriers"),
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
+			HttpResponse.json(DESCRIPTIONS[String(params.type)]),
+		),
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ params }) =>
+				HttpResponse.json(componentPage(saved[String(params.type)] ?? [])),
+		),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+		http.post(
+			"*/projects/:project/networks/:name/components\\:batch",
+			async ({ request }) => {
+				sent.push(await request.json());
+				return HttpResponse.json({
+					version_id: "v-9",
+					components: [],
+					warnings: [],
+					removed: [],
+				});
+			},
+		),
+	);
+	return sent;
+}
+
+function storeDraft(entries: unknown[]) {
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({ baseVersion: "v-8", entries }),
+	);
+}
+
+function storedDraft() {
+	const raw = localStorage.getItem(DRAFT_KEY);
+	return raw === null ? null : JSON.parse(raw);
+}
+
+async function renderGrid(type = "generators") {
+	await renderWithRouter({
+		initialLocation: `/projects/Iberia%202035/networks/iberia-base/components/${type}`,
+	});
+	await screen.findByRole("heading", { level: 1 });
+}
+
+async function openSheet(label = "Add generator") {
+	await userEvent.click(await screen.findByRole("button", { name: label }));
+	return within(await screen.findByRole("dialog", { name: label }));
+}
+
+async function pick(
+	sheet: ReturnType<typeof within>,
+	label: string,
+	option: string,
+	search?: string,
+) {
+	await userEvent.click(sheet.getByRole("combobox", { name: label }));
+	if (search !== undefined) {
+		await userEvent.type(
+			await screen.findByRole("combobox", { name: `Find a name for ${label}` }),
+			search,
+		);
+	}
+	await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+async function typeInto(
+	sheet: ReturnType<typeof within>,
+	label: string,
+	text: string,
+) {
+	const input = sheet.getByRole("textbox", { name: label });
+	await userEvent.clear(input);
+	await userEvent.type(input, text);
+}
+
+test("Add puts a create in the draft, shown first in the grid and counted in the tree", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await typeInto(sheet, "Name", "ES1-battery-gen");
+	await pick(sheet, "Bus", "ES2");
+	await typeInto(sheet, "P Nom", "500");
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	const created = await screen.findByTestId(
+		gridTestId.rowNode("ES1-battery-gen"),
+	);
+	expect(created.getAttribute("row-index")).toBe("0");
+	expect(created).toHaveClass("[&_.ag-cell]:bg-success/10");
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "ES1-battery-gen",
+			body: { bus: "ES2", p_nom: 500 },
+		},
+	]);
+	const types = tree().getByRole("list", { name: "iberia-base types" });
+	expect(
+		within(types).getByRole("link", { name: /^Generator/ }),
+	).toHaveAccessibleName(/3\s*components/);
+});
+
+test("the sheet offers the required and common fields first, then all, never series or outputs", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await openSheet();
+
+	// Act
+	const before = sheet.queryByRole("textbox", { name: "Efficiency" });
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Show all 5 fields" }),
+	);
+
+	// Assert
+	expect(before).toBeNull();
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toBeInTheDocument();
+	expect(sheet.getByRole("combobox", { name: "Carrier" })).toBeInTheDocument();
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveAttribute(
+		"placeholder",
+		"default 0",
+	);
+	expect(
+		sheet.getByRole("textbox", { name: "Efficiency" }),
+	).toBeInTheDocument();
+	expect(sheet.queryByRole("textbox", { name: "P Max Pu" })).toBeNull();
+	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
+});
+
+test("the name suggested is the next free New generator", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{ op: "create", type: "generators", name: "New generator 2", body: {} },
+	]);
+	await renderGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"New generator 3",
+	);
+});
+
+test("a name in use and an empty required field are refused in the sheet", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await typeInto(sheet, "Name", "ES1-solar");
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(await sheet.findByText("ES1-solar is already in use.")).toBeVisible();
+	expect(sheet.getByText("Bus is required.")).toBeVisible();
+	expect(storedDraft()).toBeNull();
+	expect(screen.getByRole("dialog", { name: "Add generator" })).toBeVisible();
+});
+
+test("a name that differs only in case is not in use", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await typeInto(sheet, "Name", "es1-solar");
+	await pick(sheet, "Bus", "ES1");
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft().entries[0]).toMatchObject({ name: "es1-solar" });
+});
+
+test("a value that does not parse is refused with the reason", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await pick(sheet, "Bus", "ES1");
+	await typeInto(sheet, "P Nom", "lots");
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(await sheet.findByText("Enter a number.")).toBeVisible();
+	expect(storedDraft()).toBeNull();
+});
+
+test("an advisory reference that names nothing warns and is still added", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await pick(sheet, "Bus", "ES1");
+	await pick(sheet, "Carrier", "Use “battery”", "battery");
+
+	// Assert
+	expect(
+		await sheet.findByText(
+			"No carrier named battery — saving will warn, not refuse.",
+		),
+	).toBeVisible();
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft().entries[0].body).toEqual({
+		bus: "ES1",
+		carrier: "battery",
+	});
+});
+
+test("a required reference offers only the names listed", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.click(sheet.getByRole("combobox", { name: "Bus" }));
+	await userEvent.type(
+		await screen.findByRole("combobox", { name: "Find a name for Bus" }),
+		"ES9",
+	);
+
+	// Assert
+	expect(await screen.findByText("No name matches.")).toBeVisible();
+	expect(screen.queryByRole("option", { name: /ES9/ })).toBeNull();
+});
+
+test("saving sends the create with only the fields set", async () => {
+	// Arrange
+	const sent = arrange();
+	await renderGrid();
+	const sheet = await openSheet();
+	await typeInto(sheet, "Name", "ES1-battery-gen");
+	await pick(sheet, "Bus", "ES2");
+	await typeInto(sheet, "P Nom", "500");
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save version…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	expect(dialog.getByText("2 fields set")).toBeInTheDocument();
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toEqual({
+		title: "Edit 1 generator",
+		operations: [
+			{
+				op: "create",
+				type: "generators",
+				name: "ES1-battery-gen",
+				body: { bus: "ES2", p_nom: 500 },
+			},
+		],
+	});
+});
+
+test("a type with no components offers Add in its empty state", async () => {
+	// Arrange
+	arrange({ ...SAVED, generators: [] });
+	await renderGrid();
+	const empty = (await screen.findByText("No generators yet."))
+		.parentElement as HTMLElement;
+
+	// Act
+	await userEvent.click(
+		within(empty).getByRole("button", { name: "Add generator" }),
+	);
+
+	// Assert
+	const sheet = within(
+		await screen.findByRole("dialog", { name: "Add generator" }),
+	);
+	expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"New generator 1",
+	);
+});
