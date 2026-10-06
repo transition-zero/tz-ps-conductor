@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { captureDownloads } from "#/test/download";
 import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
-import { DataGrid, type DataGridColumn, gridEdition } from ".";
+import {
+	DataGrid,
+	type DataGridColumn,
+	type DataGridEditorProps,
+	gridEdition,
+} from ".";
 import { gridTestId } from "./testing";
 
 interface Plant {
@@ -310,4 +315,90 @@ test("no rows shows the empty slot instead of the grid", () => {
 	// Assert
 	expect(screen.getByText("No plants yet")).toBeInTheDocument();
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+});
+
+describe("editing", () => {
+	function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
+		return (
+			<input
+				aria-label="New capacity"
+				onKeyDown={(event) => {
+					if (event.key === "Enter") {
+						edits.push(`${row.id}=${event.currentTarget.value}`);
+						close();
+					}
+				}}
+			/>
+		);
+	}
+
+	const edits: string[] = [];
+	const EDITABLE_COLUMNS: DataGridColumn<Plant>[] = [
+		{ field: "name", headerName: "Name" },
+		{
+			field: "capacity",
+			headerName: "Capacity",
+			editable: (plant) => plant.id !== "p3",
+			editor: CapacityEditor,
+			cellClass: (plant) => (plant?.capacity === 90 ? "small" : undefined),
+		},
+	];
+
+	test("a double-click opens an editable cell's editor, which hands its edit to the caller and closes", async () => {
+		// Arrange
+		edits.length = 0;
+		renderWithQuery(
+			<DataGrid columns={EDITABLE_COLUMNS} rows={PLANTS} rowId={plantId} />,
+		);
+		const cell = await screen.findByTestId(gridTestId.cell("p2", "capacity"));
+
+		// Act
+		await userEvent.dblClick(cell);
+		await userEvent.type(
+			await screen.findByRole("textbox", { name: "New capacity" }),
+			"1000{Enter}",
+		);
+
+		// Assert
+		expect(edits).toEqual(["p2=1000"]);
+		expect(screen.queryByLabelText("New capacity")).not.toBeInTheDocument();
+		expect(cell).toHaveTextContent("300");
+	});
+
+	test("a row the column does not allow editing opens no editor", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid columns={EDITABLE_COLUMNS} rows={PLANTS} rowId={plantId} />,
+		);
+
+		// Act
+		await userEvent.dblClick(
+			await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+		);
+
+		// Assert
+		expect(screen.queryByLabelText("New capacity")).not.toBeInTheDocument();
+	});
+
+	test("a cell's class and a row's class follow their row", async () => {
+		// Act
+		renderWithQuery(
+			<DataGrid
+				columns={EDITABLE_COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				rowClass={(plant) => (plant.id === "p1" ? "big" : undefined)}
+			/>,
+		);
+
+		// Assert
+		expect(
+			await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+		).toHaveClass("small");
+		expect(
+			screen.getByTestId(gridTestId.cell("p2", "capacity")),
+		).not.toHaveClass("small");
+		expect(screen.getByTestId(gridTestId.rowNode("p1"))).toHaveClass("big");
+		expect(screen.getByTestId(gridTestId.rowNode("p2"))).not.toHaveClass("big");
+	});
 });

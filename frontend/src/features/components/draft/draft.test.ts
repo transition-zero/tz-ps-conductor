@@ -497,8 +497,15 @@ describe("overlayRows", () => {
 					p_nom: 3450,
 					marginal_cost: null,
 				},
+				saved: CCGT,
 			},
-			{ key: "ES1-solar", status: "deleted", changed: [], body: SOLAR },
+			{
+				key: "ES1-solar",
+				status: "deleted",
+				changed: [],
+				body: SOLAR,
+				saved: SOLAR,
+			},
 		]);
 	});
 

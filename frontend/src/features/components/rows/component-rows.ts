@@ -1,10 +1,12 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import {
 	getListComponentsSuspenseQueryOptions,
 	listComponents,
 } from "#/sdk/generated/components/components";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentPage } from "#/sdk/generated/model/componentPage";
+import { type DraftRow, emptyDraft, overlayRows } from "../draft/draft";
+import { useDraft } from "../use-draft";
 
 // The API's maximum page size; step by this, not the echoed `limit`.
 const PAGE_SIZE = 200;
@@ -73,15 +75,23 @@ export function componentRowsQueryOptions(
 	);
 }
 
+const NO_DRAFT = emptyDraft("");
+
 // The page reads its rows only through this hook, so where they come from can change
-// without the page knowing.
+// without the page knowing. Each row is the saved component with the network's draft
+// laid over it.
 export function useComponentRows(
 	project: string,
 	network: string,
 	type: string,
-): ComponentBody[] {
+	componentType: string,
+): DraftRow[] {
 	const { data } = useSuspenseQuery(
 		componentRowsQueryOptions(project, network, type),
 	);
-	return data.items;
+	const draft = useDraft(project, network) ?? NO_DRAFT;
+	return useMemo(
+		() => overlayRows(draft, type, componentType, data.items),
+		[draft, type, componentType, data.items],
+	);
 }

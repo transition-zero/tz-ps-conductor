@@ -1,18 +1,29 @@
+import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
+import type { ReactNode } from "react";
 import type { DataGridCellProps, DataGridColumn } from "#/lib/data-grid";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import { Badge } from "#/ui/components/badge";
+import type { DraftRow } from "../draft/draft";
+import {
+	type EditContext,
+	nameEditor,
+	type ReferenceTarget,
+	referenceEditor,
+	valueEditor,
+} from "./editors";
 import { isSet, type TypeSeries } from "./grid-fields";
 
-export interface GridContext {
-	project: string;
-	network: string;
+export interface GridContext extends EditContext {
 	// component_type -> url token
 	tokens: ReadonlyMap<string, string>;
 	series: TypeSeries;
+	revert: (row: DraftRow, field: string) => void;
 }
+
+const CHANGED = "bg-warning/25";
 
 const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
 
@@ -29,10 +40,11 @@ function display(value: unknown): string {
 	return String(value);
 }
 
-function sortValue(field: FieldDescription, row: ComponentBody | undefined) {
-	if (row === undefined) {
+function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
+	if (draftRow === undefined) {
 		return null;
 	}
+	const row = draftRow.body;
 	const value = isSet(row, field.name) ? row[field.name] : field.default;
 	if (value === null || value === undefined) {
 		return null;
@@ -47,10 +59,10 @@ function sortValue(field: FieldDescription, row: ComponentBody | undefined) {
 
 function timestepsOf(
 	field: FieldDescription,
-	row: ComponentBody | undefined,
+	key: string | undefined,
 	series: TypeSeries,
 ): number | undefined {
-	return row === undefined ? undefined : series[field.name]?.[row.name];
+	return key === undefined ? undefined : series[field.name]?.[key];
 }
 
 const seriesChip = (timesteps: number) =>
@@ -67,14 +79,74 @@ function targetToken(
 	return only === undefined || others.length > 0 ? undefined : tokens.get(only);
 }
 
+function Revertible({
+	row,
+	field,
+	label,
+	numeric,
+	context,
+	children,
+}: {
+	row: DraftRow;
+	field: string;
+	label: string;
+	numeric: boolean;
+	context: GridContext;
+	children: ReactNode;
+}) {
+	if (!row.changed.includes(field)) {
+		return children;
+	}
+	return (
+		<span
+			className={cn(
+				"group/cell flex w-full items-center gap-1",
+				numeric && "justify-end",
+			)}
+		>
+			<button
+				type="button"
+				aria-label={`Revert ${label}`}
+				title={`Revert ${label}`}
+				onClick={(event) => {
+					event.stopPropagation();
+					context.revert(row, field);
+				}}
+				className={cn(
+					"text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/cell:opacity-100",
+					!numeric && "order-last",
+				)}
+			>
+				<ArrowCounterClockwiseIcon className="size-3.5" />
+			</button>
+			<span className="min-w-0 truncate">{children}</span>
+		</span>
+	);
+}
+
 function fieldCell(field: FieldDescription, context: GridContext) {
 	const target = targetToken(field.references, context.tokens);
 
-	return function FieldCell({ data }: DataGridCellProps<ComponentBody>) {
-		if (data === undefined) {
+	return function FieldCell({ data: row }: DataGridCellProps<DraftRow>) {
+		if (row === undefined) {
 			return null;
 		}
-		const timesteps = timestepsOf(field, data, context.series);
+		return (
+			<Revertible
+				row={row}
+				field={field.name}
+				label={field.display_name}
+				numeric={isNumeric(field)}
+				context={context}
+			>
+				<FieldValue row={row} />
+			</Revertible>
+		);
+	};
+
+	function FieldValue({ row }: { row: DraftRow }) {
+		const data = row.body;
+		const timesteps = timestepsOf(field, row.key, context.series);
 		if (timesteps !== undefined) {
 			return (
 				<Badge variant="outline" className="font-mono">
@@ -108,7 +180,7 @@ function fieldCell(field: FieldDescription, context: GridContext) {
 				{value}
 			</Link>
 		);
-	};
+	}
 }
 
 function headerSubtitle(
@@ -124,15 +196,70 @@ function headerSubtitle(
 		: `→ ${field.references.component_types[0]}`;
 }
 
-const NAME_COLUMN: DataGridColumn<ComponentBody> = {
-	colId: "name",
-	field: "name",
-	headerName: "Name",
-	pinned: "left",
-	filter: "text",
-	cellClass: "font-medium",
-	width: 170,
-};
+function nameColumn(context: GridContext): DataGridColumn<DraftRow> {
+	return {
+		colId: "name",
+		headerName: "Name",
+		valueGetter: ({ data }) => data?.body.name,
+		cellRenderer: ({ data: row }: DataGridCellProps<DraftRow>) =>
+			row === undefined ? null : (
+				<Revertible
+					row={row}
+					field="name"
+					label="Name"
+					numeric={false}
+					context={context}
+				>
+					{row.body.name}
+				</Revertible>
+			),
+		pinned: "left",
+		filter: "text",
+		cellClass: (row) =>
+			cn(
+				"font-medium",
+				row?.changed.includes("name") && CHANGED,
+				row?.status === "created" && "shadow-[inset_3px_0_0_var(--success)]",
+				row?.status === "deleted" &&
+					"shadow-[inset_3px_0_0_var(--destructive)]",
+			),
+		width: 170,
+		editable: (row) => row.status !== "deleted",
+		editor: nameEditor(context),
+	};
+}
+
+function referenceTargets(
+	reference: FieldReference | null,
+	tokens: ReadonlyMap<string, string>,
+): ReferenceTarget[] {
+	if (reference?.kind !== "component") {
+		return [];
+	}
+	return reference.component_types.flatMap((componentType) => {
+		const token = tokens.get(componentType);
+		return token === undefined ? [] : [{ componentType, token }];
+	});
+}
+
+function fieldEditor(field: FieldDescription, context: GridContext) {
+	const targets = referenceTargets(field.references, context.tokens);
+	return targets.length === 0
+		? valueEditor(field, context)
+		: referenceEditor(field, targets, context);
+}
+
+// A series or a curve is not edited in a cell, nor is a row the draft deletes.
+function editableIn(field: FieldDescription, context: GridContext) {
+	return (row: DraftRow) => {
+		const value = row.body[field.name];
+		return (
+			row.status !== "deleted" &&
+			context.series[field.name]?.[row.key] === undefined &&
+			(typeof value !== "object" || value === null)
+		);
+	};
+}
 
 // About 7px a character at the header's 12px, plus the cell padding and the filter
 // button; a series chip needs 160.
@@ -150,24 +277,24 @@ export function componentColumns(
 	fields: readonly FieldDescription[],
 	visible: ReadonlySet<string>,
 	context: GridContext,
-): DataGridColumn<ComponentBody>[] {
+): DataGridColumn<DraftRow>[] {
 	return [
-		NAME_COLUMN,
-		...fields.map((field): DataGridColumn<ComponentBody> => {
+		nameColumn(context),
+		...fields.map((field): DataGridColumn<DraftRow> => {
 			const subtitle = headerSubtitle(field, context.tokens);
 			return {
 				colId: field.name,
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
 				valueGetter: ({ data }) =>
-					timestepsOf(field, data, context.series) === undefined
+					timestepsOf(field, data?.key, context.series) === undefined
 						? sortValue(field, data)
 						: null,
 				...(context.series[field.name] === undefined
 					? {}
 					: {
 							valueFormatter: ({ data, value }) => {
-								const timesteps = timestepsOf(field, data, context.series);
+								const timesteps = timestepsOf(field, data?.key, context.series);
 								return timesteps === undefined
 									? String(value ?? "")
 									: seriesChip(timesteps);
@@ -178,6 +305,10 @@ export function componentColumns(
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),
 				width: columnWidth(field, subtitle, context.series),
+				cellClass: (row) =>
+					row?.changed.includes(field.name) ? CHANGED : undefined,
+				editable: editableIn(field, context),
+				editor: fieldEditor(field, context),
 			};
 		}),
 	];

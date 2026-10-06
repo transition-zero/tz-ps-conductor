@@ -1,0 +1,71 @@
+import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+
+const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
+
+export type Parsed = { value: unknown } | { error: string };
+
+// A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
+// which is how the contract marks an ExtendedFloat.
+export function takesNonFinite(field: FieldDescription): boolean {
+	return (
+		field.value_type === "float" &&
+		typeof field.default === "string" &&
+		NON_FINITE.includes(field.default)
+	);
+}
+
+// Text left empty resets the field to its default, which a required field refuses.
+export function parseValue(field: FieldDescription, text: string): Parsed {
+	const trimmed = text.trim();
+	if (trimmed === "") {
+		return field.required === true
+			? { error: `${field.display_name} is required.` }
+			: { value: null };
+	}
+	switch (field.value_type) {
+		case "bool": {
+			const lower = trimmed.toLowerCase();
+			return lower === "true" || lower === "false"
+				? { value: lower === "true" }
+				: { error: "Enter true or false." };
+		}
+		case "int": {
+			const digits = trimmed.replaceAll(",", "");
+			return /^[+-]?\d+$/.test(digits)
+				? { value: Number(digits) }
+				: { error: "Enter a whole number." };
+		}
+		case "float": {
+			if (takesNonFinite(field) && NON_FINITE.includes(trimmed)) {
+				return { value: trimmed };
+			}
+			const number = Number(trimmed.replaceAll(",", ""));
+			if (Number.isFinite(number)) {
+				return { value: number };
+			}
+			return {
+				error: takesNonFinite(field)
+					? "Enter a number, Infinity, -Infinity or NaN."
+					: "Enter a number.",
+			};
+		}
+		default:
+			return { value: trimmed };
+	}
+}
+
+export function nameProblem(
+	name: string,
+	own: string,
+	inUse: ReadonlySet<string>,
+): string | undefined {
+	if (name === "") {
+		return "A name is required.";
+	}
+	if (name === "." || name === "..") {
+		return `A component cannot be named ${name}.`;
+	}
+	return name !== own && inUse.has(name)
+		? `${name} is already in use.`
+		: undefined;
+}

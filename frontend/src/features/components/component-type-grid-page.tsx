@@ -7,7 +7,6 @@ import { Link, notFound } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import {
 	getGetNetworkSeriesIndexQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
@@ -24,6 +23,14 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import {
+	type DraftRow,
+	editField,
+	type IncomingField,
+	renameComponent,
+	revertField,
+} from "./draft/draft";
+import { updateDraft } from "./draft/store";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import { componentColumns } from "./grid/columns";
 import {
@@ -70,7 +77,19 @@ export async function loadComponentTypeGridPage(
 
 const NO_SERIES: TypeSeries = {};
 
-const rowId = (row: ComponentBody) => row.name;
+const rowId = (row: DraftRow) => row.key;
+
+// AG Grid's theme styles rows outside Tailwind's layers, so a row's look is set on
+// its cells, and with `!` where the theme sets the same property.
+const ROW_CLASSES = {
+	created: "[&_.ag-cell]:bg-success/10",
+	deleted:
+		"[&_.ag-cell]:bg-destructive/10 [&_.ag-cell]:text-muted-foreground! [&_.ag-cell]:line-through",
+	updated: undefined,
+} as const;
+
+const rowClass = (row: DraftRow) =>
+	row.status === undefined ? undefined : ROW_CLASSES[row.status];
 
 export function ComponentTypeGridPage({
 	project,
@@ -82,7 +101,7 @@ export function ComponentTypeGridPage({
 	type: string;
 }) {
 	const {
-		data: { framework },
+		data: { framework, version_id: versionId },
 	} = useSuspenseQuery(getGetNetworkSuspenseQueryOptions(project, network));
 	const { data: description } = useSuspenseQuery(
 		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
@@ -90,19 +109,34 @@ export function ComponentTypeGridPage({
 	const { data: types } = useSuspenseQuery(
 		getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 	);
-	const rows = useComponentRows(project, network, type);
+	const rows = useComponentRows(
+		project,
+		network,
+		type,
+		description.component_type,
+	);
+	// Saved bodies too, so a column the draft clears stays until the draft is saved.
+	const bodies = useMemo(
+		() =>
+			rows.flatMap((row) =>
+				row.saved === undefined || row.saved === row.body
+					? [row.body]
+					: [row.saved, row.body],
+			),
+		[rows],
+	);
 	const seriesIndex = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(project, network),
 	);
 	const series = seriesIndex.data?.series[type] ?? NO_SERIES;
 
 	const fields = useMemo(
-		() => gridFields(description, rows),
-		[description, rows],
+		() => gridFields(description, bodies),
+		[description, bodies],
 	);
 	const defaults = useMemo(
-		() => defaultColumns(fields, rows, series),
-		[fields, rows, series],
+		() => defaultColumns(fields, bodies, series),
+		[fields, bodies, series],
 	);
 	const [visible, choose] = useColumnChoice(framework, type, defaults);
 	const tokens = useMemo(
@@ -110,11 +144,59 @@ export function ComponentTypeGridPage({
 			new Map(types.items.map((item) => [item.component_type, item.url_token])),
 		[types],
 	);
-	const columns = useMemo(
+	const incoming = useMemo(
 		() =>
-			componentColumns(fields, visible, { project, network, tokens, series }),
-		[fields, visible, project, network, tokens, series],
+			description.referenced_by.flatMap((reference): IncomingField[] => {
+				const holder = tokens.get(reference.component_type);
+				return holder === undefined
+					? []
+					: [
+							{
+								type: holder,
+								field: reference.field,
+								portFamily: reference.port_family,
+							},
+						];
+			}),
+		[description, tokens],
 	);
+	const columns = useMemo(() => {
+		const base = versionId ?? "";
+		const keyOf = (row: DraftRow) => ({ type, name: row.key });
+		return componentColumns(fields, visible, {
+			project,
+			network,
+			framework,
+			type,
+			componentType: description.component_type,
+			tokens,
+			series,
+			edit: (row, field, value) =>
+				updateDraft(project, network, base, (draft) =>
+					editField(draft, keyOf(row), field, value, row.saved),
+				),
+			rename: (row, name) =>
+				updateDraft(project, network, base, (draft) =>
+					renameComponent(draft, keyOf(row), name, row.saved, incoming),
+				),
+			revert: (row, field) =>
+				updateDraft(project, network, base, (draft) =>
+					revertField(draft, keyOf(row), field, incoming),
+				),
+		});
+	}, [
+		fields,
+		visible,
+		project,
+		network,
+		framework,
+		type,
+		description,
+		tokens,
+		series,
+		versionId,
+		incoming,
+	]);
 
 	return (
 		<PageBody>
@@ -144,6 +226,7 @@ export function ComponentTypeGridPage({
 				columns={columns}
 				rows={rows}
 				rowId={rowId}
+				rowClass={rowClass}
 				filterPlaceholder="Filter rows…"
 				exportFileName={`${network}-${type}.csv`}
 				summary={
