@@ -31,6 +31,15 @@ const config = defineConfig(({ mode }) => ({
 		tanstackRouter({ target: "react", autoCodeSplitting: true }),
 		viteReact(),
 	],
+	build: {
+		rolldownOptions: {
+			output: {
+				codeSplitting: {
+					groups: [{ name: "ag-grid", test: /node_modules[\\/]ag-grid-/ }],
+				},
+			},
+		},
+	},
 	test: {
 		environment: "jsdom",
 		// Dates render in the local zone, so a fixture's day depends on the machine's.
