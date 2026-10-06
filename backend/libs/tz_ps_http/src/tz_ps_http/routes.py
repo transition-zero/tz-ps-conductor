@@ -566,8 +566,11 @@ def get_network_series_item(
         limit=limit,
         staging_id=get_correlation_id(request),
     )
+    body = read.iterate_item_json()
+    # Taken here, as get_network_series does, so a failing query answers its problem.
+    first_chunk = next(body)
     return StreamingResponse(
-        read.iterate_item_json(),
+        itertools.chain((first_chunk,), body),
         media_type=JSON_MEDIA_TYPE,
         headers={"ETag": f'"{read.version_id}"'},
         background=BackgroundTask(read.discard),

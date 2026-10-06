@@ -242,3 +242,13 @@ Feature: Reading, replacing and deleting one series
     And the series item "loads/p_set/demand" is deleted
     Then the API answers 200
     And the object store holds no staged object
+
+  Scenario: An item read whose query fails answers a problem, not a truncated body
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series item "loads/p_set/demand" is put as [30.0, "Infinity"]
+    And every series query fails
+    And the series item "loads/p_set/demand" is read
+    Then the API answers 500
+    And the problem is a "internal-error"
+    And the object store holds no staged object
