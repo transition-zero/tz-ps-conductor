@@ -26,28 +26,32 @@ Feature: Reading a network's input series
       | 3     |
       | 600   |
 
-  Scenario Outline: A read narrows by type, attribute and component on a <backend> warehouse
+  Scenario Outline: A read narrows by type, attribute and component over <count> timesteps on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
-    And project "acme" holds the read network over 3 timesteps
+    And project "acme" holds the read network over <count> timesteps
     When every series of the read network is written
     And the series of the read network are read with "<query>"
     Then the API answers 200
     And the read holds exactly "<held>"
 
     Examples:
-      | backend     | query                                          | held                                                                 |
-      | git-backed  | type=loads                                     | loads.p_set.demand, loads.p_set.spare                                |
-      | git-backed  | attribute=p_max_pu                             | generators.p_max_pu.gas, generators.p_max_pu.wind                    |
-      | git-backed  | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
-      | git-backed  | component=demand&component=wind                | loads.p_set.demand, generators.p_max_pu.wind                         |
-      | git-backed  | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
-      | git-backed  | component=ghost                                |                                                                      |
-      | file-backed | type=loads                                     | loads.p_set.demand, loads.p_set.spare                                |
-      | file-backed | attribute=p_max_pu                             | generators.p_max_pu.gas, generators.p_max_pu.wind                    |
-      | file-backed | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
-      | file-backed | component=demand&component=wind                | loads.p_set.demand, generators.p_max_pu.wind                         |
-      | file-backed | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
-      | file-backed | component=ghost                                |                                                                      |
+      | backend     | count | query                                          | held                                                                 |
+      | git-backed  | 3     | type=loads                                     | loads.p_set.demand, loads.p_set.spare                                |
+      | git-backed  | 3     | attribute=p_max_pu                             | generators.p_max_pu.gas, generators.p_max_pu.wind                    |
+      | git-backed  | 3     | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
+      | git-backed  | 3     | component=demand&component=wind                | loads.p_set.demand, generators.p_max_pu.wind                         |
+      | git-backed  | 3     | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
+      | git-backed  | 3     | component=ghost                                |                                                                      |
+      | file-backed | 3     | type=loads                                     | loads.p_set.demand, loads.p_set.spare                                |
+      | file-backed | 3     | attribute=p_max_pu                             | generators.p_max_pu.gas, generators.p_max_pu.wind                    |
+      | file-backed | 3     | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
+      | file-backed | 3     | component=demand&component=wind                | loads.p_set.demand, generators.p_max_pu.wind                         |
+      | file-backed | 3     | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
+      | file-backed | 3     | component=ghost                                |                                                                      |
+      | git-backed  | 600   | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
+      | git-backed  | 600   | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
+      | file-backed | 600   | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
+      | file-backed | 600   | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
 
   Scenario Outline: A read at the current version names it on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -88,14 +92,29 @@ Feature: Reading a network's input series
       | git-backed  |
       | file-backed |
 
-  Scenario: A read takes a window of the time axis by index
+  Scenario Outline: A read takes a window of the time axis by index over <count> timesteps
     Given a running API against an empty warehouse
-    And project "acme" holds the read network over 3 timesteps
+    And project "acme" holds the read network over <count> timesteps
     When every series of the read network is written
     And the series of the read network are read with "offset=1&limit=1"
     Then the API answers 200
     And the read's timesteps are "t1"
     And the read gives load "demand" a p_set of "Infinity"
+    And the read gives generator "gas" a p_max_pu of 0.25
+
+    Examples:
+      | count |
+      | 3     |
+      | 600   |
+
+  Scenario: A window past the values a document holds is read from parquet at its own positions
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 600 timesteps
+    When every series of the read network is written
+    And the series of the read network are read with "offset=599&limit=1"
+    Then the API answers 200
+    And the read's timesteps are "t599"
+    And the read gives load "spare" a p_set of 1198
     And the read gives generator "gas" a p_max_pu of 0.25
 
   Scenario: A window that starts past the last timestep holds no values
@@ -149,3 +168,11 @@ Feature: Reading a network's input series
     Then the API answers 500
     And the problem is a "internal-error"
     And the object store holds no staged object
+
+  Scenario: A read that fails after its first chunk logs the failure with the request's correlation id
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And every series after the first fails as it is read
+    And the series of the read network are read, and the stream breaks
+    Then the log names the broken read with the request's correlation id

@@ -590,8 +590,11 @@ repeated here.
   `Project.read_series` has the warehouse copy the version's input series into a staged
   parquet object (`NetworkWarehouse.write_input_series`, inline and parquet alike), then
   `NetworkSeriesRead.iterate_json` has DuckDB render each series as JSON text, one row per
-  series, and Python only nests the rows. Everything that can refuse runs before the first
-  byte, so the route answers a problem document rather than a broken stream.
+  series, and Python only nests the rows. Everything that can refuse, the query included,
+  runs before the first byte, so the route answers a problem document rather than a broken
+  stream. A failure while a later series is read comes after the 200 has gone, so it ends
+  the stream early: the client gets a body cut short, and `app.py`'s catch-all handler logs
+  it as `internal-error` with the request's correlation id.
   `tests/test_series_read_memory.py` fails if the peak grows with the count of numbers. The
   staged object is discarded when the stream ends, and by the response's background task
   for a stream that never started.

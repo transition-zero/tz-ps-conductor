@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
+import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -211,3 +215,50 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.version_id, "no version was remembered"
     _assert_names_version(lifecycle_context, lifecycle_context.version_id)
+
+
+_FIXED_CORRELATION_ID = uuid.UUID("0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f")
+
+
+class _SeriesReadBrokeError(Exception):
+    pass
+
+
+@when("every series after the first fails as it is read")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    rendered = series_read._iterate_series_json
+
+    def _break_after_the_first(found: Any) -> Iterator[bytes]:
+        chunks = rendered(found)
+        yield next(chunks)
+        raise _SeriesReadBrokeError("the stream broke")
+
+    monkeypatch.setattr(series_read, "_iterate_series_json", _break_after_the_first)
+    monkeypatch.setattr("tz_ps_http.correlation.uuid.uuid4", lambda: _FIXED_CORRELATION_ID)
+
+
+@when("the series of the read network are read, and the stream breaks")
+def _(lifecycle_context: LifecycleContext, caplog: pytest.LogCaptureFixture) -> None:
+    # The app's logging config stops the package loggers propagating to caplog's root
+    # handler, so the handler goes on the package logger itself.
+    http_logger = logging.getLogger("tz_ps_http")
+    http_logger.addHandler(caplog.handler)
+    try:
+        # Whether the client re-raises a failure inside a streamed body is the test
+        # client's choice, not the app's; the log is what this asserts.
+        with contextlib.suppress(_SeriesReadBrokeError):
+            get(_client(lifecycle_context), _series_url())
+    finally:
+        http_logger.removeHandler(caplog.handler)
+
+
+@then("the log names the broken read with the request's correlation id")
+def _(caplog: pytest.LogCaptureFixture) -> None:
+    named = [
+        record
+        for record in caplog.records
+        if record.name.startswith("tz_ps_http")
+        and f"urn:uuid:{_FIXED_CORRELATION_ID}" in record.getMessage()
+        and record.exc_info is not None
+    ]
+    assert named, [record.getMessage() for record in caplog.records]
