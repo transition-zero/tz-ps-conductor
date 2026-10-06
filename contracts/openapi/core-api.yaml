@@ -485,13 +485,13 @@ components:
           of a number, a piecewise linear curve: an object of breakpoint to
           value, with at least two entries. Each key is a number written as
           a string, because a JSON object has string keys, and the whole key
-          matches `^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$`.
+          matches `^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])`.
           Each value is a number. Two keys naming the same number are
           refused, and the order the keys are written in does not matter.
         * **Port families.** A type with `port_families` also takes, for
           each family whose `input` is true, members named the family's
           `name` followed by a port number of 2 or more with no leading
-          zero, the whole name matching `^<name>(?:[2-9]|[1-9]\d+)$`: `bus2`,
+          zero, the whole name matching `^<name>(?:[2-9]|[1-9]\d+)(?![\s\S])`: `bus2`,
           `efficiency3`. A member takes what the family's `base` field takes.
         * **`unmapped`** is read-only. An import fills it and a request body
           that names it is refused with 422.

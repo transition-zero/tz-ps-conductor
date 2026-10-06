@@ -173,10 +173,15 @@ def _paired_request_bodies(
             documented = _resolve(context.contract, schema)
             assert documented is not None, f"{operation_id} {media} body is in another document"
             assert media in serving, f"{operation_id} serves no {media} body"
-            # A body the route states by hand can name a schema the app never files.
             described = _resolve(context.served, serving[media])
-            if described is not None:
-                pairs.append((operation_id, media, documented, described))
+            if described is None:
+                # update_network_series states its body by hand and names a schema the
+                # app never files; any other unresolved body is a new gap.
+                assert operation_id == "update_network_series", (
+                    f"{operation_id} {media} body names a schema the app does not file"
+                )
+                continue
+            pairs.append((operation_id, media, documented, described))
     return pairs
 
 

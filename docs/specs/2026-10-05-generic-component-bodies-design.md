@@ -1,8 +1,6 @@
 Owner: @jdunkerley
 
-This epic holds the design. It is the source of the design until the first sub-issue's PR
-commits it to `docs/specs/2026-10-05-generic-component-bodies-design.md`. After that, the
-spec is the source, and this body links to it.
+This document is the design of epic #520, and the source of it: the epic's body links here.
 
 ## Goal and scope
 
@@ -128,9 +126,9 @@ the port-family pattern.
 - **Option C: prose only.** Nothing machine-readable, and clients hard-code the rules.
 
 **Recommendation:** A. Nothing is lost from the contract now, and the per-field
+machine-readable work goes where the form-building work (#505) will need it.
 
 **Decided:** A: `ExtendedFloat` and the curve and `unmapped` rules go in the contract in sub-issue 1. A follow-up issue adds a per-field non-finite flag and a `PortFamily` pattern to the framework description. By @jdunkerley (2026-10-05).
-machine-readable work goes where the form-building work (#505) will need it.
 
 ### 5. How the delete dialogs clear cached component lists — **Decided**
 
@@ -170,9 +168,9 @@ and `openapi-check` stay (`:40-41`, `:274-275`, `:421-439`).
 - **Option B: leave it,** and update it when that epic is picked up.
 
 **Recommendation:** B. It is a local draft, and #386 will be redesigned against the generic
+contract anyway.
 
 **Decided:** A: update it now to the generic body. By @jdunkerley (2026-10-05).
-contract anyway.
 
 ## Changes by package
 
