@@ -62,4 +62,6 @@ export interface ComponentOperation {
   name: string;
   /** For a create, the component's attributes, which take `component_type` and `name` from the operation, so the body may leave them out or be absent; for an update, a JSON Merge Patch, as `ComponentUpdate`. A delete carries none. */
   body?: ComponentUpdate | null;
+  /** Only on a delete: delete with the component every component that requires it, directly or through another, as the item route's `cascade=true` does, at this operation's point in the order. A create or update with `cascade: true` is refused with 422. */
+  cascade?: boolean;
 }

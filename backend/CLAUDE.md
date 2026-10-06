@@ -486,7 +486,19 @@ repeated here.
   version, titled `delete {token} {name} and {n} referrers` (`and 1 referrer` for one),
   or the plain title when nothing required it. `ComponentWrite.removed` lists each component deleted as
   `{type, name}`, `type` the url token, the named one first; every other write answers it
-  empty. A batch delete operation takes no `cascade`.
+  empty.
+- **`GET …/components:referrers?type=&name=` previews a delete.** It is a verb on the
+  network, beside `series:index`, because a component name may hold `:` and so
+  `…/{component_name}:referrers` is another component's path. It answers
+  `ComponentReferrers {version_id, required, cascade, advisory}`, with `type` the url token
+  throughout: `required` and `advisory` from `Network.list_referrers`, one entry per
+  attribute, and `cascade` from `Network.list_dependents`, which is the list
+  `remove_component_and_dependents` removes, so the preview and the delete cannot disagree.
+  `advisory` holds every referrer that is not `required`, a reference with no `strength`
+  included, since a delete keeps each and leaves it naming nothing. It takes `?version=`
+  and answers the version as the `ETag`, as the other reads do; an absent component is 404
+  `component-not-found`, an undeclared type 422 `unknown-component-type`, and a missing
+  `type` or `name` 422 `validation-failed` at `query.<param>`.
 - **Every save checks the references of the whole network, in Python as over HTTP.**
   `NetworkModel.validate_values`, which save and solve call, raises
   `InvalidNetworkValuesError` for each `required` reference that names no component held,
@@ -505,7 +517,13 @@ repeated here.
   the methods the item routes call, then saves once, titled `edit {n} components`
   (`edit 1 component` for one), so the references are checked once and a forward
   reference resolves. The delete guard runs after the last operation, against the end
-  state. When an operation or the guard refuses and a sent `If-Match` is stale, the
+  state. A delete with `cascade: true` runs `remove_component_and_dependents` at its point
+  in the order, so a referrer an earlier operation moved away is kept and a later operation
+  naming a component it took is 404; `cascade` on a create or update is 422
+  `validation-failed`. The title still counts operations, not the components a cascade
+  took. `ComponentBatchWrite.removed` lists every component deleted, plain deletes
+  included, in operation order with each cascade after its target, as the item route
+  lists them. When an operation or the guard refuses and a sent `If-Match` is stale, the
   answer is 412, not the refusal: the client re-reads first. The body checks that run
   before the network is read, and the reference check at save, answer 422 whatever
   `If-Match` says. A batch that changes nothing still answers 200 whatever `If-Match`
