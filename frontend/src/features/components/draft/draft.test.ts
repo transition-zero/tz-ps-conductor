@@ -278,6 +278,25 @@ describe("a rename", () => {
 			},
 		]);
 	});
+
+	test("matches a port family's name literally, not as a pattern", () => {
+		// Arrange
+		const draft = createComponent(base(), "links", {
+			name: "chp",
+			"port.2": "ES3",
+			portx2: "ES3",
+		});
+
+		// Act
+		const renamed = renameComponent(draft, es3, "ES3-north", ES3, [
+			{ type: "links", field: "port.", portFamily: true },
+		]);
+
+		// Assert
+		expect(renamed.entries[0]).toMatchObject({
+			body: { "port.2": "ES3-north", portx2: "ES3" },
+		});
+	});
 });
 
 describe("a delete", () => {
