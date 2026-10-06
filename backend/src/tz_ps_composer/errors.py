@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from tz_ps_models import ComponentKey, NetworkKey, Referrer
-from tz_ps_models.errors import AttributeFailure
+
+if TYPE_CHECKING:
+    # Imported for the annotation alone, so the type keeps one public path at runtime too.
+    from tz_ps_models.errors import AttributeFailure
 
 
 class ComposerError(ValueError): ...

@@ -68,5 +68,8 @@ def test_a_handle_of_a_subclass_is_accepted_as_a_handle_of_the_base() -> None:
     assert _tweak(handle) is handle.component
 
 
-def test_attribute_failure_is_still_exported_by_the_composer_errors_module() -> None:
-    assert AttributeFailure("p_nom", "refused").attribute == "p_nom"
+def test_attribute_failure_is_imported_from_tz_ps_models_only() -> None:
+    import tz_ps_composer.errors
+
+    assert AttributeFailure.__module__ == "tz_ps_models.errors"
+    assert not hasattr(tz_ps_composer.errors, "AttributeFailure")
