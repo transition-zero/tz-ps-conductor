@@ -33,9 +33,9 @@ test("the projects grid lists every project, most recently updated first", async
 	// Assert
 	await screen.findByTestId(gridTestId.rowNode("Sandbox"));
 	const order = ["_unassigned", "Iberia 2035", "Sandbox"].map((name) =>
-		screen.getByTestId(gridTestId.rowNode(name)).getAttribute("row-index"),
+		screen.getByTestId(gridTestId.rowNode(name)).getAttribute("aria-rowindex"),
 	);
-	expect(order).toEqual(["0", "1", "2"]);
+	expect(order).toEqual(["2", "3", "4"]);
 	expect(
 		screen.getByText("2 projects", {
 			selector: "[data-slot=page-header-subtitle]",

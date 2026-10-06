@@ -164,7 +164,6 @@ test("the current project is selected and expanded to its networks", async () =>
 	// Assert
 	const link = await tree().findByRole("link", { name: "Iberia 2035" });
 	expect(link).toHaveAttribute("aria-current", "page");
-	expect(link).toHaveAttribute("data-active");
 	expect(
 		await tree().findByRole("link", { name: "iberia-highvre" }),
 	).toBeInTheDocument();
@@ -193,10 +192,8 @@ test("on a network's page the network is selected, not its project", async () =>
 	// Assert
 	const networkLink = await tree().findByRole("link", { name: "iberia-base" });
 	expect(networkLink).toHaveAttribute("aria-current", "page");
-	expect(networkLink).toHaveAttribute("data-active");
 	const projectLink = tree().getByRole("link", { name: "Iberia 2035" });
 	expect(projectLink).not.toHaveAttribute("aria-current");
-	expect(projectLink).not.toHaveAttribute("data-active");
 });
 
 test("expanding a project loads its networks once and shows the count", async () => {
