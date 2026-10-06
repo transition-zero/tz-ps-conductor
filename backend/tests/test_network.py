@@ -556,6 +556,13 @@ class TestTimesteps:
         n.timesteps = [1, 2, 3]
         assert n.timesteps == ("1", "2", "3")
 
+    @pytest.mark.parametrize("label", ["2031", b"2031"])
+    def test_set_timesteps_refuses_a_string_as_the_setter_does(self, label: object) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(ValueError, match="not a string"):
+            n.set_timesteps(label)  # type: ignore[arg-type]
+        assert n.timesteps == ()
+
 
 class TestSeries:
     """Per-timestep series are set on the component, not through the network.

@@ -836,7 +836,9 @@ class Network:
 
     def set_timesteps(self, index: Iterable[object]) -> Network:
         """Takes any iterable of labels, such as a pandas ``DatetimeIndex``."""
-        self.timesteps = tuple(index)
+        # A string is passed on unchanged so the setter refuses it: tuple() would split it
+        # into one timestep per character.
+        self.timesteps = index if isinstance(index, (str, bytes)) else tuple(index)
         return self
 
     def solve(
