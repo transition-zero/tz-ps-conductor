@@ -1,6 +1,7 @@
-"""A network is built or imported on a registered framework. One that is loaded may name
-a framework this process lacks, and its components are then built as generic
-`ComponentModel`s, without the framework's checks.
+"""A network is built on a registered framework, and imported through a registered name
+or a `Framework` instance used as given. One that is loaded, or imported through an
+instance nothing registers, may name a framework this process lacks, and its later
+components are then built as generic `ComponentModel`s, without the framework's checks.
 Solving needs a solver registered for the framework, a separate registry; solve()
 reports its absence as a failed job rather than raising.
 """
@@ -37,7 +38,12 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import ValueKind
-from tz_ps_models.values import Refusal, build_written_value, is_curve_value, is_series_value
+from tz_ps_models.values import (
+    Refusal,
+    build_written_value,
+    is_indexed_series,
+    is_series_value,
+)
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
@@ -447,8 +453,18 @@ class Network:
             }
 
             if len(non_none_attributes) != len(meta):
-                list_keys = ", ".join(k for k in non_none_attributes if k not in meta)
-                raise InvalidComponentAttributesError("Invalid component attributes: " + list_keys)
+                refused = [k for k in non_none_attributes if k not in meta]
+                # A failure per attribute, as a framework gives, so that a refused series is
+                # reported for being one rather than for its length.
+                raise InvalidComponentAttributesError(
+                    "Invalid component attributes: " + ", ".join(refused),
+                    tuple(
+                        AttributeFailure(
+                            key, "is not metadata, the only value a generic component holds"
+                        )
+                        for key in refused
+                    ),
+                )
 
             component = ComponentModel(component_type=component_type, name=name, **meta)
         return component
@@ -568,7 +584,11 @@ class Network:
         self, first: str | ComponentModel, name: str | None = None, /, **attributes: object
     ) -> Network:
         """Raises ``DuplicateComponentError`` if the network already holds the component,
-        and ``TypeError`` if a model comes with a name or attributes.
+        ``UnknownComponentTypeError`` if the framework does not declare its type, and
+        ``TypeError`` if a model comes with a name or attributes. In the keyword form, an
+        attribute the framework refuses raises ``InvalidComponentAttributesError``, and a
+        curve given as a mapping raises ``ValueShapeError``: a curve is written through
+        ``ComponentHandle.set_curve``.
         """
         component = self._build_component_from_arguments(first, name, attributes)
         self._validate_component_type(component.component_type)
@@ -634,11 +654,13 @@ class Network:
     ) -> Exception:
         # Each refused series is built as a tuple, so that an attribute which takes no
         # series, or that does not exist, is refused for that rather than for the
-        # series' length or index. A refused curve is not built, and its refusal is kept.
+        # series' length or index. Any other refused value, such as a curve or a
+        # DataFrame, is not built, and its refusal is kept, as ComponentHandle.set keeps it.
         probes = {
             r.failure.attribute: _build_probe(attributes[r.failure.attribute])
             for r in refusals
-            if not is_curve_value(attributes[r.failure.attribute])
+            if is_series_value(attributes[r.failure.attribute])
+            or is_indexed_series(attributes[r.failure.attribute])
         }
         try:
             self._build_component(component_type, name, {**written, **probes})
@@ -848,7 +870,9 @@ class Network:
     def remove_component(
         self, first: str | ComponentModel, name: str | None = None, /
     ) -> ComponentModel:
-        """Raises ``ComponentNotFoundError`` when the network does not hold it. No
+        """Raises ``ComponentNotFoundError`` when the network does not hold it. In the
+        model form, a type the framework does not declare raises
+        ``UnknownComponentTypeError``, as ``remove_component_if_present`` does. No
         cross-reference cleanup: a removed bus may still be named by lines or
         generators.
         """
@@ -927,7 +951,9 @@ class Network:
 
     def set_timesteps(self, index: Iterable[object]) -> Network:
         """Takes any iterable of labels, such as a pandas ``DatetimeIndex``."""
-        self.timesteps = tuple(index)
+        # A string is passed on unchanged so the setter refuses it: tuple() would split it
+        # into one timestep per character.
+        self.timesteps = index if isinstance(index, (str, bytes)) else tuple(index)
         return self
 
     def solve(

@@ -806,7 +806,9 @@ class TestTheOrderOfAWrittenCurve:
 
         curve = generator.find_parameter("capital_cost")
         assert curve is not None
+        # (0, 500) == (0.0, 500.0), so the values alone would pass with integer keys.
         assert curve.x_values == (0.0, 500.0)
+        assert all(type(x) is float for x in curve.x_values)
 
     def test_the_pairing_survives_the_sort(self) -> None:
         generator = Generator(

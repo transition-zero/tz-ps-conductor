@@ -267,3 +267,20 @@ def unregistered_then_generic_series(
     found = _returned(unregistered_context).find_component("Generator", generator)
     assert type(found) is ComponentModel
     assert found.find_value("p_max_pu") == ast.literal_eval(values)
+
+
+@then(parsers.parse('reading its framework raises UnknownFrameworkError naming "{name}"'))
+def unregistered_then_framework_unreadable(
+    unregistered_context: UnregisteredFrameworksContext, name: str
+) -> None:
+    returned = _returned(unregistered_context)
+    with pytest.raises(UnknownFrameworkError, match=repr(name)):
+        _ = returned.framework
+
+
+@then(parsers.parse('a bus "{bus}" added to it afterwards is a generic ComponentModel'))
+def unregistered_then_later_add_generic(
+    unregistered_context: UnregisteredFrameworksContext, bus: str
+) -> None:
+    returned = _returned(unregistered_context).add_component("Bus", bus)
+    assert type(returned.find_component("Bus", bus)) is ComponentModel
