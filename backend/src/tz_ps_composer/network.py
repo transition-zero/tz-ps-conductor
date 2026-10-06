@@ -205,7 +205,8 @@ class Network:
         each series holds one value per timestep and each constant one, that each
         value's kind matches what the framework declares, and that each curve can be
         solved. For a loaded network whose framework is not registered, it checks only
-        the counts and the curve rule that needs no framework.
+        the counts and the one curve rule that needs no framework: that a curve does not
+        start above 0.
         """
         self._model.validate_values()
 

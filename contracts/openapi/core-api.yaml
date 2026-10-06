@@ -1849,8 +1849,8 @@ paths:
             required reference that names no component. The `errors` member
             holds one entry per problem, located as
             `<component_type>.<name>.<attribute>`, and `detail` gives the number
-            of problems. A value kind, a value count and a curve the framework
-            cannot solve are problems as well. An `If-Match` that is not
+            of problems. A value kind the framework contradicts, a wrong value
+            count and a curve the framework cannot solve are problems as well. An `If-Match` that is not
             one strong entity-tag is refused here too. A piecewise curve must
             not start above 0; one along a fraction of a capacity must
             also reach 1, and that capacity must be a fixed positive

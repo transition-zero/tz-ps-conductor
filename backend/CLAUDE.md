@@ -413,7 +413,7 @@ repeated here.
   `Problem.log_detail`, because `detail` does not. A batch moves each problem of a
   component one of its operations wrote to `operations[n].<attribute>`, the last operation
   that wrote it, and leaves every other problem at its own location. A count refused at
-  the add is `ValueCountError`, located as `body.p_max_pu`.
+  the add is `ValueCountError`, located as `body.<attribute>`, such as `body.p_max_pu`.
 - **A route documents its errors with `build_problem_responses(...)`,** which emits a
   `$ref` into `components/schemas`. FastAPI files a schema there only when a route names
   it as `model`, under the route's own media type, so `build_app` wraps `app.openapi()`
