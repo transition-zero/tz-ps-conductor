@@ -322,6 +322,13 @@ components:
           description: >-
             What this network is. Read at the version this body reports, like
             `metadata`, since a change to it saves a new version.
+        component_counts:
+          type: object
+          additionalProperties: {type: integer, minimum: 1}
+          description: >-
+            How many components the network holds of each type, keyed by the
+            type's url token. A type it holds none of is absent, as is one the
+            framework does not declare. Read at the version this body reports.
 
     NetworkVersion:
       type: object

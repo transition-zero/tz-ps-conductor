@@ -869,7 +869,15 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         metadata=dict(record.metadata),
         timesteps=list(record.timesteps),
         description=record.description,
+        component_counts=_count_components_by_url_token(record),
     )
+
+
+def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:
+    spellings = ComponentTypeSpellings.find_for_framework(record.framework_name)
+    if spellings is None:
+        return {}
+    return spellings.count_by_url_token(record.component_counts)
 
 
 # -- components --------------------------------------------------------------

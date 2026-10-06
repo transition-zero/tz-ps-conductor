@@ -113,6 +113,13 @@ def _with_a_long_series(length: int) -> NetworkModel:
     return network
 
 
+def _with_components(*typed_names: tuple[str, str]) -> NetworkModel:
+    network = _network()
+    for component_type, name in typed_names:
+        network.add_or_replace(ComponentModel(name=name, component_type=component_type))
+    return network
+
+
 class TestASolveHandsItsSeriesOverAsAFile:
     """The numbers never cross the port: the warehouse is told where the solve wrote
     them and reads the parquet itself."""
@@ -766,6 +773,29 @@ class TestGetRecord:
             assert earlier.version.version_id == first_info.version_id
             assert earlier.metadata == {"objective": 100.0}
             assert earlier.created_at == created_at
+
+    def test_it_counts_the_components_by_type_as_stored(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.update(KEY, _with_components(("Bus", "a"), ("Bus", "b"), ("bus", "c")), "add")
+
+        # Act
+        record = stored.get_record(KEY)
+
+        # Assert
+        assert record.component_counts == {"Bus": 2, "bus": 1}
+
+    def test_a_listed_record_counts_the_components_too(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.update(KEY, _with_components(("Generator", "gas")), "add")
+
+        # Act
+        (record,) = stored.list_records(KEY.project)
+
+        # Assert
+        assert record.component_counts == {"Generator": 1}
+
+    def test_a_network_holding_no_component_counts_none(self, stored: NetworkWarehouse) -> None:
+        assert stored.get_record(KEY).component_counts == {}
 
     @pytest.mark.parametrize("version_id", ["nope", "nul\x00byte"])
     def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse, version_id: str) -> None:
