@@ -37,7 +37,12 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import ValueKind
-from tz_ps_models.values import Refusal, build_written_value, is_curve_value, is_series_value
+from tz_ps_models.values import (
+    Refusal,
+    build_written_value,
+    is_indexed_series,
+    is_series_value,
+)
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
@@ -639,11 +644,13 @@ class Network:
     ) -> Exception:
         # Each refused series is built as a tuple, so that an attribute which takes no
         # series, or that does not exist, is refused for that rather than for the
-        # series' length or index. A refused curve is not built, and its refusal is kept.
+        # series' length or index. Any other refused value, such as a curve or a
+        # DataFrame, is not built, and its refusal is kept, as ComponentHandle.set keeps it.
         probes = {
             r.failure.attribute: _build_probe(attributes[r.failure.attribute])
             for r in refusals
-            if not is_curve_value(attributes[r.failure.attribute])
+            if is_series_value(attributes[r.failure.attribute])
+            or is_indexed_series(attributes[r.failure.attribute])
         }
         try:
             self._build_component(component_type, name, {**written, **probes})

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import pandas as pd
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import ComponentModel, NetworkModel, NetworkStatus, ValueShapeError
@@ -124,6 +125,37 @@ def test_a_refused_series_names_the_item_that_failed() -> None:
         failure.message
         == "item 1: Input should be a valid number, unable to parse string as a number"
     )
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda network, value: network.add_component("Generator", "solar", bus="a", p_nom=value),
+        lambda network, value: network.get_component_handle("Generator", "wind").set(p_nom=value),
+    ],
+    ids=["add", "set"],
+)
+def test_a_data_frame_is_refused_alike_by_add_and_set(
+    write: Callable[[Network, object], object],
+) -> None:
+    network = _generator_network()
+    frame = pd.DataFrame({"x": [1.0, 2.0]}, index=["t0", "t1"])
+
+    with pytest.raises(ValueShapeError) as refused:
+        write(network, frame)
+
+    assert refused.value.failures == (("p_nom", "is not a one-dimensional series"),)
+
+
+def test_a_series_is_accepted_on_numeric_timesteps() -> None:
+    # Numeric labels are canonicalised to strings, so the Series' own integer index has
+    # to be canonicalised the same way to match them.
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME).set_timesteps([0, 1, 2])
+
+    network.add_component("Generator", "solar", bus="a", p_max_pu=pd.Series([0.1, 0.4, 0.2]))
+
+    handle = network.get_component_handle("Generator", "solar")
+    assert handle.find_value("p_max_pu") == (0.1, 0.4, 0.2)
 
 
 def test_a_refused_curve_names_the_breakpoint_that_failed_by_its_x_value() -> None:
