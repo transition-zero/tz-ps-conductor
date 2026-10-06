@@ -475,8 +475,13 @@ class Project:
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
         network = self.get_network(name)
         network.timesteps = timesteps
+        # Guarded on the version the series check read, so a series written since
+        # refuses the save rather than being dropped by it.
         return self.save_network(
-            network, title=title, description=description, expected_version_id=expected_version_id
+            network,
+            title=title,
+            description=description,
+            expected_version_id=expected_version_id or index.record.version.version_id,
         )
 
     def _build_staging(

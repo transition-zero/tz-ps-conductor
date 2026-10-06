@@ -6,10 +6,10 @@ from typing import Any
 import duckdb
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import WarehouseKind
+from tz_ps_datawarehouse import VersionConflictError, WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
-from tz_ps_models import ComponentModel, NetworkModel, ProjectModel, SeriesIdentity
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, SeriesIdentity
 
 from tz_ps_composer import Network, Project, TimestepsHaveSeriesError
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
@@ -86,3 +86,30 @@ def test_a_refused_axis_names_every_series_in_the_way_and_loads_none(
         SeriesIdentity("Generator", "wind", "p_max_pu"),
     ]
     assert project.get_network_record("baseline") == before
+
+
+def test_a_series_written_after_the_check_stops_an_unguarded_replace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name="acme"))
+    warehouse.networks.add(_build_network(3), "create network")
+    project = Project.get("acme")
+    load = project.get_network
+
+    def _load_then_write_a_series(name: str, **kwargs: Any) -> Network:
+        loaded = load(name, **kwargs)
+        body = {"generators": {"p_max_pu": {"gas": [0.5, 0.5, 0.5]}}}
+        project.write_series(name, [json.dumps(body).encode("utf-8")], title="update series")
+        return loaded
+
+    monkeypatch.setattr(project, "get_network", _load_then_write_a_series)
+
+    # Act
+    with pytest.raises(VersionConflictError):
+        project.update_timesteps("baseline", ["a", "b", "c"], title="replace timesteps")
+
+    # Assert
+    record = warehouse.networks.get_record(NetworkKey(project="acme", name="baseline"))
+    assert record.timesteps == ("t0", "t1", "t2")
