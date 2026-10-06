@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 
-from tz_ps_datawarehouse import NetworkNotFoundError, Warehouse
+from tz_ps_datawarehouse import NetworkNotFoundError, SeriesChangeRefusedError, Warehouse
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
@@ -24,10 +24,16 @@ from tz_ps_models import (
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
-from tz_ps_composer.errors import NetworkNotSolvedError, ProjectMismatchError
+from tz_ps_composer.errors import (
+    ComponentNotFoundError,
+    NetworkNotSolvedError,
+    ProjectMismatchError,
+    SeriesNotFoundError,
+)
 from tz_ps_composer.network import Network
 from tz_ps_composer.series_patch import (
     SeriesChangeStaging,
+    SeriesItem,
     SeriesPatch,
     SeriesStagingSpace,
     build_series_change,
@@ -247,6 +253,7 @@ class Project:
         content: Iterable[bytes] | SeriesPatch,
         *,
         title: str,
+        item: SeriesItem | None = None,
         description: str = "",
         staging_id: str | None = None,
         expected_version_id: VersionId | None = None,
@@ -262,6 +269,10 @@ class Project:
         sequence against a name removes that series. No ``NetworkModel`` is built on
         either side.
 
+        Given ``item``, ``content`` is the bytes of that one series' ``{"values": [...]}``,
+        which replace the series whole, and an absent component raises
+        ComponentNotFoundError rather than refusing the series.
+
         ``staging_id`` is the key segment of the staged objects, so an object a killed
         process leaves behind names the caller that wrote it. It defaults to a fresh id.
 
@@ -275,7 +286,9 @@ class Project:
         key = NetworkKey(project=self.name, name=name)
         staging = self._build_staging(key, staging_id)
         try:
-            change = build_series_change(key, staging, content)
+            if item is not None:
+                staging.spellings.get_component_type_by_url_token(item.url_token)
+            change = build_series_change(key, staging, content, item)
             return self._warehouse.networks.update(
                 key,
                 change,
@@ -283,6 +296,10 @@ class Project:
                 description=description,
                 expected_version_id=expected_version_id,
             )
+        except SeriesChangeRefusedError:
+            if item is not None:
+                self._validate_component_held(name, item)
+            raise
         finally:
             # The staged objects are the wire of this one call, so they never outlive it.
             staging.discard()
@@ -324,6 +341,90 @@ class Project:
         stop = None if limit is None else offset + limit
         start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
         return NetworkSeriesRead(record, staging, start, max(start, stop))
+
+    def read_series_item(
+        self,
+        name: str,
+        item: SeriesItem,
+        *,
+        version_id: VersionId | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+        staging_id: str | None = None,
+    ) -> NetworkSeriesRead:
+        """One series, read as ``read_series`` reads it. Raises what that raises, and
+        ComponentNotFoundError or SeriesNotFoundError when the version holds no such
+        series."""
+        index = self._get_item_index(name, item, version_id)
+        return self.read_series(
+            name,
+            version_id=index.record.version.version_id,
+            url_tokens=(item.url_token,),
+            attributes=(item.attribute,),
+            component_names=(item.component_name,),
+            offset=offset,
+            limit=limit,
+            staging_id=staging_id,
+        )
+
+    def delete_series_item(
+        self,
+        name: str,
+        item: SeriesItem,
+        *,
+        title: str,
+        description: str = "",
+        staging_id: str | None = None,
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Leaves the attribute unset, never back at a static value. Raises
+        ComponentNotFoundError or SeriesNotFoundError when the current version holds no
+        such series, and otherwise what ``write_series`` raises."""
+        self._get_item_index(name, item, None)
+        removal: SeriesPatch = {item.url_token: {item.attribute: {item.component_name: None}}}
+        return self.write_series(
+            name,
+            removal,
+            title=title,
+            description=description,
+            staging_id=staging_id,
+            expected_version_id=expected_version_id,
+        )
+
+    def _get_item_index(
+        self, name: str, item: SeriesItem, version_id: VersionId | None
+    ) -> SeriesIndex:
+        """Read off the document, so a held series costs no number; only an absent one
+        loads the network, to say whether its component is absent too."""
+        index = self.get_series_index(
+            name,
+            version_id=version_id,
+            url_tokens=(item.url_token,),
+            attributes=(item.attribute,),
+            component_names=(item.component_name,),
+        )
+        if index.series:
+            return index
+        self._validate_component_held(name, item, index.record.version.version_id)
+        raise SeriesNotFoundError(
+            f"network {name!r} holds no {item.attribute} series for {item.url_token} "
+            f"{item.component_name!r}"
+        )
+
+    def _validate_component_held(
+        self, name: str, item: SeriesItem, version_id: VersionId | None = None
+    ) -> None:
+        network = self.get_network(name, version_id=version_id)
+        declared = ComponentTypeSpellings.build_for_framework(
+            network.framework_name
+        ).get_component_type_by_url_token(item.url_token)
+        if not any(
+            component.name == item.component_name
+            for component in network.list_components(declared.name)
+        ):
+            raise ComponentNotFoundError(
+                f"network {name!r} holds no {declared.name} {item.component_name!r}"
+            )
 
     def get_series_index(
         self,

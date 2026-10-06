@@ -606,6 +606,19 @@ repeated here.
   must not extract a series or decode a partition to answer it.**
   `tests/test_series_index.py` refuses `duckdb.connect`, `StoredSeries.read` and
   `_git.extract_series` while it lists.
+- **One series is addressed as `…/series/{type}/{attribute}/{component_name:name_path}`,**
+  the component name last for the reason a component's is, so an attribute holding
+  brackets and a name holding `@` or `/` are both reachable. `GET` answers
+  `NetworkSeriesItem {version_id, timesteps, values}`, versioned and windowed as the
+  collection read is. `PUT` takes `{"values": [...]}` as bytes and `write_series` stages it
+  as the patch naming that one series (`item=SeriesItem(...)`), so it is checked by the
+  same statement; an empty `values` is refused, because removing is `DELETE`'s. `DELETE`
+  writes the removal and leaves the attribute unset. Both writes answer `NetworkVersion`,
+  take `If-Match`, and save a version even when nothing changed. A url token the framework
+  does not declare is 422 `unknown-component-type`; an absent component is 404
+  `component-not-found` and an absent series 404 `series-not-found`. **Whether a series is
+  held is read off the index, never by loading the network:** only an absence, or a `PUT`
+  the warehouse refused, loads it, to tell a missing component from a missing series.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
   `RunResult`'s result parameters into `OutputSeries` values and nests them into the
   wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
@@ -1701,6 +1714,7 @@ belongs to a different step of that path. The qualifier says which step.
 | A network's input series staged for a read, streamed out as JSON | `NetworkSeriesRead` | `tz_ps_composer` |
 | One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |
 | Every input series one version holds, with that version's record | `SeriesIndex` | `tz_ps_models` |
+| One series as the item route addresses it, by url token, attribute and component name | `SeriesItem` | `tz_ps_composer` |
 
 Each noun reuses a word this backend already uses. `StoredSeries` matches
 `StoredNetwork`. `OutputSeries` matches the wire alias `OutputsByType`.

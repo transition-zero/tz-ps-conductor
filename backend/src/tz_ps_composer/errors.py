@@ -41,6 +41,9 @@ class TelemetryConfigConflictError(ComposerError): ...
 class ComponentNotFoundError(ComposerError): ...
 
 
+class SeriesNotFoundError(ComposerError): ...
+
+
 class ComponentHasReferrersError(ComposerError):
     def __init__(self, component: ComponentKey, referrers: tuple[Referrer, ...]) -> None:
         super().__init__(

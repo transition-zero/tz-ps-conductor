@@ -48,6 +48,7 @@ from tz_ps_composer import (
     NetworkNotFoundError,
     ProjectMismatchError,
     ProjectNotFoundError,
+    SeriesNotFoundError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
     clear_runner,
@@ -266,6 +267,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ProjectNotFoundError: Problem(404, "project-not-found", "Project not found"),
     VersionNotFoundError: Problem(404, "version-not-found", "Version not found"),
     ComponentNotFoundError: Problem(404, "component-not-found", "Component not found"),
+    SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     DuplicateComponentError: Problem(409, "component-exists", "Component already exists"),
     ComponentHasReferrersError: Problem(

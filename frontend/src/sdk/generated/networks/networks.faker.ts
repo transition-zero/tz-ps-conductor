@@ -61,6 +61,7 @@ import type {
   NetworkResults,
   NetworkSeries,
   NetworkSeriesIndex,
+  NetworkSeriesItem,
   NetworkVersion,
   NetworkVersionPage
 } from '../model';
@@ -93,6 +94,12 @@ export const getGetNetworkSeriesIndexResponseMock = (overrideResponse: Partial<E
       }
       }
       }, ...overrideResponse})
+
+export const getGetNetworkSeriesItemResponseMock = (overrideResponse: Partial<Extract<NetworkSeriesItem, object>> = {}): NetworkSeriesItem => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), values: [1.5, 'Infinity', 'NaN'], ...overrideResponse})
+
+export const getWriteNetworkSeriesItemResponseMock = (overrideResponse: Partial<Extract<NetworkVersion, object>> = {}): NetworkVersion => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), version_number: faker.number.int(), title: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', parent_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined]), ...overrideResponse})
+
+export const getDeleteNetworkSeriesItemResponseMock = (overrideResponse: Partial<Extract<NetworkVersion, object>> = {}): NetworkVersion => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), version_number: faker.number.int(), title: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', parent_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined]), ...overrideResponse})
 
 export const getListNetworkVersionsResponseMock = (overrideResponse: Partial<Extract<NetworkVersionPage, object>> = {}): NetworkVersionPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), version_number: faker.number.int(), title: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', parent_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined])})), ...overrideResponse})
 
