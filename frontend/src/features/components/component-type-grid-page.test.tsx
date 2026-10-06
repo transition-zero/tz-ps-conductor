@@ -1,5 +1,5 @@
 import { delay, HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
@@ -15,6 +15,7 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { captureDownloads } from "#/test/download";
 import {
 	component,
 	componentPage,
@@ -25,7 +26,14 @@ import {
 	network,
 	networkPage,
 } from "#/test/fixtures";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import { problemResponse } from "#/test/problem";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const PYPSA_TYPES = componentTypeSummaryPage([
@@ -250,6 +258,75 @@ test("a field that holds a series for a component shows a chip with its length",
 		).findByText("series · 8,760"),
 	).toBeInTheDocument();
 	expect(cell("ES1-ccgt", "p_max_pu")).toHaveTextContent("1");
+});
+
+test("a series cell sorts with the empty cells, not by the scalar it hides", async () => {
+	// Arrange
+	arrange({
+		rows: [
+			component("Generator", "ES1-solar", { bus: "ES1", p_max_pu: 1 }),
+			component("Generator", "ES1-ccgt", { bus: "ES1", p_max_pu: 0.5 }),
+		],
+	});
+	await renderGrid();
+	await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
+	const header = within(screen.getByTestId(gridTestId.headerCell("p_max_pu")));
+
+	// Act
+	await userEvent.click(await header.findByText("P Max Pu"));
+	await userEvent.click(header.getByText("P Max Pu"));
+
+	// Assert
+	expect(
+		screen
+			.getByTestId(gridTestId.rowNode("ES1-ccgt"))
+			.getAttribute("row-index"),
+	).toBe("0");
+});
+
+test("a series index that cannot be read is said, not shown as no series", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/projects/:project/networks/:name/series\\:index", () =>
+			problemResponse(500, "internal-error", "The index could not be read."),
+		),
+	);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	expect(
+		await screen.findByText("Could not read the network's series."),
+	).toBeVisible();
+});
+
+describe("export", () => {
+	const downloads = captureDownloads();
+
+	test("a series cell exports as its chip, not the scalar it hides", async () => {
+		// Arrange
+		arrange();
+		await renderGrid();
+		await within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
+		).findByText("series · 8,760");
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		const [header = [], solar = [], ccgt = []] = (
+			(await downloads[0]?.text) ?? ""
+		)
+			.split(/\r?\n/)
+			.map((line) => line.slice(1, -1).split('","'));
+		const column = header.indexOf("P Max Pu");
+		expect(solar[column]).toBe("series · 8,760");
+		expect(ccgt[column]).toBe("1");
+	});
 });
 
 test("a field a solve writes has no column, though a row holds it", async () => {
