@@ -4,12 +4,14 @@ import {
 	createComponent,
 	type Draft,
 	deleteComponent,
+	deletedBy,
 	editField,
 	emptyDraft,
 	type IncomingField,
 	isEmpty,
 	overlayRows,
 	renameComponent,
+	restoreComponent,
 	revertEntry,
 	revertField,
 	toBatch,
@@ -368,6 +370,62 @@ describe("a delete", () => {
 			{ op: "delete", name: "ES1", cascade: true },
 		]);
 		expect(draft.entries).toHaveLength(2);
+	});
+});
+
+describe("a restore", () => {
+	const es1 = { type: "buses", name: "ES1" };
+
+	function cascaded(): Draft {
+		let draft = deleteComponent(
+			base(),
+			solar,
+			{ cascade: false, referrers: [] },
+			[],
+		);
+		draft = deleteComponent(
+			draft,
+			es1,
+			{ cascade: true, referrers: [ccgt] },
+			[],
+		);
+		return draft;
+	}
+
+	test("of a deleted component removes its delete", () => {
+		// Act
+		const restored = restoreComponent(cascaded(), solar);
+
+		// Assert
+		expect(restored.entries).toMatchObject([{ op: "delete", name: "ES1" }]);
+		expect(restored.entries).toHaveLength(1);
+	});
+
+	test("of a component a cascade takes removes that cascade", () => {
+		// Arrange
+		const draft = cascaded();
+		expect(deletedBy(draft, ccgt)).toMatchObject({ name: "ES1" });
+
+		// Act
+		const restored = restoreComponent(draft, ccgt);
+
+		// Assert
+		expect(restored.entries).toMatchObject([
+			{ op: "delete", name: "ES1-solar" },
+		]);
+		expect(restored.entries).toHaveLength(1);
+		expect(deletedBy(restored, ccgt)).toBeUndefined();
+	});
+
+	test("of a component the draft does not delete changes nothing", () => {
+		// Arrange
+		const draft = editField(cascaded(), es3, "v_nom", 230, ES3);
+
+		// Act
+		const restored = restoreComponent(draft, es3);
+
+		// Assert
+		expect(restored).toBe(draft);
 	});
 });
 

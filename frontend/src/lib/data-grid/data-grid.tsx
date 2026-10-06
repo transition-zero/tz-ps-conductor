@@ -2,8 +2,11 @@ import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import type {
 	GetRowIdParams,
 	GridApi,
+	IRowNode,
 	ProcessCellForExportParams,
 	RowClassParams,
+	RowSelectionOptions,
+	SelectionChangedEvent,
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
 import {
@@ -30,9 +33,46 @@ export interface DataGridProps<TRow> {
 	actions?: ReactNode;
 	exportFileName?: string;
 	fitRows?: boolean;
-	rowClass?: (row: TRow) => string | undefined;
+	// Class name -> whether a row has it, checked again whenever the row changes.
+	rowClasses?: Record<string, (row: TRow) => boolean>;
 	// Scrolled to and focused when it is set or changes, and once the rows render.
 	focusCell?: { rowId: string; colId: string };
+	// Adds a checkbox column. The grid's checks follow `selected`, by row id.
+	selection?: DataGridSelection;
+}
+
+export interface DataGridSelection {
+	selected: readonly string[];
+	onChange: (rowIds: string[]) => void;
+}
+
+const ROW_SELECTION: RowSelectionOptions = {
+	mode: "multiRow",
+	enableClickSelection: false,
+};
+
+const SELECTION_COLUMN = { pinned: "left", width: 44, minWidth: 44 } as const;
+
+function selectOnly(api: GridApi | undefined, selected: readonly string[]) {
+	if (api === undefined) {
+		return;
+	}
+	const wanted = new Set(selected);
+	const changed: { select: boolean; node: IRowNode }[] = [];
+	api.forEachNode((node) => {
+		const select = node.id !== undefined && wanted.has(node.id);
+		if (node.isSelected() !== select) {
+			changed.push({ select, node });
+		}
+	});
+	for (const select of [true, false]) {
+		const nodes = changed
+			.filter((change) => change.select === select)
+			.map((change) => change.node);
+		if (nodes.length > 0) {
+			api.setNodesSelected({ nodes, newValue: select, source: "api" });
+		}
+	}
 }
 
 function focusOn(
@@ -81,8 +121,9 @@ export function DataGrid<TRow>({
 	actions,
 	exportFileName,
 	fitRows = false,
-	rowClass,
+	rowClasses,
 	focusCell,
+	selection,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const [quickFilter, setQuickFilter] = useState("");
@@ -95,18 +136,48 @@ export function DataGrid<TRow>({
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
 		[rowId],
 	);
-	const getRowClass = useMemo(
+	// Not getRowClass: the grid never removes a class that callback stops returning.
+	const rowClassRules = useMemo(
 		() =>
-			rowClass === undefined
+			rowClasses === undefined
 				? undefined
-				: ({ data }: RowClassParams<TRow>) =>
-						data === undefined ? undefined : rowClass(data),
-		[rowClass],
+				: Object.fromEntries(
+						Object.entries(rowClasses).map(([name, applies]) => [
+							name,
+							({ data }: RowClassParams<TRow>) =>
+								data !== undefined && applies(data),
+						]),
+					),
+		[rowClasses],
 	);
 
 	useEffect(() => {
 		focusOn(grid.current?.api, focusCell);
 	}, [focusCell]);
+
+	const selected = selection?.selected;
+	useEffect(() => {
+		if (selected !== undefined) {
+			selectOnly(grid.current?.api, selected);
+		}
+	}, [selected]);
+
+	const onSelectionChange = selection?.onChange;
+	const onSelectionChanged = useMemo(
+		() =>
+			onSelectionChange === undefined
+				? undefined
+				: ({ api, source }: SelectionChangedEvent<TRow>) => {
+						if (source !== "api") {
+							onSelectionChange(
+								api
+									.getSelectedNodes()
+									.flatMap((node) => (node.id === undefined ? [] : [node.id])),
+							);
+						}
+					},
+		[onSelectionChange],
+	);
 
 	if (rows.length === 0 && empty !== undefined) {
 		return <>{empty}</>;
@@ -168,8 +239,18 @@ export function DataGrid<TRow>({
 					defaultColDef={DEFAULT_COLUMN}
 					rowData={rows}
 					getRowId={getRowId}
-					getRowClass={getRowClass}
-					onFirstDataRendered={({ api }) => focusOn(api, focusCell)}
+					rowClassRules={rowClassRules}
+					onFirstDataRendered={({ api }) => {
+						focusOn(api, focusCell);
+						if (selected !== undefined) {
+							selectOnly(api, selected);
+						}
+					}}
+					rowSelection={selection === undefined ? undefined : ROW_SELECTION}
+					selectionColumnDef={
+						selection === undefined ? undefined : SELECTION_COLUMN
+					}
+					onSelectionChanged={onSelectionChanged}
 					quickFilterText={quickFilter}
 					domLayout={fitRows ? "autoHeight" : "normal"}
 				/>

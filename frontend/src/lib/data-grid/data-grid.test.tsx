@@ -387,7 +387,7 @@ describe("editing", () => {
 				columns={EDITABLE_COLUMNS}
 				rows={PLANTS}
 				rowId={plantId}
-				rowClass={(plant) => (plant.id === "p1" ? "big" : undefined)}
+				rowClasses={{ big: (plant) => plant.id === "p1" }}
 			/>,
 		);
 
@@ -401,6 +401,37 @@ describe("editing", () => {
 		expect(screen.getByTestId(gridTestId.rowNode("p1"))).toHaveClass("big");
 		expect(screen.getByTestId(gridTestId.rowNode("p2"))).not.toHaveClass("big");
 	});
+});
+
+test("a row's class leaves when its row no longer matches", async () => {
+	// Arrange
+	const big = { big: (plant: Plant) => plant.capacity > 500 };
+	const { rerender } = renderWithQuery(
+		<DataGrid
+			columns={COLUMNS}
+			rows={PLANTS}
+			rowId={plantId}
+			rowClasses={big}
+		/>,
+	);
+	expect(await screen.findByTestId(gridTestId.rowNode("p1"))).toHaveClass(
+		"big",
+	);
+
+	// Act
+	rerender(
+		<DataGrid
+			columns={COLUMNS}
+			rows={PLANTS.map((plant) => ({ ...plant, capacity: 100 }))}
+			rowId={plantId}
+			rowClasses={big}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.rowNode("p1"))).not.toHaveClass("big"),
+	);
 });
 
 test("a cell to focus is focused once the rows render", async () => {
@@ -420,4 +451,71 @@ test("a cell to focus is focused once the rows render", async () => {
 	expect(screen.getByTestId(gridTestId.cell("p1", "capacity"))).not.toHaveClass(
 		"ag-cell-focus",
 	);
+});
+
+describe("selection", () => {
+	const checkbox = (rowId: string) =>
+		screen.getByTestId(gridTestId.selectionColumnCheckbox(rowId));
+
+	test("a selectable grid reports the row ids checked", async () => {
+		// Arrange
+		const reported: string[][] = [];
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				selection={{ selected: [], onChange: (ids) => reported.push(ids) }}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.rowNode("p2"));
+
+		// Act
+		await userEvent.click(checkbox("p2"));
+
+		// Assert
+		expect(reported.at(-1)).toEqual(["p2"]);
+	});
+
+	test("the grid checks the rows it is told are selected", async () => {
+		// Arrange
+		const { rerender } = renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				selection={{ selected: ["p1", "p3"], onChange: () => {} }}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.rowNode("p2"));
+		await waitFor(() => expect(checkbox("p1")).toBeChecked());
+
+		// Act
+		rerender(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				selection={{ selected: ["p2"], onChange: () => {} }}
+			/>,
+		);
+
+		// Assert
+		await waitFor(() => expect(checkbox("p2")).toBeChecked());
+		expect(checkbox("p1")).not.toBeChecked();
+		expect(checkbox("p3")).not.toBeChecked();
+	});
+
+	test("a grid with no selection has no checkboxes", async () => {
+		// Act
+		renderWithQuery(
+			<DataGrid columns={COLUMNS} rows={PLANTS} rowId={plantId} />,
+		);
+
+		// Assert
+		await screen.findByTestId(gridTestId.rowNode("p2"));
+		expect(
+			screen.queryByTestId(gridTestId.selectionColumnCheckbox("p2")),
+		).not.toBeInTheDocument();
+	});
 });

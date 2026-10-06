@@ -371,13 +371,27 @@ export function toBatch(
 	};
 }
 
-function takenByCascade(draft: Draft, key: EntryKey): boolean {
-	return draft.entries.some(
-		(entry) =>
-			entry.op === "delete" &&
-			entry.cascade &&
-			entry.referrers.some((referrer) => sameKey(referrer, key)),
+// The component's own delete, or the cascade that takes it.
+export function deletedBy(
+	draft: Draft,
+	key: EntryKey,
+): DeleteEntry | undefined {
+	const deletes = draft.entries.filter(
+		(entry): entry is DeleteEntry => entry.op === "delete",
 	);
+	return (
+		deletes.find((entry) => sameKey(entry, key)) ??
+		deletes.find(
+			(entry) =>
+				entry.cascade &&
+				entry.referrers.some((referrer) => sameKey(referrer, key)),
+		)
+	);
+}
+
+export function restoreComponent(draft: Draft, key: EntryKey): Draft {
+	const entry = deletedBy(draft, key);
+	return entry === undefined ? draft : replaceEntry(draft, entry, undefined);
 }
 
 export function overlayRows(
@@ -404,7 +418,7 @@ export function overlayRows(
 	const overlaid = saved.map((body): DraftRow => {
 		const key = { type, name: body.name };
 		const entry = findEntry(draft, key);
-		if (entry?.op === "delete" || takenByCascade(draft, key)) {
+		if (deletedBy(draft, key) !== undefined) {
 			return {
 				key: body.name,
 				status: "deleted",
@@ -433,11 +447,4 @@ export function typeCounts(draft: Draft): Map<string, number> {
 		counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
 	}
 	return counts;
-}
-
-export function createCounts(draft: Draft): Map<string, number> {
-	return typeCounts({
-		...draft,
-		entries: draft.entries.filter((entry) => entry.op === "create"),
-	});
 }

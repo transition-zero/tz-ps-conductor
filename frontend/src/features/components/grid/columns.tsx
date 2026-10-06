@@ -1,4 +1,4 @@
-import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, TrashIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import type { ReactNode } from "react";
@@ -6,6 +6,7 @@ import type { DataGridCellProps, DataGridColumn } from "#/lib/data-grid";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import { Badge } from "#/ui/components/badge";
+import { Button } from "#/ui/components/button";
 import type { DraftRow } from "../draft/draft";
 import { refusalAt, useComponentsEditor } from "../editor-context";
 import {
@@ -22,6 +23,8 @@ export interface GridContext extends EditContext {
 	tokens: ReadonlyMap<string, string>;
 	series: TypeSeries;
 	revert: (row: DraftRow, field: string) => void;
+	remove: (row: DraftRow) => void;
+	restore: (row: DraftRow) => void;
 }
 
 const CHANGED = "bg-warning/25";
@@ -307,6 +310,44 @@ function columnWidth(
 	return Math.max(header, series[field.name] === undefined ? 110 : 160);
 }
 
+function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
+	return {
+		colId: "actions",
+		headerName: "",
+		pinned: "right",
+		width: 104,
+		sortable: false,
+		filter: false,
+		cellClass: "flex items-center",
+		cellRenderer: ({ data: row }: DataGridCellProps<DraftRow>) => {
+			if (row === undefined) {
+				return null;
+			}
+			return row.status === "deleted" ? (
+				<Button
+					variant="ghost"
+					size="xs"
+					aria-label={`Restore ${row.key}`}
+					onClick={() => context.restore(row)}
+				>
+					<ArrowCounterClockwiseIcon data-icon="inline-start" />
+					Restore
+				</Button>
+			) : (
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					aria-label={`Delete ${row.key}`}
+					title="Delete"
+					onClick={() => context.remove(row)}
+				>
+					<TrashIcon />
+				</Button>
+			);
+		},
+	};
+}
+
 export function componentColumns(
 	fields: readonly FieldDescription[],
 	visible: ReadonlySet<string>,
@@ -345,5 +386,6 @@ export function componentColumns(
 				editor: fieldEditor(field, context),
 			};
 		}),
+		actionsColumn(context),
 	];
 }
