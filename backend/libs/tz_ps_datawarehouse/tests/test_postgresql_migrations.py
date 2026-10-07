@@ -21,7 +21,10 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import METADATA
 
 SPINE_TABLES = {"project", "project_alias", "network", "version"}
+LINEAGE_TABLES = {"component", "component_removal", "value", "value_removal"}
+SNAPSHOT_TABLES = {"snapshot", "snapshot_component", "snapshot_value"}
 ALEMBIC_VERSION = "alembic_version"
+EVERY_TABLE = SPINE_TABLES | LINEAGE_TABLES | SNAPSHOT_TABLES | {ALEMBIC_VERSION}
 _BLOCKED_SECONDS = 0.5
 """How long a blocked migration is watched to prove it blocked."""
 CREATE_ALL_CALL = re.compile(r"\.create_all\(")
@@ -53,7 +56,7 @@ def _list_tables(url: str) -> set[str]:
     return tables
 
 
-def test_migrate_takes_a_fresh_database_from_no_tables_to_every_spine_table(
+def test_migrate_takes_a_fresh_database_from_no_tables_to_every_table(
     postgresql_url: str,
 ) -> None:
     # Arrange
@@ -64,7 +67,7 @@ def test_migrate_takes_a_fresh_database_from_no_tables_to_every_spine_table(
 
     # Assert
     assert before == set()
-    assert _list_tables(postgresql_url) == SPINE_TABLES | {ALEMBIC_VERSION}
+    assert _list_tables(postgresql_url) == EVERY_TABLE
 
 
 def _compare_with_the_schema(connection: Connection) -> list[Any]:
@@ -101,7 +104,7 @@ def test_migrating_twice_is_a_no_op(postgresql_url: str) -> None:
     _run_on_the_database(postgresql_url, _migrate)
 
     # Assert
-    assert _list_tables(postgresql_url) == SPINE_TABLES | {ALEMBIC_VERSION}
+    assert _list_tables(postgresql_url) == EVERY_TABLE
     assert _run_on_the_database(postgresql_url, _count_version_rows) == 1
 
 
@@ -129,7 +132,7 @@ def test_a_migration_waits_while_another_process_migrates(postgresql_url: str) -
 
     # Assert
     assert has_waited
-    assert _list_tables(postgresql_url) == SPINE_TABLES | {ALEMBIC_VERSION}
+    assert _list_tables(postgresql_url) == EVERY_TABLE
 
 
 def test_no_module_of_the_package_creates_tables_outside_a_migration() -> None:
