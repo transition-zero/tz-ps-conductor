@@ -37,7 +37,8 @@ function writeChoice(key: string, visible: ReadonlySet<string> | undefined) {
 			localStorage.setItem(key, JSON.stringify([...visible]));
 		}
 	} catch {
-		// Storage can be full or blocked; the choice then lasts until the page closes.
+		// Storage can be full or blocked; the choice then lasts only while this grid
+		// shows this type.
 	}
 }
 
@@ -51,7 +52,11 @@ export function useColumnChoice(
 		key,
 		visible: readChoice(key),
 	}));
-	const current = chosen.key === key ? chosen.visible : readChoice(key);
+	let current = chosen.visible;
+	if (chosen.key !== key) {
+		current = readChoice(key);
+		setChosen({ key, visible: current });
+	}
 	const choose = (visible: ReadonlySet<string> | undefined) => {
 		writeChoice(key, visible);
 		setChosen({
