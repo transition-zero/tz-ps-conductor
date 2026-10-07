@@ -506,3 +506,69 @@ test("Restore on a row a cascade takes reverts that delete", async () => {
 	await waitFor(() => expect(isStruck("ES3-ccgt")).toBe(false));
 	expect(screen.getByRole("button", { name: "Delete ES3-ccgt" })).toBeVisible();
 });
+
+const G_NEW = {
+	op: "create",
+	type: "generators",
+	name: "G-new",
+	body: { bus: "ES3" },
+};
+
+async function openEs3Delete() {
+	await renderGrid("buses");
+	await select("ES3");
+	await deleteSelected();
+	return within(await screen.findByRole("dialog", { name: "Delete bus ES3?" }));
+}
+
+test("a component the draft creates on the target is in the preview, marked unsaved, and leaves the draft", async () => {
+	// Arrange
+	arrange();
+	storeDraft([G_NEW]);
+
+	// Act
+	const dialog = await openEs3Delete();
+	expect(listed(dialog)).toEqual([
+		"delete Bus ES3",
+		"delete Generator ES3-ccgt bus",
+		"delete Generator ES3-solar bus",
+		"delete Line ES2-ES3 bus1",
+		"delete Generator G-new bus unsaved",
+	]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Delete 5 components" }),
+	);
+
+	// Assert
+	expect(storedDraft().entries).toEqual([CASCADE_ES3]);
+});
+
+test("saving after the delete sends no create for the draft's referrer", async () => {
+	// Arrange
+	const { batches } = arrange(() =>
+		written({
+			removed: [{ type: "buses", name: "ES3" }, ccgt, es3Solar, line],
+		}),
+	);
+	storeDraft([G_NEW]);
+	const dialog = await openEs3Delete();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Delete 5 components" }),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Save version…" }));
+	const save = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+
+	// Act
+	await userEvent.click(save.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+	expect(batches).toEqual([
+		{
+			title: "Edit 1 bus",
+			operations: [{ op: "delete", type: "buses", name: "ES3", cascade: true }],
+		},
+	]);
+});
