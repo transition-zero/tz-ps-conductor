@@ -3558,7 +3558,7 @@
         {
           "attribute": "phase_shift",
           "type": "static or series",
-          "unit": "Degrees",
+          "unit": "degrees",
           "default": "0",
           "description": "Voltage phase angle shift setpoint. Ignored if type defined. Sign convention follows `pf`/`lpf`: the realised flow is P = (theta0 - theta1 - phase_shift) / x, so the KVL cycle constraint reads sum_l C_lk * (x_l * P_l + phase_shift_l) = 0 (in rad). This is the negative of the angle convention in Verboomen 2008 (= -alpha_Verboomen); do not flip the sign towards the paper or LOPF will diverge from `pf`/`lpf` (issue #1220). When `phase_shift_min < phase_shift_max` the shift becomes a per-snapshot decision variable instead and `phase_shift` is ignored.",
           "status": "Input (optional)"
@@ -3566,7 +3566,7 @@
         {
           "attribute": "phase_shift_min",
           "type": "float",
-          "unit": "Degrees",
+          "unit": "degrees",
           "default": "0",
           "description": "Lower bound (degrees) for the per-snapshot phase shift. When `phase_shift_min < phase_shift_max` the shift is optimised as a decision variable bounded by `phase_shift_min`/`phase_shift_max` (e.g. a phase-shifting transformer whose tap the TSO optimises); otherwise the shift is fixed to `phase_shift`.",
           "status": "Input (optional)"
@@ -3574,7 +3574,7 @@
         {
           "attribute": "phase_shift_max",
           "type": "float",
-          "unit": "Degrees",
+          "unit": "degrees",
           "default": "0",
           "description": "Upper bound (degrees) for the per-snapshot phase shift. See `phase_shift_min`.",
           "status": "Input (optional)"
@@ -3606,7 +3606,7 @@
         {
           "attribute": "v_ang_min",
           "type": "float",
-          "unit": "Degrees",
+          "unit": "degrees",
           "default": "-inf",
           "description": "Minimum voltage angle difference across the transformer.Placeholder attribute not currently used.",
           "status": "Input (optional)"
@@ -3614,7 +3614,7 @@
         {
           "attribute": "v_ang_max",
           "type": "float",
-          "unit": "Degrees",
+          "unit": "degrees",
           "default": "inf",
           "description": "Maximum voltage angle difference across the transformer.Placeholder attribute not currently used.",
           "status": "Input (optional)"
@@ -3734,7 +3734,7 @@
         {
           "attribute": "phase_shift_opt",
           "type": "series",
-          "unit": "Degrees",
+          "unit": "degrees",
           "default": "0",
           "description": "Realised per-snapshot voltage phase angle shift. Equals `phase_shift` for fixed transformers; for optimised transformers (`phase_shift_min < phase_shift_max`) it holds the value chosen by `n.optimize()`.",
           "status": "Output"
@@ -3826,7 +3826,7 @@
         {
           "attribute": "phase_shift",
           "type": "float",
-          "unit": "Degrees",
+          "unit": "degrees",
           "default": "0.",
           "description": "Phase shift angle",
           "status": "Input (required)"
@@ -4789,5 +4789,5 @@
       }
     ]
   },
-  "content_hash": "sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb"
+  "content_hash": "sha256:e7cc49663f0da40d135391bad42663130e3fb6f5e3f814d2a87fc146368df367"
 }

@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:a5b713cf40e585be2f79b01427b6ca471eed4a394708dcc0f30e86e69c81d8bb
+# Registry hash: sha256:e7cc49663f0da40d135391bad42663130e3fb6f5e3f814d2a87fc146368df367
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generated component models and their discriminated union."""
@@ -5519,7 +5519,7 @@ component_types = (
                 ),
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
-                unit="Degrees",
+                unit="degrees",
                 default=0,
                 required=False,
             ),
@@ -5536,7 +5536,7 @@ component_types = (
                     "otherwise the shift is fixed to `phase_shift`."
                 ),
                 is_output_field=False,
-                unit="Degrees",
+                unit="degrees",
                 default=0,
                 required=False,
             ),
@@ -5549,7 +5549,7 @@ component_types = (
                     "Upper bound (degrees) for the per-snapshot phase shift. See `phase_shift_min`."
                 ),
                 is_output_field=False,
-                unit="Degrees",
+                unit="degrees",
                 default=0,
                 required=False,
             ),
@@ -5595,7 +5595,7 @@ component_types = (
                     "transformer.Placeholder attribute not currently used."
                 ),
                 is_output_field=False,
-                unit="Degrees",
+                unit="degrees",
                 default="-Infinity",
                 required=False,
             ),
@@ -5609,7 +5609,7 @@ component_types = (
                     "transformer.Placeholder attribute not currently used."
                 ),
                 is_output_field=False,
-                unit="Degrees",
+                unit="degrees",
                 default="Infinity",
                 required=False,
             ),
@@ -5822,7 +5822,7 @@ component_types = (
                 ),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
-                unit="Degrees",
+                unit="degrees",
                 default=0,
                 required=False,
             ),
@@ -5929,7 +5929,7 @@ component_types = (
                 display_name="Phase Shift",
                 description="Phase shift angle",
                 is_output_field=False,
-                unit="Degrees",
+                unit="degrees",
                 default=0.0,
                 required=False,
             ),
