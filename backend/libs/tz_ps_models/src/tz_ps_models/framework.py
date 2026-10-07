@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import warnings
 from abc import abstractmethod
 from collections.abc import Callable
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import ComponentModel, ComponentType, StandardType
-from tz_ps_models.errors import UnknownComponentTypeError, UnknownFrameworkError
+from tz_ps_models.errors import (
+    UnknownComponentTypeError,
+    UnknownFrameworkError,
+    UnsupportedFrameworkWarning,
+)
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.types import NamedModel
 
@@ -64,6 +69,22 @@ class Framework(Protocol):
 
         _frameworks[normalised_name] = framework
         return framework
+
+    @classmethod
+    def register_unsupported(cls, name: str) -> Framework:
+        """Register a generic framework under ``name``, for one Composer does not support.
+
+        A registered name is answered as it stands, without a warning.
+        """
+        if cls.is_registered(name):
+            return cls.get(name)
+        warnings.warn(
+            f"framework {name!r} is not supported by Composer: its networks hold generic "
+            "components, with no kind or capability checks",
+            UnsupportedFrameworkWarning,
+            stacklevel=2,
+        )
+        return cls.register(ComponentModelFramework(name))
 
     @classmethod
     def list_framework_names(cls) -> list[str]:
@@ -238,9 +259,12 @@ class Framework(Protocol):
 
 
 class ComponentModelFramework(Framework):
+    def __init__(self, name: str = "ComponentModelFramework") -> None:
+        self._name = name
+
     @property
     def name(self) -> str:
-        return "ComponentModelFramework"
+        return self._name
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         name = data.get("name")

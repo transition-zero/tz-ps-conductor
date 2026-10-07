@@ -19,6 +19,7 @@ from tz_ps_models.errors import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnpinnedNetworkError,
+    UnsupportedFrameworkWarning,
     ValueCountError,
     ValueShapeError,
 )
@@ -123,6 +124,7 @@ __all__ = [
     "UnknownAttributeError",
     "UnknownComponentTypeError",
     "UnknownFrameworkError",
+    "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",
     "ValueShapeError",
