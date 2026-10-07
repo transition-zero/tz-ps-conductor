@@ -25,6 +25,7 @@ import {
 	version,
 } from "#/test/fixtures";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -395,6 +396,39 @@ test("a referrer the draft already moved is left out of the preview", async () =
 	]);
 	await userEvent.click(
 		dialog.getByRole("button", { name: "Delete 3 components" }),
+	);
+
+	// Assert
+	expect(storedDraft().entries).toEqual([
+		moved,
+		{ ...CASCADE_ES3, referrers: [es3Solar, line] },
+	]);
+});
+
+test("a referrer another tab moves off while the dialog is open leaves the delete, and keeps its move", async () => {
+	// Arrange
+	arrange();
+	await renderGrid("buses");
+	await select("ES3");
+	await deleteSelected();
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete bus ES3?" }),
+	);
+	const moved = {
+		op: "update",
+		type: "generators",
+		name: "ES3-ccgt",
+		patch: { bus: "ES1" },
+		before: { bus: "ES3" },
+	};
+
+	// Act
+	act(() => {
+		storeDraft([moved]);
+		window.dispatchEvent(new StorageEvent("storage", { key: DRAFT_KEY }));
+	});
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Delete 3 components" }),
 	);
 
 	// Assert

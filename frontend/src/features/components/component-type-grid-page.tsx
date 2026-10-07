@@ -33,14 +33,15 @@ import { AddComponentSheet } from "./add/add-component-sheet";
 import { DeleteComponentsDialog } from "./delete/delete-dialog";
 import {
 	applyDeletePlan,
-	type DeletePlan,
+	type DeleteReading,
 	planDeletes,
-	readDeletePlan,
+	readReferrers,
 } from "./delete/plan";
 import {
 	type DraftRow,
 	type EntryKey,
 	editField,
+	emptyDraft,
 	type IncomingField,
 	renameComponent,
 	restoreComponent,
@@ -60,6 +61,7 @@ import {
 	useComponentRows,
 } from "./rows/component-rows";
 import { singular } from "./type-label";
+import { useDraft } from "./use-draft";
 
 export async function loadComponentTypeGridPage(
 	queryClient: QueryClient,
@@ -172,7 +174,22 @@ export function ComponentTypeGridPage({
 		(ids: string[]) => setSelection({ type, ids }),
 		[type],
 	);
-	const [plan, setPlan] = useState<DeletePlan>();
+	// The plan follows the draft, which another tab can change while the dialog is open.
+	const [pending, setPending] = useState<{
+		readings: DeleteReading[];
+		created: EntryKey[];
+	}>();
+	const draft = useDraft(project, network);
+	const plan = useMemo(
+		() =>
+			pending &&
+			planDeletes(
+				draft ?? emptyDraft(versionId ?? ""),
+				pending.readings,
+				pending.created,
+			),
+		[draft, pending, versionId],
+	);
 	const [reading, setReading] = useState(false);
 	const typeNames = useMemo(
 		() =>
@@ -214,7 +231,6 @@ export function ComponentTypeGridPage({
 			if (live.length === 0) {
 				return;
 			}
-			const draft = readDraft(project, network);
 			if (saved.length === 0) {
 				updateDraft(project, network, base, (current) =>
 					applyDeletePlan(current, planDeletes(current, [], created), incoming),
@@ -224,19 +240,19 @@ export function ComponentTypeGridPage({
 			}
 			setReading(true);
 			try {
-				setPlan(
-					await readDeletePlan(
-						queryClient,
-						{
-							project,
-							network,
-							version: draft?.baseVersion ?? versionId ?? undefined,
-						},
-						draft ?? { baseVersion: base, entries: [] },
-						saved,
-						created,
-					),
+				const readings = await readReferrers(
+					queryClient,
+					{
+						project,
+						network,
+						version:
+							readDraft(project, network)?.baseVersion ??
+							versionId ??
+							undefined,
+					},
+					saved,
 				);
+				setPending({ readings, created });
 			} catch (error) {
 				toast.error(
 					readProblem(error)?.detail ??
@@ -249,12 +265,16 @@ export function ComponentTypeGridPage({
 		[queryClient, project, network, versionId, type, incoming, select],
 	);
 	const confirmDelete = () => {
-		if (plan !== undefined) {
-			updateDraft(project, network, versionId ?? "", (draft) =>
-				applyDeletePlan(draft, plan, incoming),
+		if (pending !== undefined) {
+			updateDraft(project, network, versionId ?? "", (current) =>
+				applyDeletePlan(
+					current,
+					planDeletes(current, pending.readings, pending.created),
+					incoming,
+				),
 			);
 		}
-		setPlan(undefined);
+		setPending(undefined);
 		select([]);
 	};
 	const selectedRows = useMemo(() => {
@@ -394,7 +414,7 @@ export function ComponentTypeGridPage({
 					componentType={description.component_type}
 					typeNames={typeNames}
 					onConfirm={confirmDelete}
-					onCancel={() => setPlan(undefined)}
+					onCancel={() => setPending(undefined)}
 				/>
 			)}
 			<AddComponentSheet

@@ -170,18 +170,16 @@ export function planDeletes(
 	};
 }
 
-export async function readDeletePlan(
+export function readReferrers(
 	queryClient: QueryClient,
 	{
 		project,
 		network,
 		version,
 	}: { project: string; network: string; version: string | undefined },
-	draft: Draft,
 	saved: readonly EntryKey[],
-	created: readonly EntryKey[],
-): Promise<DeletePlan> {
-	const readings = await Promise.all(
+): Promise<DeleteReading[]> {
+	return Promise.all(
 		saved.map(async (key) => ({
 			key,
 			referrers: await queryClient.fetchQuery(
@@ -193,7 +191,6 @@ export async function readDeletePlan(
 			),
 		})),
 	);
-	return planDeletes(draft, readings, created);
 }
 
 export function isCascade(plan: DeletePlan): boolean {
