@@ -59,7 +59,7 @@ const CLEAN: Tree = {
 	"src/sdk/client.test.ts": `import { customFetch } from "./client";`,
 	"src/sdk/generated/projects/projects.ts": `import { useQuery } from "@tanstack/react-query";\nimport { customFetch } from "../../client";\nimport type { Project } from "../model/project";`,
 	"src/sdk/generated/model/project.ts": "export interface Project {}",
-	"src/test/setup.ts": `import { server } from "./server";\nserver.listen({ onUnhandledRequest: "error" });`,
+	"src/test/setup.ts": `import { server } from "./server";\nserver.listen({ onUnhandledFrame: "error" });`,
 	"src/test/server.ts": `import { getProjectsMock } from "#/sdk/generated/projects/projects.msw";`,
 	"src/test/render.tsx": `import { Screen } from "#/features/projects/screen";\nimport { router } from "#/router";`,
 };
@@ -96,10 +96,10 @@ test("the clean tree passes", () => {
 	expect(violations).toEqual([]);
 });
 
-test("a quoted onUnhandledRequest key passes", () => {
+test("a quoted onUnhandledFrame key passes", () => {
 	// Arrange
 	const tree: Tree = {
-		"src/test/setup.ts": `import { server } from "./server";\nserver.listen({ "onUnhandledRequest": "error" });`,
+		"src/test/setup.ts": `import { server } from "./server";\nserver.listen({ "onUnhandledFrame": "error" });`,
 	};
 
 	// Act
@@ -579,14 +579,14 @@ describe.each<[string, Rule, string, Tree]>([
 		"MSW warning on an unhandled request",
 		"msw-unhandled",
 		"src/test/setup.ts",
-		{ "src/test/setup.ts": `server.listen({ onUnhandledRequest: "warn" });` },
+		{ "src/test/setup.ts": `server.listen({ onUnhandledFrame: "warn" });` },
 	],
 	[
 		"MSW listening in error mode in a helper beside a warning listen",
 		"msw-unhandled",
 		"src/test/setup.ts",
 		{
-			"src/test/setup.ts": `server.listen({ onUnhandledRequest: "warn" });\nexport const strict = () => server.listen({ onUnhandledRequest: "error" });`,
+			"src/test/setup.ts": `server.listen({ onUnhandledFrame: "warn" });\nexport const strict = () => server.listen({ onUnhandledFrame: "error" });`,
 		},
 	],
 	[
@@ -594,7 +594,7 @@ describe.each<[string, Rule, string, Tree]>([
 		"msw-unhandled",
 		"src/test/setup.ts",
 		{
-			"src/test/setup.ts": `const overrides = { onUnhandledRequest: "warn" };\nserver.listen({ onUnhandledRequest: "error", ...overrides });`,
+			"src/test/setup.ts": `const overrides = { onUnhandledFrame: "warn" };\nserver.listen({ onUnhandledFrame: "error", ...overrides });`,
 		},
 	],
 	[
@@ -602,7 +602,7 @@ describe.each<[string, Rule, string, Tree]>([
 		"msw-unhandled",
 		"src/test/setup.ts",
 		{
-			"src/test/setup.ts": `// onUnhandledRequest: "error"\nserver.listen();`,
+			"src/test/setup.ts": `// onUnhandledFrame: "error"\nserver.listen();`,
 		},
 	],
 	[
