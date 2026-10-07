@@ -395,7 +395,7 @@ class TestTwoNetworksOfOneProjectOnPostgresql:
             saving = pool.submit(_save_onto, warehouses, held, "zone_a")
             assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(saving)
             calling = pool.submit(calls[call])
-            has_waited = not wait([calling], timeout=_BLOCKED_SECONDS).done
+            has_waited = not wait([calling], timeout=_UNBLOCKED_SECONDS).done
             blocked.release.set()
             saving.result(timeout=_HELD_WRITE_SECONDS)
             calling.result(timeout=_HELD_WRITE_SECONDS)
@@ -1032,6 +1032,10 @@ _HELD_WRITE_SECONDS = 30.0
 _BLOCKED_SECONDS = 0.5
 """How long something blocked is given to prove it is blocked. Short on purpose: this
 one has to expire on every run, so a generous value would only slow the suite."""
+
+_UNBLOCKED_SECONDS = 10.0
+"""How long a call that must not wait is given to finish. Below _HELD_WRITE_SECONDS, so a
+blocked call cannot finish by the hold's own timeout."""
 
 
 class _AGuardedRecord(NamedTuple):
