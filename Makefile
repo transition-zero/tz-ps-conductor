@@ -1,4 +1,4 @@
-.PHONY: install dev lint test check bundle
+.PHONY: install dev lint test check bundle e2e
 
 STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
@@ -41,3 +41,7 @@ bundle:
 	rm -rf $(STATIC_DIR)
 	mkdir -p $(STATIC_DIR)
 	cp -R frontend/dist/. $(STATIC_DIR)/
+
+# Not part of `check`: it needs a browser and starts a backend per worker.
+e2e: bundle
+	$(MAKE) -C frontend e2e

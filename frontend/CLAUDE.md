@@ -506,6 +506,37 @@ under jsdom, which fails every `renderWithRouter` test.
   rows takes minutes) and assert through `gridTestId` from
   `#/lib/data-grid/testing`.
 
+## End-to-end tests
+
+The design is `docs/specs/2026-10-07-end-to-end-journeys-design.md`.
+
+- Playwright journeys live in `e2e/*.spec.ts`, one file per area, with fixtures,
+  the server, seeding and the visual helper in `e2e/support/`. They are outside
+  `src/`, so the boundary check does not apply; Biome and `tsc` do.
+- **They drive the real backend.** Each Playwright worker starts
+  `tz-ps-composer serve --no-open` on a free port with a fresh temporary git
+  warehouse (`TZ_PS_COMPOSER_CONFIG`), which serves the bundled build and the API
+  from one origin. A test that needs an empty warehouse, or snapshots a listing, sets
+  `test.use({ isolatedServer: true })` for a server of its own. Others share the
+  worker's and name their data uniquely. It runs the backend venv's script with
+  `uv run --no-sync`; a sync there would strip `pre-commit`.
+- Seed over HTTP through `e2e/support/seed.ts`, typed with the generated model types.
+  `iberia()` builds the network most journeys use. The only request interception is
+  `page.route` on `/api/**`, for failures the real backend cannot produce on demand.
+- Assert on roles, labels and visible text; grid cells by `[row-id] [col-id]`. Wait
+  on what the user sees, never on a timeout.
+- Root `make e2e` builds, bundles and runs the suite. `make -C frontend e2e` runs it
+  against the bundle already there. Neither is part of `make check`.
+- **Visual baselines are Linux renders** from the pinned Playwright image, in
+  `e2e/__snapshots__/`. A run on macOS skips the visual assertions.
+  `make e2e-visual` runs the `@visual` tests with that image's browser through Docker,
+  and `make e2e-update-snapshots` regenerates the baselines there. Take screenshots
+  through `expectScreen` in `e2e/support/visual.ts`, which takes light and dark, masks
+  server timestamps and waits out toasts. `@playwright/test`, `PLAYWRIGHT_IMAGE` in
+  the `Makefile` and the image in `e2e.yml` move together.
+- `e2e.yml` runs the suite in that image on a PR touching either stack. It is
+  path-filtered, so it is not a required check.
+
 ## Docstrings
 
 The root Comments rules, applied to TypeScript. **Write no more JSDoc than is

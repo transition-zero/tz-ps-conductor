@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api routes check
+.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api routes check e2e e2e-visual e2e-update-snapshots
 
 # `api` runs here too, so a contract that moved under you is picked up on install.
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
@@ -53,3 +53,37 @@ routes:
 # `build` earns its place here: an import that resolves for tsc and vitest but not
 # for the bundler — a moved stylesheet, say — fails nothing else.
 check: lint typecheck test build
+
+# The end-to-end suite runs against the build `make bundle` copied into the backend,
+# so build and bundle first, or run the root `make e2e`. Visual assertions are skipped
+# off Linux: the baselines are renders from the image below.
+e2e:
+	pnpm exec playwright test
+
+# Bump the tag and the digest with @playwright/test: the image's browser has to be
+# the one that package drives.
+PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.60.0-noble@sha256:9bd26ad900bb5e0f4dee75839e957a89ae89c2b7ab1e76050e559790e946b948
+PLAYWRIGHT_SERVER_PORT ?= 3123
+PLAYWRIGHT_PLATFORM ?= linux/amd64
+
+# The browser runs in the image, as linux/amd64 to match CI's renders; the servers and
+# the test runner stay on this machine, and the browser reaches them over the
+# websocket. Emulated, the first run is slow.
+define run_in_image
+	@docker info >/dev/null 2>&1 || { echo "Docker is not running. Start Docker, then run make $@ again." >&2; exit 1; }
+	@container=$$(docker run -d --rm --platform $(PLAYWRIGHT_PLATFORM) \
+		-p 127.0.0.1:$(PLAYWRIGHT_SERVER_PORT):3000 -v "$(CURDIR):/work:ro" -w /work \
+		$(PLAYWRIGHT_IMAGE) node node_modules/@playwright/test/cli.js run-server --port 3000 --host 0.0.0.0) || exit 1; \
+	trap 'docker stop $$container >/dev/null' EXIT; \
+	tries=0; until curl -so /dev/null http://127.0.0.1:$(PLAYWRIGHT_SERVER_PORT)/; do \
+		tries=$$((tries + 1)); [ $$tries -lt 120 ] || { echo "The Playwright server did not start." >&2; exit 1; }; \
+		sleep 1; \
+	done; \
+	E2E_BROWSER_WS_ENDPOINT=ws://127.0.0.1:$(PLAYWRIGHT_SERVER_PORT)/ pnpm exec playwright test --grep @visual $(1)
+endef
+
+e2e-visual:
+	$(call run_in_image)
+
+e2e-update-snapshots:
+	$(call run_in_image,--update-snapshots)
