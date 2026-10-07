@@ -456,3 +456,118 @@ test("a type with no components offers Add in its empty state", async () => {
 		"New generator 1",
 	);
 });
+
+async function duplicate(row: string) {
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell(row, "actions")),
+		).getByRole("button", { name: `Duplicate ${row}` }),
+	);
+	return within(
+		await screen.findByRole("dialog", { name: `Duplicate ${row}` }),
+	);
+}
+
+test("Duplicate opens the sheet with the row's values as the draft shows them, and a free name", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: 4300 },
+			before: { p_nom: 4200 },
+		},
+	]);
+	await renderGrid();
+
+	// Act
+	const sheet = await duplicate("ES1-solar");
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"ES1-solar 2",
+	);
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent("ES1");
+	expect(sheet.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
+		"solar",
+	);
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("4300");
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue("");
+	expect(sheet.queryByText(/Series are not copied/)).toBeNull();
+});
+
+test("Add from a duplicate puts a create with exactly the row's set fields", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await duplicate("ES1-solar");
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(
+		await screen.findByTestId(gridTestId.rowNode("ES1-solar 2")),
+	).toHaveClass("[&_.ag-cell]:bg-success/10");
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "ES1-solar 2",
+			body: { bus: "ES1", carrier: "solar", p_nom: 4200 },
+		},
+	]);
+});
+
+test("a deleted row has no Duplicate", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "delete",
+			type: "generators",
+			name: "ES1-solar",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	expect(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).queryByRole("button", { name: "Duplicate ES1-solar" }),
+	).toBeNull();
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell("New generator 1", "actions")),
+		).getByRole("button", { name: "Duplicate New generator 1" }),
+	).toBeInTheDocument();
+});
+
+test("the sheet says a duplicated row's series are not copied", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v-8",
+			series: { generators: { p_max_pu: { "ES1-solar": 8760 } } },
+		}),
+	);
+	await renderGrid();
+
+	// Act
+	const sheet = await duplicate("ES1-solar");
+
+	// Assert
+	expect(
+		sheet.getByText("Series are not copied: P Max Pu."),
+	).toBeInTheDocument();
+});

@@ -174,6 +174,7 @@ export function ComponentTypeGridPage({
 		[types],
 	);
 	const [adding, setAdding] = useState(false);
+	const [duplicating, setDuplicating] = useState<DraftRow>();
 	const queryClient = useQueryClient();
 	const [selection, setSelection] = useState<{ type: string; ids: string[] }>({
 		type,
@@ -315,6 +316,7 @@ export function ComponentTypeGridPage({
 					revertEntry(draft, keyOf(row), incoming),
 				);
 			},
+			duplicate: setDuplicating,
 			remove: (row) => void startDelete([row]),
 			restore: (row) => {
 				const current = readDraft(project, network);
@@ -423,8 +425,24 @@ export function ComponentTypeGridPage({
 				/>
 			)}
 			<AddComponentSheet
-				open={adding}
-				onOpenChange={setAdding}
+				open={adding || duplicating !== undefined}
+				onOpenChange={(open) => {
+					setAdding(open);
+					if (!open) {
+						setDuplicating(undefined);
+					}
+				}}
+				source={
+					duplicating && {
+						name: duplicating.body.name,
+						values: duplicating.body,
+						series: fields
+							.filter(
+								(field) => series[field.name]?.[duplicating.key] !== undefined,
+							)
+							.map((field) => field.display_name),
+					}
+				}
 				scope={{ project, network, framework }}
 				baseVersion={versionId ?? ""}
 				type={type}

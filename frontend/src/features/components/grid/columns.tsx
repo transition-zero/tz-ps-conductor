@@ -1,6 +1,7 @@
 import {
 	ArrowCounterClockwiseIcon,
 	CaretDownIcon,
+	CopyIcon,
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
@@ -39,6 +40,7 @@ export interface GridContext extends EditContext {
 	remove: (row: DraftRow) => void;
 	restore: (row: DraftRow) => void;
 	reset: (row: DraftRow) => void;
+	duplicate: (row: DraftRow) => void;
 }
 
 const CHANGED = "bg-warning/25";
@@ -393,6 +395,21 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 							<TooltipContent>Undo every change to this row</TooltipContent>
 						</Tooltip>
 					)}
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									aria-label={`Duplicate ${row.key}`}
+									onClick={() => context.duplicate(row)}
+								/>
+							}
+						>
+							<CopyIcon />
+						</TooltipTrigger>
+						<TooltipContent>Duplicate this component</TooltipContent>
+					</Tooltip>
 					<Button
 						variant="ghost"
 						size="icon-xs"

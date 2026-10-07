@@ -57,6 +57,15 @@ export interface AddComponentProps {
 	gridDefaults: ReadonlySet<string>;
 	rows: readonly DraftRow[];
 	targetsOf: (field: FieldDescription) => ReferenceTarget[];
+	source?: DuplicateSource;
+}
+
+// `values` is the row as the draft shows it; `series` names the fields it holds a
+// series for, which a component body cannot carry.
+export interface DuplicateSource {
+	name: string;
+	values: Readonly<Record<string, unknown>>;
+	series: readonly string[];
 }
 
 type Texts = Readonly<Record<string, string>>;
@@ -75,6 +84,23 @@ function withMessage(
 const offered = (field: FieldDescription) =>
 	field.series_support !== "required";
 
+function sourceTexts(
+	fields: readonly FieldDescription[],
+	source: DuplicateSource | undefined,
+): Texts {
+	if (source === undefined) {
+		return {};
+	}
+	return Object.fromEntries(
+		fields.flatMap((field) => {
+			const value = source.values[field.name];
+			return value === null || value === undefined || typeof value === "object"
+				? []
+				: [[field.name, String(value)]];
+		}),
+	);
+}
+
 function placeholderOf(field: FieldDescription): string | undefined {
 	return field.default === null || field.default === ""
 		? undefined
@@ -89,7 +115,10 @@ export function AddComponentSheet({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const title = `Add ${singular(props.componentType)}`;
+	const title =
+		props.source === undefined
+			? `Add ${singular(props.componentType)}`
+			: `Duplicate ${props.source.name}`;
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
 			<SheetContent className="gap-0 data-[side=right]:sm:max-w-md">
@@ -116,14 +145,24 @@ function AddComponentForm({
 	gridDefaults,
 	rows,
 	targetsOf,
+	source,
 	onDone,
 }: AddComponentProps & { onDone: () => void }) {
 	const inUse = namesInUse(rows);
 	const [name, setName] = useState(() =>
-		nextFreeName(`New ${singular(componentType)}`, inUse),
+		nextFreeName(source?.name ?? `New ${singular(componentType)}`, inUse),
 	);
-	const [texts, setTexts] = useState<Texts>({});
-	const [showAll, setShowAll] = useState(false);
+	const [texts, setTexts] = useState<Texts>(() =>
+		sourceTexts(fields.filter(offered), source),
+	);
+	const [showAll, setShowAll] = useState(() =>
+		fields.some(
+			(field) =>
+				field.required !== true &&
+				!gridDefaults.has(field.name) &&
+				field.name in texts,
+		),
+	);
 	const [attempted, setAttempted] = useState(false);
 	const [nameTouched, setNameTouched] = useState(false);
 	const [warnings, setWarnings] = useState<Messages>({});
@@ -201,6 +240,11 @@ function AddComponentForm({
 	return (
 		<form noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
 			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+				{source !== undefined && source.series.length > 0 && (
+					<p className="text-muted-foreground text-sm">
+						Series are not copied: {source.series.join(", ")}.
+					</p>
+				)}
 				<FieldGroup className="gap-1">
 					<Field
 						data-invalid={(attempted || nameTouched) && nameError !== undefined}
