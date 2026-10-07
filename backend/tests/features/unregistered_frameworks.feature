@@ -56,3 +56,17 @@ Feature: A framework nothing registers is refused when a network is built, and t
       | route        | call                                                                   |
       | construction | Network(name="n", framework=that instance)                             |
       | the setter   | net.framework = that instance, on a network built on framework "pypsa" |
+
+  Scenario: A framework registered as unsupported builds and saves a network
+    Given no framework named "my-pypsa" is installed or registered
+    And Framework.register_unsupported("my-pypsa") has run
+    When a network "n" is built on framework "my-pypsa", given generator "g" with p_nom 100.0, and saved to a project
+    Then building and saving the network raises no error
+    And generator "g" is a generic ComponentModel holding p_nom 100.0
+    And the saved network reads back on framework "my-pypsa"
+
+  Scenario: Building a network on an unregistered name names the opt-in
+    Given no framework named "my-pypsa" is installed or registered
+    When Network(name="n", framework="my-pypsa") runs
+    Then the call raises UnknownFrameworkError naming "my-pypsa"
+    And its message names Framework.register_unsupported("my-pypsa")

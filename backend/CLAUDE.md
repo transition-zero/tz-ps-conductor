@@ -200,6 +200,11 @@ repeated here.
   `parse_model`. A test that needs a name no framework package owns registers a stub with
   the `register_stub_framework` fixture in `tests/conftest.py`. It reaches generic
   components by loading a network through `parse_model`.
+  To build a network on a framework Composer does not support, call
+  `Framework.register_unsupported(name)` first. It warns once with
+  `UnsupportedFrameworkWarning`, and the network then holds generic `ComponentModel`s with
+  no kind or capability checks. An HTTP client has no such opt-in, so the HTTP refusal does
+  not name it.
 - **Every registry read discovers first, through a setting the composer installs.**
   `tz_ps_models` sits below every framework and does not load entry points itself
   (`tests/test_framework_discovery.py` checks it), so `Framework.set_discovery` holds a

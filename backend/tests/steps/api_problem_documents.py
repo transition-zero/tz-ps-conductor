@@ -469,6 +469,13 @@ def _(problem_context: ProblemContext, case: str) -> None:
     problem_context.response = _REQUEST_BY_CASE[case](_client(problem_context))
 
 
+@when(parsers.parse('a network on framework "{framework}" is created'))
+def _(problem_context: ProblemContext, framework: str) -> None:
+    client = _client(problem_context)
+    create_project(client)
+    problem_context.response = create_network(client, framework=framework)
+
+
 @then(parsers.parse("the failure is {status:d}"))
 def _(problem_context: ProblemContext, status: int) -> None:
     assert problem_context.response is not None

@@ -120,8 +120,20 @@ UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
 
 
+def _get_registered(name: str) -> Framework:
+    """The registered framework, or an UnknownFrameworkError that names the opt-in. Only
+    Python callers get that hint, because an HTTP client cannot call the method."""
+    try:
+        return Framework.get(name)
+    except UnknownFrameworkError as error:
+        raise UnknownFrameworkError(
+            f"{error}; to build a network on a framework Composer does not support, "
+            f"call Framework.register_unsupported({name!r})"
+        ) from None
+
+
 def _validate_registered_instance(framework: Framework) -> None:
-    if Framework.get(framework.name) is not framework:
+    if _get_registered(framework.name) is not framework:
         raise UnknownFrameworkError(
             f"framework {framework.name!r} is not the instance registered under that name"
         )
@@ -144,7 +156,7 @@ class Network:
 
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         if isinstance(framework, str):
-            Framework.validate_framework_name(framework)
+            _get_registered(framework)
             framework_name = framework
         else:
             _validate_registered_instance(framework)
@@ -174,7 +186,7 @@ class Network:
         network's later edits build generic components and its `framework` raises
         UnknownFrameworkError when the instance is not registered.
         """
-        framework = Framework.get(framework) if isinstance(framework, str) else framework
+        framework = _get_registered(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network)
         return cls._build_around(inner_model)
 
@@ -187,7 +199,7 @@ class Network:
         entry point rather than from the object.
         """
         if isinstance(framework, str):
-            Framework.validate_framework_name(framework)
+            _get_registered(framework)
         name = framework if isinstance(framework, str) else framework.name
         return cls.import_network(framework, get_file_loader(name)(path))
 
@@ -410,7 +422,7 @@ class Network:
         """Set the framework name."""
         if not isinstance(framework_name, str):
             raise TypeError(f"framework_name must be a str, not {type(framework_name)}")
-        Framework.validate_framework_name(framework_name)
+        _get_registered(framework_name)
         self._model.framework_name = framework_name
 
     @property

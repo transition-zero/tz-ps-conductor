@@ -11,7 +11,7 @@ import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, Framework
-from tz_ps_models.errors import UnknownFrameworkError
+from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
 from tz_ps_pypsa.models import Bus
 
 from tests.conftest import StubFramework
@@ -29,6 +29,7 @@ class UnregisteredFrameworksContext:
     framework: Framework | None = None
     project: Project | None = None
     returned: Network | None = None
+    saved: Network | None = None
     error: Exception | None = None
 
 
@@ -284,3 +285,65 @@ def unregistered_then_later_add_generic(
 ) -> None:
     returned = _returned(unregistered_context).add_component("Bus", bus)
     assert type(returned.find_component("Bus", bus)) is ComponentModel
+
+
+@given(parsers.parse('Framework.register_unsupported("{name}") has run'))
+def unregistered_given_opted_in(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    # A copy of the registry, so monkeypatch removes the opt-in when the test ends.
+    monkeypatch.setattr(framework_registry, "_frameworks", dict(framework_registry._frameworks))
+    with pytest.warns(UnsupportedFrameworkWarning, match=name):
+        Framework.register_unsupported(name)
+
+
+@when(
+    parsers.parse(
+        'a network "{name}" is built on framework "{framework}", given generator "{generator}" '
+        "with p_nom {p_nom:f}, and saved to a project"
+    )
+)
+def unregistered_when_built_and_saved(
+    unregistered_context: UnregisteredFrameworksContext,
+    name: str,
+    framework: str,
+    generator: str,
+    p_nom: float,
+) -> None:
+    def build_and_save() -> Network:
+        project = Project.create("p")
+        network = Network(name=name, framework=framework)
+        network.project_name = "p"
+        network.add_component("Generator", generator, p_nom=p_nom)
+        network.save(title="opted in")
+        unregistered_context.saved = project.get_network(name)
+        return network
+
+    _attempt(unregistered_context, build_and_save)
+
+
+@then("building and saving the network raises no error")
+def unregistered_then_no_error(unregistered_context: UnregisteredFrameworksContext) -> None:
+    assert unregistered_context.error is None, repr(unregistered_context.error)
+
+
+@then(parsers.parse('generator "{generator}" is a generic ComponentModel holding p_nom {p_nom:f}'))
+def unregistered_then_generic_generator(
+    unregistered_context: UnregisteredFrameworksContext, generator: str, p_nom: float
+) -> None:
+    found = _returned(unregistered_context).find_component("Generator", generator)
+    assert type(found) is ComponentModel
+    assert found.find_value("p_nom") == p_nom
+
+
+@then(parsers.parse('the saved network reads back on framework "{name}"'))
+def unregistered_then_saved_reads_back(
+    unregistered_context: UnregisteredFrameworksContext, name: str
+) -> None:
+    assert unregistered_context.saved is not None
+    assert unregistered_context.saved.framework_name == name
+
+
+@then(parsers.parse('its message names Framework.register_unsupported("{name}")'))
+def unregistered_then_message_names_opt_in(
+    unregistered_context: UnregisteredFrameworksContext, name: str
+) -> None:
+    assert f"Framework.register_unsupported({name!r})" in str(unregistered_context.error)

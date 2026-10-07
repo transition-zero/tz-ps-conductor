@@ -18,6 +18,9 @@ class AttachedComponentRenameError(ModelsError): ...
 class UnknownFrameworkError(ModelsError): ...
 
 
+class UnsupportedFrameworkWarning(UserWarning): ...
+
+
 class ValueCountError(ModelsError):
     """A value holds the wrong number of entries.
 

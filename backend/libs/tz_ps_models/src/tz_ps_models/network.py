@@ -36,7 +36,7 @@ from tz_ps_models.errors import (
     ValueCountError,
     ValueKindError,
 )
-from tz_ps_models.framework import Framework, find_declared_kind
+from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
 from tz_ps_models.references import UnresolvedReference, list_unresolved_references
 from tz_ps_models.run_result import OBJECTIVE
@@ -804,10 +804,12 @@ class NetworkModel(NamedModel):
         return [c for c in self._components.values() if isinstance(c, component_class)]
 
     def validate_component_type(self, type_name: str) -> None:
-        """A no-op when the framework isn't registered, so an unvalidated network
-        stays usable."""
+        """A no-op when the framework isn't registered or is registered as unsupported,
+        so a network with nothing to validate against stays usable."""
         if Framework.is_registered(self.framework_name):
-            self.framework.get_component_type(type_name)
+            framework = self.framework
+            if not isinstance(framework, ComponentModelFramework):
+                framework.get_component_type(type_name)
 
     def _list_components_of_type_name(
         self, component_type: str | ComponentType

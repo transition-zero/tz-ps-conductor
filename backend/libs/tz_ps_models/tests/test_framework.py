@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType
-from tz_ps_models.errors import UnknownFrameworkError
+from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
 from tz_ps_models.framework import (
     ComponentModelFramework,
     Framework,
@@ -94,6 +95,49 @@ def test_register_distinct_names_return_different_instances() -> None:
     fw1 = Framework.register(MockFramework("pypsa"))
     fw2 = Framework.register(MockFramework("pandapower"))
     assert fw1 is not fw2
+
+
+# ---------------------------------------------------------------------------
+# Framework.register_unsupported
+# ---------------------------------------------------------------------------
+
+
+def test_registering_a_framework_as_unsupported_warns_once() -> None:
+    # Act
+    with pytest.warns(UnsupportedFrameworkWarning, match="my-pypsa") as first:
+        registered = Framework.register_unsupported("my-pypsa")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        again = Framework.register_unsupported("my-pypsa")
+
+    # Assert
+    assert len(first) == 1
+    assert first[0].filename == __file__
+    assert registered.name == "my-pypsa"
+    assert again is registered
+    assert Framework.get("my-pypsa") is registered
+    assert type(registered.build_component({"name": "g", "component_type": "Generator"})) is (
+        ComponentModel
+    )
+
+
+def test_registering_an_installed_framework_as_unsupported_changes_nothing() -> None:
+    # Arrange
+    installed = Framework.register(
+        MockFramework(
+            "pypsa", lambda data: ComponentModel(name=data["name"], component_type="typed")
+        )
+    )
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        answered = Framework.register_unsupported("pypsa")
+
+    # Assert
+    assert answered is installed
+    assert Framework.get("pypsa") is installed
+    assert answered.build_component({"name": "g"}).component_type == "typed"
 
 
 # ---------------------------------------------------------------------------
