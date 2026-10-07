@@ -15,6 +15,7 @@ from typing import Any
 
 import duckdb
 import pytest
+from sqlalchemy import text
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -25,6 +26,8 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import find_version
+from tz_ps_datawarehouse.config import DEFAULT_KEYFRAME_INTERVAL
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentKey,
@@ -167,8 +170,11 @@ class _History:
     """Times taken on one network with a short history and again with a long one."""
 
     warehouse: Warehouse
+    url: str
     network: NetworkModel
     timings: dict[str, list[float]]
+    changed_rows: list[int]
+    """For the version before the current one: the rows its read applies past its keyframe."""
 
     def save_until(self, version_number: int) -> None:
         while self.current_number < version_number:
@@ -190,6 +196,10 @@ class _History:
     def record(self, name: str, call: Callable[[], object]) -> None:
         call()
         self.timings.setdefault(name, []).append(_time(call))
+
+    def count_changed_rows(self, version_number: int) -> None:
+        changed = asyncio.run(_count_rows_past_the_keyframe(self.url, version_number))
+        self.changed_rows.append(changed)
 
     def growth(self, name: str) -> _Growth:
         smaller, larger = self.timings[name]
@@ -223,7 +233,7 @@ def history(module_database: str, framework: Framework) -> Iterator[_History]:
     """Each time is taken twice: at about ten versions, and again at about a thousand."""
     warehouse = _open_warehouse(module_database)
     try:
-        built = _History(warehouse, _build_network(), {})
+        built = _History(warehouse, module_database, _build_network(), {}, [])
         warehouse.networks.add(built.network, "create network")
         for current, later in ((10, 20), (1000, 1010)):
             _take_the_times(built, current, later)
@@ -239,6 +249,39 @@ def _take_the_times(history: _History, current: int, later: int) -> None:
     history.save_until(later)
     history.record("a read of version 10", lambda: history.read(10))
     history.record("a read of the version before the current one", lambda: history.read(later - 1))
+    history.count_changed_rows(later - 1)
+
+
+_NETWORK_ID = """
+SELECT n.network_id FROM network n JOIN project p ON p.project_id = n.project_id
+WHERE p.name = :project AND n.name = :name
+"""
+
+_ROWS_CHANGED_ON_THE_SEGMENT = """
+SELECT (SELECT count(*) FROM component WHERE network_id = :network AND added_in = ANY(:segment))
+     + (SELECT count(*) FROM value WHERE network_id = :network AND added_in = ANY(:segment))
+     + (SELECT count(*) FROM component_removal
+        WHERE network_id = :network AND removed_in = ANY(:segment))
+     + (SELECT count(*) FROM value_removal
+        WHERE network_id = :network AND removed_in = ANY(:segment))
+"""
+
+
+async def _count_rows_past_the_keyframe(url: str, version_number: int) -> int:
+    """The rows the adapter's own lineage adds to and drops from the snapshot it starts
+    from. Unlike a time, the count does not depend on the machine."""
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            names = {"project": KEY.project, "name": KEY.name}
+            network_id = (await connection.execute(text(_NETWORK_ID), names)).scalar_one()
+            found = await find_version(connection, network_id, version_number)
+            assert found is not None
+            segment = {"network": network_id, "segment": found.lineage.segment}
+            changed = await connection.execute(text(_ROWS_CHANGED_ON_THE_SEGMENT), segment)
+            return int(changed.scalar_one())
+    finally:
+        await engine.dispose()
 
 
 def test_a_read_of_the_current_version_does_not_slow_with_history(history: _History) -> None:
@@ -256,6 +299,16 @@ def test_a_read_of_a_version_far_from_the_first_does_not_slow_with_history(
 ) -> None:
     """Not current, so it reads its keyframe and the changes since."""
     assert history.growth("a read of the version before the current one").ratio <= SLOWER_AT_MOST
+
+
+def test_a_read_of_a_version_far_from_the_first_applies_at_most_n_changes(
+    history: _History,
+) -> None:
+    """The time above barely moves without keyframes, because building the model in Python
+    takes most of it; this count is what keyframes bound."""
+    smaller, larger = history.changed_rows
+    print(f"rows past the keyframe: {smaller}, then {larger}")
+    assert larger < DEFAULT_KEYFRAME_INTERVAL
 
 
 def test_a_save_of_one_attribute_does_not_slow_with_history(history: _History) -> None:
