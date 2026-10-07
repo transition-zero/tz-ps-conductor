@@ -1,9 +1,11 @@
 import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { Network } from "#/sdk/generated/model/network";
 import type { Run } from "#/sdk/generated/model/run";
+import type { RunResults } from "#/sdk/generated/model/runResults";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -14,6 +16,7 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { captureDownloads } from "#/test/download";
 import {
 	component,
 	componentPage,
@@ -26,6 +29,7 @@ import {
 	run,
 	version,
 } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import {
 	act,
 	renderWithRouter,
@@ -103,6 +107,13 @@ const ROWS: Record<string, ComponentBody[]> = {
 	buses: [component("Bus", "ES1", { v_nom: 380 })],
 };
 
+const RESULTS: RunResults = {
+	run_id: ID,
+	objective: 1_234_567_890.12,
+	snapshots: ["t1", "t2"],
+	outputs: { generators: { p: { "ES1-solar": [1, 2] } } },
+};
+
 afterEach(() => {
 	vi.useRealTimers();
 });
@@ -171,6 +182,19 @@ function arrangeNetwork({
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-10", series: {} }),
 	);
 	return { networkReads, componentReads, versionReads };
+}
+
+function arrangeResults(
+	answer: () => Response = () => HttpResponse.json(RESULTS),
+) {
+	const reads: string[] = [];
+	server.use(
+		http.get("*/runs/:id/results", ({ params }) => {
+			reads.push(String(params.id));
+			return answer();
+		}),
+	);
+	return reads;
 }
 
 async function renderRun(location = PAGE) {
@@ -275,6 +299,7 @@ test("a running run polls every 5 seconds, shows its elapsed time, stops polling
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	vi.setSystemTime(new Date("2026-10-07T14:04:26Z"));
 	const { versionReads } = arrangeNetwork();
+	arrangeResults();
 	const reads = arrangeRun(RUNNING, RUNNING, SUCCEEDED);
 	await renderRun();
 	expect(screen.getByText("Running · 2m 14s")).toBeInTheDocument();
@@ -384,4 +409,183 @@ test("choosing a tab records it in the URL", async () => {
 
 	// Assert
 	expect(router.state.location.search).toEqual({ tab: "log" });
+});
+
+test("the Results tab shows the objective, the solve time, and the output version it links to", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	const objective = screen.getByRole("region", { name: "Objective" });
+	expect(within(objective).getByText("1.235 × 10⁹")).toBeInTheDocument();
+	expect(within(objective).getByText("1,234,567,890.12")).toBeInTheDocument();
+	expect(
+		within(screen.getByRole("region", { name: "Solve time" })).getByText(
+			"4m 28s",
+		),
+	).toBeInTheDocument();
+	const output = screen.getByRole("region", { name: "Output version" });
+	expect(
+		await within(output).findByRole("link", {
+			name: "v10 Results of run 3f2a91c4",
+		}),
+	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
+	expect(
+		within(output).getByText("Solved from v9 Edit 3 generators"),
+	).toBeInTheDocument();
+});
+
+test("the solved grid reads the output version, shows p_nom_opt beside p_nom as an output, and offers no editing", async () => {
+	// Arrange
+	const { componentReads, networkReads } = arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ES1-solar", "p_nom_opt"),
+	);
+
+	// Assert
+	expect(cell).toHaveTextContent("6,912");
+	expect(
+		screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
+	).toHaveTextContent("4,200");
+	expect(networkReads).toContain("v-10");
+	expect(componentReads.length).toBeGreaterThan(0);
+	for (const read of componentReads) {
+		expect(read.pathname).toMatch(/\/components\/generators$/);
+		expect(read.searchParams.get("version")).toBe("v-10");
+	}
+	const outputHeader = within(
+		screen.getByTestId(gridTestId.headerCell("p_nom_opt")),
+	);
+	expect(await outputHeader.findByText("MW · output")).toBeInTheDocument();
+	const column = (id: string) =>
+		Number(
+			screen
+				.getByTestId(gridTestId.headerCell(id))
+				.getAttribute("aria-colindex"),
+		);
+	expect(column("p_nom_opt")).toBe(column("p_nom") + 1);
+	expect(screen.queryByTestId(gridTestId.headerCell("p_max_out"))).toBeNull();
+	await userEvent.dblClick(cell);
+	expect(screen.queryByRole("textbox", { name: "P Nom Opt" })).toBeNull();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
+	);
+	expect(screen.queryByRole("textbox", { name: "P Nom" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+	expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("the type rail lists the solved types with their counts, opens on the first, and choosing one shows its grid", async () => {
+	// Arrange
+	const { componentReads } = arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const { router } = await renderRun();
+	const rail = within(
+		screen.getByRole("navigation", { name: "Solved components" }),
+	);
+	expect(rail.getAllByRole("link").map((link) => link.textContent)).toEqual([
+		"Bus1",
+		"Generator2",
+	]);
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1", "v_nom")),
+	).toHaveTextContent("380");
+
+	// Act
+	await userEvent.click(rail.getByRole("link", { name: /Generator/ }));
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom")),
+	).toHaveTextContent("3,600");
+	expect(router.state.location.search).toEqual({ type: "generators" });
+	const generatorReads = componentReads.filter((read) =>
+		read.pathname.endsWith("/components/generators"),
+	);
+	expect(
+		generatorReads.map((read) => read.searchParams.get("version")),
+	).toEqual(["v-10"]);
+});
+
+describe("Download results (JSON)", () => {
+	const downloads = captureDownloads();
+
+	test("fetches the run's results and saves them as a JSON file", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		const reads = arrangeResults();
+		await renderRun();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Download results (JSON)" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(reads).toEqual([ID]);
+		expect(downloads[0]?.fileName).toBe(`run-${ID}-results.json`);
+		expect(JSON.parse(await (downloads[0]?.text ?? ""))).toEqual(RESULTS);
+	});
+
+	test("asks first when the results hold more than 5 million values", async () => {
+		// Arrange
+		arrangeNetwork({ counts: { generators: 1_999_999, buses: 1 } });
+		arrangeRun(SUCCEEDED);
+		const reads = arrangeResults();
+		await renderRun();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Download results (JSON)" }),
+		);
+
+		// Assert
+		const dialog = await screen.findByRole("alertdialog");
+		expect(dialog).toHaveTextContent(
+			"This download holds about 6,000,000 values and may take a while.",
+		);
+		expect(reads).toEqual([]);
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Download" }),
+		);
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(reads).toEqual([ID]);
+	});
+
+	test("a refusal toasts the problem's detail and saves nothing", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		arrangeResults(() =>
+			problemResponse(
+				409,
+				"results-expired",
+				"The results of this run are no longer held.",
+			),
+		);
+		await renderRun();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Download results (JSON)" }),
+		);
+
+		// Assert
+		expect(
+			await screen.findByText("The results of this run are no longer held."),
+		).toBeInTheDocument();
+		expect(downloads).toEqual([]);
+	});
 });

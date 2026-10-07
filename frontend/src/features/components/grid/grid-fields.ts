@@ -24,11 +24,40 @@ function memberField(
 	return { ...base, name: key, display_name: display, required: false };
 }
 
+// An output named for an input with `_opt` (`p_nom_opt`) is that input's optimised
+// value, so it sits beside it.
+function besideItsInput(
+	fields: readonly FieldDescription[],
+): FieldDescription[] {
+	const inputs = new Set(
+		fields.filter((field) => !field.is_output).map((field) => field.name),
+	);
+	const paired = new Map(
+		fields
+			.filter(
+				(field) =>
+					field.is_output &&
+					field.name.endsWith("_opt") &&
+					inputs.has(field.name.slice(0, -"_opt".length)),
+			)
+			.map((field) => [field.name.slice(0, -"_opt".length), field]),
+	);
+	const moved = new Set([...paired.values()]);
+	return fields.flatMap((field) => {
+		if (moved.has(field)) {
+			return [];
+		}
+		const output = paired.get(field.name);
+		return output === undefined ? [field] : [field, output];
+	});
+}
+
 // The input fields a row may carry, in declared order, each port-family member a
-// row sets placed after its family's base.
+// row sets placed after its family's base, and with `outputs` the output fields too.
 export function gridFields(
 	description: ComponentTypeDescription,
 	rows: readonly ComponentBody[],
+	{ outputs = false }: { outputs?: boolean } = {},
 ): FieldDescription[] {
 	const keys = new Set(rows.flatMap((row) => Object.keys(row)));
 	const membersByBase = new Map<string, FieldDescription[]>();
@@ -50,9 +79,9 @@ export function gridFields(
 			}));
 		membersByBase.set(family.base, members);
 	}
-	return description.fields
-		.filter((field) => !field.is_output)
-		.flatMap((field) => [field, ...(membersByBase.get(field.name) ?? [])]);
+	return besideItsInput(
+		description.fields.filter((field) => outputs || !field.is_output),
+	).flatMap((field) => [field, ...(membersByBase.get(field.name) ?? [])]);
 }
 
 export function defaultColumns(

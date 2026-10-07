@@ -18,13 +18,14 @@ async function readWholeType(
 	project: string,
 	network: string,
 	type: string,
+	version: string | undefined,
 	signal: AbortSignal,
 ): Promise<ComponentPage> {
 	const first = await listComponents(
 		project,
 		network,
 		type,
-		{ limit: PAGE_SIZE, offset: 0 },
+		{ limit: PAGE_SIZE, offset: 0, ...(version && { version }) },
 		{ signal },
 	);
 	const offsets: number[] = [];
@@ -55,21 +56,23 @@ async function readWholeType(
 	return { ...first, items, limit: items.length };
 }
 
-// The whole type, cached under the list's unparameterised key, so invalidating the
-// type's list refreshes it.
+// The whole type, cached under the list's key with no paging, so invalidating the
+// type's list refreshes it. Without a version it is the latest.
 export function componentRowsQueryOptions(
 	project: string,
 	network: string,
 	type: string,
+	version?: string,
 ) {
 	return getListComponentsSuspenseQueryOptions(
 		project,
 		network,
 		type,
-		undefined,
+		version === undefined ? undefined : { version },
 		{
 			query: {
-				queryFn: ({ signal }) => readWholeType(project, network, type, signal),
+				queryFn: ({ signal }) =>
+					readWholeType(project, network, type, version, signal),
 			},
 		},
 	);

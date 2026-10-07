@@ -17,6 +17,7 @@ import { getGetRunSuspenseQueryOptions } from "#/sdk/generated/runs/runs";
 import {
 	PageBody,
 	PageHeader,
+	PageHeaderActions,
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
@@ -30,12 +31,14 @@ import {
 } from "#/ui/components/tooltip";
 import { formatMoment, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
+import { DownloadResults, RunResults, solvedFrom } from "./run-results";
 
 type RunTab = "log" | "results";
 
 // With no tab, the page opens on the tab the run's status suggests.
 export interface RunPageSearch {
 	tab?: RunTab;
+	type?: string;
 }
 
 export function readRunPageSearch(
@@ -45,6 +48,7 @@ export function readRunPageSearch(
 		...((search.tab === "log" || search.tab === "results") && {
 			tab: search.tab,
 		}),
+		...(typeof search.type === "string" && { type: search.type }),
 	};
 }
 
@@ -115,6 +119,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 
 	const succeeded = run.status === "succeeded";
 	const tab: RunTab = succeeded ? (search.tab ?? "results") : "log";
+	const solved = solvedFrom(run);
 
 	return (
 		<PageBody>
@@ -148,6 +153,11 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 						<span>submitted {formatMoment(run.submitted_at)}</span>
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
+				{solved !== undefined && (
+					<PageHeaderActions>
+						<DownloadResults run={run} solved={solved} />
+					</PageHeaderActions>
+				)}
 			</PageHeader>
 			<Tabs
 				value={tab}
@@ -180,7 +190,11 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 				<TabsContent value="log">
 					<RunLog run={run} />
 				</TabsContent>
-				<TabsContent value="results" />
+				<TabsContent value="results" className="flex min-h-0 flex-col gap-4">
+					{succeeded && (
+						<RunResults run={run} solved={solved} type={search.type} />
+					)}
+				</TabsContent>
 			</Tabs>
 		</PageBody>
 	);
