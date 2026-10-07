@@ -44,11 +44,12 @@ from tz_ps_models import (
     ProjectModel,
     RunAttempt,
     SeriesIdentity,
+    SeriesSelection,
     VersionId,
     VersionInfo,
     document_without_results,
 )
-from tz_ps_ports import NetworkHandover
+from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename
@@ -57,6 +58,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
+from tz_ps_datawarehouse.adapters.outbound._input_series import write_input_series
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror, ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
@@ -799,6 +801,29 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 handover, self._read_document_at_commit(name, commit_sha), stored
             )
         logger.debug("wrote the input handover for network %r (project %r)", key.name, key.project)
+
+    def write_input_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        record = self._read_record_at_commit(name, commit_sha)
+        with TemporaryDirectory() as scratch:
+            stored = _git.extract_series(self._root, commit_sha, Path(scratch), self._limits)
+            write_input_series(
+                target,
+                self._read_document_at_commit(name, commit_sha),
+                stored,
+                self._limits,
+                selection,
+            )
+        logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
+        return record if record.key == key else record.model_copy(update={"key": key})
 
     def _write_the_handover(
         self, handover: NetworkHandover, document: dict[str, Any], stored: StoredSeries

@@ -31,9 +31,9 @@ Configure every tool as close to its official quick start as possible. No custom
 no tuned defaults, no global error handlers, no clever abstractions, unless something
 concrete demands it. `new QueryClient()` beats a configured singleton.
 
-Four things did demand it, and are not up for casual removal: `src/sdk/client.ts`,
-`src/sdk/bundle-spec.ts`, `src/test/render.tsx`, and `src/lib/data-grid`. The SDK,
-Testing and Grids sections say why.
+Three things did demand it, and are not up for casual removal: `src/sdk/client.ts`,
+`src/test/render.tsx`, and `src/lib/data-grid`. The SDK, Testing and Grids sections
+say why.
 
 **Add a package only when the platform or an existing dependency cannot do the job in
 a few lines.** Before `pnpm add`, check the browser and JavaScript built-ins (`Intl`,
@@ -78,7 +78,7 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
     src/
       ui/          styles.css; components/ (CLI output plus the hand-written pieces,
                    flat), hooks/, lib/utils.ts
-      sdk/         client.ts, bundle-spec.ts + generated/
+      sdk/         client.ts + generated/
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts
@@ -132,13 +132,11 @@ which is why the whitespace fixers in `.pre-commit-config.yaml` skip this direct
   regenerates both and fails on a diff. To change the client, change the contract.
 - **Never hand-write a request, or restate a type the contract already describes.**
   Add the endpoint to `contracts/openapi/`, run `pnpm generate-api`, use the hook.
-- **The hand-written files in `src/sdk` are `client.ts` and `bundle-spec.ts`**,
-  plus their tests. `check:boundaries` fails on any other file outside
-  `src/sdk/generated/`. Adding one is a decision, not a fix: `src/sdk` is meant to stay
-  generated.
-- `client.ts` is the only hand-written file in `src/sdk` that ships at runtime. It
-  exports `customFetch`, the Orval mutator every generated call goes through, so it is
-  the one place base URL, headers and error shape are decided. A non-2xx response
+- **The hand-written file in `src/sdk` is `client.ts`**, plus its test.
+  `check:boundaries` fails on any other file outside `src/sdk/generated/`. Adding one
+  is a decision, not a fix: `src/sdk` is meant to stay generated.
+- `client.ts` exports `customFetch`, the Orval mutator every generated call goes
+  through, so it is the one place base URL, headers and error shape are decided. A non-2xx response
   throws `ApiError`; the `ErrorType` alias beside it is the name Orval reads to make
   the generated hooks declare that rather than the response body.
 - **Calls are same-origin, under `/api`; the dev server proxies them.** `/api` is the
@@ -152,10 +150,6 @@ which is why the whitespace fixers in `.pre-commit-config.yaml` skip this direct
   `getXSuspenseQueryOptions` with `useSuspenseQuery` and `ensureQueryData`: the plain
   `getXQueryOptions` admit `skipToken` and do not type-check against
   `useSuspenseQuery`. Both share `getXQueryKey`.
-- **`bundle-spec.ts` exists because Orval's external-`$ref` support is broken for this
-  contract** — it rewrites `components.gen.yaml`'s root-level `#/Foo` refs to a doubled
-  `#/x-ext/<hash>/x-ext/<hash>/Foo` that then fails validation. Deleting the pre-bundle
-  step breaks `generate-api`.
 
 ## Data loading
 

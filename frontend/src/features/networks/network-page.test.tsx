@@ -1,6 +1,11 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import {
+	getListAllComponentsQueryKey,
+	getListComponentsQueryKey,
+} from "#/sdk/generated/components/components";
 import { getGetNetworkQueryKey } from "#/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
@@ -585,4 +590,59 @@ test("confirming from the tree while the header's delete is in flight sends no s
 	expect(
 		screen.queryByText("iberia-base was already deleted."),
 	).not.toBeInTheDocument();
+});
+
+function cacheComponentLists(
+	queryClient: QueryClient,
+	project: string,
+	names: string[],
+) {
+	for (const name of names) {
+		for (const type of ["buses", "techs"]) {
+			queryClient.setQueryData(getListComponentsQueryKey(project, name, type), {
+				version_id: "v1",
+				items: [],
+				total: 0,
+				limit: 50,
+				offset: 0,
+			});
+		}
+	}
+}
+
+function cachedComponentListsOf(
+	queryClient: QueryClient,
+	project: string,
+	name: string,
+) {
+	const lists = getListAllComponentsQueryKey(project, name)[0];
+	return queryClient
+		.getQueryCache()
+		.findAll()
+		.map(({ queryKey }) => String(queryKey[0]))
+		.filter((key) => key.startsWith(lists));
+}
+
+test("deleting a network drops its cached component lists of every type, and only its own", async () => {
+	// Arrange
+	iberiaWithBase();
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	cacheComponentLists(queryClient, "Iberia 2035", [
+		"iberia-base",
+		"iberia-highvre",
+	]);
+
+	// Act
+	await deleteFromHeader();
+	await screen.findByText("Deleted iberia-base.");
+
+	// Assert
+	expect(
+		cachedComponentListsOf(queryClient, "Iberia 2035", "iberia-base"),
+	).toEqual([]);
+	expect(
+		cachedComponentListsOf(queryClient, "Iberia 2035", "iberia-highvre"),
+	).toHaveLength(2);
 });

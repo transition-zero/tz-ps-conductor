@@ -1,7 +1,6 @@
 """Generate Pydantic component models from the PyPSA component registry.
 
-Third projection from ``pypsa.gen.json`` (alongside the OpenAPI schemas):
-one Pydantic model per component type with at least one input field,
+One Pydantic model per component type with at least one input field,
 emitted as committed source under ``libs/tz_ps_pypsa/src/tz_ps_pypsa/models/``,
 plus a generated ``__init__`` exposing a discriminated union.
 
@@ -13,8 +12,7 @@ Rules applied mechanically (see issue #25):
     Pydantic defaults -- optional fields are ``<type> | None = None`` and
     sparse wire bodies come from ``ComponentModel.serialize_write_body``
   - numeric fields with a non-finite registry default use ``ExtendedFloat``
-    (number | "Infinity" / "-Infinity" / "NaN"), matching the OpenAPI
-    projection byte-for-byte in semantics
+    (number | "Infinity" / "-Infinity" / "NaN")
   - a field is a required model field only when its registry status is
     required AND it has no default (``Attribute.is_required_input``);
     required-with-default fields (Line.r, Transformer.model) are filled by

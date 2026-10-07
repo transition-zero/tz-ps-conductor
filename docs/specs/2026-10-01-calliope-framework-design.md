@@ -839,6 +839,7 @@ refuses a bump that removes a parameter, changes its `dtype` or takes away its
   and `TechNode` beside the PyPSA types in the same `component_type` union. Bracketed
   families are `patternProperties`. The generator fails if two frameworks declare the
   same type name or URL token, compared lowercased.
+  *Superseded by #520:* the contract carries no per-type component schemas and `components.gen.yaml` is gone, so no Calliope types join it (`docs/specs/2026-10-05-generic-component-bodies-design.md`).
 - **`list_component_type_spellings` refuses the same clash at runtime.** Today two
   frameworks both declaring `Carrier` and `carriers` would pass, and one would shadow the
   other.
@@ -995,6 +996,7 @@ years) needs the same thing.
 - **Option A: one `components.gen.yaml` over both registries,** type names and URL tokens
   unique across frameworks ignoring case, and `framework` on `/component-types`. A third
   framework joins the same way.
+  *Superseded by #520:* the contract carries no per-type component schemas and `components.gen.yaml` is gone, so no Calliope types join it (`docs/specs/2026-10-05-generic-component-bodies-design.md`).
 - **Option B: a route family per framework.** No name clash is possible, but every client
   call names the framework twice.
 
@@ -1171,6 +1173,7 @@ from day one; this reverses that.
   `generate_openapi_components.py`: both registries; `build_calliope_fixtures.py` (new):
   writes the example NetCDF fixtures from a pinned Calliope, as `build_example_3_fixture.py`
   does for PyPSA.
+  *Superseded by #520:* `generate_openapi_components.py` is deleted, so nothing projects either registry into the contract.
 - `backend/Makefile`: the three `calliope-registry` targets.
 - `.github/workflows/backend.yml`: a Calliope registry drift job beside the PyPSA one.
 - `contracts/openapi/`, `frontend/`: regenerated.
@@ -1396,6 +1399,8 @@ adversarial models, each built to break one assumption:
 - **Size:** L
 
 ### 6. Project two registries into the API contract
+
+*Superseded by #520:* the contract carries no per-type component schemas, so the generator, `components.gen.yaml` and `make openapi-check` this sub-issue names are gone (`docs/specs/2026-10-05-generic-component-bodies-design.md`).
 
 - **Goal:** the contract and the generated client describe Calliope as well as PyPSA.
 - **Scope:** `generate_openapi_components.py` takes both registries and emits the

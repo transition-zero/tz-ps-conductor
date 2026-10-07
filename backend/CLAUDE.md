@@ -42,9 +42,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
-| `make openapi` | Project the PyPSA registry into the OpenAPI component schemas. |
-| `make openapi-check` | Verify the committed schemas match the registry (CI drift check). |
-| `make models` | Project the same registry into the generated `tz_ps_pypsa` models. |
+| `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
@@ -57,14 +55,10 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 ### The gate
 
 Before committing, opening a PR, or reporting work finished, run the whole gate and show
-the output: `make lint`, `make test`, `make test-bdd`, `make openapi-check`,
+the output: `make lint`, `make test`, `make test-bdd`,
 `make registry-check`, `make registry-narrowing-check`, `make maintainability`. Never
 report a task done on reasoning alone: a scoped test run plus a grep is not evidence that
 nothing else broke, because `src/` and `libs/` are imported widely.
-
-`make openapi-check` proves only that the generated OpenAPI components match the
-generator's output. It does **not** see route-level schemas or message content, so a
-change to an error's `detail` passes it.
 
 ### Two things that will waste a round
 
@@ -585,9 +579,25 @@ repeated here.
   uniqueness in `schemas.NetworkCreate`, counted in one pass, so a repeat arrives as a 422
   with a field entry rather than a bare `ValueError` from inside a model the route has
   already called.
-- **A series is read back only through a solve.** No component body carries one, and no
-  route reports the network-level parameters list. A read for a network's input series is
-  its own piece of work.
+- **`GET …/series` reads a network's input series in the shape `PATCH` takes,** with
+  `timesteps` and `version_id` beside them and the version as the `ETag`. No component body
+  carries one. `?type=&attribute=&component=` narrow it, each repeatable, ANDed; a `type`
+  the framework does not declare is 422 `unknown-component-type`, and a component or
+  attribute nothing names narrows to nothing. `?offset=&limit=` take a window of the
+  timesteps by index, as a Python slice of `timesteps` would, and cut every series to it.
+  `?version=` reads another version. No output a solve wrote is included.
+- **The series read streams and makes no Python float per number.**
+  `Project.read_series` has the warehouse copy the version's input series into a staged
+  parquet object (`NetworkWarehouse.write_input_series`, inline and parquet alike), then
+  `NetworkSeriesRead.iterate_json` has DuckDB render each series as JSON text, one row per
+  series, and Python only nests the rows. Everything that can refuse, the query included,
+  runs before the first byte, so the route answers a problem document rather than a broken
+  stream. A failure while a later series is read comes after the 200 has gone, so it ends
+  the stream early: the client gets a body cut short, and `app.py`'s catch-all handler logs
+  it as `internal-error` with the request's correlation id.
+  `tests/test_series_read_memory.py` fails if the peak grows with the count of numbers. The
+  staged object is discarded when the stream ends, and by the response's background task
+  for a stream that never started.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
   `RunResult`'s result parameters into `OutputSeries` values and nests them into the
   wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
@@ -1391,7 +1401,8 @@ DuckDB binds that solver alone.
   `tests/test_solve_memory.py` solves 8,760 snapshots over twenty generators and reads
   the `tracemalloc` peak, which counts Python's allocator and not NumPy buffers. The
   bound is a fixed number with its measurement beside it. **Add no memory bound for the
-  read path:** a read makes a Python object per number by design.
+  results read path:** a results read makes a Python object per number by design. The
+  input series read is the exception, with its own bound (see `GET …/series` above).
 
 #### Changing a network's series
 
@@ -1438,7 +1449,11 @@ DuckDB binds that solver alone.
   writes and removes one series. The staging refuses, before the warehouse, a url token the
   framework does not declare (located in the caller's own spelling, because no component
   type answers it), a series the body names twice, and a series holding `null`. DuckDB
-  keeps both entries of a repeated JSON key, which is why the repeat needs its own check. A
+  keeps both entries of a repeated JSON key, which is why the repeat needs its own check.
+  So is a value that is not a JSON number or one of `"Infinity"`, `"-Infinity"` and
+  `"NaN"`: a boolean, any other string, an array or an object. Each value is read as JSON
+  and converted in the statement, because casting the document to `DOUBLE` takes `true`,
+  `"1.5"` and `"inf"` as numbers. A
   body that is not the series shape, or that names no series, is
   `MalformedSeriesChangeError`, 422 `malformed-series-change`.
   Every series refused by one of the first three is reported together, so a client fixes a
@@ -1688,6 +1703,8 @@ belongs to a different step of that path. The qualifier says which step.
 | Incoming parquet, from a solve or a change, as the warehouse reads it | `ParquetSeriesReader` | `tz_ps_datawarehouse` |
 | A change's parquet, validated against the document it is written onto | `ValidatedSeriesReader` | `tz_ps_datawarehouse` |
 | One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
+| Which series a read keeps, by type, attribute and component | `SeriesSelection` | `tz_ps_models` |
+| A network's input series staged for a read, streamed out as JSON | `NetworkSeriesRead` | `tz_ps_composer` |
 
 Each noun reuses a word this backend already uses. `StoredSeries` matches
 `StoredNetwork`. `OutputSeries` matches the wire alias `OutputsByType`.

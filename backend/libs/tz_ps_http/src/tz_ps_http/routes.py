@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import itertools
 import unicodedata
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import contextmanager
@@ -10,6 +11,8 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
+from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 from starlette.convertors import PathConvertor, register_url_convertor
 from tz_ps_datawarehouse import VersionConflictError, Warehouse
 from tz_ps_models import (
@@ -378,6 +381,54 @@ def delete_network(project: ProjectSegment, name: str, projects: ProjectsDep) ->
 
 JSON_MEDIA_TYPE = "application/json"
 MERGE_PATCH_MEDIA_TYPE = "application/merge-patch+json"
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/series",
+    operation_id="get_network_series",
+    response_model=schemas.NetworkSeries,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "The network's input series, keyed as the PATCH takes them, with the timesteps "
+        "they are aligned to. `type`, `attribute` and `component` each narrow the read and "
+        "may be repeated; `offset` and `limit` take a window of the timesteps by index."
+    ),
+)
+def get_network_series(
+    project: ProjectSegment,
+    name: str,
+    request: Request,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+    component_type: Annotated[list[str] | None, Query(alias="type")] = None,
+    attribute: Annotated[list[str] | None, Query()] = None,
+    component: Annotated[list[str] | None, Query()] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int | None, Query(ge=1)] = None,
+) -> Response:
+    """Streamed: DuckDB writes the values as JSON text, so none becomes a Python float."""
+    read = projects.get(project).read_series(
+        name,
+        version_id=version,
+        url_tokens=component_type or (),
+        attributes=attribute or (),
+        component_names=component or (),
+        offset=offset,
+        limit=limit,
+        staging_id=get_correlation_id(request),
+    )
+    body = read.iterate_json()
+    # Taken here, while a failing query can still answer its problem status: once the
+    # StreamingResponse starts, it has sent 200.
+    first_chunk = next(body)
+    return StreamingResponse(
+        itertools.chain((first_chunk,), body),
+        media_type=JSON_MEDIA_TYPE,
+        headers={"ETag": f'"{read.version_id}"'},
+        # A response that never starts never runs the iterator's own discard.
+        background=BackgroundTask(read.discard),
+    )
 
 
 @router.patch(

@@ -158,6 +158,7 @@ def test_a_refused_assignment_leaves_the_component_untouched() -> None:
         ("delay2", 3, 3),
         ("cyclic_delay2", False, False),
         ("efficiency2", "0.25", 0.25),
+        ("efficiency2", 1, 1.0),
         ("delay2", "4", 4),
     ],
 )
