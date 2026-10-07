@@ -1311,9 +1311,16 @@ lost.
   `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
   entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a
   non-finite number as its sentinel, so an unchanged NaN is not written again.
-- **No series is stored yet.** A save leaves every series out; the handovers, the series
-  reads, a `SeriesChange`, a `TimestepsChange` and `delete_version` raise
+- **A series is one value row, and its numbers are one array in `values`.** The trigger of
+  revision 0003 fills `total`, `minimum` and `maximum` on insert, so no write path computes
+  them. A handover, `write_input_series`, a `SeriesChange` and `delete_version` raise
   `NotImplementedError`.
+- **Only a whole `NetworkModel` save reads the parent's numbers,** because it compares them
+  with its own. Every other `update` names the parent's rows by key (`read_live_keys`), and a
+  read for the series index answers a series' length in place of its numbers
+  (`build_live_values_without_series_query`). A slice cuts each array inside the database.
+  The `answered_numbers` test fixture fails any of those paths whose statement answers the
+  `values` column.
 - **Names sort `COLLATE "C"`,** which is the order Python sorts them in, whatever locale the
   database was created with.
 - **The tests run against a real server from the `embedded-postgres` wheel,** on Linux and

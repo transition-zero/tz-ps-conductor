@@ -14,6 +14,7 @@ from sqlalchemy import (
     and_,
     any_,
     bindparam,
+    case,
     exists,
     func,
     literal,
@@ -34,6 +35,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import (
     VALUE_REMOVAL,
     VERSION,
 )
+from tz_ps_datawarehouse.adapters.outbound._postgresql_values import SERIES
 
 
 class Lineage(NamedTuple):
@@ -118,6 +120,35 @@ def build_live_rows_query(table: LineageTable, lineage: Lineage) -> Select[Any]:
     )
     live = union_all(listed, added).subquery("live")
     return select(live)
+
+
+VALUE_KEY_COLUMNS = (
+    "row_id",
+    "component_type",
+    "component_name",
+    "attribute",
+    "is_unmapped",
+    "is_output",
+    "value_kind",
+)
+
+
+def build_live_value_keys_query(lineage: Lineage) -> Select[Any]:
+    """Names each live value row and answers none of its numbers."""
+    live = build_live_rows_query(VALUES, lineage).subquery("live")
+    return select(*(live.c[name] for name in VALUE_KEY_COLUMNS))
+
+
+def build_live_values_without_series_query(lineage: Lineage) -> Select[Any]:
+    """Every live value row, a series with its ``length`` in place of its numbers and a
+    curve's numbers as ``curve_values``."""
+    live = build_live_rows_query(VALUES, lineage).subquery("live")
+    is_series = live.c.value_kind == SERIES
+    return select(
+        *(column for column in live.c if column.name != "values"),
+        case((is_series, None), else_=live.c["values"]).label("curve_values"),
+        case((is_series, func.cardinality(live.c["values"]))).label("length"),
+    )
 
 
 def build_component_count_query(lineage: Lineage) -> Select[Any]:
