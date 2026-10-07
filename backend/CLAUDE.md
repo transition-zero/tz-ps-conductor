@@ -1487,7 +1487,7 @@ DuckDB binds that solver alone.
 - **A handover's format is fixed and a stored version's is not.**
   `_handover_codec.HANDOVER_INLINE_LIMIT` is 0, so every series leaves the handover's
   document; `DEFAULT_MAX_INLINE_SERIES_LENGTH` governs a stored version. A constant and a
-  curve stay in the document (`_is_a_series`). **Write no new code that splits a series:**
+  curve stay in the document (`is_a_series`). **Write no new code that splits a series:**
   `build_version_to_write` does it.
 - **The split reads the `form` tag before it counts anything.** A stored document holds
   `"form": "parquet"` and a `length` for a series it sent to parquet; a split that

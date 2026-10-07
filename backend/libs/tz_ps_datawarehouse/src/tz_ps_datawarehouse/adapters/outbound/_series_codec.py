@@ -116,7 +116,7 @@ def _split_one_parameter(
         kept.append(_build_identity(parameter))
         return
     values = parameter.get(_VALUES) or []
-    if not _is_a_series(parameter) or len(values) <= max_inline_length:
+    if not is_a_series(parameter) or len(values) <= max_inline_length:
         parameter[_FORM] = _INLINE
         return
     parameter[_FORM] = _PARQUET
@@ -129,7 +129,7 @@ _CONSTANT = "constant"
 _CURVE = "curve"
 
 
-def _is_a_series(parameter: dict[str, Any]) -> bool:
+def is_a_series(parameter: dict[str, Any]) -> bool:
     """A constant is one number whatever its length says, so the limit never applies.
 
     A curve is excluded for a different reason. The parquet table is indexed by
@@ -141,6 +141,12 @@ def _is_a_series(parameter: dict[str, Any]) -> bool:
     the default, so comparing against "series" matches nothing a real network produces.
     """
     return parameter.get("value_kind", "") not in (_CONSTANT, _CURVE)
+
+
+def read_series_length(parameter: dict[str, Any]) -> int:
+    if parameter.get(_FORM) == _PARQUET:
+        return int(parameter[_LENGTH])
+    return len(parameter.get(_VALUES) or [])
 
 
 def _build_rows(parameter: dict[str, Any], values: Sequence[Any]) -> Iterable[Row]:
