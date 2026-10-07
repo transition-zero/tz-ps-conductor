@@ -9,7 +9,12 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import uuid4
 
-from tz_ps_datawarehouse import NetworkNotFoundError, SeriesChangeRefusedError, Warehouse
+from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
+    SeriesChangeRefusedError,
+    VersionConflictError,
+    Warehouse,
+)
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
@@ -465,12 +470,17 @@ class Project:
         writes nothing and answers the current version.
 
         Whether a series is in the way is read off the document, so a refusal loads no
-        number. Raises TimestepsHaveSeriesError while the network holds an input series,
-        and otherwise what ``save_network`` raises.
+        number. A stale ``expected_version_id`` raises VersionConflictError before that
+        check, so a client re-reads before it is told about series it may not see.
+        Raises TimestepsHaveSeriesError while the network holds an input series, and
+        otherwise what ``save_network`` raises.
         """
         index = self.get_series_index(name)
+        current = index.record.version.version_id
         if tuple(timesteps) == index.record.timesteps:
             return index.record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(index.record.key, expected_version_id, current)
         if index.series:
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
         network = self.get_network(name)
@@ -478,10 +488,7 @@ class Project:
         # Guarded on the version the series check read, so a series written since
         # refuses the save rather than being dropped by it.
         return self.save_network(
-            network,
-            title=title,
-            description=description,
-            expected_version_id=expected_version_id or index.record.version.version_id,
+            network, title=title, description=description, expected_version_id=current
         )
 
     def _build_staging(

@@ -9,7 +9,14 @@ import tz_ps_pypsa
 from tz_ps_datawarehouse import VersionConflictError, WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, SeriesIdentity
+from tz_ps_models import (
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    ProjectModel,
+    SeriesIdentity,
+    VersionId,
+)
 
 from tz_ps_composer import Network, Project, TimestepsHaveSeriesError
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
@@ -85,6 +92,27 @@ def test_a_refused_axis_names_every_series_in_the_way_and_loads_none(
         SeriesIdentity("Generator", "gas", "p_min_pu"),
         SeriesIdentity("Generator", "wind", "p_max_pu"),
     ]
+    assert project.get_network_record("baseline") == before
+
+
+def test_a_stale_expected_version_is_refused_before_the_series_in_the_way(
+    project: Project,
+) -> None:
+    # Arrange
+    before = project.get_network_record("baseline")
+
+    # Act
+    with pytest.raises(VersionConflictError) as refused:
+        project.update_timesteps(
+            "baseline",
+            ("a", "b"),
+            title="replace timesteps",
+            expected_version_id=VersionId("stale"),
+        )
+
+    # Assert
+    assert refused.value.expected == "stale"
+    assert refused.value.found == before.version.version_id
     assert project.get_network_record("baseline") == before
 
 

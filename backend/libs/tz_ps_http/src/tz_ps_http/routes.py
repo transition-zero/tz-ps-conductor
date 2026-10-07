@@ -52,7 +52,6 @@ from tz_ps_composer import (
     ProjectFactory,
     SeriesItem,
     SeriesStagingSpace,
-    TimestepsHaveSeriesError,
     get_runner,
     get_series_staging_space,
     get_warehouse,
@@ -385,12 +384,8 @@ def write_network_timesteps(
     projects: ProjectsDep,
     if_match: IfMatch = None,
 ) -> schemas.NetworkVersion:
-    holder = projects.get(project)
-    with (
-        _refuse_a_stale_read_before_timesteps_refusal(holder, name, if_match),
-        _validate_if_match(if_match),
-    ):
-        info = holder.update_timesteps(
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_timesteps(
             name,
             body.timesteps,
             title="replace timesteps",
@@ -399,21 +394,6 @@ def write_network_timesteps(
         )
     _set_etag(response, info.version_id)
     return _build_version_resource(info)
-
-
-@contextmanager
-def _refuse_a_stale_read_before_timesteps_refusal(
-    holder: Project, name: str, if_match: VersionId | None
-) -> Iterator[None]:
-    try:
-        yield
-    except TimestepsHaveSeriesError as refusal:
-        if if_match is None:
-            raise
-        current = holder.get_network_record(name).version.version_id
-        if if_match != current:
-            raise PreconditionFailedError(if_match, current) from refusal
-        raise
 
 
 @router.delete(
