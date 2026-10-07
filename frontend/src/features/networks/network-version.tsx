@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Skeleton } from "#/ui/components/skeleton";
@@ -21,10 +22,19 @@ export function NetworkVersion({ network }: { network: Network }) {
 	if (version === undefined) {
 		return <span className="text-muted-foreground">Unknown version</span>;
 	}
+	const count = versions.data.items.length;
 	return (
 		<span>
-			<span className="text-muted-foreground">v{version.version_number}</span>{" "}
-			{version.title}
+			<Link
+				to="/projects/$project/networks/$name/versions"
+				params={{ project: network.project, name: network.name }}
+				className="text-primary hover:underline dark:text-foreground"
+			>
+				<span>v{version.version_number}</span> {version.title}
+			</Link>{" "}
+			<span className="text-muted-foreground">
+				· {count} {count === 1 ? "version" : "versions"}
+			</span>
 		</span>
 	);
 }

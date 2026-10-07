@@ -1,5 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useParams } from "@tanstack/react-router";
+import {
+	Link,
+	useLocation,
+	useMatchRoute,
+	useParams,
+} from "@tanstack/react-router";
 import { ProjectPicker } from "#/features/explorer/project-picker";
 import { FrameworkPicker } from "#/features/frameworks/framework-picker";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -19,6 +24,14 @@ import { SectionSwitcher } from "./section-switcher";
 export function ShellBreadcrumbs() {
 	const { project, name, framework, type, id } = useParams({ strict: false });
 	const section = sectionOf(useLocation({ select: (l) => l.pathname }));
+	const matchRoute = useMatchRoute();
+	const versions = matchRoute({
+		to: "/projects/$project/networks/$name/versions",
+		fuzzy: true,
+	});
+	const comparing = matchRoute({
+		to: "/projects/$project/networks/$name/versions/compare",
+	});
 	const root =
 		SECTIONS.find((entry) => entry.section === section) ?? SECTIONS[0];
 
@@ -97,7 +110,7 @@ export function ShellBreadcrumbs() {
 					<>
 						<BreadcrumbSeparator>/</BreadcrumbSeparator>
 						<BreadcrumbItem>
-							{type === undefined ? (
+							{type === undefined && !versions ? (
 								<BreadcrumbPage className="px-2 py-1">{name}</BreadcrumbPage>
 							) : (
 								<BreadcrumbLink
@@ -111,6 +124,35 @@ export function ShellBreadcrumbs() {
 									{name}
 								</BreadcrumbLink>
 							)}
+						</BreadcrumbItem>
+					</>
+				)}
+				{project !== undefined && name !== undefined && versions && (
+					<>
+						<BreadcrumbSeparator>/</BreadcrumbSeparator>
+						<BreadcrumbItem>
+							{comparing ? (
+								<BreadcrumbLink
+									render={
+										<Link
+											to="/projects/$project/networks/$name/versions"
+											params={{ project, name }}
+										/>
+									}
+								>
+									Versions
+								</BreadcrumbLink>
+							) : (
+								<BreadcrumbPage className="px-2 py-1">Versions</BreadcrumbPage>
+							)}
+						</BreadcrumbItem>
+					</>
+				)}
+				{project !== undefined && name !== undefined && comparing && (
+					<>
+						<BreadcrumbSeparator>/</BreadcrumbSeparator>
+						<BreadcrumbItem>
+							<BreadcrumbPage className="px-2 py-1">Compare</BreadcrumbPage>
 						</BreadcrumbItem>
 					</>
 				)}
