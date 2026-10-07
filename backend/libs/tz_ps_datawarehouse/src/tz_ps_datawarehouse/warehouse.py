@@ -426,14 +426,10 @@ class NetworkWarehouse(Protocol):
         ...
 
     def get_series_index(
-        self,
-        key: NetworkKey,
-        *,
-        version_id: VersionId | None = None,
-        selection: SeriesSelection | None = None,
+        self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
-        """The input series one stored version holds that the selection keeps, each with
-        its length, and that version's record, read in one step.
+        """The input series one stored version holds, each with its length, and that
+        version's record, read in one step.
 
         Every fact is read off the stored document, as ``get_record``'s are: an
         implementer must not build a ``NetworkModel``, extract a series or decode a

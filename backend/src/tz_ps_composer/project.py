@@ -5,7 +5,7 @@ and staging space. A caller with its own goes through
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import uuid4
 
@@ -438,13 +438,16 @@ class Project:
         """Read from the stored document without touching a number. It narrows as
         ``read_series`` does and raises what it raises, but keeps a series whose component
         type the framework no longer declares, which ``read_series`` leaves out."""
-        key = NetworkKey(project=self.name, name=name)
-        record = self._warehouse.networks.get_record(key, version_id=version_id)
-        spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
-        return self._warehouse.networks.get_series_index(
-            key,
-            version_id=record.version.version_id,
-            selection=build_selection(spellings, url_tokens, attributes, component_names),
+        index = self._warehouse.networks.get_series_index(
+            NetworkKey(project=self.name, name=name), version_id=version_id
+        )
+        spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
+        selection = build_selection(spellings, url_tokens, attributes, component_names)
+        if selection is None:
+            return index
+        return replace(
+            index,
+            series=tuple(held for held in index.series if selection.is_selected(held.identity)),
         )
 
     def _build_staging(

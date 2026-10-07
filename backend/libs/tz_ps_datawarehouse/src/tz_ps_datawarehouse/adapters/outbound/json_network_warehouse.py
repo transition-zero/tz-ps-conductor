@@ -453,18 +453,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return record if record.key == key else record.model_copy(update={"key": key})
 
     def get_series_index(
-        self,
-        key: NetworkKey,
-        *,
-        version_id: VersionId | None = None,
-        selection: SeriesSelection | None = None,
+        self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
         with self._hold_existing_record(key) as path:
             record = self._read_record(path)
             if version_id is not None and version_id != record.version.version_id:
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             document = self._build_document(StoredNetwork.payload_in(path), path)
-        held = list_held_series(document, selection)
+        held = list_held_series(document)
         logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
         return SeriesIndex(
             record if record.key == key else record.model_copy(update={"key": key}), tuple(held)

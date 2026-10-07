@@ -72,14 +72,12 @@ def write_input_series(
         raise
 
 
-def list_held_series(
-    document: dict[str, Any], selection: SeriesSelection | None
-) -> list[HeldSeries]:
+def list_held_series(document: dict[str, Any]) -> list[HeldSeries]:
     """A series with no value is left out, because ``write_input_series`` copies no row
     for it."""
     held = (
         HeldSeries(_build_identity(parameter), _read_length(parameter))
-        for parameter in _select_inputs(document, selection).get("parameters", [])
+        for parameter in document_without_results(document).get("parameters", [])
         if _is_a_series(parameter)
     )
     return [series for series in held if series.length]
