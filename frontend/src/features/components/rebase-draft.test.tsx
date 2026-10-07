@@ -329,3 +329,47 @@ test("a delete of a component already gone is dropped and noted", async () => {
 		operations: [{ op: "update", name: "ES1-ccgt" }],
 	});
 });
+
+test("a failed read while re-applying says so and leaves the dialog usable", async () => {
+	// Arrange
+	arrange({ at: "v-9" });
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
+			params.type === "buses"
+				? HttpResponse.json(componentTypeDescription("Bus", "buses"))
+				: problemResponse(503, "unavailable", "The registry is unavailable."),
+		),
+	);
+	const create = {
+		op: "create",
+		type: "generators",
+		name: "ES1-ccgt",
+		body: component("Generator", "ES1-ccgt", { p_nom: 100 }),
+	};
+	storeDraft([create]);
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/buses",
+	});
+	await screen.findByRole("heading", { level: 1 });
+	const dialog = await openRebase();
+	await userEvent.click(dialog.getByRole("button", { name: "Use this name" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version…" }));
+
+	// Assert
+	expect(
+		await screen.findByText("The registry is unavailable."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Keep editing" })).toBeEnabled();
+	expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "").entries).toEqual([
+		create,
+	]);
+});

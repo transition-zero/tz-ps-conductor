@@ -314,19 +314,28 @@ export function RebaseDialog({
 					choices.get(entryId(item.entry))?.rename !== undefined,
 			)
 			.map((item) => item.entry.type);
-		const incoming = new Map<string, IncomingField[]>(
-			await Promise.all(
-				[...new Set(renamed)].map(
-					async (type): Promise<[string, IncomingField[]]> => [
-						type,
-						await readIncomingFields(queryClient, framework, type, tokens),
-					],
+		let incoming: Map<string, IncomingField[]>;
+		try {
+			incoming = new Map(
+				await Promise.all(
+					[...new Set(renamed)].map(
+						async (type): Promise<[string, IncomingField[]]> => [
+							type,
+							await readIncomingFields(queryClient, framework, type, tokens),
+						],
+					),
 				),
-			),
-		);
+			);
+		} catch (error) {
+			toast.error(
+				readProblem(error)?.detail ?? "Could not re-apply your changes.",
+			);
+			return;
+		} finally {
+			setApplying(false);
+		}
 		const next = applyRebase(draft, rebase, choices, incoming);
 		writeDraft(project, network, next);
-		setApplying(false);
 		if (next.entries.length === 0) {
 			toast.success("Nothing is left to save.");
 			onClose();
