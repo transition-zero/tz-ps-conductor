@@ -18,19 +18,33 @@ const RAIL_DEFAULT_PX = 240;
 // width, so `expand()` would fall back to `minSize`. The last open width is kept here.
 const RAIL_WIDTH_KEY = "shell:rail-width";
 
+// Touching `localStorage` throws in a private window or with site data blocked, and
+// `useDefaultLayout` reads it unguarded, so the shell keeps its layout in memory then.
+const sessionMemory = new Map<string, string>();
+const shellStorage = {
+	getItem(key: string) {
+		try {
+			return localStorage.getItem(key);
+		} catch {
+			return sessionMemory.get(key) ?? null;
+		}
+	},
+	setItem(key: string, value: string) {
+		try {
+			localStorage.setItem(key, value);
+		} catch {
+			sessionMemory.set(key, value);
+		}
+	},
+};
+
 function readRailWidth() {
-	try {
-		const width = Number(localStorage.getItem(RAIL_WIDTH_KEY));
-		return width > RAIL_COLLAPSED_PX ? width : RAIL_DEFAULT_PX;
-	} catch {
-		return RAIL_DEFAULT_PX;
-	}
+	const width = Number(shellStorage.getItem(RAIL_WIDTH_KEY));
+	return width > RAIL_COLLAPSED_PX ? width : RAIL_DEFAULT_PX;
 }
 
 function writeRailWidth(width: number) {
-	try {
-		localStorage.setItem(RAIL_WIDTH_KEY, String(Math.round(width)));
-	} catch {}
+	shellStorage.setItem(RAIL_WIDTH_KEY, String(Math.round(width)));
 }
 
 export interface AppShellProps {
@@ -48,7 +62,7 @@ export function AppShell({
 	actions,
 	children,
 }: AppShellProps) {
-	const layout = useDefaultLayout({ id: "shell" });
+	const layout = useDefaultLayout({ id: "shell", storage: shellStorage });
 	const railPanel = usePanelRef();
 	const [railOpen, setRailOpen] = useState(true);
 
