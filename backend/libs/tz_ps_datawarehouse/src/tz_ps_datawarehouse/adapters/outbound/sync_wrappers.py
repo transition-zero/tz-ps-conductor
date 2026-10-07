@@ -1,0 +1,244 @@
+"""The sync form of each port over its async form: every call blocks its caller until the
+coroutine finishes on the one event loop the wrapper is given."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from tz_ps_models import (
+    Job,
+    JobStatus,
+    NetworkDiff,
+    NetworkKey,
+    NetworkModel,
+    NetworkRecord,
+    NetworkRef,
+    NetworkStatus,
+    NetworkVersion,
+    Outcome,
+    ProjectModel,
+    ProjectRecord,
+    RecordResult,
+    Run,
+    RunView,
+    SeriesIndex,
+    SeriesSelection,
+    VersionId,
+    VersionInfo,
+)
+from tz_ps_ports import NetworkHandover, StoredObject
+
+from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, RunRequest, RunSubmission
+from tz_ps_datawarehouse.warehouse import (
+    AsyncNetworkWarehouse,
+    AsyncProjectWarehouse,
+    SeriesChange,
+    SolveResult,
+    TimestepsChange,
+)
+
+
+class SyncProjectWarehouse:
+    def __init__(self, projects: AsyncProjectWarehouse, loop_thread: EventLoopThread) -> None:
+        self._projects = projects
+        self._loop_thread = loop_thread
+
+    def create(self, project: ProjectModel) -> ProjectRecord:
+        return self._loop_thread.run_until_complete(self._projects.create(project))
+
+    def update(self, project: ProjectModel) -> ProjectRecord:
+        return self._loop_thread.run_until_complete(self._projects.update(project))
+
+    def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
+        return self._loop_thread.run_until_complete(
+            self._projects.rename(old, new_name, description=description)
+        )
+
+    def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
+        return self._loop_thread.run_until_complete(
+            self._projects.find_renamed_project(name, as_of=as_of)
+        )
+
+    def get(self, name: str) -> ProjectRecord:
+        return self._loop_thread.run_until_complete(self._projects.get(name))
+
+    def delete(self, name: str, *, cascade: bool = False) -> None:
+        self._loop_thread.run_until_complete(self._projects.delete(name, cascade=cascade))
+
+    def exists(self, name: str) -> bool:
+        return self._loop_thread.run_until_complete(self._projects.exists(name))
+
+    def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
+        return self._loop_thread.run_until_complete(self._projects.list_network_records(project))
+
+    def list(self) -> list[ProjectRecord]:
+        return self._loop_thread.run_until_complete(self._projects.list())
+
+
+class SyncNetworkWarehouse:
+    def __init__(self, networks: AsyncNetworkWarehouse, loop_thread: EventLoopThread) -> None:
+        self._networks = networks
+        self._loop_thread = loop_thread
+
+    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+        return self._loop_thread.run_until_complete(
+            self._networks.add(network, title, description=description)
+        )
+
+    def update(
+        self,
+        key: NetworkKey,
+        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        title: str,
+        *,
+        status: NetworkStatus | None = None,
+        description: str = "",
+        parent_version_id: VersionId = VersionId.LATEST,
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        return self._loop_thread.run_until_complete(
+            self._networks.update(
+                key,
+                content,
+                title,
+                status=status,
+                description=description,
+                parent_version_id=parent_version_id,
+                expected_version_id=expected_version_id,
+            )
+        )
+
+    def write_handover(
+        self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.write_handover(key, handover, version_id)
+        )
+
+    def write_input_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        return self._loop_thread.run_until_complete(
+            self._networks.write_input_series(
+                key, target, version_id=version_id, selection=selection
+            )
+        )
+
+    def get_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        return self._loop_thread.run_until_complete(
+            self._networks.get_series_index(key, version_id=version_id)
+        )
+
+    def get_version(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkVersion:
+        return self._loop_thread.run_until_complete(
+            self._networks.get_version(key, version_id=version_id)
+        )
+
+    def build_diff(
+        self, network: NetworkModel, *, version_id: VersionId | None = None
+    ) -> NetworkDiff:
+        return self._loop_thread.run_until_complete(
+            self._networks.build_diff(network, version_id=version_id)
+        )
+
+    def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord:
+        return self._loop_thread.run_until_complete(
+            self._networks.get_record(key, version_id=version_id)
+        )
+
+    def list_versions(
+        self,
+        key: NetworkKey,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_versions(
+                key,
+                solved=solved,
+                status=status,
+                run_id=run_id,
+                parent_version_id=parent_version_id,
+            )
+        )
+
+    def delete(self, key: NetworkKey) -> None:
+        self._loop_thread.run_until_complete(self._networks.delete(key))
+
+    def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
+        self._loop_thread.run_until_complete(self._networks.delete_version(key, version_id))
+
+    def exists(self, key: NetworkKey) -> bool:
+        return self._loop_thread.run_until_complete(self._networks.exists(key))
+
+    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
+        return self._loop_thread.run_until_complete(self._networks.list_records(project))
+
+    def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
+        return self._loop_thread.run_until_complete(self._networks.list(project))
+
+
+class SyncDurableRunStore:
+    def __init__(self, store: AsyncDurableRunStore, loop_thread: EventLoopThread) -> None:
+        self._store = store
+        self._loop_thread = loop_thread
+
+    def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
+        return self._loop_thread.run_until_complete(
+            self._store.submit(request, idempotency_key=idempotency_key)
+        )
+
+    def get(self, run_id: str) -> Run:
+        return self._loop_thread.run_until_complete(self._store.get(run_id))
+
+    def exists(self, run_id: str) -> bool:
+        return self._loop_thread.run_until_complete(self._store.exists(run_id))
+
+    def create_job(self, run_id: str) -> str:
+        return self._loop_thread.run_until_complete(self._store.create_job(run_id))
+
+    def get_job(self, job_id: str) -> Job:
+        return self._loop_thread.run_until_complete(self._store.get_job(job_id))
+
+    def has_job(self, job_id: str) -> bool:
+        return self._loop_thread.run_until_complete(self._store.has_job(job_id))
+
+    def get_latest_job(self, run_id: str) -> Job:
+        return self._loop_thread.run_until_complete(self._store.get_latest_job(run_id))
+
+    def mark_running(self, job_id: str) -> JobStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_running(job_id))
+
+    def record_outcome(
+        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+    ) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_outcome(job_id, outcome, output_version_id=output_version_id)
+        )
+
+    def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_dispatch(job_id, workflow_id)
+        )
+
+    def list_pending_dispatches(self) -> list[Job]:
+        return self._loop_thread.run_until_complete(self._store.list_pending_dispatches())
+
+    def list_jobs(self, run_id: str | None = None) -> list[Job]:
+        return self._loop_thread.run_until_complete(self._store.list_jobs(run_id))
+
+    def list(self, network: NetworkRef | None = None) -> list[RunView]:
+        return self._loop_thread.run_until_complete(self._store.list(network))

@@ -1,0 +1,284 @@
+"""The async form of each port, the sync wrapper that runs it, and the async wrapper over
+the sync adapters.
+
+The contract suites run through both wrappers from `conftest.py`; this module holds what
+those suites cannot see: the event loop, the threads and the factories.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import inspect
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from tz_ps_datawarehouse import (
+    AsyncDurableRunStore,
+    AsyncNetworkWarehouse,
+    AsyncProjectWarehouse,
+    DurableRunStore,
+    NetworkWarehouse,
+    ProjectWarehouse,
+    RunRequest,
+    StorageConfig,
+    WarehouseKind,
+    build_async_run_store,
+    build_async_warehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
+    SyncDurableRunStore,
+    SyncNetworkWarehouse,
+    SyncProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
+    ThreadedDurableRunStore,
+    ThreadedNetworkWarehouse,
+    ThreadedProjectWarehouse,
+)
+from tz_ps_models import NetworkKey, NetworkModel, Outcome, ProjectModel
+
+KEY = NetworkKey(project="acme", name="baseline")
+
+
+@pytest.fixture(autouse=True)
+def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
+
+
+class TestEachBackendAnswersThroughItsAsyncForm:
+    @pytest.mark.parametrize("kind", [WarehouseKind.GIT, WarehouseKind.NON_VERSIONED])
+    def test_a_network_saved_through_the_async_form_reads_back(
+        self, tmp_path: Path, kind: WarehouseKind
+    ) -> None:
+        # Arrange
+        warehouse = build_async_warehouse(
+            StorageConfig(root_path=str(tmp_path), warehouse_kind=kind)
+        )
+        network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
+
+        async def save_then_read() -> tuple[str, list[NetworkKey]]:
+            await warehouse.projects.create(ProjectModel(name="acme"))
+            await warehouse.networks.add(network, "create network")
+            version = await warehouse.networks.get_version(KEY)
+            return version.network.name, await warehouse.networks.list("acme")
+
+        # Act
+        name, keys = asyncio.run(save_then_read())
+
+        # Assert
+        assert (name, keys) == ("baseline", [KEY])
+
+    def test_a_run_recorded_through_the_async_form_reads_back_finished(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        store = build_async_run_store(StorageConfig(root_path=str(tmp_path)))
+
+        async def submit_then_finish() -> bool:
+            submission = await store.submit(RunRequest())
+            await store.mark_running(submission.job_id)
+            await store.record_outcome(submission.job_id, Outcome.build_success())
+            return (await store.get(submission.run_id)).finished_at is not None
+
+        # Act
+        is_finished = asyncio.run(submit_then_finish())
+
+        # Assert
+        assert is_finished
+
+
+class _LoopRecordingProjects:
+    def __init__(self) -> None:
+        self.loops: list[asyncio.AbstractEventLoop] = []
+
+    async def exists(self, name: str) -> bool:
+        self.loops.append(asyncio.get_running_loop())
+        return True
+
+
+class _LoopRecordingNetworks:
+    def __init__(self, loops: list[asyncio.AbstractEventLoop]) -> None:
+        self.loops = loops
+
+    async def exists(self, key: NetworkKey) -> bool:
+        self.loops.append(asyncio.get_running_loop())
+        return True
+
+
+def _sync_projects(inner: object, event_loop_thread: EventLoopThread) -> SyncProjectWarehouse:
+    return SyncProjectWarehouse(cast(AsyncProjectWarehouse, inner), event_loop_thread)
+
+
+class TestTheSyncWrapper:
+    def test_every_call_of_one_warehouse_runs_on_one_event_loop(
+        self, event_loop_thread: EventLoopThread
+    ) -> None:
+        """A driver's connection pool binds to the loop that opened it."""
+        # Arrange
+        recording = _LoopRecordingProjects()
+        projects = _sync_projects(recording, event_loop_thread)
+        networks = SyncNetworkWarehouse(
+            cast(AsyncNetworkWarehouse, _LoopRecordingNetworks(recording.loops)), event_loop_thread
+        )
+
+        # Act
+        for _ in range(3):
+            projects.exists("acme")
+            networks.exists(KEY)
+
+        # Assert
+        assert len(recording.loops) == 6
+        assert len(set(recording.loops)) == 1
+
+    def test_a_caller_inside_a_running_event_loop_is_answered(
+        self, event_loop_thread: EventLoopThread
+    ) -> None:
+        # Arrange
+        projects = _sync_projects(_LoopRecordingProjects(), event_loop_thread)
+
+        async def a_route_calling_the_sync_form() -> bool:
+            return projects.exists("acme")
+
+        # Act
+        answer = asyncio.run(a_route_calling_the_sync_form())
+
+        # Assert
+        assert answer is True
+
+    def test_the_callers_context_reaches_the_call(self, event_loop_thread: EventLoopThread) -> None:
+        """A trace span and a correlation id travel in a context variable."""
+        # Arrange
+        correlation = contextvars.ContextVar[str]("correlation")
+        seen: list[str] = []
+
+        class Reading:
+            async def exists(self, name: str) -> bool:
+                seen.append(correlation.get("unset"))
+                return True
+
+        projects = _sync_projects(Reading(), event_loop_thread)
+        correlation.set("request-7")
+
+        # Act
+        projects.exists("acme")
+
+        # Assert
+        assert seen == ["request-7"]
+
+    def test_a_call_from_the_loops_own_thread_raises_rather_than_waiting_forever(
+        self,
+    ) -> None:
+        # Arrange
+        # Not the fixture: stopping a loop blocked by the hang this test catches would hang too.
+        event_loop_thread = EventLoopThread()
+        event_loop_thread.start()
+        raised: list[BaseException] = []
+
+        class CallingBack:
+            async def exists(self, name: str) -> bool:
+                try:
+                    projects.exists("again")
+                except RuntimeError as error:
+                    raised.append(error)
+                return True
+
+        projects = _sync_projects(CallingBack(), event_loop_thread)
+        caller = threading.Thread(target=projects.exists, args=("acme",), daemon=True)
+
+        # Act
+        caller.start()
+        caller.join(timeout=10)
+
+        # Assert
+        assert not caller.is_alive()
+        assert len(raised) == 1
+        event_loop_thread.stop()
+
+
+class TestTheThreadedWrapper:
+    def test_two_calls_run_at_once_off_the_event_loop(self) -> None:
+        """A blocking git call must not stop every other call on the loop."""
+        # Arrange
+        both_inside = threading.Barrier(2, timeout=10)
+
+        class Waiting:
+            def exists(self, name: str) -> bool:
+                both_inside.wait()
+                return True
+
+        projects = ThreadedProjectWarehouse(cast(ProjectWarehouse, Waiting()))
+
+        async def call_twice() -> list[bool]:
+            return list(await asyncio.gather(projects.exists("a"), projects.exists("b")))
+
+        # Act
+        answers = asyncio.run(call_twice())
+
+        # Assert
+        assert answers == [True, True]
+
+
+def _list_methods(port: type) -> dict[str, Callable[..., Any]]:
+    methods: dict[str, Callable[..., Any]] = {}
+    for base in reversed(port.__mro__):
+        methods.update(
+            (name, member)
+            for name, member in vars(base).items()
+            if callable(member) and not name.startswith("_")
+        )
+    return methods
+
+
+def _list_signatures(port: type) -> dict[str, inspect.Signature]:
+    return {name: inspect.signature(member) for name, member in _list_methods(port).items()}
+
+
+def _list_shapes(port: type) -> dict[str, tuple[inspect.Signature, bool]]:
+    return {
+        name: (inspect.signature(member), inspect.iscoroutinefunction(member))
+        for name, member in _list_methods(port).items()
+    }
+
+
+_SYNC_AND_ASYNC_PORTS = [
+    (NetworkWarehouse, AsyncNetworkWarehouse),
+    (ProjectWarehouse, AsyncProjectWarehouse),
+    (DurableRunStore, AsyncDurableRunStore),
+]
+
+_WRAPPERS_AND_THEIR_PORTS = [
+    (SyncNetworkWarehouse, NetworkWarehouse),
+    (SyncProjectWarehouse, ProjectWarehouse),
+    (SyncDurableRunStore, DurableRunStore),
+    (ThreadedNetworkWarehouse, AsyncNetworkWarehouse),
+    (ThreadedProjectWarehouse, AsyncProjectWarehouse),
+    (ThreadedDurableRunStore, AsyncDurableRunStore),
+]
+
+
+class TestNoPortMethodChangesItsSignature:
+    @pytest.mark.parametrize(("sync_port", "async_port"), _SYNC_AND_ASYNC_PORTS)
+    def test_the_async_form_has_every_method_of_the_sync_form(
+        self, sync_port: type, async_port: type
+    ) -> None:
+        assert _list_signatures(async_port) == _list_signatures(sync_port)
+
+    @pytest.mark.parametrize(("sync_port", "async_port"), _SYNC_AND_ASYNC_PORTS)
+    def test_every_method_of_the_async_form_is_a_coroutine_and_none_of_the_sync_form(
+        self, sync_port: type, async_port: type
+    ) -> None:
+        async_methods = _list_methods(async_port).values()
+        sync_methods = _list_methods(sync_port).values()
+        assert {inspect.iscoroutinefunction(method) for method in async_methods} == {True}
+        assert {inspect.iscoroutinefunction(method) for method in sync_methods} == {False}
+
+    @pytest.mark.parametrize(("wrapper", "port"), _WRAPPERS_AND_THEIR_PORTS)
+    def test_each_wrapper_keeps_the_signatures_of_the_port_it_implements(
+        self, wrapper: type, port: type
+    ) -> None:
+        assert _list_shapes(wrapper) == _list_shapes(port)

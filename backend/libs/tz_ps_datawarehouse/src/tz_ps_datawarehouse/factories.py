@@ -4,8 +4,8 @@ future driver-backed backend cannot leak into a contract import."""
 from __future__ import annotations
 
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
-from tz_ps_datawarehouse.run_store import DurableRunStore
-from tz_ps_datawarehouse.warehouse import Warehouse
+from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
+from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
 
 def build_warehouse(storage: StorageConfig) -> Warehouse:
@@ -14,10 +14,29 @@ def build_warehouse(storage: StorageConfig) -> Warehouse:
     return _build_non_versioned_warehouse(storage)
 
 
+def build_async_warehouse(storage: StorageConfig) -> AsyncWarehouse:
+    from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
+        ThreadedNetworkWarehouse,
+        ThreadedProjectWarehouse,
+    )
+
+    warehouse = build_warehouse(storage)
+    return AsyncWarehouse(
+        networks=ThreadedNetworkWarehouse(warehouse.networks),
+        projects=ThreadedProjectWarehouse(warehouse.projects),
+    )
+
+
 def build_run_store(storage: StorageConfig) -> DurableRunStore:
     from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 
     return SqliteRunStore(storage.jobs_url)
+
+
+def build_async_run_store(storage: StorageConfig) -> AsyncDurableRunStore:
+    from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedDurableRunStore
+
+    return ThreadedDurableRunStore(build_run_store(storage))
 
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
