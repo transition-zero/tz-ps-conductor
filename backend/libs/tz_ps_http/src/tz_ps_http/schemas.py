@@ -205,6 +205,7 @@ class Network(BaseModel):
     metadata: dict[str, MetadataValue] = {}
     timesteps: list[str] = []
     description: str = ""
+    component_counts: dict[str, int] = {}
 
 
 class NetworkPage(BaseModel):
@@ -311,6 +312,7 @@ class ComponentOperation(BaseModel):
     type: str = Field(min_length=1)
     name: TrimmedName
     body: ComponentUpdate | None = None
+    cascade: bool = False
 
     @model_validator(mode="after")
     def _validate_no_delete_body(self) -> ComponentOperation:
@@ -318,9 +320,26 @@ class ComponentOperation(BaseModel):
             raise ValueError("a delete carries no body")
         return self
 
+    @model_validator(mode="after")
+    def _validate_cascade_only_on_delete(self) -> ComponentOperation:
+        if self.cascade and self.op is not ComponentOperationKind.DELETE:
+            raise ValueError("only a delete takes cascade")
+        return self
+
+
+def _validate_not_blank(text: str) -> str:
+    if not text.strip():
+        raise ValueError("the text is blank")
+    return text
+
 
 class ComponentBatch(BaseModel):
     operations: list[ComponentOperation] = Field(min_length=1)
+    title: (
+        Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)] | None
+    ) = None
+    """One line, because a version keeps only the first line of its title."""
+    description: str | None = None
 
 
 class ComponentPage(BaseModel):
@@ -363,6 +382,28 @@ class ComponentBatchWrite(BaseModel):
     a delete."""
 
     warnings: list[WriteWarning]
+    removed: list[RemovedComponent]
+    """Every component the batch deleted, in operation order, each cascade after the
+    component its operation named."""
+
+
+class ComponentReferrer(BaseModel):
+    type: str
+    """The url token, as in an item route's path."""
+
+    name: str
+    attribute: str
+
+
+class ComponentReferrers(BaseModel):
+    version_id: str
+    required: list[ComponentReferrer]
+    cascade: list[RemovedComponent]
+    """What a delete with cascade removes besides the component itself, in the order its
+    ``removed`` lists them."""
+
+    advisory: list[ComponentReferrer]
+    """Every referrer that is not required, which a delete keeps, naming nothing."""
 
 
 class Framework(BaseModel):

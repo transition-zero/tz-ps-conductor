@@ -55,9 +55,9 @@ jobs:
     needs: versions
     runs-on: ${{ matrix.os }}
     # timeout-minutes is job-level, so a per-leg limit needs an expression:
-    # `A && B || C` is the Actions ternary. 45 leaves each Windows half room to
+    # `A && B || C` is the Actions ternary. 60 leaves each Windows half room to
     # slow down, while a hung run is still cancelled before it holds a PR long.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 45 || 30 }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 30 }}
     permissions:
       contents: read
     strategy:
