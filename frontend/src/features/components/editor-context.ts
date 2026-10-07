@@ -11,7 +11,8 @@ export interface CellTarget {
 // that it outlives the dialog and a move between types.
 export interface ComponentsEditor {
 	refusals: readonly BatchRefusal[];
-	clearRefusal: (type: string, key: string, field: string) => void;
+	// Without a field, clears every refusal of the entry.
+	clearRefusal: (type: string, key: string, field?: string) => void;
 	focus: CellTarget | undefined;
 }
 

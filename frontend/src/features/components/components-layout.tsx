@@ -36,13 +36,13 @@ export function ComponentsLayout({
 	}, [draft]);
 
 	const clearRefusal = useCallback(
-		(type: string, key: string, field: string) =>
+		(type: string, key: string, field?: string) =>
 			setRefused((current) =>
 				current.filter(
 					(refusal) =>
 						refusal.entry.type !== type ||
 						refusal.entry.name !== key ||
-						(refusal.field ?? "name") !== field,
+						(field !== undefined && (refusal.field ?? "name") !== field),
 				),
 			),
 		[],

@@ -42,6 +42,7 @@ import {
 	toBatch,
 } from "../draft/draft";
 import { updateDraft, writeDraft } from "../draft/store";
+import { useComponentsEditor } from "../editor-context";
 import { suggestTitle } from "./suggest-title";
 
 const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
@@ -85,7 +86,13 @@ const OP_BADGE = {
 } as const;
 
 type Outcome =
-	| { kind: "refused"; draft: Draft; refusals: BatchRefusal[]; form?: string }
+	| {
+			kind: "refused";
+			draft: Draft;
+			refusals: BatchRefusal[];
+			form?: string;
+			title?: string;
+	  }
 	| { kind: "stale"; draft: Draft }
 	| { kind: "failed"; draft: Draft; message: string; title?: string };
 
@@ -121,6 +128,7 @@ export function SaveVersionDialog({
 	onGoTo: (refusal: BatchRefusal) => void;
 }) {
 	const queryClient = useQueryClient();
+	const { clearRefusal } = useComponentsEditor();
 	const [title, setTitle] = useState(() => suggestTitle(draft, componentTypes));
 	const [description, setDescription] = useState("");
 	const [outcome, setOutcome] = useState<Outcome>();
@@ -139,6 +147,7 @@ export function SaveVersionDialog({
 	const busy = save.isPending || settling;
 	const { sources } = toBatch(draft, title, description);
 	const refusals = outcome?.kind === "refused" ? outcome.refusals : [];
+	const titleProblem = outcome?.kind === "stale" ? undefined : outcome?.title;
 	const unchangedSinceRefusal =
 		outcome !== undefined &&
 		outcome.kind !== "failed" &&
@@ -196,6 +205,7 @@ export function SaveVersionDialog({
 				draft,
 				refusals: mapped.refusals,
 				form: mapped.form,
+				title: mapped.title,
 			});
 			return;
 		}
@@ -235,7 +245,16 @@ export function SaveVersionDialog({
 	const revert = async (key: EntryKey) => {
 		const entry = findEntry(draft, key);
 		const renamed = entry?.op === "update" && "name" in entry.patch;
-		const incoming = renamed ? await incomingOf(key.type) : [];
+		let incoming: IncomingField[] = [];
+		try {
+			incoming = renamed ? await incomingOf(key.type) : [];
+		} catch (error) {
+			toast.error(
+				readProblem(error)?.detail ?? "Could not read what refers to it.",
+			);
+			return;
+		}
+		clearRefusal(key.type, key.name);
 		updateDraft(project, network, draft.baseVersion, (current) =>
 			revertEntry(current, key, incoming),
 		);
@@ -315,15 +334,12 @@ export function SaveVersionDialog({
 						id="version-title"
 						value={title}
 						disabled={busy}
-						aria-invalid={
-							outcome?.kind === "failed" && outcome.title !== undefined
-						}
+						aria-invalid={titleProblem !== undefined}
 						onChange={(event) => setTitle(event.target.value)}
 					/>
 					<p className="text-muted-foreground text-xs">
-						{outcome?.kind === "failed" && outcome.title !== undefined
-							? outcome.title
-							: "Suggested from your changes; overwrite it to say why."}
+						{titleProblem ??
+							"Suggested from your changes; overwrite it to say why."}
 					</p>
 				</div>
 				<div className="flex flex-col gap-1.5">

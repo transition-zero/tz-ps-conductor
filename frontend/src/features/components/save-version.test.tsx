@@ -366,6 +366,173 @@ test("editing a refused cell clears its mark", async () => {
 	);
 });
 
+const P_NOM_REFUSED = (operation: number) => () =>
+	problemResponse(
+		422,
+		"invalid-component-attributes",
+		`operations[${operation}]: the component's attributes are not valid`,
+		{
+			errors: [
+				{
+					location: `operations[${operation}].p_nom`,
+					message: "Input should be greater than or equal to 0",
+				},
+			],
+		},
+	);
+
+async function refuseAndGoToCell(dialog: ReturnType<typeof within>) {
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Go to cell" }),
+	);
+}
+
+test("reverting a refused cell clears its mark", async () => {
+	// Arrange
+	arrange(P_NOM_REFUSED(1));
+	storeDraft([updateCcgt(-900), RENAME]);
+	await renderGrid();
+	await refuseAndGoToCell(await openSave());
+	const cell = await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
+	await waitFor(() => expect(cell).toHaveTextContent("Refused:"));
+
+	// Act
+	await userEvent.click(
+		within(cell).getByRole("button", { name: "Revert P Nom" }),
+	);
+
+	// Assert
+	await waitFor(() => {
+		const reverted = screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
+		expect(reverted).toHaveTextContent(/^3,300/);
+		expect(reverted).not.toHaveTextContent("Refused:");
+	});
+});
+
+test("restoring a component whose delete was refused clears its mark", async () => {
+	// Arrange
+	arrange(() =>
+		problemResponse(
+			409,
+			"component-has-referrers",
+			"operations[1]: ES1-solar is still required",
+		),
+	);
+	storeDraft([DELETE_SOLAR, RENAME]);
+	await renderGrid();
+	await refuseAndGoToCell(await openSave());
+	const name = await screen.findByTestId(gridTestId.cell("ES1-solar", "name"));
+	await waitFor(() => expect(name).toHaveTextContent("Refused:"));
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Restore ES1-solar" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("ES1-solar", "name")),
+		).not.toHaveTextContent("Refused:"),
+	);
+});
+
+test("reverting a refused change in the dialog clears its cell's mark", async () => {
+	// Arrange
+	arrange(P_NOM_REFUSED(1));
+	storeDraft([updateCcgt(-900), RENAME]);
+	await renderGrid();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	await dialog.findByRole("alert");
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom")),
+		).toHaveTextContent("Refused:"),
+	);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Revert Generator ES1-ccgt" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom")),
+		).not.toHaveTextContent("Refused:"),
+	);
+});
+
+test("a refusal of the title beside refused changes shows under Title", async () => {
+	// Arrange
+	arrange(() =>
+		problemResponse(
+			422,
+			"invalid-component-attributes",
+			"operations[0]: the component's attributes are not valid",
+			{
+				errors: [
+					{
+						location: "operations[0].p_nom",
+						message: "Input should be greater than or equal to 0",
+					},
+					{
+						location: "body.title",
+						message: "String should have at most 200 characters",
+					},
+				],
+			},
+		),
+	);
+	storeDraft([updateCcgt(-900)]);
+	await renderGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(
+		dialog.getByText("String should have at most 200 characters"),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+});
+
+test("a rename whose referrers cannot be read is kept, and says so", async () => {
+	// Arrange
+	arrange(() => written());
+	server.use(
+		http.get("*/frameworks/:framework/component-types/buses", () =>
+			problemResponse(
+				500,
+				"internal-error",
+				"The framework could not be read.",
+			),
+		),
+	);
+	storeDraft([RENAME]);
+	await renderGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Revert Bus ES3" }));
+
+	// Assert
+	expect(
+		await screen.findByText("The framework could not be read."),
+	).toBeInTheDocument();
+	expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "").entries).toEqual([
+		RENAME,
+	]);
+});
+
 test("a refused save cannot be sent again until the draft changes", async () => {
 	// Arrange
 	arrange(() =>

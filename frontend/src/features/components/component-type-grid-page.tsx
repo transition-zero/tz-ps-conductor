@@ -39,6 +39,7 @@ import {
 } from "./delete/plan";
 import {
 	type DraftRow,
+	deletedBy,
 	type EntryKey,
 	editField,
 	emptyDraft,
@@ -313,15 +314,22 @@ export function ComponentTypeGridPage({
 					renameComponent(draft, keyOf(row), name, row.saved, incoming),
 				);
 			},
-			revert: (row, field) =>
+			revert: (row, field) => {
+				clearRefusal(type, row.key, field);
 				updateDraft(project, network, base, (draft) =>
 					revertField(draft, keyOf(row), field, incoming),
-				),
+				);
+			},
 			remove: (row) => void startDelete([row]),
-			restore: (row) =>
+			restore: (row) => {
+				const current = readDraft(project, network);
+				const restored =
+					(current && deletedBy(current, keyOf(row))) ?? keyOf(row);
+				clearRefusal(restored.type, restored.name);
 				updateDraft(project, network, base, (draft) =>
 					restoreComponent(draft, keyOf(row)),
-				),
+				);
+			},
 		});
 	}, [
 		fields,
