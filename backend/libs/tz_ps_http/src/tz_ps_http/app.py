@@ -482,6 +482,9 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
         docs_url=f"{API_PREFIX}/docs",
         redoc_url=f"{API_PREFIX}/redoc",
         swagger_ui_oauth2_redirect_url=f"{API_PREFIX}/docs/oauth2-redirect",
+        # The service's own telemetry config decides export; left on, FastAPI exports
+        # whenever OTEL_EXPORTER_OTLP_ENDPOINT is set.
+        telemetry={"auto_configure": False},
     )
     app.add_middleware(CorrelationIdMiddleware)
     if allowed_origins:
