@@ -65,7 +65,7 @@ const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
 const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
-function display(value: unknown): string {
+export function displayValue(value: unknown): string {
 	if (typeof value === "number") {
 		return NUMBER.format(value);
 	}
@@ -89,7 +89,7 @@ function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
 			? Number(value)
 			: null;
 	}
-	return typeof value === "object" ? display(value) : String(value);
+	return typeof value === "object" ? displayValue(value) : String(value);
 }
 
 function timestepsOf(
@@ -253,11 +253,11 @@ function fieldCell(
 				<span className="text-muted-foreground">—</span>
 			) : (
 				<span className="text-muted-foreground italic">
-					{display(field.default)}
+					{displayValue(field.default)}
 				</span>
 			);
 		}
-		const value = display(data[field.name]);
+		const value = displayValue(data[field.name]);
 		if (target === undefined) {
 			return <span>{value}</span>;
 		}

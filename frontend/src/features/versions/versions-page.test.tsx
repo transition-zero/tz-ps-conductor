@@ -171,7 +171,9 @@ test("compare with current opens the comparison from that version to the current
 		expect(router.state.location.pathname).toBe(COMPARE_PATH),
 	);
 	expect(router.state.location.search).toEqual({ from: "v-2", to: "v-4" });
-	expect(await screen.findByText("Comparison coming")).toBeVisible();
+	expect(
+		await screen.findByRole("heading", { name: "Compare versions" }),
+	).toBeVisible();
 });
 
 test("compare 2 selected needs exactly two and compares the older to the newer", async () => {
