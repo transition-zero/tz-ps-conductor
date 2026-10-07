@@ -255,6 +255,43 @@ describe("a rename", () => {
 		expect(draft.entries).toHaveLength(1);
 	});
 
+	test("that rewrites a reference back to its saved value takes that change out of the draft", () => {
+		// Arrange
+		const onEs3 = component("Generator", "ES3-ccgt", { bus: "ES3" });
+		const es3Ccgt = { type: "generators", name: "ES3-ccgt" };
+		let draft = renameComponent(base(), es3, "ES3n", ES3, BUS_REFERRERS);
+		draft = editField(draft, es3Ccgt, "bus", "ES3n", onEs3);
+
+		// Act
+		draft = revertField(draft, es3, "name", BUS_REFERRERS);
+
+		// Assert
+		expect(draft.entries).toEqual([]);
+	});
+
+	test("that rewrites one reference back to its saved value keeps the entry's other changes", () => {
+		// Arrange
+		const onEs3 = component("Generator", "ES3-ccgt", { bus: "ES3", p_nom: 10 });
+		const es3Ccgt = { type: "generators", name: "ES3-ccgt" };
+		let draft = renameComponent(base(), es3, "ES3n", ES3, BUS_REFERRERS);
+		draft = editField(draft, es3Ccgt, "bus", "ES3n", onEs3);
+		draft = editField(draft, es3Ccgt, "p_nom", 20, onEs3);
+
+		// Act
+		draft = revertField(draft, es3, "name", BUS_REFERRERS);
+
+		// Assert
+		expect(draft.entries).toEqual([
+			{
+				op: "update",
+				type: "generators",
+				name: "ES3-ccgt",
+				patch: { p_nom: 20 },
+				before: { p_nom: 10 },
+			},
+		]);
+	});
+
 	test("of a created component renames the create", () => {
 		// Arrange
 		let draft = createComponent(base(), "buses", { name: "ES9" });

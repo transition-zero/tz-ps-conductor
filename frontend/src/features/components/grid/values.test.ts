@@ -11,6 +11,9 @@ describe("parseValue", () => {
 		["-12,345,678", -12345678],
 		["1234.5", 1234.5],
 		["1e3", 1000],
+		["-.5", -0.5],
+		["+2.5E-1", 0.25],
+		["7.", 7],
 	])("reads the float %s", (text, value) => {
 		expect(parseValue(FLOAT, text)).toEqual({ value });
 	});

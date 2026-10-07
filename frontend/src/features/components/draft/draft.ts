@@ -214,21 +214,34 @@ function rewriteReferences(
 	}
 	return {
 		...draft,
-		entries: draft.entries.map((entry) => {
+		entries: draft.entries.flatMap((entry) => {
 			if (sameKey(entry, renamed)) {
-				return entry;
+				return [entry];
 			}
 			if (entry.op === "create") {
 				const body = rewrite(entry.body, entry.type, from, to, incoming);
-				return body === entry.body ? entry : { ...entry, body };
+				return [body === entry.body ? entry : { ...entry, body }];
 			}
 			if (entry.op === "update") {
 				const patch = rewrite(entry.patch, entry.type, from, to, incoming);
-				return patch === entry.patch ? entry : { ...entry, patch };
+				return patch === entry.patch ? [entry] : withoutNoOps(entry, patch);
 			}
-			return entry;
+			return [entry];
 		}),
 	};
+}
+
+function withoutNoOps(entry: UpdateEntry, patch: Attributes): UpdateEntry[] {
+	const kept = Object.entries(patch).filter(
+		([field, value]) => !sameValue(value, entry.before[field]),
+	);
+	if (kept.length === 0) {
+		return [];
+	}
+	const before = Object.fromEntries(
+		kept.map(([field]) => [field, entry.before[field]]),
+	);
+	return [{ ...entry, patch: Object.fromEntries(kept), before }];
 }
 
 // `incoming` lists the fields that can name a component of `key.type`: a reference

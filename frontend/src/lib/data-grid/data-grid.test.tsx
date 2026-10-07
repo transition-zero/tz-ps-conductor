@@ -477,6 +477,38 @@ describe("selection", () => {
 		expect(reported.at(-1)).toEqual(["p2"]);
 	});
 
+	test("the header checkbox selects only the rows the quick filter shows", async () => {
+		// Arrange
+		const reported: string[][] = [];
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				filterPlaceholder="Filter…"
+				selection={{ selected: [], onChange: (ids) => reported.push(ids) }}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.rowNode("p2"));
+		await userEvent.type(
+			screen.getByRole("textbox", { name: "Filter…" }),
+			"solar",
+		);
+		await waitFor(() =>
+			expect(
+				screen.queryByTestId(gridTestId.rowNode("p1")),
+			).not.toBeInTheDocument(),
+		);
+
+		// Act
+		await userEvent.click(
+			screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+		);
+
+		// Assert
+		expect(reported.at(-1)).toEqual(["p2"]);
+	});
+
 	test("the grid checks the rows it is told are selected", async () => {
 		// Arrange
 		const { rerender } = renderWithQuery(

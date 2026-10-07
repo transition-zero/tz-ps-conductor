@@ -49,6 +49,7 @@ export interface DataGridSelection {
 const ROW_SELECTION: RowSelectionOptions = {
 	mode: "multiRow",
 	enableClickSelection: false,
+	selectAll: "filtered",
 };
 
 const SELECTION_COLUMN = { pinned: "left", width: 44, minWidth: 44 } as const;

@@ -292,6 +292,24 @@ test("a value that does not parse as its field's type stays in the editor with t
 	expect(storedDraft()).toBeNull();
 });
 
+test.each(["0x10", "0b1", "0o7"])(
+	"a float refuses %s, which is not decimal",
+	async (text) => {
+		// Arrange
+		arrange();
+		await renderGrid();
+
+		// Act
+		await editCell("ES1-ccgt", "p_nom", "P Nom", text);
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Enter a number.",
+		);
+		expect(storedDraft()).toBeNull();
+	},
+);
+
 test("a float whose default is not finite takes Infinity", async () => {
 	// Arrange
 	arrange();

@@ -8,6 +8,9 @@ export type Parsed = { value: unknown } | { error: string };
 // Commas are read as thousands separators only where they group digits in threes.
 const GROUPED = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d*)?(?:[eE][+-]?\d+)?$/;
 
+// `Number` alone would also read hex, binary and octal.
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
 function withoutGrouping(text: string): string | undefined {
 	if (!text.includes(",")) {
 		return text;
@@ -51,7 +54,10 @@ export function parseValue(field: FieldDescription, text: string): Parsed {
 				return { value: trimmed };
 			}
 			const digits = withoutGrouping(trimmed);
-			const number = digits === undefined ? Number.NaN : Number(digits);
+			const number =
+				digits !== undefined && DECIMAL.test(digits)
+					? Number(digits)
+					: Number.NaN;
 			if (Number.isFinite(number)) {
 				return { value: number };
 			}
