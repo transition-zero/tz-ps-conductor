@@ -24,6 +24,7 @@ import {
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -412,6 +413,35 @@ test("a network that moved on refuses the save and keeps the draft", async () =>
 		"iberia-base has a newer version than the one this draft started from.",
 	);
 	expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+});
+
+test("a second Save before the first is answered sends nothing more", async () => {
+	// Arrange
+	let answered = 0;
+	const sent = arrange(() =>
+		answered++ === 0
+			? written()
+			: problemResponse(
+					412,
+					"precondition-failed",
+					"The network is no longer at that version.",
+				),
+	);
+	storeDraft([updateCcgt(3450)]);
+	await renderGrid();
+	const dialog = await openSave();
+	const save = dialog.getByRole("button", { name: "Save version" });
+
+	// Act
+	fireEvent.click(save);
+	fireEvent.click(save);
+
+	// Assert
+	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+	expect(sent).toHaveLength(1);
+	expect(
+		screen.queryByText(/has a newer version than the one this draft/),
+	).not.toBeInTheDocument();
 });
 
 test("Review changes lists each change, and its Revert takes it out of the draft", async () => {

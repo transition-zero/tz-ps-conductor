@@ -1,7 +1,7 @@
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { problemSlug, readProblem } from "#/features/projects/problem";
 import {
@@ -126,6 +126,8 @@ export function SaveVersionDialog({
 	const [description, setDescription] = useState("");
 	const [outcome, setOutcome] = useState<Outcome>();
 	const [settling, setSettling] = useState(false);
+	// isPending reaches React a tick after mutateAsync, so a second click can land first.
+	const sending = useRef(false);
 	const save = useEditComponents({
 		mutation: {
 			mutationFn: ({ project, name, data }) =>
@@ -145,6 +147,18 @@ export function SaveVersionDialog({
 	);
 
 	const submit = async () => {
+		if (sending.current) {
+			return;
+		}
+		sending.current = true;
+		try {
+			await send();
+		} finally {
+			sending.current = false;
+		}
+	};
+
+	const send = async () => {
 		const { batch, sources: sent } = toBatch(draft, title.trim(), description);
 		let written: Awaited<ReturnType<typeof editComponents>>;
 		try {
