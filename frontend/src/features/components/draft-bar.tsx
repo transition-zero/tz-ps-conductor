@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import {
@@ -44,6 +44,14 @@ export function DraftBar({
 		...getListFrameworkComponentTypesQueryOptions(framework ?? ""),
 		enabled: framework !== undefined,
 	});
+	// The bar stays mounted while it renders nothing, so a dialog left open when the
+	// draft emptied would reopen on the next edit.
+	useEffect(() => {
+		if (draft === undefined) {
+			setDiscarding(false);
+			setSaving(false);
+		}
+	}, [draft]);
 	if (draft === undefined) {
 		return null;
 	}

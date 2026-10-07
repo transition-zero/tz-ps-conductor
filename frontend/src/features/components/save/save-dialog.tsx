@@ -140,7 +140,9 @@ export function SaveVersionDialog({
 	const { sources } = toBatch(draft, title, description);
 	const refusals = outcome?.kind === "refused" ? outcome.refusals : [];
 	const unchangedSinceRefusal =
-		outcome !== undefined && outcome.draft === draft;
+		outcome !== undefined &&
+		outcome.kind !== "failed" &&
+		outcome.draft === draft;
 	const typeName = (type: string) => componentTypes.get(type) ?? type;
 	const tokens = new Map(
 		[...componentTypes].map(([token, componentType]) => [componentType, token]),
@@ -198,17 +200,15 @@ export function SaveVersionDialog({
 			return;
 		}
 		setSettling(true);
-		const touched = new Set([
-			...sent.map((source) => source.type),
-			...written.removed.map((removed) => removed.type),
-		]);
+		// Every type, not just those sent: a rename rewrites the saved references to it
+		// in other types, and a cascade removes their components.
 		await Promise.all(
 			[
 				getGetNetworkQueryKey(project, network),
 				getListNetworkVersionsQueryKey(project, network),
 				getListNetworksQueryKey(project),
 				getGetNetworkSeriesIndexQueryKey(project, network),
-				...[...touched].map((type) =>
+				...[...componentTypes.keys()].map((type) =>
 					getListComponentsQueryKey(project, network, type),
 				),
 			].map((queryKey) => queryClient.invalidateQueries({ queryKey })),

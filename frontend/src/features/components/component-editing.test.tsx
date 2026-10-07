@@ -478,6 +478,40 @@ test("Discard asks first, then empties the draft", async () => {
 	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,300");
 });
 
+test("after Discard, the next edit does not reopen the discard dialog", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 1 },
+			before: { p_nom: 3300 },
+		},
+	]);
+	await renderGrid();
+	await userEvent.click(
+		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
+			"button",
+			{ name: "Discard" },
+		),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Discard changes",
+		}),
+	);
+	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
+
+	// Act
+	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
+
+	// Assert
+	await screen.findByRole("region", { name: "Draft" });
+	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
 test("the tree marks a network with a draft and each type it changes", async () => {
 	// Arrange
 	arrange();

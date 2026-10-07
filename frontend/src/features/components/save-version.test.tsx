@@ -392,6 +392,78 @@ test("a refused save cannot be sent again until the draft changes", async () => 
 	).toBeInTheDocument();
 });
 
+test("a save that fails to reach the server can be sent again", async () => {
+	// Arrange
+	let answered = 0;
+	const sent = arrange(() =>
+		answered++ === 0 ? HttpResponse.error() : written(),
+	);
+	storeDraft([updateCcgt(3450)]);
+	await renderGrid();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"Could not save the version. Try again.",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+	expect(sent).toHaveLength(2);
+});
+
+test("saving a rename refreshes the grid of a type that refers to it", async () => {
+	// Arrange
+	arrange(() => written());
+	storeDraft([RENAME]);
+	await renderGrid();
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "bus")),
+	).toHaveTextContent("ES3");
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("ES1-ccgt", "bus")),
+		).toHaveTextContent("ES3-north"),
+	);
+});
+
+test("reverting the last change in the dialog closes it, and the next edit does not reopen it", async () => {
+	// Arrange
+	arrange(() => written());
+	storeDraft([updateCcgt(3450)]);
+	await renderGrid();
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Revert Generator ES1-ccgt" }),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Draft" }),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom")),
+	);
+	const input = await screen.findByRole("textbox", { name: "P Nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "3500{Enter}");
+
+	// Assert
+	await screen.findByRole("region", { name: "Draft" });
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
 test("a network that moved on refuses the save and keeps the draft", async () => {
 	// Arrange
 	arrange(() =>
