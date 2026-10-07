@@ -1,0 +1,55 @@
+import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import type { FailureReason } from "#/sdk/generated/model/failureReason";
+import type { Run } from "#/sdk/generated/model/run";
+
+export function isInFlight(run: Run | undefined): boolean {
+	return run?.status === "queued" || run?.status === "running";
+}
+
+const SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+
+function superscript(exponent: number): string {
+	const digits = [...String(Math.abs(exponent))]
+		.map((digit) => SUPERSCRIPT[Number(digit)])
+		.join("");
+	return exponent < 0 ? `⁻${digits}` : digits;
+}
+
+const NON_FINITE: Record<Exclude<ExtendedFloat, number>, string> = {
+	Infinity: "∞",
+	"-Infinity": "−∞",
+	NaN: "not a number",
+};
+
+export function formatObjective(value: ExtendedFloat): string {
+	if (typeof value === "string") {
+		return NON_FINITE[value];
+	}
+	const magnitude = Math.abs(value);
+	if (magnitude !== 0 && (magnitude >= 1e6 || magnitude < 1e-3)) {
+		const [mantissa = "", exponent = "0"] = value.toExponential(3).split("e");
+		return `${String(Number(mantissa)).replace("-", "−")} × 10${superscript(Number(exponent))}`;
+	}
+	return value.toLocaleString("en-GB", { maximumSignificantDigits: 6 });
+}
+
+export function fullObjective(value: ExtendedFloat): string {
+	return typeof value === "string"
+		? NON_FINITE[value]
+		: value.toLocaleString("en-GB", { maximumFractionDigits: 20 });
+}
+
+export function failureWords(reason: FailureReason): string {
+	return reason.replaceAll("_", " ");
+}
+
+export function formatElapsed(seconds: number): string {
+	const whole = Math.max(0, Math.floor(seconds));
+	const h = Math.floor(whole / 3600);
+	const m = Math.floor((whole % 3600) / 60);
+	const s = whole % 60;
+	if (h > 0) {
+		return `${h}h ${m}m`;
+	}
+	return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}

@@ -1,4 +1,4 @@
-import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, PlayIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { type ReactNode, useRef, useState } from "react";
@@ -76,6 +76,7 @@ export function SaveVersionDialog({
 	onRefused,
 	onGoTo,
 	onStale,
+	run,
 }: {
 	project: string;
 	network: string;
@@ -87,6 +88,8 @@ export function SaveVersionDialog({
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;
 	onStale: () => void;
+	// Offers Save and run beside Save only, called once the version is saved.
+	run?: () => Promise<void>;
 }) {
 	const queryClient = useQueryClient();
 	const { clearRefusal } = useComponentsEditor();
@@ -118,19 +121,19 @@ export function SaveVersionDialog({
 		[...componentTypes].map(([token, componentType]) => [componentType, token]),
 	);
 
-	const submit = async () => {
+	const submit = async (andRun: boolean) => {
 		if (sending.current) {
 			return;
 		}
 		sending.current = true;
 		try {
-			await send();
+			await send(andRun);
 		} finally {
 			sending.current = false;
 		}
 	};
 
-	const send = async () => {
+	const send = async (andRun: boolean) => {
 		const { batch, sources: sent } = toBatch(draft, title.trim(), description);
 		let written: Awaited<ReturnType<typeof editComponents>>;
 		try {
@@ -184,6 +187,9 @@ export function SaveVersionDialog({
 				),
 			].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
 		);
+		if (andRun && run !== undefined) {
+			await run();
+		}
 		writeDraft(project, network, undefined);
 		const number = await queryClient
 			.fetchQuery(getListNetworkVersionsQueryOptions(project, network))
@@ -234,10 +240,12 @@ export function SaveVersionDialog({
 		>
 			<DialogContent className="sm:max-w-xl" showCloseButton={!busy}>
 				<DialogHeader>
-					<DialogTitle>Save a new version</DialogTitle>
+					<DialogTitle>
+						{run === undefined ? "Save a new version" : "Save and run"}
+					</DialogTitle>
 					<DialogDescription>
 						{outcome === undefined
-							? `${draft.entries.length === 1 ? "One change becomes" : `${draft.entries.length} changes become`} one version of ${network}.`
+							? `${draft.entries.length === 1 ? "One change becomes" : `${draft.entries.length} changes become`} one version of ${network}${run === undefined ? "" : ", then that version is solved"}.`
 							: "Nothing was saved. Your draft is kept."}
 					</DialogDescription>
 				</DialogHeader>
@@ -397,11 +405,21 @@ export function SaveVersionDialog({
 						Keep editing
 					</Button>
 					<Button
+						variant={run === undefined ? "default" : "outline"}
 						disabled={busy || title.trim() === "" || unchangedSinceRefusal}
-						onClick={() => void submit()}
+						onClick={() => void submit(false)}
 					>
-						Save version
+						{run === undefined ? "Save version" : "Save only"}
 					</Button>
+					{run !== undefined && (
+						<Button
+							disabled={busy || title.trim() === "" || unchangedSinceRefusal}
+							onClick={() => void submit(true)}
+						>
+							<PlayIcon weight="fill" />
+							Save and run
+						</Button>
+					)}
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

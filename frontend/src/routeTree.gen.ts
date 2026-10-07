@@ -14,6 +14,7 @@ import { Route as ShellRouteImport } from './routes/_shell'
 import { Route as ShellSplatRouteImport } from './routes/_shell/$'
 import { Route as ShellFrameworksIndexRouteImport } from './routes/_shell/frameworks/index'
 import { Route as ShellProjectsIndexRouteImport } from './routes/_shell/projects/index'
+import { Route as ShellRunsIdRouteImport } from './routes/_shell/runs/$id'
 import { Route as ShellFrameworksFrameworkIndexRouteImport } from './routes/_shell/frameworks/$framework/index'
 import { Route as ShellProjectsProjectIndexRouteImport } from './routes/_shell/projects/$project/index'
 import { Route as ShellFrameworksFrameworkComponentTypesTypeRouteImport } from './routes/_shell/frameworks/$framework/component-types/$type'
@@ -44,6 +45,11 @@ const ShellFrameworksIndexRoute = ShellFrameworksIndexRouteImport.update({
 const ShellProjectsIndexRoute = ShellProjectsIndexRouteImport.update({
   id: '/projects/',
   path: '/projects/',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellRunsIdRoute = ShellRunsIdRouteImport.update({
+  id: '/runs/$id',
+  path: '/runs/$id',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellFrameworksFrameworkIndexRoute =
@@ -92,6 +98,7 @@ const ShellProjectsProjectNetworksNameComponentsTypeRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof ShellSplatRoute
+  '/runs/$id': typeof ShellRunsIdRoute
   '/frameworks/': typeof ShellFrameworksIndexRoute
   '/projects/': typeof ShellProjectsIndexRoute
   '/frameworks/$framework/': typeof ShellFrameworksFrameworkIndexRoute
@@ -105,6 +112,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof ShellSplatRoute
+  '/runs/$id': typeof ShellRunsIdRoute
   '/frameworks': typeof ShellFrameworksIndexRoute
   '/projects': typeof ShellProjectsIndexRoute
   '/frameworks/$framework': typeof ShellFrameworksFrameworkIndexRoute
@@ -119,6 +127,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_shell': typeof ShellRouteWithChildren
   '/_shell/$': typeof ShellSplatRoute
+  '/_shell/runs/$id': typeof ShellRunsIdRoute
   '/_shell/frameworks/': typeof ShellFrameworksIndexRoute
   '/_shell/projects/': typeof ShellProjectsIndexRoute
   '/_shell/frameworks/$framework/': typeof ShellFrameworksFrameworkIndexRoute
@@ -134,6 +143,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/$'
+    | '/runs/$id'
     | '/frameworks/'
     | '/projects/'
     | '/frameworks/$framework/'
@@ -147,6 +157,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/$'
+    | '/runs/$id'
     | '/frameworks'
     | '/projects'
     | '/frameworks/$framework'
@@ -160,6 +171,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_shell'
     | '/_shell/$'
+    | '/_shell/runs/$id'
     | '/_shell/frameworks/'
     | '/_shell/projects/'
     | '/_shell/frameworks/$framework/'
@@ -211,6 +223,13 @@ declare module '@tanstack/react-router' {
       path: '/projects'
       fullPath: '/projects/'
       preLoaderRoute: typeof ShellProjectsIndexRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/runs/$id': {
+      id: '/_shell/runs/$id'
+      path: '/runs/$id'
+      fullPath: '/runs/$id'
+      preLoaderRoute: typeof ShellRunsIdRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/frameworks/$framework/': {
@@ -300,6 +319,7 @@ const ShellProjectsProjectNetworksNameRouteWithChildren =
 
 interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
+  ShellRunsIdRoute: typeof ShellRunsIdRoute
   ShellFrameworksIndexRoute: typeof ShellFrameworksIndexRoute
   ShellProjectsIndexRoute: typeof ShellProjectsIndexRoute
   ShellFrameworksFrameworkIndexRoute: typeof ShellFrameworksFrameworkIndexRoute
@@ -310,6 +330,7 @@ interface ShellRouteChildren {
 
 const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
+  ShellRunsIdRoute: ShellRunsIdRoute,
   ShellFrameworksIndexRoute: ShellFrameworksIndexRoute,
   ShellProjectsIndexRoute: ShellProjectsIndexRoute,
   ShellFrameworksFrameworkIndexRoute: ShellFrameworksFrameworkIndexRoute,
