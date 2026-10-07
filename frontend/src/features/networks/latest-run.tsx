@@ -125,15 +125,17 @@ export function invalidateLanded(
 	queryClient: QueryClient,
 	project: string,
 	network: string,
-) {
+): Promise<unknown> {
 	const [root] = getGetNetworkQueryKey(project, network);
-	void queryClient.invalidateQueries({
-		predicate: ({ queryKey: [key] }) =>
-			key === root || (typeof key === "string" && key.startsWith(`${root}/`)),
-	});
-	void queryClient.invalidateQueries({
-		queryKey: getListNetworksQueryKey(project),
-	});
+	return Promise.all([
+		queryClient.invalidateQueries({
+			predicate: ({ queryKey: [key] }) =>
+				key === root || (typeof key === "string" && key.startsWith(`${root}/`)),
+		}),
+		queryClient.invalidateQueries({
+			queryKey: getListNetworksQueryKey(project),
+		}),
+	]);
 }
 
 export function announceLanding(
@@ -143,7 +145,7 @@ export function announceLanding(
 	network: string,
 	run: Run,
 ) {
-	invalidateLanded(queryClient, project, network);
+	void invalidateLanded(queryClient, project, network);
 	const action = { label: "Open run", onClick: () => openRun(run.id) };
 	if (run.status === "succeeded") {
 		toast.success(
