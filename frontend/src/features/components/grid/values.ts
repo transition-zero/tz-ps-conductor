@@ -4,6 +4,16 @@ const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
 
 export type Parsed = { value: unknown } | { error: string };
 
+// Commas are read as thousands separators only where they group digits in threes.
+const GROUPED = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d*)?(?:[eE][+-]?\d+)?$/;
+
+function withoutGrouping(text: string): string | undefined {
+	if (!text.includes(",")) {
+		return text;
+	}
+	return GROUPED.test(text) ? text.replaceAll(",", "") : undefined;
+}
+
 // A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
 // which is how the contract marks an ExtendedFloat.
 export function takesNonFinite(field: FieldDescription): boolean {
@@ -30,8 +40,8 @@ export function parseValue(field: FieldDescription, text: string): Parsed {
 				: { error: "Enter true or false." };
 		}
 		case "int": {
-			const digits = trimmed.replaceAll(",", "");
-			return /^[+-]?\d+$/.test(digits)
+			const digits = withoutGrouping(trimmed);
+			return digits !== undefined && /^[+-]?\d+$/.test(digits)
 				? { value: Number(digits) }
 				: { error: "Enter a whole number." };
 		}
@@ -39,7 +49,8 @@ export function parseValue(field: FieldDescription, text: string): Parsed {
 			if (takesNonFinite(field) && NON_FINITE.includes(trimmed)) {
 				return { value: trimmed };
 			}
-			const number = Number(trimmed.replaceAll(",", ""));
+			const digits = withoutGrouping(trimmed);
+			const number = digits === undefined ? Number.NaN : Number(digits);
 			if (Number.isFinite(number)) {
 				return { value: number };
 			}
