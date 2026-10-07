@@ -295,6 +295,13 @@ class NetworkModel(NamedModel):
             update = {**update, "timesteps": normalise_timesteps(update["timesteps"])}
         return super().model_copy(update=update, deep=deep)
 
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
+        # A component's own deep copy detaches it, but the copied network still holds it.
+        copied = super().__deepcopy__(memo)
+        for component in copied._components.values():
+            component._is_attached = True
+        return copied
+
     @model_validator(mode="wrap")
     @classmethod
     def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> NetworkModel:
