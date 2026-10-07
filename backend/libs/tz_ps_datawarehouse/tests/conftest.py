@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
+import tempfile
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -48,13 +50,17 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 
 @pytest.fixture(scope="session")
-def postgresql_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[URL]:
+def postgresql_server() -> Iterator[URL]:
     """One server for each test process, so each pytest-xdist worker starts its own."""
-    server = get_server(tmp_path_factory.mktemp("postgresql") / "data", cleanup_mode="delete")
+    # Not under tmp_path: on Windows, Python 3.13 makes its 0o700 folders unreadable to initdb.
+    folder = Path(tempfile.gettempdir()) / f"tz-ps-postgresql-{uuid.uuid4().hex}"
+    folder.mkdir()
+    server = get_server(folder / "data", cleanup_mode="delete")
     try:
         yield make_url(server.get_uri()).set(drivername=POSTGRESQL_SCHEME, password=None)
     finally:
         server.cleanup()
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 @pytest.fixture()
