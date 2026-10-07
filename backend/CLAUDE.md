@@ -1012,6 +1012,12 @@ repeated here.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
+- **A search across networks and versions is its own port, `NetworkSearch`, on
+  `Warehouse.search`.** It takes a query object from `tz_ps_models.search` (`VersionQuery`,
+  `EdgeQuery`) and keeps the tables private to the backend. Only PostgreSQL serves it. Every
+  other backend keeps the field's default, which raises `SearchNotSupportedError` from each
+  method, so a caller holds one type whatever the backend. `AsyncNetworkSearch` is its
+  async form, with the same default on `AsyncWarehouse`.
 
 ### Storage: versions and the current version
 
@@ -1376,11 +1382,22 @@ lost.
   `racing` fixture. A writer there names the version it read as `expected_version_id`:
   PostgreSQL reads the current version under the network lock, so a save with no guard
   never conflicts, where git can.
+- **A search finds the matching value rows first and the versions that hold them second**
+  (`_postgresql_search`). Each condition reads an index whose first column is `attribute`,
+  so it reads the rows that match and not the rows of every version. A row is held by each
+  version of its own network whose `ancestors` hold the row's `added_in` and none of its
+  removals. That join reads the network's version rows through the primary key, not
+  through the GIN index on `ancestors`: the GIN index cannot narrow to one network, so
+  every network would add to each lookup. A condition on an attribute must add
+  `NOT is_unmapped`. `bus_set_hash` is `_postgresql_buses.hash_bus_set` of the version's
+  `Bus` names; a save that carries no `NetworkModel` copies its parent's.
 - **The performance tests (design section 13) carry the `performance` marker,** which the
   default run deselects through `addopts`. `make test-performance` runs them alone, and the
   `performance` job in `backend.yml` runs that target. Each asserts a ratio between two
-  times, never a time, except the keyframe test: a read's time is mostly the model built
-  in Python, so it counts the rows a read of an old version applies past its keyframe.
+  times, never a time, except two counts. A read's time is mostly the model built in
+  Python, so the keyframe test counts the rows a read of an old version applies past its
+  keyframe. A search's time stays under its bound with its index dropped, so the search
+  test also counts the rows each scan of its plan reads, from `EXPLAIN (ANALYZE)`.
 
 ### Storage: the run store
 
@@ -1976,6 +1993,7 @@ belongs to a different step of that path. The qualifier says which step.
 | One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |
 | Every input series one version holds, with that version's record | `SeriesIndex` | `tz_ps_models` |
 | One series as the item route addresses it, by url token, attribute and component name | `SeriesItem` | `tz_ps_composer` |
+| Which series a search matches, by attribute and one summary number | `SeriesCondition` | `tz_ps_models` |
 
 Each noun reuses a word this backend already uses. `StoredSeries` matches
 `StoredNetwork`. `OutputSeries` matches the wire alias `OutputsByType`.

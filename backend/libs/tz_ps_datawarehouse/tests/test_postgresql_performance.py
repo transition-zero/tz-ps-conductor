@@ -8,16 +8,19 @@ import asyncio
 import json
 import statistics
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from time import perf_counter
 from typing import Any
 
 import duckdb
 import pytest
-from sqlalchemy import text
-from sqlalchemy.engine import URL
+from sqlalchemy import ClauseElement, Executable, Select, text
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
     SolveResult,
@@ -27,23 +30,30 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import find_version
+from tz_ps_datawarehouse.adapters.outbound._postgresql_search import build_version_search_query
 from tz_ps_datawarehouse.config import DEFAULT_KEYFRAME_INTERVAL
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
+    Comparison,
     ComponentKey,
     ComponentModel,
     ComponentType,
     Framework,
     NetworkKey,
     NetworkModel,
+    NetworkStatus,
     ObjectKey,
     Parameter,
     ParameterType,
     ProjectModel,
     RunAttempt,
+    SeriesCondition,
+    SeriesMeasure,
     SeriesSupport,
+    ValueCondition,
     ValueType,
     VersionId,
+    VersionQuery,
 )
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -142,10 +152,10 @@ def _open_warehouse(url: str) -> Warehouse:
     return warehouse
 
 
-def _time(call: Callable[[], object]) -> float:
+def _time(call: Callable[[], object], repeats: int = REPEATS) -> float:
     """The median of several calls, so one slow call moves nothing."""
     durations = []
-    for _ in range(REPEATS):
+    for _ in range(repeats):
         started = perf_counter()
         call()
         durations.append(perf_counter() - started)
@@ -210,10 +220,18 @@ class _History:
 
 @pytest.fixture(scope="module")
 def module_database(postgresql_server: URL) -> Iterator[str]:
-    database = f"performance_{uuid.uuid4().hex}"
-    _run_as_administrator(postgresql_server, f'CREATE DATABASE "{database}"')
-    yield postgresql_server.set(database=database).render_as_string(hide_password=False)
-    _run_as_administrator(postgresql_server, f'DROP DATABASE "{database}" WITH (FORCE)')
+    with _hold_a_database(postgresql_server, "performance") as url:
+        yield url
+
+
+@contextmanager
+def _hold_a_database(server: URL, prefix: str) -> Iterator[str]:
+    database = f"{prefix}_{uuid.uuid4().hex}"
+    _run_as_administrator(server, f'CREATE DATABASE "{database}"')
+    try:
+        yield server.set(database=database).render_as_string(hide_password=False)
+    finally:
+        _run_as_administrator(server, f'DROP DATABASE "{database}" WITH (FORCE)')
 
 
 def _run_as_administrator(server: URL, statement: str) -> None:
@@ -427,3 +445,167 @@ def _solve_the_current_version(warehouse: Warehouse, handover: NetworkHandover, 
         "results",
         parent_version_id=current,
     )
+
+
+SEARCH_NETWORKS = 100
+SEARCH_VERSIONS = 100
+SEARCH_SLOWER_AT_MOST = 10.0
+"""Design section 13: a hundred times the versions may take at most ten times as long."""
+SEARCH_REPEATS = 21
+SEARCHED = NetworkKey(project=PROJECT, name="searched")
+PEAK = 5.0
+"""Every other p_max_pu series peaks below 1."""
+
+SEARCHES = {
+    "a search of a value": VersionQuery(
+        conditions=(ValueCondition("p_nom", Comparison.GREATER, 500.0),)
+    ),
+    "a search of a series peak": VersionQuery(
+        conditions=(
+            SeriesCondition("p_max_pu", SeriesMeasure.MAXIMUM, Comparison.GREATER, PEAK / 2),
+        )
+    ),
+}
+
+
+def _build_searched_network() -> NetworkModel:
+    """One generator holds the one value and the one series that each search matches."""
+    network = _build_network(SEARCHED.name)
+    matched = network.find_component(EDITED)
+    assert matched is not None
+    matched.p_nom = 600.0
+    peaked = tuple(PEAK if index == 1 else 0.0 for index in range(len(TIMESTEPS)))
+    matched.set_parameter(
+        Parameter(attribute="p_max_pu", values=peaked), capable=frozenset(INPUT_SERIES)
+    )
+    return network
+
+
+@dataclass(frozen=True)
+class _SearchMeasures:
+    seconds: dict[str, float]
+    visited_rows: dict[str, int]
+    matches: dict[str, list[tuple[str, int]]]
+
+
+@dataclass(frozen=True)
+class _SearchGrowth:
+    time: _Growth
+    visited_rows: _Growth
+
+
+@pytest.fixture(scope="module")
+def search_growth(
+    postgresql_server: URL, framework: Framework
+) -> Iterator[dict[str, _SearchGrowth]]:
+    """Each search is measured over one network of a hundred versions, then again once a
+    hundred networks hold a hundred versions each; only the first network matches."""
+    with _hold_a_database(postgresql_server, "search") as url:
+        yield _measure_the_search_growth(url)
+
+
+def _measure_the_search_growth(url: str) -> dict[str, _SearchGrowth]:
+    warehouse = _open_warehouse(url)
+    try:
+        _add_networks(warehouse, {SEARCHED.name: _build_searched_network})
+        smaller = _measure_the_searches(warehouse, url)
+        others = {
+            f"n{index:03d}": partial(_build_network, f"n{index:03d}")
+            for index in range(1, SEARCH_NETWORKS)
+        }
+        _add_networks(warehouse, others)
+        larger = _measure_the_searches(warehouse, url)
+    finally:
+        warehouse.stop()
+    assert {len(found) for found in smaller.matches.values()} == {SEARCH_VERSIONS}
+    assert larger.matches == smaller.matches
+    return {
+        name: _SearchGrowth(
+            _Growth(smaller.seconds[name], larger.seconds[name]),
+            _Growth(smaller.visited_rows[name], larger.visited_rows[name]),
+        )
+        for name in SEARCHES
+    }
+
+
+def _add_networks(warehouse: Warehouse, builders: Mapping[str, Callable[[], NetworkModel]]) -> None:
+    """Each with its versions, which a status alone writes, so the build takes minutes and
+    not hours."""
+    for name, build in builders.items():
+        warehouse.networks.add(build(), "create network")
+        for _ in range(SEARCH_VERSIONS - 1):
+            warehouse.networks.update(
+                NetworkKey(PROJECT, name), None, "status", status=NetworkStatus.NOT_RUN
+            )
+
+
+def _measure_the_searches(warehouse: Warehouse, url: str) -> _SearchMeasures:
+    """The statistics are brought up to date first, as autovacuum would in time, so the
+    plan does not depend on when it last ran."""
+    _run_as_administrator(make_url(url), "ANALYZE")
+    seconds, visited_rows, matches = {}, {}, {}
+    for name, query in SEARCHES.items():
+        found = warehouse.search.list_matching_versions(query)
+        matches[name] = [(match.key.name, match.version.version_number) for match in found]
+        search = partial(warehouse.search.list_matching_versions, query)
+        seconds[name] = _time(search, SEARCH_REPEATS)
+        visited_rows[name] = asyncio.run(_count_visited_rows(url, query))
+    return _SearchMeasures(seconds, visited_rows, matches)
+
+
+class _Explained(Executable, ClauseElement):
+    inherit_cache = False
+
+    def __init__(self, statement: Select[Any]) -> None:
+        self.statement = statement
+
+
+@compiles(_Explained, "postgresql")
+def _compile_explained(element: _Explained, compiler: Any, **options: Any) -> str:
+    return f"EXPLAIN (ANALYZE, FORMAT JSON) {compiler.process(element.statement, **options)}"
+
+
+async def _count_visited_rows(url: str, query: VersionQuery) -> int:
+    """Every row each scan of the plan read, whether it kept the row or not. Unlike a
+    time, the count does not depend on the machine."""
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            explained = _Explained(build_version_search_query(query))
+            plan = (await connection.execute(explained)).scalar_one()
+    finally:
+        await engine.dispose()
+    parsed = json.loads(plan) if isinstance(plan, str) else plan
+    return _count_scanned_rows(parsed[0]["Plan"])
+
+
+def _count_scanned_rows(node: dict[str, Any]) -> int:
+    scanned = 0
+    if node["Node Type"].endswith("Scan"):
+        kept_and_dropped = (
+            node["Actual Rows"]
+            + node.get("Rows Removed by Filter", 0)
+            + node.get("Rows Removed by Index Recheck", 0)
+        )
+        scanned = kept_and_dropped * node["Actual Loops"]
+    return scanned + sum(_count_scanned_rows(child) for child in node.get("Plans", ()))
+
+
+@pytest.mark.parametrize("name", list(SEARCHES))
+def test_a_search_grows_with_its_matches_and_not_with_the_versions(
+    search_growth: dict[str, _SearchGrowth], name: str
+) -> None:
+    growth = search_growth[name].time
+    growth.print(name)
+    assert growth.ratio <= SEARCH_SLOWER_AT_MOST
+
+
+@pytest.mark.parametrize("name", list(SEARCHES))
+def test_a_search_reads_rows_for_its_matches_and_not_for_the_versions(
+    search_growth: dict[str, _SearchGrowth], name: str
+) -> None:
+    """The time above stays under the bound with the index on the searched column
+    dropped; this count does not."""
+    growth = search_growth[name].visited_rows
+    print(f"{name}: {growth.smaller} rows, then {growth.larger} rows, ratio {growth.ratio:.2f}")
+    assert growth.ratio <= SEARCH_SLOWER_AT_MOST

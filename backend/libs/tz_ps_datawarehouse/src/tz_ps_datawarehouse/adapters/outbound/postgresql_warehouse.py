@@ -9,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine, migrate
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import STOP_SECONDS, EventLoopThread
+from tz_ps_datawarehouse.adapters.outbound.postgresql_network_search import (
+    PostgresqlNetworkSearch,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql_network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
@@ -16,6 +19,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql_project_warehouse import (
     PostgresqlProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
+    SyncNetworkSearch,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
 )
@@ -42,6 +46,7 @@ def build_postgresql_warehouse(url: str, limits: DuckdbLimits, keyframe_interval
         ),
         projects=SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread),
         stop=stop,
+        search=SyncNetworkSearch(PostgresqlNetworkSearch(engine), loop_thread),
     )
 
 
@@ -56,6 +61,7 @@ def build_async_postgresql_warehouse(
         networks=PostgresqlNetworkWarehouse(engine, limits, keyframe_interval),
         projects=PostgresqlProjectWarehouse(engine),
         stop=partial(_stop_engine, engine),
+        search=PostgresqlNetworkSearch(engine),
     )
 
 

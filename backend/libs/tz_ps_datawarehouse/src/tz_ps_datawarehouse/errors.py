@@ -264,3 +264,12 @@ class SeriesChangeRefusedError(ValueError):
         )
         self.key = key
         self.refused = tuple(refused)
+
+
+class SearchNotSupportedError(RuntimeError):
+    """Raised by every search on a backend that cannot search across versions."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "this warehouse cannot search across networks and versions; a POSTGRESQL warehouse can"
+        )
