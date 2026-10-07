@@ -457,6 +457,10 @@ class Link(ComponentModel):
         return match is not None and super().can_hold_series(cls._PORT_BASE[match.group("family")])
 
     @classmethod
+    def can_hold_attribute(cls, name: str) -> bool:
+        return super().can_hold_attribute(name) or cls._PORT_ATTRIBUTE.match(name) is not None
+
+    @classmethod
     def _normalise_curve_base(cls, name: str) -> str:
         """PyPSA folds a suffixed name onto the attribute it expands from to find
         that curve's rules, so efficiency2 is governed by efficiency wherever

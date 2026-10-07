@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from tz_ps_models.references import UnresolvedReference
@@ -24,16 +24,38 @@ class ValueCountError(ModelsError):
     constant needs no network to judge, so that case is checked at construction."""
 
 
+class AttributeFailure(NamedTuple):
+    """One attribute a framework refused, and why."""
+
+    attribute: str
+    """The dotted path within the attributes, carrying no transport prefix: this layer
+    does not know that the attributes arrived in a request body."""
+
+    message: str
+
+
+class ValueShapeError(ModelsError):
+    def __init__(self, message: str, failures: tuple[AttributeFailure, ...] = ()) -> None:
+        super().__init__(message)
+        self.failures = failures
+
+
+class BreakpointOrderError(ValueShapeError):
+    """A curve's breakpoints must strictly increase along the x axis. PyPSA sorts
+    them on import, so a curve stored out of order is read back meaning something
+    else.
+
+    A ValueShapeError so that the HTTP problem mapping, which finds an error by its
+    class, reports it as 422 invalid-component-attributes with the other shape refusals.
+    It also refuses a curve holding a non-finite number, because a curve is published
+    as an object of number to number and neither half has a spelling for one.
+    """
+
+
 class AttributeCollisionError(ModelsError): ...
 
 
 class ValueKindError(ModelsError): ...
-
-
-class BreakpointOrderError(ModelsError):
-    """A curve's breakpoints must strictly increase along the x axis. PyPSA sorts
-    them on import, so a curve stored out of order is read back meaning something
-    else."""
 
 
 class UnpinnedNetworkError(ModelsError): ...

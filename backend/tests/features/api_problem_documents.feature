@@ -148,6 +148,45 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure type reads "/problems/invalid-component-attributes"
     And the failure lists "body.bus02", "body.nonsense" as the fields that failed
 
+  # A curve in a component body is written after the component is added, so a curve the
+  # framework cannot hold must still be reported against the field that carried it, and
+  # must store nothing.
+  Scenario Outline: <case> in an HTTP component body is refused as 422 invalid-component-attributes
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with <attribute> of <value> is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.<attribute>" as the field that failed
+    And the network still has its earlier number of versions
+
+    Examples:
+      | case                                    | attribute    | value                              |
+      | a curve on an attribute that takes none | p_max_pu     | {"0": 0.0, "1": 1.0}               |
+      | a breakpoint written twice              | capital_cost | {"0": 0.0, "0.0": 9.0, "500": 4.0} |
+      | a breakpoint that is not a number       | capital_cost | {"zero": 0.0}                      |
+
+  # The value is refused when the component is built and the curve when it is written, so
+  # the route has to collect both or a client fixes the body one refusal at a time.
+  Scenario: A body with a bad value and a bad curve reports both
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with the attributes {"p_nom": "abc", "capital_cost": {"0": "x", "1": 1.0}} is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.p_nom", "body.capital_cost" as the fields that failed
+    And the network still has its earlier number of versions
+
+  # A curve is checked on a component the route builds from the accepted values. When the
+  # refused value is one the component needs, none can be built, so only it is reported.
+  Scenario: A body whose required attribute is refused reports that attribute alone
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with the attributes {"bus": null, "capital_cost": {"0": "x", "1": 1.0}} is posted
+    Then the failure is 422
+    And the failure lists "body.bus" as the field that failed
+    And the network still has its earlier number of versions
+
   # `unmapped` holds what a framework declares nothing about, and an import fills it.
   # A client that could send it would store unvalidated data under a name nothing
   # declares - the same thing the 422 for an undeclared attribute refuses, reached by

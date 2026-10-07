@@ -34,6 +34,7 @@ from tz_ps_models import (
     UnknownFrameworkError,
     ValueCountError,
     ValueKindError,
+    ValueShapeError,
 )
 from tz_ps_runner import RunNotFinishedError
 
@@ -179,7 +180,7 @@ def _build_attribute_location(attribute: str) -> tuple[str, ...]:
 
 def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
     """The same `errors` member FastAPI's own validation handler writes."""
-    failures = cast(InvalidComponentAttributesError, exc).failures
+    failures = cast(InvalidComponentAttributesError | ValueShapeError, exc).failures
     errors = [
         LocatedError(
             location=_build_location(("body", *_build_attribute_location(failure.attribute))),
@@ -357,6 +358,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         409, "objective-unreportable", "Run objective cannot be reported"
     ),
     InvalidComponentAttributesError: Problem(
+        422,
+        "invalid-component-attributes",
+        "Invalid component attributes",
+        members=_build_failing_attributes,
+    ),
+    ValueShapeError: Problem(
         422,
         "invalid-component-attributes",
         "Invalid component attributes",

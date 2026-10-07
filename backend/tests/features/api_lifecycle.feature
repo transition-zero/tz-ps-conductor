@@ -98,6 +98,21 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 201
     And the created body names its type "Bus"
 
+  Scenario: Creating a component answers the component it created
+    Given a running API against an empty warehouse
+    And network "baseline" of project "acme" holds bus "zone_1"
+    When a generator "gas" on bus "zone_1" with a p_nom of 100 is created in "acme"/"baseline"
+    Then the API answers 201
+    And the body names "gas" with component_type "Generator", bus "zone_1" and p_nom 100
+
+  Scenario: Creating a component with a curve in its body stores the curve
+    Given a running API against an empty warehouse
+    And network "baseline" of project "acme" holds bus "zone_1"
+    When a generator "gas" on bus "zone_1" with a p_nom of 100 and a capital_cost of {"0": 0.0, "100": 4000.0} is created in "acme"/"baseline"
+    Then the API answers 201
+    And the body names "gas" with a capital_cost of {"0.0": 0.0, "100.0": 4000.0}
+    And network "baseline" of project "acme" holds a capital_cost curve on generator "gas" through (0.0, 0.0) and (100.0, 4000.0)
+
   Scenario: A body naming a different type is refused, naming the type the path meant
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline"

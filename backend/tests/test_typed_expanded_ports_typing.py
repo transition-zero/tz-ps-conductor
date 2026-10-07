@@ -34,13 +34,13 @@ def test_a_three_port_link_added_to_a_network_keeps_its_class() -> None:
     for name in ("a", "b", "c"):
         network.add_component(Bus(name=name))
 
-    added: Link = network.add_component(
+    network.add_component(
         Link(name="l3", bus0="a", bus1="b", bus2="c", efficiency2=[0.9, 0.9, 0.9])
     )
     found: Link | None = network.find_component(Link, "l3")
 
-    assert added.name == "l3"
-    assert found is not None and found.serialize_write_body()["bus2"] == "c"
+    assert found is not None and found.name == "l3"
+    assert found.serialize_write_body()["bus2"] == "c"
 
 
 def test_a_high_or_skipped_port_number_type_checks() -> None:

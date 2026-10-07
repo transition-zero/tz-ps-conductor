@@ -75,7 +75,7 @@ def _(generator: str, project: str, network: str, bus: str) -> None:
     """Written below HTTP, as an import would write it: every save over HTTP refuses it."""
     holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(project)
     held = holder.get_network(network)
-    held.add_component_by_name("Generator", generator, bus=bus)
+    held.add_component("Generator", generator, bus=bus)
     holder.save_network(held, title="import")
 
 

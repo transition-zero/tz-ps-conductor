@@ -9,6 +9,7 @@ from tz_ps_models.component import (
 from tz_ps_models.config import Config
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
+    AttributeFailure,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
     MalformedParameterError,
@@ -19,6 +20,7 @@ from tz_ps_models.errors import (
     UnpinnedNetworkError,
     ValueCountError,
     ValueKindError,
+    ValueShapeError,
 )
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.job import (
@@ -123,6 +125,8 @@ __all__ = [
     "UnpinnedNetworkError",
     "ValueCountError",
     "ValueKindError",
+    "ValueShapeError",
+    "AttributeFailure",
     "Parameter",
     "ParameterType",
     "PortFamily",

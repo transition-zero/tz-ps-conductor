@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
@@ -904,6 +906,48 @@ def _(lifecycle_context: LifecycleContext, name: str, declared: str) -> None:
     )
 
 
+@given(parsers.parse('network "{network}" of project "{project}" holds bus "{bus}"'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str, bus: str) -> None:
+    client = _client(lifecycle_context)
+    create_project(client, project)
+    create_network(client, project, network)
+    post(
+        client,
+        f"{network_url(project, network)}/components/buses",
+        {"component_type": "Bus", "name": bus},
+    )
+
+
+@when(
+    parsers.parse(
+        'a generator "{name}" on bus "{bus}" with a p_nom of {p_nom:d} '
+        'is created in "{project}"/"{network}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, name: str, bus: str, p_nom: int, project: str, network: str
+) -> None:
+    lifecycle_context.response = post(
+        _client(lifecycle_context),
+        f"{network_url(project, network)}/components/generators",
+        {"component_type": "Generator", "name": name, "bus": bus, "p_nom": p_nom},
+    )
+
+
+@then(
+    parsers.parse(
+        'the body names "{name}" with component_type "{component_type}", '
+        'bus "{bus}" and p_nom {p_nom:d}'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, name: str, component_type: str, bus: str, p_nom: int
+) -> None:
+    body = _body(lifecycle_context)["component"]
+    assert (body["name"], body["component_type"]) == (name, component_type)
+    assert (body["bus"], body["p_nom"]) == (bus, p_nom)
+
+
 @then(parsers.parse('the created body names its type "{name}"'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     assert _body(lifecycle_context)["component"]["component_type"] == name
@@ -990,4 +1034,60 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
     assert [_as_numbers(item["capital_cost"]) for item in listed] == [
         _as_numbers(_CAPITAL_COST_CURVE)
+    ]
+
+
+@when(
+    parsers.re(
+        r'a generator "(?P<name>[^"]+)" on bus "(?P<bus>[^"]+)" with a p_nom of (?P<p_nom>\d+) '
+        r"and a capital_cost of (?P<curve>\{.+\}) "
+        r'is created in "(?P<project>[^"]+)"/"(?P<network>[^"]+)"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    name: str,
+    bus: str,
+    p_nom: str,
+    curve: str,
+    project: str,
+    network: str,
+) -> None:
+    lifecycle_context.response = post(
+        _client(lifecycle_context),
+        f"{network_url(project, network)}/components/generators",
+        {
+            "component_type": "Generator",
+            "name": name,
+            "bus": bus,
+            "p_nom": int(p_nom),
+            "capital_cost": json.loads(curve),
+        },
+    )
+
+
+@then(parsers.re(r'the body names "(?P<name>[^"]+)" with a capital_cost of (?P<curve>\{.+\})'))
+def _(lifecycle_context: LifecycleContext, name: str, curve: str) -> None:
+    body = _body(lifecycle_context)["component"]
+
+    assert body["name"] == name
+    assert body["capital_cost"] == json.loads(curve)
+
+
+@then(
+    parsers.re(
+        r'network "(?P<network>[^"]+)" of project "(?P<project>[^"]+)" holds a capital_cost curve '
+        r'on generator "(?P<name>[^"]+)" through (?P<points>.+)'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, network: str, project: str, name: str, points: str
+) -> None:
+    listed = get(
+        _client(lifecycle_context), f"{network_url(project, network)}/components/generators"
+    ).json()["items"]
+
+    expected = {float(x): float(y) for x, y in re.findall(r"\(([-\d.]+), ([-\d.]+)\)", points)}
+    assert [_as_numbers(item["capital_cost"]) for item in listed if item["name"] == name] == [
+        expected
     ]

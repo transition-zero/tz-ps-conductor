@@ -39,10 +39,10 @@ Feature: Reaching a component by its class
     When a component class of another framework is looked up
     Then both forms answer empty
 
-  Scenario: A component is attached and handed back
+  Scenario: A component is attached and the network is returned
     Given an empty PyPSA network
     When bus "zone_1" is attached
-    Then the call hands back the component it was given
+    Then the call returns the network
     And bus "zone_1" is found by its class
 
   Scenario: Attaching a component already attached is refused
@@ -66,10 +66,10 @@ Feature: Reaching a component by its class
       | absent                  |
       | stored as a plain model |
 
-  Scenario: Replacing a component hands back the one it displaced
+  Scenario: Replacing a component returns the network
     Given a PyPSA network holding the two-zone example
     When bus "zone_1" is replaced by one with a v_nom of 400
-    Then the call hands back the stored component
+    Then the call returns the network
     And bus "zone_1" is found by its class with a v_nom of 400
 
   Scenario: Replacing a plain model upgrades it to the parsed class

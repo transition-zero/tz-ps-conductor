@@ -18,7 +18,6 @@ from pydantic import (
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeCollisionError,
-    BreakpointOrderError,
 )
 from tz_ps_models.parameter import (
     FieldReference,
@@ -30,12 +29,12 @@ from tz_ps_models.parameter import (
 from tz_ps_models.types import ExtendedFloat, NamedModel
 from tz_ps_models.values import (
     MetadataValue,
-    is_breakpoint,
     is_curve_value,
     is_metadata_value,
     is_series_value,
     normalise_curve,
     normalise_series,
+    validate_written_breakpoints,
 )
 
 if TYPE_CHECKING:
@@ -43,31 +42,7 @@ if TYPE_CHECKING:
 
 # Declared fields that are not component attributes: two identify the component,
 # and `unmapped` holds a mapping rather than one attribute's value.
-_NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
-
-
-def _validate_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
-    """Read a written curve's keys as written, before pydantic coerces them.
-
-    A declared curve field is typed ``Mapping[float, float]``, and pydantic gets
-    to it first: it collapses two keys naming one breakpoint, and its own
-    string-to-float coercion is looser than the grammar the contract publishes.
-    Both are invisible downstream once that has happened.
-    """
-    unreadable = [key for key in curve if not is_breakpoint(key)]
-    if unreadable:
-        raise ValueError(
-            f"{attribute!r} is a curve whose x coordinates are not all numbers: {unreadable}."
-        )
-    seen: dict[float, Any] = {}
-    for key in curve:
-        x = float(key)
-        if x in seen:
-            raise BreakpointOrderError(
-                f"{attribute!r} is a curve whose x coordinate {x} is written twice, "
-                f"as {seen[x]!r} and {key!r}."
-            )
-        seen[x] = key
+NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 
 
 _EXTENDED_FLOAT_SENTINELS = ("Infinity", "-Infinity", "NaN")
@@ -175,6 +150,18 @@ class ComponentModel(NamedModel):
         set can list it.
         """
         return name in cls.series_fields
+
+    @classmethod
+    def can_hold_attribute(cls, name: str) -> bool:
+        """A subclass whose attributes cannot be enumerated overrides this, as
+        ``can_hold_series`` is overridden. A model declaring no attribute is generic
+        and holds any name that is not one of ``NOT_ATTRIBUTES`` and does not start with
+        an underscore, which pydantic keeps as a private attribute outside the dump.
+        """
+        declared = set(cls.model_fields) - set(NOT_ATTRIBUTES)
+        if not declared:
+            return name not in NOT_ATTRIBUTES and not name.startswith("_")
+        return name in declared
 
     _explicit_parameters: dict[str, Parameter] = PrivateAttr(default_factory=dict)
     """Parameters kept as explicit ``Parameter`` objects, keyed by attribute.
@@ -308,7 +295,7 @@ class ComponentModel(NamedModel):
                 and is_curve_value(value)
                 and cls.can_hold_curve(attribute)
             ):
-                _validate_written_breakpoints(attribute, value)
+                validate_written_breakpoints(attribute, value)
         return data
 
     @model_validator(mode="after")
@@ -338,7 +325,7 @@ class ComponentModel(NamedModel):
         # `unmapped` is a mapping and is not an attribute, hence the exclusion.
         extra = self.__pydantic_extra__ or {}
         held = [(name, getattr(self, name, None)) for name in type(self).curve_fields]
-        candidates = [*held, *((k, v) for k, v in extra.items() if k not in _NOT_ATTRIBUTES)]
+        candidates = [*held, *((k, v) for k, v in extra.items() if k not in NOT_ATTRIBUTES)]
         return [(name, v) for name, v in candidates if is_curve_value(v)]
 
     @model_validator(mode="after")
@@ -370,7 +357,7 @@ class ComponentModel(NamedModel):
         # of attribute to scalar, and nesting a dict inside it would break every
         # consumer that reads a value straight out of it.
         model_fields = {
-            f: getattr(self, f) for f in self.model_fields_set if f not in _NOT_ATTRIBUTES
+            f: getattr(self, f) for f in self.model_fields_set if f not in NOT_ATTRIBUTES
         }
         dict_or_none = self.model_extra
         meta = {} if dict_or_none is None else dict_or_none
@@ -441,7 +428,7 @@ class ComponentModel(NamedModel):
             # Construction is the third write path. Two spellings given together
             # would both be stored, and the component saves and then cannot be
             # loaded, so they are refused here rather than on the way back.
-            named = [k for k, _ in items if k not in _NOT_ATTRIBUTES]
+            named = [k for k, _ in items if k not in NOT_ATTRIBUTES]
             lowered = sorted(k.lower() for k in named)
             repeated = {k for k in lowered if lowered.count(k) > 1}
             if repeated:
@@ -450,7 +437,7 @@ class ComponentModel(NamedModel):
                     f"differing only by case, so the two would each hold half the data."
                 )
         for k, v in items:
-            if k in _NOT_ATTRIBUTES or v is None:
+            if k in NOT_ATTRIBUTES or v is None:
                 continue
             if is_curve_value(v):
                 if not cls.can_hold_curve(k):
@@ -628,7 +615,7 @@ class ComponentModel(NamedModel):
             *(self.__pydantic_extra__ or {}),
             *self._explicit_parameters,
         )
-        return [name for name in dict.fromkeys(held) if name not in _NOT_ATTRIBUTES]
+        return [name for name in dict.fromkeys(held) if name not in NOT_ATTRIBUTES]
 
     def remove_parameter(self, attribute: str) -> Parameter | None:
         """Remove and return a parameter, or None if there is none.
@@ -749,7 +736,7 @@ class ComponentModel(NamedModel):
     def _is_an_attribute_name(name: str) -> bool:
         """A private attribute and the identity fields are not component
         attributes, and a private one holds a mapping of its own."""
-        return not name.startswith("_") and name not in _NOT_ATTRIBUTES
+        return not name.startswith("_") and name not in NOT_ATTRIBUTES
 
     def _write_field(self, attribute: str, value: Any) -> None:
         # Write straight into storage, bypassing the __setattr__ capability guard

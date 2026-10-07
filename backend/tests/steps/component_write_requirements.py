@@ -28,9 +28,8 @@ def _create(
 ) -> None:
     assert write_context.network is not None
     try:
-        write_context.created = write_context.network.add_component_by_name(
-            component_type, name, **attributes
-        )
+        write_context.network.add_component(component_type, name, **attributes)
+        write_context.created = write_context.network.find_component(component_type, name)
     except Exception as refusal:  # noqa: BLE001 - the refusal is what a scenario asserts
         write_context.refusal = refusal
 

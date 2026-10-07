@@ -738,10 +738,21 @@ repeated here.
   `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional `capable` set so a caller that already resolved
   capability can hand it in.
-- **A piecewise linear curve is a third `ValueKind`, written as a mapping.**
-  `efficiency={0.0: 0.0, 1.0: 0.6}` becomes a `Parameter` with `ValueKind.CURVE`,
-  `x_values` and `values`, and the field is cleared. It shares the explicit-parameter
-  slot with a constant. `find_value` answers `None` for one. Which attributes accept a
+- **A component handle edits the object the network holds, and refuses once it is
+  gone.** `Network.get_component_handle` returns a `ComponentHandle` holding the network
+  and the component it found. Every member first checks with `is` that the network still
+  holds that object. A handle to a removed or replaced component raises
+  `ComponentNotFoundError` rather than editing the new one. An edit tries every attribute
+  on a `model_copy` first. When any is refused, it raises one `ValueShapeError` naming
+  each refusal, and nothing is written. Do not swap the copy in: the identity check would
+  then fail. Series and curve writes go through `Network.set_parameter`.
+- **A piecewise linear curve is a third `ValueKind`, written through `set_curve`.**
+  `get_component_handle("Link", "ccgt").set_curve(efficiency={0.0: 0.0, 1.0: 0.6})`
+  stores a `Parameter` with `ValueKind.CURVE`, `x_values` and `values`, and clears the
+  field. The keyword form of `add_component`, `add_or_replace_component` and the
+  handle's `set` refuse a mapping with `ValueShapeError` naming `set_curve`. A curve
+  shares the explicit-parameter slot with a constant. `find_value` answers `None` for
+  one; `ComponentHandle.find_curve` reads it. Which attributes accept a
   curve comes from the registry's `curves` block, never the type token (`capital_cost`
   takes a curve while typed `float`), read through `curve_fields` / `can_hold_curve`,
   which a multi-port model overrides. `ParameterType.curve` describes the same capability
@@ -785,7 +796,10 @@ repeated here.
   `remove_component_if_present` treat it as absent. The class is validated against the
   network's framework, so an undeclared type raises `ValueError`. Every variant names
   its first parameter `component_type`; where arity differs they are separate methods
-  (`NetworkModel.find_component(key)`, `find_component_of_class(component_class, name)`).
+  (`NetworkModel.find_component(key)`, `find_component_of_class(component_class, name)`),
+  except `add_component`, `add_or_replace_component`, `remove_component` and
+  `remove_component_if_present`. Each of those is one method with two overloads, taking
+  `(component_type, name, /)` or a built component, and the model form refuses any keyword.
   The class is not constrained at type-check time, because no package may import both
   `Network` and a framework.
 

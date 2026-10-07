@@ -11,7 +11,9 @@ import pytest
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, Parameter
+from tz_ps_models.errors import ValueShapeError
 from tz_ps_models.parameter import ValueKind
+from tz_ps_models.values import is_curve_value
 
 from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
@@ -60,8 +62,13 @@ def _expected_curve(points: str) -> tuple[tuple[float, ...], tuple[float, ...]]:
 
 def _attach(context: CurveContext, component_type: str, name: str, **attributes: Any) -> None:
     assert context.network is not None
+    curves = {key: value for key, value in attributes.items() if is_curve_value(value)}
+    scalars = {key: value for key, value in attributes.items() if key not in curves}
     try:
-        context.attached = context.network.add_component_by_name(component_type, name, **attributes)
+        context.network.add_component(component_type, name, **scalars)
+        handle = context.network.get_component_handle(component_type, name)
+        handle.set_curve(**curves)
+        context.attached = handle.component
     except Exception as refusal:  # noqa: BLE001 - the refusal is what a scenario asserts
         context.refusal = refusal
 
@@ -69,8 +76,8 @@ def _attach(context: CurveContext, component_type: str, name: str, **attributes:
 @given(parsers.parse('a PyPSA network with buses "{first}" and "{second}"'))
 def _(curve_context: CurveContext, first: str, second: str) -> None:
     network = Network(name="curves", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-    network.add_component_by_name("Bus", first)
-    network.add_component_by_name("Bus", second)
+    network.add_component("Bus", first)
+    network.add_component("Bus", second)
     curve_context.network = network
     curve_context.buses = (first, second)
 
@@ -145,25 +152,22 @@ def _(curve_context: CurveContext, noun: str, attribute: str, points: str) -> No
 @then("the attach is refused as an attribute that takes no curve")
 def _(curve_context: CurveContext) -> None:
     refusal = curve_context.refusal
-    assert isinstance(refusal, InvalidComponentAttributesError), refusal
-    assert any("not curve-capable" in failure.message for failure in refusal.failures)
+    assert isinstance(refusal, ValueShapeError), refusal
+    assert any("takes no curve" in failure.message for failure in refusal.failures)
 
 
 @then("the attach is refused as a breakpoint written twice")
 def _(curve_context: CurveContext) -> None:
     refusal = curve_context.refusal
-    assert isinstance(refusal, InvalidComponentAttributesError), refusal
+    assert isinstance(refusal, ValueShapeError), refusal
     assert any("written twice" in failure.message for failure in refusal.failures)
 
 
 @then(parsers.parse('the refusal names the curve attribute "{attribute}"'))
 def _(curve_context: CurveContext, attribute: str) -> None:
     refusal = curve_context.refusal
-    assert isinstance(refusal, InvalidComponentAttributesError), refusal
-    # A curve refusal is raised by a model-level validator, so pydantic reports
-    # it at loc=() and failures[0].attribute is empty; the name survives only
-    # in the message.
-    assert any(f"{attribute!r}" in failure.message for failure in refusal.failures)
+    assert isinstance(refusal, ValueShapeError), refusal
+    assert [failure.attribute for failure in refusal.failures] == [attribute]
 
 
 @given(parsers.parse("it has {count:d} timesteps"))

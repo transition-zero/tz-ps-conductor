@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import json
 from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -58,6 +59,7 @@ class ProblemContext:
     stack: ExitStack
     client: TestClient | None = None
     response: Response | None = None
+    versions_before: int | None = None
 
 
 @pytest.fixture
@@ -530,3 +532,49 @@ def _(problem_context: ProblemContext) -> None:
 @then(parsers.parse('the failure detail does not mention "{text}"'))
 def _(problem_context: ProblemContext, text: str) -> None:
     assert text not in _body(problem_context)["detail"]
+
+
+def _count_versions(client: TestClient) -> int:
+    return len(get(client, f"{network_url(PROJECT, NETWORK)}/versions").json()["items"])
+
+
+@given(parsers.parse('a stored network holding bus "{bus}"'))
+def _(problem_context: ProblemContext, bus: str) -> None:
+    client = _client(problem_context)
+    create_project(client)
+    create_network(client)
+    post(client, components_url("buses"), {"component_type": "Bus", "name": bus})
+    problem_context.versions_before = _count_versions(client)
+
+
+@when(
+    parsers.re(
+        r'a generator "(?P<name>[^"]+)" on bus "(?P<bus>[^"]+)" '
+        r"with (?P<attribute>\w+) of (?P<value>\{.+\}) is posted"
+    )
+)
+def _(problem_context: ProblemContext, name: str, bus: str, attribute: str, value: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("generators"),
+        {"component_type": "Generator", "name": name, "bus": bus, attribute: json.loads(value)},
+    )
+
+
+@when(
+    parsers.re(
+        r'a generator "(?P<name>[^"]+)" on bus "(?P<bus>[^"]+)" '
+        r"with the attributes (?P<attributes>\{.+\}) is posted"
+    )
+)
+def _(problem_context: ProblemContext, name: str, bus: str, attributes: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("generators"),
+        {"component_type": "Generator", "name": name, "bus": bus, **json.loads(attributes)},
+    )
+
+
+@then("the network still has its earlier number of versions")
+def _(problem_context: ProblemContext) -> None:
+    assert _count_versions(_client(problem_context)) == problem_context.versions_before
