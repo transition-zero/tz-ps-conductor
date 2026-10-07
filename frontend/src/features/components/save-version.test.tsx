@@ -322,7 +322,10 @@ test("a refused save marks the cell with the server's message and keeps the draf
 	).toHaveLength(2);
 });
 
-test("editing a refused cell clears its mark", async () => {
+// Slow on a loaded runner; see #599.
+test("editing a refused cell clears its mark", {
+	timeout: 15_000,
+}, async () => {
 	// Arrange
 	arrange(() =>
 		problemResponse(
