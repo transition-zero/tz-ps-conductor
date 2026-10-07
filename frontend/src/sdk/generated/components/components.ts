@@ -79,10 +79,12 @@ import type {
   ComponentBatchWrite,
   ComponentCreate,
   ComponentPage,
+  ComponentReferrers,
   ComponentUpdate,
   ComponentWrite,
   DeleteComponentParams,
   Error,
+  GetComponentReferrersParams,
   ListAllComponentsParams,
   ListComponentsParams,
   NetworkComponents,
@@ -300,6 +302,202 @@ export function useListAllComponentsSuspense<TData = Awaited<ReturnType<typeof l
 
 
 
+export const getGetComponentReferrersUrl = (project: string,
+    name: string,
+    params: GetComponentReferrersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components:referrers?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components:referrers`
+}
+
+/**
+ * What a delete of the component would meet: each required reference to
+ * it, the components a delete with `cascade=true` removes with it, and
+ * each reference that does not require it. The lists are those the item
+ * `DELETE` and a batch delete act on, read at the same version.
+ *
+ * A verb on the network rather than on the component's path, because a
+ * component name may hold `:` and `/`, so `…/{component_name}:referrers`
+ * is already the path of another component.
+ * @summary List what refers to one component, and what a cascade delete takes.
+ */
+export const getComponentReferrers = async (project: string,
+    name: string,
+    params: GetComponentReferrersParams, options?: Parameters<typeof customFetch>[1]): Promise<ComponentReferrers> => {
+
+  return customFetch<ComponentReferrers>(getGetComponentReferrersUrl(project,name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetComponentReferrersQueryKey = (project: string,
+    name: string,
+    params?: GetComponentReferrersParams,) => {
+    return [
+    `/projects/${project}/networks/${name}/components:referrers`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetComponentReferrersQueryOptions = <TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params: GetComponentReferrersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetComponentReferrersQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getComponentReferrers>>> = ({ signal }) => getComponentReferrers(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetComponentReferrersQueryResult = NonNullable<Awaited<ReturnType<typeof getComponentReferrers>>>
+export type GetComponentReferrersQueryError = ErrorType<Error>
+
+
+export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: GetComponentReferrersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getComponentReferrers>>,
+          TError,
+          Awaited<ReturnType<typeof getComponentReferrers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: GetComponentReferrersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getComponentReferrers>>,
+          TError,
+          Awaited<ReturnType<typeof getComponentReferrers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: GetComponentReferrersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List what refers to one component, and what a cascade delete takes.
+ */
+
+export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: GetComponentReferrersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetComponentReferrersQueryOptions(project,name,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetComponentReferrersSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params: GetComponentReferrersParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetComponentReferrersQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getComponentReferrers>>> = ({ signal }) => getComponentReferrers(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetComponentReferrersSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getComponentReferrers>>>
+export type GetComponentReferrersSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: GetComponentReferrersParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: GetComponentReferrersParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: GetComponentReferrersParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List what refers to one component, and what a cascade delete takes.
+ */
+
+export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: GetComponentReferrersParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetComponentReferrersSuspenseQueryOptions(project,name,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getEditComponentsUrl = (project: string,
     name: string,) => {
 
@@ -330,6 +528,13 @@ export const getEditComponentsUrl = (project: string,
  * reference. A delete is refused while a required reference still names
  * the component once every operation has applied, so a bus and the
  * generators on it can be deleted together.
+ *
+ * A delete with `cascade: true` also deletes every component that
+ * requires the component, directly or through another, as the item
+ * route's `cascade=true` does. It takes them at its point in the order,
+ * so a referrer an earlier operation moved to another component is kept,
+ * and a later operation naming one it took is answered 404. `removed`
+ * lists every component the batch deleted.
  *
  * A create and an update follow the rules of their item routes: a body
  * carries no series, an update's body is a JSON Merge Patch, and a `name`

@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { captureDownloads } from "#/test/download";
 import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
-import { DataGrid, type DataGridColumn, gridEdition } from ".";
+import {
+	DataGrid,
+	type DataGridColumn,
+	type DataGridEditorProps,
+	gridEdition,
+} from ".";
 import { gridTestId } from "./testing";
 
 interface Plant {
@@ -221,6 +226,32 @@ describe("export", () => {
 		]);
 	});
 
+	test("a text cell a spreadsheet would read as a formula exports as text", async () => {
+		// Arrange
+		const rows: Plant[] = [
+			{ id: "p1", name: "=HYPERLINK(1)", technology: "@solar", capacity: -5 },
+		];
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={rows}
+				rowId={plantId}
+				exportFileName="plants.csv"
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"Name","Technology","Capacity"',
+			`"'=HYPERLINK(1)","'@solar","-5"`,
+		]);
+	});
+
 	test("a grid with no file name offers no export", async () => {
 		// Act
 		renderWithQuery(
@@ -284,4 +315,239 @@ test("no rows shows the empty slot instead of the grid", () => {
 	// Assert
 	expect(screen.getByText("No plants yet")).toBeInTheDocument();
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+});
+
+describe("editing", () => {
+	function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
+		return (
+			<input
+				aria-label="New capacity"
+				onKeyDown={(event) => {
+					if (event.key === "Enter") {
+						edits.push(`${row.id}=${event.currentTarget.value}`);
+						close();
+					}
+				}}
+			/>
+		);
+	}
+
+	const edits: string[] = [];
+	const EDITABLE_COLUMNS: DataGridColumn<Plant>[] = [
+		{ field: "name", headerName: "Name" },
+		{
+			field: "capacity",
+			headerName: "Capacity",
+			editable: (plant) => plant.id !== "p3",
+			editor: CapacityEditor,
+			cellClass: (plant) => (plant?.capacity === 90 ? "small" : undefined),
+		},
+	];
+
+	test("a double-click opens an editable cell's editor, which hands its edit to the caller and closes", async () => {
+		// Arrange
+		edits.length = 0;
+		renderWithQuery(
+			<DataGrid columns={EDITABLE_COLUMNS} rows={PLANTS} rowId={plantId} />,
+		);
+		const cell = await screen.findByTestId(gridTestId.cell("p2", "capacity"));
+
+		// Act
+		await userEvent.dblClick(cell);
+		await userEvent.type(
+			await screen.findByRole("textbox", { name: "New capacity" }),
+			"1000{Enter}",
+		);
+
+		// Assert
+		expect(edits).toEqual(["p2=1000"]);
+		expect(screen.queryByLabelText("New capacity")).not.toBeInTheDocument();
+		expect(cell).toHaveTextContent("300");
+	});
+
+	test("a row the column does not allow editing opens no editor", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid columns={EDITABLE_COLUMNS} rows={PLANTS} rowId={plantId} />,
+		);
+
+		// Act
+		await userEvent.dblClick(
+			await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+		);
+
+		// Assert
+		expect(screen.queryByLabelText("New capacity")).not.toBeInTheDocument();
+	});
+
+	test("a cell's class and a row's class follow their row", async () => {
+		// Act
+		renderWithQuery(
+			<DataGrid
+				columns={EDITABLE_COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				rowClasses={{ big: (plant) => plant.id === "p1" }}
+			/>,
+		);
+
+		// Assert
+		expect(
+			await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+		).toHaveClass("small");
+		expect(
+			screen.getByTestId(gridTestId.cell("p2", "capacity")),
+		).not.toHaveClass("small");
+		expect(screen.getByTestId(gridTestId.rowNode("p1"))).toHaveClass("big");
+		expect(screen.getByTestId(gridTestId.rowNode("p2"))).not.toHaveClass("big");
+	});
+});
+
+test("a row's class leaves when its row no longer matches", async () => {
+	// Arrange
+	const big = { big: (plant: Plant) => plant.capacity > 500 };
+	const { rerender } = renderWithQuery(
+		<DataGrid
+			columns={COLUMNS}
+			rows={PLANTS}
+			rowId={plantId}
+			rowClasses={big}
+		/>,
+	);
+	expect(await screen.findByTestId(gridTestId.rowNode("p1"))).toHaveClass(
+		"big",
+	);
+
+	// Act
+	rerender(
+		<DataGrid
+			columns={COLUMNS}
+			rows={PLANTS.map((plant) => ({ ...plant, capacity: 100 }))}
+			rowId={plantId}
+			rowClasses={big}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.rowNode("p1"))).not.toHaveClass("big"),
+	);
+});
+
+test("a cell to focus is focused once the rows render", async () => {
+	// Act
+	renderWithQuery(
+		<DataGrid
+			columns={COLUMNS}
+			rows={PLANTS}
+			rowId={plantId}
+			focusCell={{ rowId: "p3", colId: "capacity" }}
+		/>,
+	);
+
+	// Assert
+	const cell = await screen.findByTestId(gridTestId.cell("p3", "capacity"));
+	await waitFor(() => expect(cell).toHaveClass("ag-cell-focus"));
+	expect(screen.getByTestId(gridTestId.cell("p1", "capacity"))).not.toHaveClass(
+		"ag-cell-focus",
+	);
+});
+
+describe("selection", () => {
+	const checkbox = (rowId: string) =>
+		screen.getByTestId(gridTestId.selectionColumnCheckbox(rowId));
+
+	test("a selectable grid reports the row ids checked", async () => {
+		// Arrange
+		const reported: string[][] = [];
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				selection={{ selected: [], onChange: (ids) => reported.push(ids) }}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.rowNode("p2"));
+
+		// Act
+		await userEvent.click(checkbox("p2"));
+
+		// Assert
+		expect(reported.at(-1)).toEqual(["p2"]);
+	});
+
+	test("the header checkbox selects only the rows the quick filter shows", async () => {
+		// Arrange
+		const reported: string[][] = [];
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				filterPlaceholder="Filter…"
+				selection={{ selected: [], onChange: (ids) => reported.push(ids) }}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.rowNode("p2"));
+		await userEvent.type(
+			screen.getByRole("textbox", { name: "Filter…" }),
+			"solar",
+		);
+		await waitFor(() =>
+			expect(
+				screen.queryByTestId(gridTestId.rowNode("p1")),
+			).not.toBeInTheDocument(),
+		);
+
+		// Act
+		await userEvent.click(
+			screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+		);
+
+		// Assert
+		expect(reported.at(-1)).toEqual(["p2"]);
+	});
+
+	test("the grid checks the rows it is told are selected", async () => {
+		// Arrange
+		const { rerender } = renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				selection={{ selected: ["p1", "p3"], onChange: () => {} }}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.rowNode("p2"));
+		await waitFor(() => expect(checkbox("p1")).toBeChecked());
+
+		// Act
+		rerender(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				selection={{ selected: ["p2"], onChange: () => {} }}
+			/>,
+		);
+
+		// Assert
+		await waitFor(() => expect(checkbox("p2")).toBeChecked());
+		expect(checkbox("p1")).not.toBeChecked();
+		expect(checkbox("p3")).not.toBeChecked();
+	});
+
+	test("a grid with no selection has no checkboxes", async () => {
+		// Act
+		renderWithQuery(
+			<DataGrid columns={COLUMNS} rows={PLANTS} rowId={plantId} />,
+		);
+
+		// Assert
+		await screen.findByTestId(gridTestId.rowNode("p2"));
+		expect(
+			screen.queryByTestId(gridTestId.selectionColumnCheckbox("p2")),
+		).not.toBeInTheDocument();
+	});
 });

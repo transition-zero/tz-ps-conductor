@@ -463,3 +463,15 @@ class TestTheCurveDeclaration:
 
         assert rows["marginal_cost"]["scaled_by"] == "e_nom"
         assert "scaled_by" not in rows["capital_cost"]
+
+
+def test_no_unit_is_spelled_two_ways(components: dict[str, Any]) -> None:
+    units = {
+        row["unit"] for entry in components.values() for row in entry["attributes"] if row["unit"]
+    }
+
+    spellings: dict[str, set[str]] = {}
+    for unit in units:
+        spellings.setdefault(unit.casefold(), set()).add(unit)
+    assert {key: found for key, found in spellings.items() if len(found) > 1} == {}
+    assert "degrees" in units

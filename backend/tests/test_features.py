@@ -13,6 +13,7 @@ from tests.steps.component_handle import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403
 from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
+from tests.steps.component_referrers import *  # noqa: F401, F403
 from tests.steps.component_updates import *  # noqa: F401, F403
 from tests.steps.component_write_requirements import *  # noqa: F401, F403
 from tests.steps.framework_description import *  # noqa: F401, F403
@@ -20,6 +21,7 @@ from tests.steps.framework_vocabulary import *  # noqa: F401, F403
 from tests.steps.multi_port_components import *  # noqa: F401, F403
 from tests.steps.netcdf_file_import import *  # noqa: F401, F403
 from tests.steps.network_building import *  # noqa: F401, F403
+from tests.steps.network_component_counts import *  # noqa: F401, F403
 from tests.steps.network_descriptions import *  # noqa: F401, F403
 from tests.steps.network_timestep_slices import *  # noqa: F401, F403
 from tests.steps.network_timesteps import *  # noqa: F401, F403

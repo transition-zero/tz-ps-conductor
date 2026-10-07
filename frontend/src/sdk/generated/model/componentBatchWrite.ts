@@ -52,6 +52,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ComponentBody } from './componentBody.ts';
+import type { RemovedComponent } from './removedComponent.ts';
 import type { WriteWarning } from './writeWarning.ts';
 
 export interface ComponentBatchWrite {
@@ -61,4 +62,6 @@ export interface ComponentBatchWrite {
   components: (ComponentBody | null)[];
   /** The network's advisory references that name nothing, as a single component write lists them. */
   warnings: WriteWarning[];
+  /** Every component the batch deleted, in operation order: for each delete, the component it names, then, with `cascade`, each component that required it, as the item route's `removed` lists them. Empty when the batch deletes nothing. */
+  removed: RemovedComponent[];
 }

@@ -124,10 +124,13 @@ alone; check that the commit exists.
 - Keep cross-cutting changes (shared `.gitignore`, root CI, repo docs) at the root;
   keep stack-specific changes inside `backend/` or `frontend/`.
 - Branch off `main`; open PRs against `main`.
-- **Resolve a stack rebase yourself, and prefer the later rung when the two disagree.**
-  A cascading rebase up a stack rarely needs a decision: the parent gained commits and
-  the child replays on top. When a hunk genuinely conflicts, take the child's version,
-  because the child is the newer intent. Do not stop to ask.
+- **Resolve a stack rebase yourself, and keep both sides of a conflict.** A cascading
+  rebase up a stack rarely needs a decision: the parent gained commits and the child
+  replays on top. When a hunk genuinely conflicts, combine it so the parent's change and
+  the child's both survive, because the parent's side often carries a review fix the
+  child never saw. Never settle it with `-X theirs` or `-X ours`, which drop one side
+  silently. Do not stop to ask unless both sides changed the same logic and keeping both
+  loses behaviour.
 - **Cascade a stack with `git rebase --onto <new parent> <old parent tip> <child>`**,
   lowest rung first, and push with `--force-with-lease`. Check the rebase's exit status
   before pushing; a piped `tail` hides a stopped rebase. When a parent merges, rebase

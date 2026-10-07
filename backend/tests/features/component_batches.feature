@@ -1,6 +1,6 @@
 # Bound to steps in component_batches.py, component_items.py, component_updates.py,
-# component_deletes.py, component_references.py, network_versions.py and
-# network_descriptions.py, and run by tests/test_features.py.
+# component_deletes.py, component_referrers.py, component_references.py, network_versions.py
+# and network_descriptions.py, and run by tests/test_features.py.
 #
 # A batch applies an ordered list of create, update and delete operations to one network
 # and saves once: all of them or none, with the references checked after the last one.
@@ -48,6 +48,67 @@ Feature: Several component edits in one version
     And the version the body reports is remembered as "batched"
     And version "batched" of network "baseline" of "acme" is read
     Then the version body is titled "edit 1 component"
+
+  Scenario: A batch saves the title and description it is given
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline"
+    When {"title": "Add the north bus", "description": "For the 2030 run", "operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    And the version the body reports is remembered as "batched"
+    And version "batched" of network "baseline" of "acme" is read
+    Then the version body is titled "Add the north bus"
+    And the version body is described as "For the 2030 run"
+
+  Scenario Outline: A batch without a description is described by its request note
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline"
+    When {<fields>"operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    And the version the body reports is remembered as "batched"
+    And version "batched" of network "baseline" of "acme" is read
+    Then the version body is titled "<title>"
+    And the version body is described by its request note
+
+    Examples:
+      | fields                                  | title            |
+      |                                         | edit 1 component |
+      | "title": "Add b", "description": null,  | Add b            |
+      | "title": "Add b", "description": "",    | Add b            |
+      | "title": "Add b", "description": "  ",  | Add b            |
+
+  Scenario Outline: A blank title is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"title": <title>, "operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "body.title"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+    Examples:
+      | title |
+      | ""    |
+      | "   " |
+
+  # A version keeps the first line of its title, so a title with a line break would be
+  # saved as a different one. A Gherkin cell reads "\\" as one backslash, which leaves
+  # "\n" for the JSON to read.
+  Scenario Outline: A title with a line break is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"title": <title>, "operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "body.title"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+    Examples:
+      | title                 |
+      | "line one\\nline two" |
+      | "line one\\rline two" |
+      | "line one\\n"         |
 
   Scenario: A failing operation writes nothing, and the refusal names it
     Given a running API against an empty warehouse
@@ -205,3 +266,104 @@ Feature: Several component edits in one version
     And {"operations": [{"op": "update", "type": "generators", "name": "missing", "body": {"marginal_cost": 30.0}}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
     Then the API answers 412
     And the problem is a "precondition-failed"
+
+  Scenario: A delete with cascade takes what requires the component, and the batch lists what it removed
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline"
+    And "acme"/"baseline" holds bus "b" and what refers to it
+    When {"operations": [{"op": "delete", "type": "buses", "name": "b", "cascade": true}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the batch answers nothing
+    And the write removed "buses/b", "generators/g", "lines/ln", "links/l", "loads/d"
+    When the version the body reports is remembered as "cascaded"
+    And version "cascaded" of network "baseline" of "acme" is read
+    Then the version body is titled "edit 1 component"
+    When "generators/g" of "acme"/"baseline" is read
+    Then the API answers 404
+    When "shapes/s" of "acme"/"baseline" is read
+    Then the API answers 200
+
+  Scenario: A batch delete with cascade removes what the item delete with cascade removes
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    And "acme"/"baseline" holds bus "b" and what refers to it
+    And project "acme" holds network "twin"
+    And "acme"/"twin" holds bus "b" and what refers to it
+    When "buses/b" of "acme"/"baseline" is deleted with cascade
+    And the components the write removed are remembered
+    And {"operations": [{"op": "delete", "type": "buses", "name": "b", "cascade": true}]} is sent as a batch to "acme"/"twin"
+    Then the API answers 200
+    And the write removed the remembered components
+
+  Scenario: A batch delete with cascade takes a component that requires a component it takes
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" on a stub framework "chain_fw" where meter "m" requires generator "g", which requires bus "b"
+    When {"operations": [{"op": "delete", "type": "buses", "name": "b", "cascade": true}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the write removed "buses/b", "generators/g", "meters/m"
+    When "meters/m" of "acme"/"baseline" is read
+    Then the API answers 404
+
+  Scenario: Every delete is listed in removed, in operation order, each cascade after its target
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    And "acme"/"baseline" holds bus "b" and what refers to it
+    When {"component_type": "Carrier", "name": "wind"} is posted to "carriers" of "acme"/"baseline"
+    And {"operations": [{"op": "delete", "type": "carriers", "name": "wind"}, {"op": "delete", "type": "buses", "name": "b", "cascade": true}, {"op": "delete", "type": "buses", "name": "x"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the batch answers nothing, nothing, nothing
+    And the write removed "carriers/wind", "buses/b", "generators/g", "lines/ln", "links/l", "loads/d", "buses/x"
+
+  Scenario: A batch with no delete removes nothing
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the write removed nothing
+
+  Scenario: A cascade does not take a referrer an earlier operation moved off the component
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When {"operations": [{"op": "create", "type": "buses", "name": "zone_2"}, {"op": "update", "type": "generators", "name": "gas", "body": {"bus": "zone_2"}}, {"op": "delete", "type": "buses", "name": "zone_1", "cascade": true}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the write removed "buses/zone_1", "loads/demand"
+    When "generators/gas" of "acme"/"baseline" is read
+    Then the component carries "bus" as "zone_2"
+
+  Scenario: A later operation on a component a cascade removed is not found, and nothing is written
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "delete", "type": "buses", "name": "zone_1", "cascade": true}, {"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 404
+    And the problem is a "component-not-found"
+    And the refusal locates "operations[1].name"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+    When "loads/demand" of "acme"/"baseline" is read
+    Then the API answers 200
+
+  Scenario: A cascade the rest of the batch refuses removes nothing
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "delete", "type": "buses", "name": "zone_1", "cascade": true}, {"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+    When "buses/zone_1" of "acme"/"baseline" is read
+    Then the API answers 200
+
+  Scenario Outline: cascade on a <op> is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When {"operations": [<operation>]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "body.operations.0"
+
+    Examples:
+      | op     | operation                                                                                     |
+      | create | {"op": "create", "type": "buses", "name": "b", "cascade": true}                               |
+      | update | {"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 1.0}, "cascade": true} |

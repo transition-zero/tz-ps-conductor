@@ -859,13 +859,21 @@ class Network:
         key = ComponentKey(name=name, component_type=component_type)
         if self._model.find_component(key) is None:
             raise ComponentNotFoundError(f"no component {name!r} of type {component_type!r}")
-        dependents = (
-            list_dependents(self.components, self.framework.component_types, key)
-            if self.has_registered_framework
-            else []
-        )
+        dependents = self.list_dependents(component_type, name)
         removed = [self._model.remove_if_present(held) for held in (key, *dependents)]
         return [component for component in removed if component is not None]
+
+    def list_dependents(self, component_type: str, name: str) -> list[ComponentKey]:
+        """Every component that requires this one, directly or through another such
+        component, sorted by type and name: what ``remove_component_and_dependents``
+        removes besides it. A network whose framework is not registered answers none."""
+        if not self.has_registered_framework:
+            return []
+        return list_dependents(
+            self.components,
+            self.framework.component_types,
+            ComponentKey(name=name, component_type=component_type),
+        )
 
     @overload
     def remove_component(self, component_type: str, name: str, /) -> ComponentModel: ...
