@@ -45,6 +45,7 @@ import {
 	emptyDraft,
 	renameComponent,
 	restoreComponent,
+	revertEntry,
 	revertField,
 } from "./draft/draft";
 import { readDraft, updateDraft } from "./draft/store";
@@ -306,6 +307,12 @@ export function ComponentTypeGridPage({
 				clearRefusal(type, row.key, field);
 				updateDraft(project, network, base, (draft) =>
 					revertField(draft, keyOf(row), field, incoming),
+				);
+			},
+			reset: (row) => {
+				clearRefusal(type, row.key);
+				updateDraft(project, network, base, (draft) =>
+					revertEntry(draft, keyOf(row), incoming),
 				);
 			},
 			remove: (row) => void startDelete([row]),

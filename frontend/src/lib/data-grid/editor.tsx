@@ -1,4 +1,7 @@
-import type { CustomCellEditorProps } from "ag-grid-react";
+import type {
+	CustomCellEditorProps,
+	CustomCellRendererProps,
+} from "ag-grid-react";
 import type { ComponentType } from "react";
 
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
@@ -19,4 +22,14 @@ export function PopupEditor<TRow>({
 		}
 	).editor;
 	return <Editor row={data} close={() => stopEditing()} />;
+}
+
+export function startEditing<TRow>({
+	api,
+	node,
+	column,
+}: CustomCellRendererProps<TRow>) {
+	if (node.rowIndex !== null && column !== undefined) {
+		api.startEditingCell({ rowIndex: node.rowIndex, colKey: column });
+	}
 }
