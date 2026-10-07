@@ -5,8 +5,10 @@ from __future__ import annotations
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     Column,
     DateTime,
+    Double,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -55,6 +57,13 @@ NETWORK = Table(
     Column("name", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("current_version_number", Integer, nullable=True),
+    # Null only inside the transaction that adds the network.
+    Column(
+        "current_snapshot_id",
+        BigInteger,
+        ForeignKey("snapshot.snapshot_id", use_alter=True),
+        nullable=True,
+    ),
     UniqueConstraint("project_id", "name"),
 )
 
@@ -85,6 +94,8 @@ VERSION = Table(
     Column("network_description", Text, nullable=False),
     Column("metadata", JSONB, nullable=False),
     Column("timesteps", ARRAY(Text), nullable=False),
+    Column("keyframe_snapshot_id", BigInteger, ForeignKey("snapshot.snapshot_id"), nullable=False),
+    Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(
         ["network_id", "parent_version_number"],
         ["version.network_id", "version.version_number"],
@@ -92,3 +103,117 @@ VERSION = Table(
     ),
     Index(None, "ancestors", postgresql_using="gin"),
 )
+
+
+def _added_in_a_version() -> tuple[Column[int], ForeignKeyConstraint, Index]:
+    return (
+        Column("added_in", Integer, nullable=False),
+        ForeignKeyConstraint(
+            ["network_id", "added_in"],
+            ["version.network_id", "version.version_number"],
+            ondelete="CASCADE",
+        ),
+        Index(None, "network_id", "added_in"),
+    )
+
+
+def _removal(name: str, removed: str) -> Table:
+    """A removal is a row of its own, because two branches can remove one row."""
+    return Table(
+        name,
+        METADATA,
+        Column(
+            "row_id",
+            BigInteger,
+            ForeignKey(f"{removed}.row_id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        Column("removed_in", Integer, primary_key=True),
+        Column("network_id", BigInteger, nullable=False),
+        ForeignKeyConstraint(
+            ["network_id", "removed_in"],
+            ["version.network_id", "version.version_number"],
+            ondelete="CASCADE",
+        ),
+        Index(None, "network_id", "removed_in"),
+    )
+
+
+COMPONENT = Table(
+    "component",
+    METADATA,
+    Column("row_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("network_id", BigInteger, nullable=False),
+    Column("component_type", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    *_added_in_a_version(),
+    Index(None, "network_id", "component_type", "name"),
+)
+
+COMPONENT_REMOVAL = _removal("component_removal", "component")
+
+VALUE = Table(
+    "value",
+    METADATA,
+    Column("row_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("network_id", BigInteger, nullable=False),
+    Column("component_type", Text, nullable=False),
+    Column("component_name", Text, nullable=False),
+    Column("attribute", Text, nullable=False),
+    # An entry of the component's ``unmapped``, which the framework declares nothing about.
+    Column("is_unmapped", Boolean, nullable=False),
+    Column("is_output", Boolean, nullable=False),
+    Column("value_kind", Text, nullable=False),
+    Column("number_value", Double, nullable=True),
+    # Beside ``number_value`` for an integer, which a float would round past 2**53.
+    Column("integer_value", BigInteger, nullable=True),
+    Column("text_value", Text, nullable=True),
+    Column("boolean_value", Boolean, nullable=True),
+    Column("curve_x", ARRAY(Double), nullable=True),
+    Column("values", ARRAY(Double), nullable=True),
+    *_added_in_a_version(),
+    Index(None, "network_id", "component_type", "component_name", "attribute"),
+    Index(None, "attribute", "number_value"),
+)
+
+VALUE_REMOVAL = _removal("value_removal", "value")
+
+SNAPSHOT = Table(
+    "snapshot",
+    METADATA,
+    Column("snapshot_id", BigInteger, Identity(always=True), primary_key=True),
+    Column(
+        "network_id",
+        BigInteger,
+        ForeignKey("network.network_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    # No foreign key: the current snapshot's number moves with every save.
+    Column("version_number", Integer, nullable=False),
+)
+
+
+def _snapshot_rows(name: str, listed: str) -> Table:
+    return Table(
+        name,
+        METADATA,
+        Column(
+            "snapshot_id",
+            BigInteger,
+            ForeignKey("snapshot.snapshot_id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        Column(
+            "row_id",
+            BigInteger,
+            ForeignKey(f"{listed}.row_id", ondelete="CASCADE"),
+            primary_key=True,
+            index=True,
+        ),
+    )
+
+
+SNAPSHOT_COMPONENT = _snapshot_rows("snapshot_component", "component")
+
+SNAPSHOT_VALUE = _snapshot_rows("snapshot_value", "value")
