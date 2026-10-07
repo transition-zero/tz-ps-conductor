@@ -580,6 +580,7 @@ class TestTimestepsWhileSeriesAreHeld:
         load = network.find_component(Load, "demand")
         assert load is not None
         load.p_set = [30.0, 20.0]
+        before = network.model.model_dump()
 
         # Act
         with pytest.raises(TimestepsHaveSeriesError, match="slice") as refused:
@@ -587,7 +588,7 @@ class TestTimestepsWhileSeriesAreHeld:
 
         # Assert
         assert refused.value.series == (SeriesIdentity("Load", "demand", "p_set"),)
-        assert network.timesteps == ("t0", "t1")
+        assert network.model.model_dump() == before
 
     def test_the_axis_already_held_is_kept_while_an_input_series_is_held(self) -> None:
         # Arrange

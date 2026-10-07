@@ -62,6 +62,88 @@ class NetworkKey(NamedTuple):
     name: str
 
 
+def normalise_timesteps(value: Any) -> tuple[str, ...]:
+    """Convert a raw timestep sequence to unique, ordered strings.
+
+    The input must be an *ordered* sequence of scalar timesteps: strings,
+    byte blobs, mappings and sets are rejected (a mapping would silently drop
+    its values, a set has no source order to preserve). Each timestep is
+    canonicalised by ``_normalise_timestep``; uniqueness is validated *after*
+    conversion, so ``1`` and ``"1"`` collide. Kept framework-neutral: no
+    pandas/pypsa import.
+    """
+    if value is None:
+        return ()
+    if isinstance(value, (str, bytes, bytearray)):
+        raise ValueError("timesteps must be a sequence, not a string")
+    if isinstance(value, Mapping):
+        raise ValueError("timesteps must be an ordered sequence, not a mapping")
+    if isinstance(value, Set):
+        raise ValueError("timesteps must be an ordered sequence, not a set")
+    try:
+        raw = list(value)
+    except TypeError as exc:
+        raise ValueError("timesteps must be an iterable") from exc
+
+    timesteps = [_normalise_timestep(item) for item in raw]
+
+    duplicates = sorted({s for s, count in Counter(timesteps).items() if count > 1})
+    if duplicates:
+        raise ValueError(f"timesteps are not unique after canonicalisation: {duplicates}")
+    return tuple(timesteps)
+
+
+def _normalise_timestep(item: Any) -> str:
+    """Canonicalise one timestep to its string value.
+
+    A ``None`` timestep is rejected (never coerced to ``"None"``); a tuple is
+    a MultiIndex timestep and is rejected; a string is kept verbatim; a
+    datetime-like value (duck-typed on ``isoformat``) becomes its
+    ``isoformat()``; an integer-valued number is normalised to its integer
+    form (so ``1`` and ``1.0`` agree); any other scalar becomes ``str(item)``.
+
+    Canonicalisation is by representation: framework-neutral (no numpy/pandas
+    import), so two representations of the *same* datetime that differ in what
+    they expose (e.g. a pandas ``Timestamp`` vs a bare ``numpy.datetime64``)
+    can produce different strings. Callers pass a consistent representation;
+    the PyPSA adapter does so by handing pandas ``Timestamp`` values.
+    """
+    if item is None:
+        raise ValueError("a timestep must not be None")
+    if isinstance(item, tuple):
+        raise ValueError(
+            "MultiIndex / structured timesteps are not supported; "
+            "provide a flat sequence of timesteps"
+        )
+    if isinstance(item, str):
+        return item
+    isoformat = getattr(item, "isoformat", None)
+    if callable(isoformat):
+        try:
+            converted = isoformat()
+        except TypeError as exc:
+            raise ValueError(
+                f"timestep {item!r} has an isoformat() that cannot be called without arguments"
+            ) from exc
+        if not isinstance(converted, str):
+            raise ValueError(f"timestep {item!r} isoformat() did not return a string")
+        return converted
+    if hasattr(item, "__iter__"):
+        # A scalar reaches str() with a stable representation; a structured
+        # timestep (list, dict, set, array, bytes) would be stringified to an
+        # unstable repr, so reject it rather than silently coerce.
+        raise ValueError(
+            f"timestep {item!r} is not a scalar; structured timesteps "
+            "(lists, dicts, sets, arrays) are not supported"
+        )
+    # Normalise an integer-valued float so 1.0 and 1 canonicalise alike.
+    # ``bool`` is an ``int`` subclass (not ``float``), so True/False are
+    # unaffected and reach str() below.
+    if isinstance(item, float) and item.is_integer():
+        return str(int(item))
+    return str(item)
+
+
 class NetworkModel(NamedModel):
     """A named collection of components, unique per (component_type, name).
 
@@ -153,7 +235,7 @@ class NetworkModel(NamedModel):
     )
     """Ordered timesteps, stored as opaque strings. Source order is preserved
     (never sorted); each timestep is canonicalised to a string by type and must
-    be unique after canonicalisation. See ``_canonicalise_timesteps``.
+    be unique after canonicalisation. See ``normalise_timesteps``.
 
     Canonicalisation is by *representation*, not deep value: datetime-like labels
     must expose ``isoformat()`` (a pandas ``Timestamp`` does; a bare
@@ -165,86 +247,8 @@ class NetworkModel(NamedModel):
 
     @field_validator("timesteps", mode="before")
     @classmethod
-    def _canonicalise_timesteps(cls, value: Any) -> tuple[str, ...]:
-        """Convert a raw timestep sequence to unique, ordered strings.
-
-        The input must be an *ordered* sequence of scalar timesteps: strings,
-        byte blobs, mappings and sets are rejected (a mapping would silently drop
-        its values, a set has no source order to preserve). Each timestep is
-        canonicalised by ``_canonical_timestep``; uniqueness is validated *after*
-        conversion, so ``1`` and ``"1"`` collide. Kept framework-neutral: no
-        pandas/pypsa import.
-        """
-        if value is None:
-            return ()
-        if isinstance(value, (str, bytes, bytearray)):
-            raise ValueError("timesteps must be a sequence, not a string")
-        if isinstance(value, Mapping):
-            raise ValueError("timesteps must be an ordered sequence, not a mapping")
-        if isinstance(value, Set):
-            raise ValueError("timesteps must be an ordered sequence, not a set")
-        try:
-            raw = list(value)
-        except TypeError as exc:
-            raise ValueError("timesteps must be an iterable") from exc
-
-        timesteps = [cls._canonical_timestep(item) for item in raw]
-
-        duplicates = sorted({s for s, count in Counter(timesteps).items() if count > 1})
-        if duplicates:
-            raise ValueError(f"timesteps are not unique after canonicalisation: {duplicates}")
-        return tuple(timesteps)
-
-    @staticmethod
-    def _canonical_timestep(item: Any) -> str:
-        """Canonicalise one timestep to its string value.
-
-        A ``None`` timestep is rejected (never coerced to ``"None"``); a tuple is
-        a MultiIndex timestep and is rejected; a string is kept verbatim; a
-        datetime-like value (duck-typed on ``isoformat``) becomes its
-        ``isoformat()``; an integer-valued number is normalised to its integer
-        form (so ``1`` and ``1.0`` agree); any other scalar becomes ``str(item)``.
-
-        Canonicalisation is by representation: framework-neutral (no numpy/pandas
-        import), so two representations of the *same* datetime that differ in what
-        they expose (e.g. a pandas ``Timestamp`` vs a bare ``numpy.datetime64``)
-        can produce different strings. Callers pass a consistent representation;
-        the PyPSA adapter does so by handing pandas ``Timestamp`` values.
-        """
-        if item is None:
-            raise ValueError("a timestep must not be None")
-        if isinstance(item, tuple):
-            raise ValueError(
-                "MultiIndex / structured timesteps are not supported; "
-                "provide a flat sequence of timesteps"
-            )
-        if isinstance(item, str):
-            return item
-        isoformat = getattr(item, "isoformat", None)
-        if callable(isoformat):
-            try:
-                converted = isoformat()
-            except TypeError as exc:
-                raise ValueError(
-                    f"timestep {item!r} has an isoformat() that cannot be called without arguments"
-                ) from exc
-            if not isinstance(converted, str):
-                raise ValueError(f"timestep {item!r} isoformat() did not return a string")
-            return converted
-        if hasattr(item, "__iter__"):
-            # A scalar reaches str() with a stable representation; a structured
-            # timestep (list, dict, set, array, bytes) would be stringified to an
-            # unstable repr, so reject it rather than silently coerce.
-            raise ValueError(
-                f"timestep {item!r} is not a scalar; structured timesteps "
-                "(lists, dicts, sets, arrays) are not supported"
-            )
-        # Normalise an integer-valued float so 1.0 and 1 canonicalise alike.
-        # ``bool`` is an ``int`` subclass (not ``float``), so True/False are
-        # unaffected and reach str() below.
-        if isinstance(item, float) and item.is_integer():
-            return str(int(item))
-        return str(item)
+    def _normalise_timesteps(cls, value: Any) -> tuple[str, ...]:
+        return normalise_timesteps(value)
 
     @field_serializer("timesteps")
     def _serialize_timesteps(self, data: tuple[str, ...]) -> list[str]:
@@ -281,14 +285,14 @@ class NetworkModel(NamedModel):
         # alignment is validated at the network boundary (a later step), not
         # guarded here.
         if name == "timesteps":
-            value = self._canonicalise_timesteps(value)
+            value = normalise_timesteps(value)
         super().__setattr__(name, value)
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         # model_copy(update=...) bypasses __setattr__ and does not validate the
         # update, so canonicalise the timesteps update to the declared tuple.
         if update is not None and "timesteps" in update:
-            update = {**update, "timesteps": self._canonicalise_timesteps(update["timesteps"])}
+            update = {**update, "timesteps": normalise_timesteps(update["timesteps"])}
         return super().model_copy(update=update, deep=deep)
 
     @model_validator(mode="wrap")
@@ -449,20 +453,18 @@ class NetworkModel(NamedModel):
     def list_input_series(self) -> list[SeriesIdentity]:
         """Every series a solve did not write, in component key order. A component type
         the framework does not declare cannot name an output, so all its series count."""
-        held: list[SeriesIdentity] = []
-        for key, component in self._components_by_key():
-            component_type = self.find_component_type(key.component_type)
-            held += [
-                SeriesIdentity(key.component_type, key.name, parameter.attribute)
-                for parameter in component.parameters
-                if parameter.value_kind is ValueKind.SERIES
-                and parameter.values
-                and not (
-                    component_type is not None
-                    and component_type.is_output_attribute(parameter.attribute)
-                )
-            ]
-        return held
+        return [
+            SeriesIdentity(key.component_type, key.name, parameter.attribute)
+            for key, component in self._components_by_key()
+            for parameter in component.parameters
+            if parameter.value_kind is ValueKind.SERIES
+            and parameter.values
+            and not self._is_output(key.component_type, parameter.attribute)
+        ]
+
+    def _is_output(self, component_type: str, attribute: str) -> bool:
+        declared = self.find_component_type(component_type)
+        return declared is not None and declared.is_output_attribute(attribute)
 
     @model_serializer(mode="wrap")
     def _serialize_model(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:

@@ -38,6 +38,7 @@ from tz_ps_models.network import (
     document_without_results,
     list_component_keys,
     list_output_parameters,
+    normalise_timesteps,
 )
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.parameter import (
@@ -96,6 +97,7 @@ __all__ = [
     "NetworkMetadata",
     "NetworkRecord",
     "NetworkVersion",
+    "normalise_timesteps",
     "document_without_results",
     "list_component_keys",
     "list_output_parameters",

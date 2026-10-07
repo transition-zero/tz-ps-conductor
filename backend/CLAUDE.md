@@ -586,10 +586,12 @@ repeated here.
   whatever `If-Match` says. While any input series is held, every change is
   `TimestepsHaveSeriesError`, 409 `timesteps-have-series`, a subset included: the slice is
   its own operation. `errors` names the first `SERIES_IN_THE_WAY_LISTED` (20) as
-  `Load.demand.p_set` and `detail` counts them all; a refusal under a stale `If-Match` is
-  412. An output does not count (`NetworkModel.list_input_series` skips one), so a network
+  `Load.demand.p_set` and `detail` counts them all; a stale `If-Match` is 412 before the
+  series are checked, because `update_timesteps` compares it with the version the index
+  read. An output does not count (`NetworkModel.list_input_series` skips one), so a network
   solved with no axis can still take one. **The `Network.timesteps` setter keeps the same
-  rule** and restores the old axis before it raises; a change it allows drops the results.
+  rule,** deciding on `normalise_timesteps`' answer before it writes, so a refusal changes
+  nothing; a change it allows drops the results.
 - **`GET …/series` reads a network's input series in the shape `PATCH` takes,** with
   `timesteps` and `version_id` beside them and the version as the `ETag`. No component body
   carries one. `?type=&attribute=&component=` narrow it, each repeatable, ANDed; a `type`

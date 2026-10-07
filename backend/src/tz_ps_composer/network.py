@@ -30,6 +30,7 @@ from tz_ps_models import (
     get_series_fields,
     list_dependents,
     list_referrers,
+    normalise_timesteps,
 )
 from tz_ps_models.parameter import ValueKind
 from tz_ps_runner import Runner, SolveRun
@@ -797,14 +798,12 @@ class Network:
         TimestepsHaveSeriesError, a subset included: every series is aligned to the axis
         by position. An output series does not hold it, and a change drops the results.
         """
-        previous = self._model.timesteps
-        self._model.timesteps = timesteps  # type: ignore[assignment]
-        if self._model.timesteps == previous:
+        normalised = normalise_timesteps(timesteps)
+        if normalised == self._model.timesteps:
             return
-        held = self._model.list_input_series()
-        if held:
-            self._model.timesteps = previous
+        if held := self._model.list_input_series():
             raise TimestepsHaveSeriesError(tuple(held))
+        self._model.timesteps = normalised
         self._model.clear_results()
 
     def solve(
