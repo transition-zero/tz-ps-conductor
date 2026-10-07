@@ -192,6 +192,11 @@ class ComponentModel(NamedModel):
             setattr(copied, attribute, value)
         return copied
 
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
+        copied = super().__deepcopy__(memo)
+        copied._is_attached = False
+        return copied
+
     def __eq__(self, other: object) -> bool:
         """Two components are equal when they hold the same data.
 

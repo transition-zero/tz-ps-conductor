@@ -173,6 +173,16 @@ def read_csv_rows(text: str) -> list[dict[str, str]]:
     return [{key: (value or "") for key, value in row.items() if key is not None} for row in reader]
 
 
+UNIT_SPELLINGS = {"Degrees": "degrees"}
+
+
+def normalise_unit(row: dict[str, str]) -> dict[str, str]:
+    unit = row.get("unit")
+    if unit is None:
+        return row
+    return {**row, "unit": UNIT_SPELLINGS.get(unit, unit)}
+
+
 def content_hash(registry: dict[str, Any]) -> str:
     """Return the sha256 of the registry's canonical JSON, excluding the hash itself."""
     payload = {key: value for key, value in registry.items() if key != "content_hash"}
@@ -239,7 +249,7 @@ def build_registry(version: str) -> dict[str, Any]:
     for row in sorted(index, key=lambda item: item["component"]):
         list_name = row["list_name"]
         attrs_url = f"{RAW_BASE}/{tag}/pypsa/data/component_attrs/{list_name}.csv"
-        attributes = read_csv_rows(fetch_text(attrs_url))
+        attributes = [normalise_unit(row) for row in read_csv_rows(fetch_text(attrs_url))]
         entry: dict[str, Any] = {
             "list_name": list_name,
             "description": row["description"],

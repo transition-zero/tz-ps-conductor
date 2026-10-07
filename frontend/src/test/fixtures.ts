@@ -1,3 +1,5 @@
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentPage } from "#/sdk/generated/model/componentPage";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
@@ -139,4 +141,23 @@ export function version(
 		created_at: "2026-08-11T09:00:00Z",
 		...overrides,
 	};
+}
+
+export function component(
+	componentType: string,
+	name: string,
+	attributes: Record<string, unknown> = {},
+): ComponentBody {
+	return { component_type: componentType, name, ...attributes };
+}
+
+export function componentPage(
+	items: ComponentBody[],
+	{
+		total = items.length,
+		offset = 0,
+		versionId = "v-1",
+	}: { total?: number; offset?: number; versionId?: string } = {},
+): ComponentPage {
+	return { version_id: versionId, items, total, limit: 200, offset };
 }

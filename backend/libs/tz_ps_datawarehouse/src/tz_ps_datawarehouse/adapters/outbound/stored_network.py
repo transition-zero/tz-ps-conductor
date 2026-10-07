@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -177,4 +178,15 @@ def build_record(
         version=version,
         timesteps=tuple(str(label) for label in document.get("timesteps") or ()),
         description=str(document.get("description") or ""),
+        component_counts=_count_components_by_type(document),
+    )
+
+
+def _count_components_by_type(document: Mapping[str, Any]) -> dict[str, int]:
+    return dict(
+        Counter(
+            str(component["component_type"])
+            for component in document.get("components") or ()
+            if component.get("component_type")
+        )
     )

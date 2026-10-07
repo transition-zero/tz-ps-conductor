@@ -11,10 +11,12 @@ import { isUntrimmed } from "./names";
 // changing does not move the rest of the form.
 export function FieldMessage({
 	error,
+	warning,
 	value,
 	description,
 }: {
 	error?: string;
+	warning?: string;
 	value?: string;
 	description?: string;
 }) {
@@ -24,6 +26,10 @@ export function FieldMessage({
 				<FieldError className="animate-in duration-150 fade-in-0">
 					{error}
 				</FieldError>
+			) : warning !== undefined ? (
+				<p className="animate-in text-warning duration-150 fade-in-0">
+					{warning}
+				</p>
 			) : value !== undefined && isUntrimmed(value) ? (
 				<TrimWarning value={value} />
 			) : (

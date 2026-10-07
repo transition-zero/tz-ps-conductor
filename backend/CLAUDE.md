@@ -513,7 +513,20 @@ repeated here.
   version, titled `delete {token} {name} and {n} referrers` (`and 1 referrer` for one),
   or the plain title when nothing required it. `ComponentWrite.removed` lists each component deleted as
   `{type, name}`, `type` the url token, the named one first; every other write answers it
-  empty. A batch delete operation takes no `cascade`.
+  empty.
+- **`GET …/components:referrers?type=&name=` previews a delete.** It is a verb on the
+  network, beside `series:index`, because a component name may hold `:` and so
+  `…/{component_name}:referrers` is another component's path. It answers
+  `ComponentReferrers {version_id, required, cascade, advisory}`, with `type` the url token
+  throughout: `required` and `advisory` from `Network.list_referrers`, one entry per
+  attribute, and `cascade` from `Network.list_dependents`, which is the list
+  `remove_component_and_dependents` removes, so the preview and the delete cannot disagree.
+  `advisory` holds every referrer that is not `required`, a reference with no `strength`
+  included, since a delete keeps each and leaves it naming nothing. It takes `?version=`
+  and answers the version as the `ETag`, as the other reads do; an absent component is 404
+  `component-not-found`, an undeclared type 422 `unknown-component-type`, a network whose
+  framework is not registered 422 `unknown-framework`, and a missing
+  `type` or `name` 422 `validation-failed` at `query.<param>`.
 - **A required reference that names nothing is refused at save, in Python as over HTTP.**
   An unrelated edit to a network already holding one is refused too. An `advisory` one is
   saved: `Network.list_unresolved_references` answers it, and every component write lists
@@ -526,10 +539,20 @@ repeated here.
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
   token and `body` the item route's body (a create's attributes, an update's merge
   patch, none for a delete). It applies them in order to one loaded `Network` through
-  the methods the item routes call, then saves once, titled `edit {n} components`
-  (`edit 1 component` for one), so the references are checked once and a forward
-  reference resolves. The delete guard runs after the last operation, against the end
-  state. When an operation or the guard refuses and a sent `If-Match` is stale, the
+  the methods the item routes call, then saves once, so the references are checked once
+  and a forward reference resolves. The batch's optional `title` and `description` name
+  the version. A title sent is used as sent; a blank one, or one with a line break, is 422
+  `validation-failed` at `body.title`, since a version keeps only its title's first line.
+  Left out, the title is the default `edit {n} components` (`edit 1 component` for one).
+  A description left out or blank falls back to the request note. The delete guard runs
+  after the last operation, against the end
+  state. A delete with `cascade: true` runs `remove_component_and_dependents` at its point
+  in the order, so a referrer an earlier operation moved away is kept and a later operation
+  naming a component it took is 404; `cascade` on a create or update is 422
+  `validation-failed`. The default title counts operations, not the components a cascade
+  took. `ComponentBatchWrite.removed` lists every component deleted, plain deletes
+  included, in operation order with each cascade after its target, as the item route
+  lists them. When an operation or the guard refuses and a sent `If-Match` is stale, the
   answer is 412, not the refusal: the client re-reads first. The body checks that run
   before the network is read, and the reference check at save, answer 422 whatever
   `If-Match` says. A batch that changes nothing still answers 200 whatever `If-Match`
@@ -592,6 +615,12 @@ repeated here.
   whatever `If-Match` says, since there is no write to guard. `Network.description`'s
   setter drops the results, as any edit does. `NetworkRecord.description` is read off
   the stored document, so a listing and a `GET` report it without loading the model.
+- **A network body counts its components per type, by url token, without loading the
+  model.** `NetworkRecord.component_counts` is read off the stored document and keyed by
+  `component_type` as stored, since the warehouse knows no framework; the route maps it
+  with `ComponentTypeSpellings.count_by_url_token`, which folds the casings of one
+  declared type together and leaves out a type the framework does not declare, or every
+  type when the framework is not registered. A type held by no component is absent.
 - **`update_network_series` reads its body as bytes and never parses it.** FastAPI would
   make a Python float for each number, which is the cost this route exists to avoid, so
   the route hands the bytes to `Project.write_series` and DuckDB reads them. It is

@@ -869,7 +869,15 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         metadata=dict(record.metadata),
         timesteps=list(record.timesteps),
         description=record.description,
+        component_counts=_count_components_by_url_token(record),
     )
+
+
+def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:
+    spellings = ComponentTypeSpellings.find_for_framework(record.framework_name)
+    if spellings is None:
+        return {}
+    return spellings.count_by_url_token(record.component_counts)
 
 
 # -- components --------------------------------------------------------------
@@ -1102,12 +1110,17 @@ def delete_component(
         component=None,
         warnings=_list_reference_warnings(network),
         removed=[
-            schemas.RemovedComponent(
-                type=spellings.get_declared_type(component.component_type).url_token,
-                name=component.name,
-            )
+            _build_removed_component(component.component_type, component.name, spellings)
             for component in removed
         ],
+    )
+
+
+def _build_removed_component(
+    component_type: str, component_name: str, spellings: ComponentTypeSpellings
+) -> schemas.RemovedComponent:
+    return schemas.RemovedComponent(
+        type=spellings.get_declared_type(component_type).url_token, name=component_name
     )
 
 
@@ -1128,6 +1141,57 @@ def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
         for unresolved in network.list_unresolved_references()
         if unresolved.strength is ReferenceStrength.ADVISORY
     ]
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/components:referrers",
+    operation_id="get_component_referrers",
+    response_model=schemas.ComponentReferrers,
+    responses=schemas.build_problem_responses(404, 422, 503),
+    tags=["components"],
+    description=(
+        "What refers to one component: each required reference, the components a delete "
+        "with cascade=true removes with it, and each reference that does not require it. "
+        "A verb on the network rather than on the component's path, because a component "
+        "name may hold a colon."
+    ),
+)
+def get_component_referrers(
+    project: ProjectSegment,
+    name: str,
+    component_type: Annotated[str, Query(alias="type", min_length=1)],
+    component_name: Annotated[str, Query(alias="name", min_length=1)],
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+) -> schemas.ComponentReferrers:
+    network = _get_network(project, name, projects, version)
+    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    held = _get_component(
+        network, spellings.get_component_type_by_url_token(component_type), component_name
+    )
+    referrers = [
+        (
+            referrer.strength is ReferenceStrength.REQUIRED,
+            schemas.ComponentReferrer(
+                type=spellings.get_declared_type(referrer.component_type).url_token,
+                name=referrer.name,
+                attribute=referrer.attribute,
+            ),
+        )
+        for referrer in network.list_referrers(held.component_type, held.name)
+    ]
+    version_id = _get_version_id(network)
+    _set_etag(response, version_id)
+    return schemas.ComponentReferrers(
+        version_id=version_id,
+        required=[referrer for required, referrer in referrers if required],
+        cascade=[
+            _build_removed_component(dependent.component_type, dependent.name, spellings)
+            for dependent in network.list_dependents(held.component_type, held.name)
+        ],
+        advisory=[referrer for required, referrer in referrers if not required],
+    )
 
 
 @router.post(
@@ -1163,11 +1227,10 @@ def edit_components(
         edits.validate_no_required_referrers()
     version_id = _get_version_id(network)
     if edits.has_changed:
-        count = len(batch.operations)
         with _validate_if_match(if_match), _locate_network_values_problems(edits.written_by):
             version_id = network.save(
-                title=f"edit {count} component{'' if count == 1 else 's'}",
-                description=_build_request_note(request),
+                title=_build_batch_title(batch),
+                description=_build_batch_description(batch, request),
                 expected_version_id=if_match,
             ).version_id
     _set_etag(response, version_id)
@@ -1175,7 +1238,21 @@ def edit_components(
         version_id=version_id,
         components=edits.components,
         warnings=_list_reference_warnings(network),
+        removed=edits.removed,
     )
+
+
+def _build_batch_title(batch: schemas.ComponentBatch) -> str:
+    if batch.title is not None:
+        return batch.title
+    count = len(batch.operations)
+    return f"edit {count} component{'' if count == 1 else 's'}"
+
+
+def _build_batch_description(batch: schemas.ComponentBatch, request: Request) -> str:
+    if batch.description and batch.description.strip():
+        return batch.description
+    return _build_request_note(request)
 
 
 class _ComponentEdits:
@@ -1187,6 +1264,7 @@ class _ComponentEdits:
         self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
         self._deleted: list[tuple[int, str, str]] = []
         self.components: list[schemas.ComponentBody | None] = []
+        self.removed: list[schemas.RemovedComponent] = []
         self.written_by: dict[tuple[str, str], int] = {}
         self._loaded = _index_components(network)
 
@@ -1201,7 +1279,7 @@ class _ComponentEdits:
         if "component_type" in body.model_fields_set:
             _validate_component_type_matches(declared, body.component_type)
         if operation.op is schemas.ComponentOperationKind.DELETE:
-            self._delete(index, declared, operation.name)
+            self._delete(index, declared, operation.name, cascade=operation.cascade)
             self.components.append(None)
             return
         if operation.op is schemas.ComponentOperationKind.CREATE:
@@ -1240,11 +1318,20 @@ class _ComponentEdits:
             held.component_type, held.name, set=changed, clear=cleared
         )
 
-    def _delete(self, index: int, declared: ComponentType, component_name: str) -> None:
+    def _delete(
+        self, index: int, declared: ComponentType, component_name: str, *, cascade: bool
+    ) -> None:
         held = _get_component(self._network, declared, component_name)
-        self._network.remove_component(held.component_type, held.name)
-        self.written_by.pop((held.component_type, held.name), None)
-        self._deleted.append((index, held.component_type, held.name))
+        if cascade:
+            removed = self._network.remove_component_and_dependents(held.component_type, held.name)
+        else:
+            removed = [self._network.remove_component(held.component_type, held.name)]
+        for component in removed:
+            self.written_by.pop((component.component_type, component.name), None)
+            self._deleted.append((index, component.component_type, component.name))
+            self.removed.append(
+                _build_removed_component(component.component_type, component.name, self._spellings)
+            )
 
 
 def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
