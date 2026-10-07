@@ -1,5 +1,8 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
-import type { GetRowIdParams } from "ag-grid-community";
+import type {
+	GetRowIdParams,
+	ProcessCellForExportParams,
+} from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "#/ui/components/button";
@@ -15,11 +18,30 @@ export interface DataGridProps<TRow> {
 	empty?: ReactNode;
 	filterPlaceholder?: string;
 	summary?: ReactNode;
+	actions?: ReactNode;
 	exportFileName?: string;
 	fitRows?: boolean;
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
+
+// A spreadsheet runs a cell that opens with one of these as a formula.
+const FORMULA_START = /^[=+\-@\t\r]/;
+
+// A processCellCallback replaces the export's own use of a column's valueFormatter.
+function exportCell({
+	value,
+	column,
+	formatValue,
+}: ProcessCellForExportParams) {
+	const text =
+		column.getColDef().valueFormatter === undefined
+			? value
+			: formatValue(value);
+	return typeof value === "string" && FORMULA_START.test(text)
+		? `'${text}`
+		: text;
+}
 
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
@@ -31,6 +53,7 @@ export function DataGrid<TRow>({
 	empty,
 	filterPlaceholder,
 	summary,
+	actions,
 	exportFileName,
 	fitRows = false,
 }: DataGridProps<TRow>) {
@@ -53,6 +76,7 @@ export function DataGrid<TRow>({
 	const toolbar =
 		filterPlaceholder !== undefined ||
 		summary !== undefined ||
+		actions !== undefined ||
 		exportFileName !== undefined;
 
 	return (
@@ -77,19 +101,24 @@ export function DataGrid<TRow>({
 					{summary !== undefined && (
 						<span className="text-muted-foreground text-xs">{summary}</span>
 					)}
-					{exportFileName !== undefined && (
-						<Button
-							variant="outline"
-							size="sm"
-							className="ms-auto"
-							onClick={() =>
-								grid.current?.api.exportDataAsCsv({ fileName: exportFileName })
-							}
-						>
-							<DownloadSimpleIcon data-icon="inline-start" />
-							Export CSV
-						</Button>
-					)}
+					<div className="ms-auto flex items-center gap-2">
+						{actions}
+						{exportFileName !== undefined && (
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() =>
+									grid.current?.api.exportDataAsCsv({
+										fileName: exportFileName,
+										processCellCallback: exportCell,
+									})
+								}
+							>
+								<DownloadSimpleIcon data-icon="inline-start" />
+								Export CSV
+							</Button>
+						)}
+					</div>
 				</div>
 			)}
 			<div className={fitRows ? undefined : "min-h-0 flex-1"}>

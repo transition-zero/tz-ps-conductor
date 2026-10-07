@@ -221,6 +221,32 @@ describe("export", () => {
 		]);
 	});
 
+	test("a text cell a spreadsheet would read as a formula exports as text", async () => {
+		// Arrange
+		const rows: Plant[] = [
+			{ id: "p1", name: "=HYPERLINK(1)", technology: "@solar", capacity: -5 },
+		];
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={rows}
+				rowId={plantId}
+				exportFileName="plants.csv"
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"Name","Technology","Capacity"',
+			`"'=HYPERLINK(1)","'@solar","-5"`,
+		]);
+	});
+
 	test("a grid with no file name offers no export", async () => {
 		// Act
 		renderWithQuery(

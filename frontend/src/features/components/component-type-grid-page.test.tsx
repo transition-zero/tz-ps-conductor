@@ -1,11 +1,13 @@
+import type { AnyRouter } from "@tanstack/react-router";
 import { delay, HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
+import { getGetNetworkSeriesIndexQueryKey } from "#/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -15,6 +17,7 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { captureDownloads } from "#/test/download";
 import {
 	component,
 	componentPage,
@@ -25,7 +28,15 @@ import {
 	network,
 	networkPage,
 } from "#/test/fixtures";
-import { renderWithRouter, screen, within } from "#/test/render";
+import { problemResponse } from "#/test/problem";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const PYPSA_TYPES = componentTypeSummaryPage([
@@ -68,7 +79,7 @@ const GENERATOR = componentTypeDescription("Generator", "generators", {
 		}),
 		field("location", { display_name: "Location", value_type: "string" }),
 		field("capital_cost", {
-			display_name: "Capital Cost",
+			display_name: "Capex",
 			unit: "currency/MW",
 			default: 0,
 		}),
@@ -90,30 +101,73 @@ const GENERATORS = [
 	}),
 ];
 
+const LINK = componentTypeDescription("Link", "links", {
+	fields: [
+		field("bus0", {
+			display_name: "Bus0",
+			value_type: "string",
+			required: true,
+			references: componentReference("Bus"),
+		}),
+		field("bus1", {
+			display_name: "Bus1",
+			value_type: "string",
+			required: true,
+			references: componentReference("Bus"),
+		}),
+	],
+	port_families: [
+		{
+			name: "bus",
+			base: "bus1",
+			input: true,
+			references: componentReference("Bus"),
+		},
+	],
+});
+
+const LINKS = [component("Link", "chp", { bus0: "gas", bus1: "ES1" })];
+
 const SOLAR_SERIES: NetworkSeriesIndexSeries = {
 	generators: { p_max_pu: { "ES1-solar": 8760 } },
 };
 
-interface Arrangement {
-	description?: ComponentTypeDescription;
-	rows?: ComponentBody[];
+interface TypeArrangement {
+	description: ComponentTypeDescription;
+	rows: ComponentBody[];
+}
+
+interface Arrangement extends Partial<TypeArrangement> {
 	series?: NetworkSeriesIndexSeries;
+	others?: readonly TypeArrangement[];
 }
 
 function arrange({
 	description = GENERATOR,
 	rows = GENERATORS,
 	series = SOLAR_SERIES,
+	others = [],
 }: Arrangement = {}) {
+	const shown = { description, rows };
+	const byToken = new Map(
+		[shown, ...others].map((type) => [type.description.url_token, type]),
+	);
+	const typeOf = (token: unknown) => byToken.get(String(token)) ?? shown;
 	const iberia = network("Iberia 2035", "iberia-base", {
-		component_counts: { [description.url_token]: rows.length },
+		component_counts: Object.fromEntries(
+			[...byToken].map(([token, type]) => [token, type.rows.length]),
+		),
 	});
 	server.use(
 		getGetNetworkMockHandler(iberia),
 		getListNetworksMockHandler(networkPage([iberia])),
 		getListFrameworkComponentTypesMockHandler(PYPSA_TYPES),
-		getGetFrameworkComponentTypeMockHandler(description),
-		getListComponentsMockHandler(componentPage(rows)),
+		getGetFrameworkComponentTypeMockHandler(
+			({ params }) => typeOf(params.type).description,
+		),
+		getListComponentsMockHandler(({ params }) =>
+			componentPage(typeOf(params.type).rows),
+		),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-1", series }),
 	);
 }
@@ -155,6 +209,427 @@ test("a type's route deep-links to its grid under the network", async () => {
 			"Generator",
 		),
 	).toBeInTheDocument();
+});
+
+test("a value the component sets is in full ink, and one it leaves out shows the default, muted", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
+	const set = within(cell("ES1-ccgt", "marginal_cost")).getByText("61");
+	expect(set).not.toHaveClass("text-muted-foreground");
+	expect(set).not.toHaveClass("italic");
+	const defaulted = within(cell("ES1-solar", "marginal_cost")).getByText("0");
+	expect(defaulted).toHaveClass("text-muted-foreground", "italic");
+	const noDefault = within(cell("ES1-ccgt", "location")).getByText("—");
+	expect(noDefault).toHaveClass("text-muted-foreground");
+	expect(cell("ES1-solar", "p_nom")).toHaveTextContent("4,200");
+	expect(cell("ES1-solar", "p_nom")).toHaveClass("tabular-nums");
+});
+
+test("a header shows the field's display name with its unit beneath", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	const header = within(
+		await screen.findByTestId(gridTestId.headerCell("p_nom")),
+	);
+	expect(await header.findByText("P Nom")).toBeInTheDocument();
+	expect(header.getByText("MW")).toBeInTheDocument();
+	expect(
+		within(screen.getByTestId(gridTestId.headerCell("name"))).getByText("Name"),
+	).toBeInTheDocument();
+});
+
+function headerWidth(column: string) {
+	return Number.parseFloat(
+		screen.getByTestId(gridTestId.headerCell(column)).style.width,
+	);
+}
+
+test("a column is wide enough for its header's name, or its unit where that is longer", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("marginal_cost"));
+	expect(headerWidth("marginal_cost")).toBeGreaterThanOrEqual(
+		"currency/MWh".length * 7 + 60,
+	);
+	expect(headerWidth("capital_cost")).toBeGreaterThanOrEqual(
+		"currency/MW".length * 7 + 60,
+	);
+	expect(headerWidth("marginal_cost")).toBeGreaterThan(headerWidth("p_nom"));
+});
+
+test("a component reference links to the target type's grid", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
+	expect(
+		within(cell("ES1-solar", "bus")).getByRole("link", { name: "ES1" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/components/buses",
+	);
+});
+
+test("a field that holds a series for a component shows a chip with its length", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	expect(
+		await within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
+		).findByText("series · 8,760"),
+	).toBeInTheDocument();
+	expect(cell("ES1-ccgt", "p_max_pu")).toHaveTextContent("1");
+});
+
+test("a series cell sorts with the empty cells, not by the scalar it hides", async () => {
+	// Arrange
+	arrange({
+		rows: [
+			component("Generator", "ES1-solar", { bus: "ES1", p_max_pu: 1 }),
+			component("Generator", "ES1-ccgt", { bus: "ES1", p_max_pu: 0.5 }),
+		],
+	});
+	await renderGrid();
+	await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
+	const header = within(screen.getByTestId(gridTestId.headerCell("p_max_pu")));
+
+	// Act
+	await userEvent.click(await header.findByText("P Max Pu"));
+	await userEvent.click(header.getByText("P Max Pu"));
+
+	// Assert
+	expect(
+		screen
+			.getByTestId(gridTestId.rowNode("ES1-ccgt"))
+			.getAttribute("row-index"),
+	).toBe("0");
+});
+
+test("a series index that cannot be read is said, not shown as no series", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/projects/:project/networks/:name/series\\:index", () =>
+			problemResponse(500, "internal-error", "The index could not be read."),
+		),
+	);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	expect(
+		await screen.findByText("Could not read the network's series."),
+	).toBeVisible();
+});
+
+describe("export", () => {
+	const downloads = captureDownloads();
+
+	test("a series cell exports as its chip, not the scalar it hides", async () => {
+		// Arrange
+		arrange();
+		await renderGrid();
+		await within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
+		).findByText("series · 8,760");
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		const [header = [], solar = [], ccgt = []] = (
+			(await downloads[0]?.text) ?? ""
+		)
+			.split(/\r?\n/)
+			.map((line) => line.slice(1, -1).split('","'));
+		const column = header.indexOf("P Max Pu");
+		expect(solar[column]).toBe("series · 8,760");
+		expect(ccgt[column]).toBe("1");
+	});
+});
+
+test("a field a solve writes has no column, though a row holds it", async () => {
+	// Arrange
+	arrange({
+		rows: [component("Generator", "ES1-ccgt", { bus: "ES1", p: 3000 })],
+	});
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("bus"));
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("p")),
+	).not.toBeInTheDocument();
+});
+
+test("the default columns are the name, the required fields and any field a row sets", async () => {
+	// Arrange
+	arrange({
+		rows: [component("Generator", "ES1-solar", { p_nom: 4200 })],
+		series: {},
+	});
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("p_nom"));
+	for (const shown of ["name", "bus", "p_nom"]) {
+		expect(screen.getByTestId(gridTestId.headerCell(shown))).toBeVisible();
+	}
+	for (const hidden of ["marginal_cost", "p_max_pu", "location"]) {
+		expect(
+			screen.queryByTestId(gridTestId.headerCell(hidden)),
+		).not.toBeInTheDocument();
+	}
+	expect(screen.getByRole("button", { name: "Columns 3 / 7" })).toBeVisible();
+});
+
+test("the column chooser's choice is remembered for the type", async () => {
+	// Arrange
+	arrange();
+	const { unmount } = await renderGrid();
+	await screen.findByTestId(gridTestId.headerCell("location"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+	await userEvent.click(
+		await screen.findByRole("menuitemcheckbox", { name: "Location" }),
+	);
+	await userEvent.keyboard("{Escape}");
+	unmount();
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("p_nom"));
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("location")),
+	).not.toBeInTheDocument();
+	expect(screen.getByTestId(gridTestId.headerCell("bus"))).toBeVisible();
+});
+
+describe("column choice", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	async function hideLocation() {
+		await screen.findByTestId(gridTestId.headerCell("location"));
+		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+		await userEvent.click(
+			await screen.findByRole("menuitemcheckbox", { name: "Location" }),
+		);
+		await userEvent.keyboard("{Escape}");
+	}
+
+	async function showType(router: AnyRouter, type: string) {
+		await act(() =>
+			router.navigate({
+				to: "/projects/$project/networks/$name/components/$type",
+				params: { project: "Iberia 2035", name: "iberia-base", type },
+			}),
+		);
+	}
+
+	test("default columns forgets the stored choice", async () => {
+		// Arrange
+		arrange();
+		const { unmount } = await renderGrid();
+		await hideLocation();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Default columns" }),
+		);
+		await userEvent.keyboard("{Escape}");
+		unmount();
+		await renderGrid();
+
+		// Assert
+		expect(
+			await screen.findByTestId(gridTestId.headerCell("location")),
+		).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 7 / 7" })).toBeVisible();
+	});
+
+	test("storage that refuses the choice leaves the default columns, and the choice still applies", async () => {
+		// Arrange
+		arrange();
+		const { getItem, setItem } = Storage.prototype;
+		const columnsKey = (key: string) => key.startsWith("composer.columns.");
+		vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+			this: Storage,
+			key,
+		) {
+			if (columnsKey(key)) {
+				throw new DOMException("Blocked", "SecurityError");
+			}
+			return getItem.call(this, key);
+		});
+		vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+			this: Storage,
+			key,
+			value,
+		) {
+			if (columnsKey(key)) {
+				throw new DOMException("Full", "QuotaExceededError");
+			}
+			setItem.call(this, key, value);
+		});
+		await renderGrid();
+		expect(
+			await screen.findByRole("button", { name: "Columns 7 / 7" }),
+		).toBeVisible();
+
+		// Act
+		await hideLocation();
+
+		// Assert
+		expect(
+			screen.queryByTestId(gridTestId.headerCell("location")),
+		).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Columns 6 / 7" })).toBeVisible();
+	});
+
+	test.each([
+		["is not JSON", "{"],
+		["is not a list", '"location"'],
+	])(
+		"a stored choice that %s leaves the default columns",
+		async (_, stored) => {
+			// Arrange
+			arrange();
+			localStorage.setItem("composer.columns.PyPSA/generators", stored);
+
+			// Act
+			await renderGrid();
+
+			// Assert
+			expect(
+				await screen.findByRole("button", { name: "Columns 7 / 7" }),
+			).toBeVisible();
+			expect(
+				screen.getByTestId(gridTestId.headerCell("location")),
+			).toBeVisible();
+		},
+	);
+
+	test("a choice for one type does not apply to another", async () => {
+		// Arrange
+		arrange({ others: [{ description: LINK, rows: LINKS }] });
+		const { router } = await renderGrid();
+		await hideLocation();
+
+		// Act
+		await showType(router, "links");
+
+		// Assert
+		expect(
+			await screen.findByTestId(gridTestId.headerCell("bus0")),
+		).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 3 / 3" })).toBeVisible();
+	});
+
+	test("a type with a stored choice keeps its columns when the page re-renders", async () => {
+		// Arrange
+		arrange({ others: [{ description: LINK, rows: LINKS }] });
+		localStorage.setItem(
+			"composer.columns.PyPSA/links",
+			JSON.stringify(["bus1"]),
+		);
+		const { router, queryClient } = await renderGrid();
+		await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
+		await showType(router, "links");
+		const before = await within(
+			await screen.findByTestId(gridTestId.cell("chp", "bus1")),
+		).findByRole("link", { name: "ES1" });
+		server.use(
+			getGetNetworkSeriesIndexMockHandler({
+				version_id: "v-2",
+				series: SOLAR_SERIES,
+			}),
+		);
+
+		// Act
+		await act(async () => {
+			await queryClient.refetchQueries({
+				queryKey: getGetNetworkSeriesIndexQueryKey(
+					"Iberia 2035",
+					"iberia-base",
+				),
+			});
+			// The query notifies its observers on a timer, after the refetch settles.
+			await delay(0);
+		});
+
+		// Assert
+		expect(within(cell("chp", "bus1")).getByRole("link", { name: "ES1" })).toBe(
+			before,
+		);
+	});
+});
+
+test("every column can be sorted and filtered", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("p_nom"));
+	for (const column of [
+		"name",
+		"bus",
+		"p_nom",
+		"marginal_cost",
+		"location",
+		"capital_cost",
+	]) {
+		expect(
+			screen.getByTestId(gridTestId.headerFilterButton(column)),
+		).toBeInTheDocument();
+	}
+	await userEvent.click(
+		await within(screen.getByTestId(gridTestId.headerCell("p_nom"))).findByText(
+			"P Nom",
+		),
+	);
+	expect(
+		screen
+			.getByTestId(gridTestId.rowNode("ES1-ccgt"))
+			.getAttribute("row-index"),
+	).toBe("0");
 });
 
 test("a type larger than one page is read whole, every page at the first page's version", async () => {
@@ -202,6 +677,61 @@ test("a type larger than one page is read whole, every page at the first page's 
 			.filter((params) => params.get("offset") !== "0")
 			.map((params) => params.get("version")),
 	).toEqual(["v-9", "v-9"]);
+});
+
+test("a port-family member a row sets gets a column of its own", async () => {
+	// Arrange
+	arrange({
+		description: LINK,
+		rows: [
+			component("Link", "chp", { bus0: "gas", bus1: "ES1", bus2: "heat" }),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderGrid("links");
+
+	// Assert
+	const header = await screen.findByTestId(gridTestId.headerCell("bus2"));
+	expect(await within(header).findByText("Bus2")).toBeInTheDocument();
+	expect(
+		within(cell("chp", "bus2")).getByRole("link", { name: "heat" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/components/buses",
+	);
+});
+
+test("port-family members follow their base in port order", async () => {
+	// Arrange
+	arrange({
+		description: LINK,
+		rows: [
+			component("Link", "chp", {
+				bus0: "gas",
+				bus1: "ES1",
+				bus10: "steam",
+				bus2: "heat",
+				bus3: "co2",
+			}),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderGrid("links");
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("bus10"));
+	const order = ["bus0", "bus1", "bus2", "bus3", "bus10"].map((column) =>
+		Number(
+			screen
+				.getByTestId(gridTestId.headerCell(column))
+				.getAttribute("aria-colindex"),
+		),
+	);
+	expect(order).toEqual([...order].sort((a, b) => a - b));
 });
 
 test("a type of many pages is read a few pages at a time", async () => {

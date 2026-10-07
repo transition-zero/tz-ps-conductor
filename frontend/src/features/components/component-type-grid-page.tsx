@@ -1,9 +1,17 @@
-import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useQuery,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
-import { DataGrid, type DataGridColumn } from "#/lib/data-grid";
+import { DataGrid } from "#/lib/data-grid";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import { getGetNetworkSuspenseQueryOptions } from "#/sdk/generated/networks/networks";
+import {
+	getGetNetworkSeriesIndexQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+} from "#/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeSuspenseQueryOptions,
 	getListFrameworkComponentTypesSuspenseQueryOptions,
@@ -16,6 +24,13 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
+import { componentColumns } from "./grid/columns";
+import {
+	defaultColumns,
+	gridFields,
+	type TypeSeries,
+} from "./grid/grid-fields";
 import {
 	componentRowsQueryOptions,
 	useComponentRows,
@@ -30,6 +45,9 @@ export async function loadComponentTypeGridPage(
 	try {
 		const { framework } = await queryClient.ensureQueryData(
 			getGetNetworkSuspenseQueryOptions(project, network),
+		);
+		void queryClient.prefetchQuery(
+			getGetNetworkSeriesIndexQueryOptions(project, network),
 		);
 		const types = await queryClient.ensureQueryData(
 			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
@@ -50,16 +68,7 @@ export async function loadComponentTypeGridPage(
 	}
 }
 
-const COLUMNS: DataGridColumn<ComponentBody>[] = [
-	{
-		colId: "name",
-		field: "name",
-		headerName: "Name",
-		filter: "text",
-		cellClass: "font-medium",
-		flex: 1,
-	},
-];
+const NO_SERIES: TypeSeries = {};
 
 const rowId = (row: ComponentBody) => row.name;
 
@@ -78,7 +87,34 @@ export function ComponentTypeGridPage({
 	const { data: description } = useSuspenseQuery(
 		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
 	);
+	const { data: types } = useSuspenseQuery(
+		getListFrameworkComponentTypesSuspenseQueryOptions(framework),
+	);
 	const rows = useComponentRows(project, network, type);
+	const seriesIndex = useQuery(
+		getGetNetworkSeriesIndexQueryOptions(project, network),
+	);
+	const series = seriesIndex.data?.series[type] ?? NO_SERIES;
+
+	const fields = useMemo(
+		() => gridFields(description, rows),
+		[description, rows],
+	);
+	const defaults = useMemo(
+		() => defaultColumns(fields, rows, series),
+		[fields, rows, series],
+	);
+	const [visible, choose] = useColumnChoice(framework, type, defaults);
+	const tokens = useMemo(
+		() =>
+			new Map(types.items.map((item) => [item.component_type, item.url_token])),
+		[types],
+	);
+	const columns = useMemo(
+		() =>
+			componentColumns(fields, visible, { project, network, tokens, series }),
+		[fields, visible, project, network, tokens, series],
+	);
 
 	return (
 		<PageBody>
@@ -105,11 +141,19 @@ export function ComponentTypeGridPage({
 				</PageHeaderHeading>
 			</PageHeader>
 			<DataGrid
-				columns={COLUMNS}
+				columns={columns}
 				rows={rows}
 				rowId={rowId}
 				filterPlaceholder="Filter rows…"
 				exportFileName={`${network}-${type}.csv`}
+				summary={
+					seriesIndex.isError
+						? "Could not read the network's series."
+						: undefined
+				}
+				actions={
+					<ColumnChooser fields={fields} visible={visible} onChange={choose} />
+				}
 				empty={
 					<p className="text-muted-foreground text-sm">
 						No {type.replaceAll("_", " ")} yet.
