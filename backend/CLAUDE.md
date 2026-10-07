@@ -706,6 +706,19 @@ repeated here.
   constant or curve held as a parameter is a field value, a curve as `{x: y}` as a read
   shows it. Series compare by identity and length only. An id the network does not hold
   is 404 `version-not-found`, so a file-backed warehouse resolves only its current one.
+- **`POST …/versions/{version_id}:restore` saves an old version's content on top of the
+  current one.** `Project.restore_version` loads that version's model, drops its results
+  with `clear_results`, and writes it with `parent_version_id=VersionId.LATEST`, so the
+  new version is a child of the current one whichever branch the old one is on. **Never
+  save the loaded `Network` instead:** it carries the old version as its own, so the save
+  would branch off it, numbered beside the versions that followed. The new version reports
+  `not_run`; an unversioned `GET …/results` still answers the most recent successful solve,
+  as after any edit. It takes `If-Match` as every write does, and answers 200
+  `NetworkVersion` with the ETag. The optional body's `title` follows the batch's rules
+  (`VersionTitle`); left out it is `Restore v<number>: <title>`, built in the composer, and
+  a description left out or blank is the request note. Every number is read and written
+  again, so a restore costs what a save of the network costs. An id the network does not
+  hold is 404 `version-not-found`.
 - **One series is addressed as `…/series/{type}/{attribute}/{component_name:name_path}`,**
   the component name last for the reason a component's is, so an attribute holding
   brackets and a name holding `@` or `/` are both reachable. `GET` answers
