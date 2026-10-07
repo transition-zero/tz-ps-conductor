@@ -29,7 +29,7 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
-import { AddComponentSheet } from "./add/add-component-sheet";
+import { AddComponentSheet, type SheetSource } from "./add/add-component-sheet";
 import { DeleteComponentsDialog } from "./delete/delete-dialog";
 import {
 	applyDeletePlan,
@@ -174,7 +174,7 @@ export function ComponentTypeGridPage({
 		[types],
 	);
 	const [adding, setAdding] = useState(false);
-	const [duplicating, setDuplicating] = useState<DraftRow>();
+	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
 	const queryClient = useQueryClient();
 	const [selection, setSelection] = useState<{ type: string; ids: string[] }>({
 		type,
@@ -316,7 +316,8 @@ export function ComponentTypeGridPage({
 					revertEntry(draft, keyOf(row), incoming),
 				);
 			},
-			duplicate: setDuplicating,
+			duplicate: (row) => setSourced({ mode: "duplicate", row }),
+			editRow: (row) => setSourced({ mode: "edit", row }),
 			remove: (row) => void startDelete([row]),
 			restore: (row) => {
 				const current = readDraft(project, network);
@@ -425,24 +426,24 @@ export function ComponentTypeGridPage({
 				/>
 			)}
 			<AddComponentSheet
-				open={adding || duplicating !== undefined}
+				open={adding || sourced !== undefined}
 				onOpenChange={(open) => {
 					setAdding(open);
 					if (!open) {
-						setDuplicating(undefined);
+						setSourced(undefined);
 					}
 				}}
 				source={
-					duplicating && {
-						name: duplicating.body.name,
-						values: duplicating.body,
+					sourced && {
+						...sourced,
 						series: fields
 							.filter(
-								(field) => series[field.name]?.[duplicating.key] !== undefined,
+								(field) => series[field.name]?.[sourced.row.key] !== undefined,
 							)
-							.map((field) => field.display_name),
+							.map((field) => field.name),
 					}
 				}
+				incoming={incoming}
 				scope={{ project, network, framework }}
 				baseVersion={versionId ?? ""}
 				type={type}

@@ -2,6 +2,7 @@ import {
 	ArrowCounterClockwiseIcon,
 	CaretDownIcon,
 	CopyIcon,
+	PencilSimpleIcon,
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
@@ -41,6 +42,7 @@ export interface GridContext extends EditContext {
 	restore: (row: DraftRow) => void;
 	reset: (row: DraftRow) => void;
 	duplicate: (row: DraftRow) => void;
+	editRow: (row: DraftRow) => void;
 }
 
 const CHANGED = "bg-warning/25";
@@ -355,7 +357,7 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 		colId: "actions",
 		headerName: "",
 		pinned: "right",
-		width: 104,
+		width: 128,
 		sortable: false,
 		filter: false,
 		cellClass: "flex items-center",
@@ -378,6 +380,21 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 			}
 			return (
 				<>
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									aria-label={`Edit ${row.key}`}
+									onClick={() => context.editRow(row)}
+								/>
+							}
+						>
+							<PencilSimpleIcon />
+						</TooltipTrigger>
+						<TooltipContent>Edit this component</TooltipContent>
+					</Tooltip>
 					{row.status === "updated" && (
 						<Tooltip>
 							<TooltipTrigger
