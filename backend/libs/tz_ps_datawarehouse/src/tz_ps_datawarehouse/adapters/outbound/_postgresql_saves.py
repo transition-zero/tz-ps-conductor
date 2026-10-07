@@ -1,4 +1,5 @@
-"""One new version (design section 6): its row, and the rows it added and removed."""
+"""One new version (design section 6): its row, the rows it added and removed, and the
+guard on the current version."""
 
 from __future__ import annotations
 
@@ -7,20 +8,31 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, NamedTuple
 
-from sqlalchemy import Table, insert
+from sqlalchemy import Row, Table, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import ComponentKey, NetworkStatus
 
+from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import (
+    COMPONENTS,
+    VALUES,
+    Lineage,
+    VersionAt,
+    build_live_rows_query,
+)
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import (
     COMPONENT,
     COMPONENT_REMOVAL,
+    NETWORK,
     VALUE,
     VALUE_REMOVAL,
+    VERSION,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_values import (
+    NetworkContent,
     StoredValue,
     ValueKey,
     is_output,
+    parse_stored_value,
     serialize_stored_value,
 )
 
@@ -65,6 +77,69 @@ class Change:
         )
 
 
+class LiveRows(NamedTuple):
+    components: dict[ComponentKey, int]
+    values: dict[ValueKey, tuple[int, StoredValue]]
+    outputs: tuple[int, ...]
+
+
+async def read_live_rows(connection: AsyncConnection, lineage: Lineage) -> LiveRows:
+    components = (await connection.execute(build_live_rows_query(COMPONENTS, lineage))).all()
+    values = (await connection.execute(build_live_rows_query(VALUES, lineage))).all()
+    return LiveRows(
+        {
+            ComponentKey(name=row.name, component_type=row.component_type): row.row_id
+            for row in components
+        },
+        {_build_value_key(row): (row.row_id, parse_stored_value(row)) for row in values},
+        tuple(row.row_id for row in values if row.is_output),
+    )
+
+
+def _build_value_key(row: Row[Any]) -> ValueKey:
+    return ValueKey(row.component_type, row.component_name, row.attribute, row.is_unmapped)
+
+
+def build_change(parent: LiveRows, content: NetworkContent) -> Change:
+    """A changed value is one removal row and one new row; an unchanged one is nothing."""
+    held = {key: value for key, (_, value) in parent.values.items()}
+    return Change(
+        added_components=content.components - parent.components.keys(),
+        removed_components=tuple(
+            row_id for key, row_id in parent.components.items() if key not in content.components
+        ),
+        added_values={
+            key: value for key, value in content.values.items() if held.get(key) != value
+        },
+        removed_values=tuple(
+            row_id
+            for key, (row_id, value) in parent.values.items()
+            if content.values.get(key) != value
+        ),
+    )
+
+
+async def create_version(
+    connection: AsyncConnection, parent: VersionAt, fields: VersionFields, change: Change
+) -> Row[Any]:
+    network_id = parent.row.network_id
+    number = await _read_next_version_number(connection, network_id)
+    statement = (
+        insert(VERSION)
+        .values(
+            network_id=network_id, version_number=number, ancestors=[number, *parent.row.ancestors]
+        )
+        .values(parent_version_number=parent.row.version_number)
+        .values(keyframe_snapshot_id=parent.row.keyframe_snapshot_id)
+        .values(changes_since_keyframe=parent.row.changes_since_keyframe + change.count)
+        .values(serialize_version_fields(fields))
+        .returning(*VERSION.c)
+    )
+    row = (await connection.execute(statement)).one()
+    await write_change(connection, network_id, number, fields.framework_name, change)
+    return row
+
+
 def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
     return {
         "title": fields.title,
@@ -79,6 +154,12 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "authoring_run_id": fields.authoring_run_id,
         "authoring_attempt_id": fields.authoring_attempt_id,
     }
+
+
+async def _read_next_version_number(connection: AsyncConnection, network_id: int) -> int:
+    statement = select(func.max(VERSION.c.version_number)).where(VERSION.c.network_id == network_id)
+    highest: int = (await connection.execute(statement)).scalar_one()
+    return highest + 1
 
 
 async def write_change(
@@ -122,3 +203,19 @@ def _serialize_value_row(framework_name: str, key: ValueKey, value: StoredValue)
         "is_output": is_output(framework_name, key),
         **serialize_stored_value(value),
     }
+
+
+async def update_current_version(
+    connection: AsyncConnection, network: HeldNetwork, written: Row[Any], expected: int
+) -> bool:
+    """The guard of design section 7: the write and the check are one statement. False
+    when the current version was not ``expected``."""
+    statement = (
+        update(NETWORK)
+        .where(
+            NETWORK.c.network_id == network.network_id,
+            NETWORK.c.current_version_number == expected,
+        )
+        .values(current_version_number=written.version_number)
+    )
+    return bool((await connection.execute(statement)).rowcount)

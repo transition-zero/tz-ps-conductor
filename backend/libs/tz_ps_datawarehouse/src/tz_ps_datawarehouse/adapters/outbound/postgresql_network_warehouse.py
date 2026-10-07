@@ -1,10 +1,10 @@
-"""Networks as lineage rows. A series is not stored yet: ``add`` leaves it out. A later
-version, the handover, the series reads and a single version's delete raise
-NotImplementedError."""
+"""Networks as lineage rows. A series is not stored yet: a save leaves it out, and the
+handover, the series reads and a single version's delete raise NotImplementedError."""
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -47,7 +47,11 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_saves import (
     Change,
     HeldNetwork,
     VersionFields,
+    build_change,
+    create_version,
+    read_live_rows,
     serialize_version_fields,
+    update_current_version,
     write_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import NETWORK, PROJECT, VERSION
@@ -64,6 +68,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     ProjectNotFoundError,
+    VersionConflictError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
@@ -71,6 +76,7 @@ from tz_ps_datawarehouse.warehouse import (
     SeriesChange,
     SolveResult,
     TimestepsChange,
+    build_network_as_written,
     list_selected_versions,
     validate_update_arguments,
 )
@@ -81,8 +87,17 @@ FIRST_VERSION = 1
 LAST_VERSION = 2**31 - 1
 """The highest number the ``int`` version columns hold."""
 NO_SERIES = "the PostgreSQL warehouse stores no series yet"
-NO_SAVES = "the PostgreSQL warehouse saves no later version yet"
 NO_VERSION_DELETE = "the PostgreSQL warehouse deletes no single version yet"
+
+
+@dataclass(frozen=True)
+class _Update:
+    key: NetworkKey
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None
+    title: str
+    status: NetworkStatus | None
+    description: str
+    expected_version_id: VersionId | None
 
 
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
@@ -119,7 +134,18 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
         validate_update_arguments(content, status, parent_version_id, expected_version_id)
-        raise NotImplementedError(NO_SAVES)
+        update = _Update(key, content, title, status, description, expected_version_id)
+        async with self._engine.begin() as connection:
+            network = await _lock_network(connection, key)
+            parent = await _get_version_at(connection, key, network, parent_version_id)
+            written = await _write_version(connection, network, parent, update)
+        logger.info(
+            "saved version %d of network %r (project %r)",
+            written.version_number,
+            key.name,
+            key.project,
+        )
+        return build_version_info(written)
 
     async def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
@@ -258,6 +284,95 @@ def _build_fields(document: dict[str, Any], title: str, description: str) -> Ver
         metadata=document["metadata"],
         timesteps=tuple(document["timesteps"]),
     )
+
+
+async def _write_version(
+    connection: AsyncConnection, network: HeldNetwork, parent: VersionAt, update: _Update
+) -> Row[Any]:
+    if isinstance(update.content, SolveResult):
+        return await _write_run_version(connection, network, parent, update, update.content)
+    if isinstance(update.content, NetworkModel):
+        change, fields = await _build_model_change(connection, parent, update, update.content)
+    elif update.content is None:
+        change, fields = await _build_change_without_outputs(connection, parent, update)
+    else:
+        raise NotImplementedError(NO_SERIES)
+    written = await create_version(connection, parent, fields, change)
+    expected = _build_expected_number(update.expected_version_id, network)
+    if not await update_current_version(connection, network, written, expected):
+        current = VersionId(str(network.current_version_number))
+        expected_id = update.expected_version_id or current
+        raise_logged(logger, VersionConflictError(update.key, expected_id, current))
+    return written
+
+
+def _build_expected_number(expected_version_id: VersionId | None, network: HeldNetwork) -> int:
+    """A guard naming no version this backend mints expects a number no version holds."""
+    if expected_version_id is None:
+        return network.current_version_number
+    return _as_version_number(expected_version_id) or 0
+
+
+async def _build_model_change(
+    connection: AsyncConnection, parent: VersionAt, update: _Update, network: NetworkModel
+) -> tuple[Change, VersionFields]:
+    written = build_network_as_written(update.key, network, update.status)
+    document = written.model_dump(mode="json")
+    live = await read_live_rows(connection, parent.lineage)
+    change = build_change(live, build_network_content(document))
+    return change, _build_fields(document, update.title, update.description)
+
+
+async def _build_change_without_outputs(
+    connection: AsyncConnection, parent: VersionAt, update: _Update
+) -> tuple[Change, VersionFields]:
+    """The parent less its outputs, as ``document_without_results`` makes it: no metadata,
+    and the status the caller names."""
+    live = await read_live_rows(connection, parent.lineage)
+    fields = VersionFields(
+        title=update.title,
+        description=update.description,
+        created_at=datetime.now(UTC),
+        status=update.status or NetworkStatus.NOT_RUN,
+        framework_name=parent.row.framework_name,
+        network_description=parent.row.network_description,
+        metadata={},
+        timesteps=tuple(parent.row.timesteps),
+    )
+    return Change(removed_values=live.outputs), fields
+
+
+async def _write_run_version(
+    connection: AsyncConnection,
+    network: HeldNetwork,
+    parent: VersionAt,
+    update: _Update,
+    result: SolveResult,
+) -> Row[Any]:
+    """A run's save never conflicts: it takes the current version only while its parent
+    still holds it, and otherwise stays in the history."""
+    if result.handover is not None:
+        raise NotImplementedError(NO_SERIES)
+    attempt = result.authored_by
+    replayed = await _find_attempt_version(connection, network.network_id, attempt.attempt_id)
+    if replayed is not None:
+        return replayed
+    change, fields = await _build_change_without_outputs(connection, parent, update)
+    authored = replace(
+        fields, authoring_run_id=attempt.run_id, authoring_attempt_id=attempt.attempt_id
+    )
+    written = await create_version(connection, parent, authored, change)
+    await update_current_version(connection, network, written, parent.row.version_number)
+    return written
+
+
+async def _find_attempt_version(
+    connection: AsyncConnection, network_id: int, attempt_id: str
+) -> Row[Any] | None:
+    statement = select(VERSION).where(
+        VERSION.c.network_id == network_id, VERSION.c.authoring_attempt_id == attempt_id
+    )
+    return (await connection.execute(statement)).first()
 
 
 async def _get_version_at(

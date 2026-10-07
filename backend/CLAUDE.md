@@ -1303,13 +1303,16 @@ lost.
   (`_postgresql_lineage.build_live_rows_query`). Every snapshot is a keyframe, and every
   version, the current one included, is read from its nearest keyframe; there is no current
   snapshot (design section 4.3). The first version is its own keyframe, and nothing changes
-  a keyframe once it is written.
+  a keyframe once it is written. A save diffs the document against its
+  parent's live rows and writes only what changed (`_postgresql_saves.build_change`).
+- **The guard moves the current version, and nothing else.** `update_current_version` runs
+  the guard `UPDATE` and touches no snapshot. Only the first version has a keyframe so far.
 - **A value row reads back as the type the document held.** An integer goes in
   `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
   entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a
   non-finite number as its sentinel, so an unchanged NaN is not written again.
-- **No series is stored yet, and no version after the first.** `add` leaves every series
-  out; `update`, the handovers, the series reads and `delete_version` raise
+- **No series is stored yet.** A save leaves every series out; the handovers, the series
+  reads, a `SeriesChange`, a `TimestepsChange` and `delete_version` raise
   `NotImplementedError`.
 - **Names sort `COLLATE "C"`,** which is the order Python sorts them in, whatever locale the
   database was created with.
@@ -1317,9 +1320,9 @@ lost.
   Windows alike: one server for each pytest-xdist worker (`postgresql_server`), one
   empty database for each test (`postgresql_url`). The contract suites reach it as the
   `postgresql` param of `_both_warehouses`, through `build_warehouse`. A backend whose
-  `_Warehouses.stores_series`, `saves_versions` or `deletes_versions` is False skips,
-  through `needs_series`, `needs_saves` or `needs_version_deletes`, the tests that need it;
-  that marks a backend still being built, not a guarantee it does not keep. `records_a_rename_version` is a guarantee: only
+  `_Warehouses.stores_series` or `deletes_versions` is False skips, through `needs_series`
+  or `needs_version_deletes`, the tests that need it; that marks a backend still being
+  built, not a guarantee it does not keep. `records_a_rename_version` is a guarantee: only
   git writes a "Rename project" version.
 - **A paused write in the project suite pauses SQL too.** `_the_first_write_paused` holds
   the first `INSERT`, `UPDATE` or `DELETE` once it has run, so its row locks are held, and

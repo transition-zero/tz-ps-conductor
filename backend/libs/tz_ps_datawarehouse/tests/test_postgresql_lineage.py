@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
+    SolveResult,
     StorageConfig,
     Warehouse,
     WarehouseKind,
@@ -27,15 +28,19 @@ from tz_ps_models import (
     NetworkStatus,
     ParameterType,
     ProjectModel,
+    RunAttempt,
     SeriesSupport,
     ValueType,
+    VersionId,
 )
 
 FRAMEWORK = "lineage_fw"
 KEY = NetworkKey(project="acme", name="baseline")
 GAS = ComponentKey(name="gas", component_type="Generator")
 WIND = ComponentKey(name="wind", component_type="Generator")
+CITY = ComponentKey(name="city", component_type="Load")
 OUTPUT = "p_nom_opt"
+LINEAGE_TABLES = ("version", "component", "component_removal", "value", "value_removal")
 
 
 def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
@@ -134,8 +139,211 @@ def _run_sql(url: str, statement: str, parameters: dict[str, Any] | None = None)
     return asyncio.run(run())
 
 
+def _count_rows(url: str) -> dict[str, int]:
+    return {table: _run_sql(url, f"SELECT count(*) FROM {table}")[0][0] for table in LINEAGE_TABLES}
+
+
+def _read_p_nom(warehouse: Warehouse, version_id: VersionId, key: NetworkKey = KEY) -> Any:
+    held = warehouse.networks.get_version(key, version_id=version_id).network.find_component(GAS)
+    assert held is not None
+    return getattr(held, "p_nom", None)
+
+
+def _holds_city(warehouse: Warehouse, version_id: VersionId) -> bool:
+    read = warehouse.networks.get_version(KEY, version_id=version_id).network
+    return read.find_component(CITY) is not None
+
+
+class TestEachBranchReadsItsOwnLineage:
+    def test_a_read_on_each_branch_after_a_removal_on_one(self, warehouse: Warehouse) -> None:
+        # Arrange
+        root = warehouse.networks.add(_network(), "create network").version_id
+        edited = warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "edit").version_id
+
+        # Act
+        removed = warehouse.networks.update(
+            KEY, _network(has_city=False), "remove city", parent_version_id=root
+        ).version_id
+
+        # Assert
+        assert [_read_p_nom(warehouse, each) for each in (root, edited, removed)] == [
+            100.0,
+            200.0,
+            100.0,
+        ]
+        assert [_holds_city(warehouse, each) for each in (root, edited, removed)] == [
+            True,
+            True,
+            False,
+        ]
+
+    def test_the_same_row_removed_on_two_branches(
+        self, warehouse: Warehouse, postgresql_url: str
+    ) -> None:
+        # Arrange
+        root = warehouse.networks.add(_network(), "create network").version_id
+        first = warehouse.networks.update(KEY, _network(has_city=False), "remove city")
+
+        # Act
+        second = warehouse.networks.update(
+            KEY, _network(has_city=False), "remove city again", parent_version_id=root
+        )
+
+        # Assert
+        removals = _run_sql(
+            postgresql_url,
+            "SELECT r.removed_in FROM component_removal r JOIN component c USING (row_id) "
+            "WHERE c.name = 'city' ORDER BY r.removed_in",
+        )
+        assert [row[0] for row in removals] == [first.version_number, second.version_number]
+        assert [
+            _holds_city(warehouse, each) for each in (root, first.version_id, second.version_id)
+        ] == [True, False, False]
+
+    def test_two_networks_never_read_each_others_rows(self, warehouse: Warehouse) -> None:
+        """Each network is read at version 2 while version 3 is current, so the read applies
+        the rows version 2 added, and both networks have a version 2."""
+        # Arrange
+        other = NetworkKey(project=KEY.project, name="other")
+        with_coal = _network(name=other.name)
+        with_coal.add_or_replace(ComponentModel(name="coal", component_type="Generator"))
+        for network in (_network(), _network(name=other.name)):
+            warehouse.networks.add(network, "create network")
+        for key, network in ((KEY, _network(gas_p_nom=200.0)), (other, with_coal)):
+            warehouse.networks.update(key, network, "edit")
+            warehouse.networks.update(key, _network(gas_p_nom=300.0, name=key.name), "edit")
+
+        # Act
+        read = [
+            warehouse.networks.get_version(key, version_id=VersionId("2")) for key in (KEY, other)
+        ]
+
+        # Assert
+        assert [
+            sorted(key.name for key in _list_component_keys(each.network)) for each in read
+        ] == [
+            ["city", "gas", "wind"],
+            ["city", "coal", "gas", "wind"],
+        ]
+
+
+def _list_component_keys(network: NetworkModel) -> list[ComponentKey]:
+    return [component.component_key for component in network.components]
+
+
+class TestASaveWritesOnlyWhatChanged:
+    def test_a_one_attribute_save_writes_exactly_three_rows(
+        self, warehouse: Warehouse, postgresql_url: str
+    ) -> None:
+        # Arrange
+        warehouse.networks.add(_network(), "create network")
+        before = _count_rows(postgresql_url)
+
+        # Act
+        warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "edit")
+
+        # Assert
+        after = _count_rows(postgresql_url)
+        written = {table: after[table] - before[table] for table in LINEAGE_TABLES}
+        assert written == {
+            "version": 1,
+            "component": 0,
+            "component_removal": 0,
+            "value": 1,
+            "value_removal": 1,
+        }
+
+    def test_an_unedited_copy_of_a_solved_version_writes_one_version_row(
+        self, warehouse: Warehouse, postgresql_url: str
+    ) -> None:
+        # Arrange
+        warehouse.networks.add(_solved(_network()), "create network")
+        before = _count_rows(postgresql_url)
+
+        # Act
+        copied = warehouse.networks.update(KEY, _solved(_network()), "copy").version_id
+
+        # Assert
+        after = _count_rows(postgresql_url)
+        assert {table: after[table] - before[table] for table in LINEAGE_TABLES} == {
+            "version": 1,
+            "component": 0,
+            "component_removal": 0,
+            "value": 0,
+            "value_removal": 0,
+        }
+        read = warehouse.networks.get_version(KEY, version_id=copied).network
+        held = read.find_component(GAS)
+        assert held is not None
+        assert (read.status, getattr(held, OUTPUT, None)) == (NetworkStatus.SUCCEEDED, 150.0)
+
+    def test_a_solve_removes_each_output_of_its_parent(
+        self, warehouse: Warehouse, postgresql_url: str
+    ) -> None:
+        # Arrange
+        parent = warehouse.networks.add(_solved(_network()), "create network").version_id
+        before = _count_rows(postgresql_url)
+
+        # Act
+        written = warehouse.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+            "a failed attempt",
+            status=NetworkStatus.FAILED,
+            parent_version_id=parent,
+        )
+
+        # Assert
+        after = _count_rows(postgresql_url)
+        assert after["value_removal"] - before["value_removal"] == 2
+        held = warehouse.networks.get_version(KEY, version_id=written.version_id).network
+        gas = held.find_component(GAS)
+        assert gas is not None
+        assert getattr(gas, OUTPUT, None) is None
+
+
 def _save_nothing_more(warehouse: Warehouse) -> None:
     return None
+
+
+def _save_an_edit(warehouse: Warehouse) -> None:
+    warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "edit")
+
+
+def _save_a_removal(warehouse: Warehouse) -> None:
+    warehouse.networks.update(KEY, _network(has_city=False), "remove city")
+
+
+def _save_onto_an_older_version(warehouse: Warehouse) -> None:
+    warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "edit")
+    warehouse.networks.update(
+        KEY, _network(has_city=False), "remove city", parent_version_id=VersionId("1")
+    )
+
+
+def _save_a_run_that_advances(warehouse: Warehouse) -> None:
+    warehouse.networks.update(
+        KEY,
+        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+        "results",
+        status=NetworkStatus.FAILED,
+        parent_version_id=VersionId("1"),
+    )
+
+
+def _save_a_run_that_lost_the_race(warehouse: Warehouse) -> None:
+    warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "edit")
+    warehouse.networks.update(
+        KEY,
+        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+        "results",
+        status=NetworkStatus.FAILED,
+        parent_version_id=VersionId("1"),
+    )
+
+
+def _save_no_content(warehouse: Warehouse) -> None:
+    warehouse.networks.update(KEY, None, "invalid", status=NetworkStatus.INVALID)
 
 
 _LIVE_ROWS = """
@@ -173,7 +381,15 @@ def _read_row_ids(url: str, statement: str, table: str) -> set[int]:
 
 @pytest.mark.parametrize(
     "save",
-    [_save_nothing_more],
+    [
+        _save_nothing_more,
+        _save_an_edit,
+        _save_a_removal,
+        _save_onto_an_older_version,
+        _save_a_run_that_advances,
+        _save_a_run_that_lost_the_race,
+        _save_no_content,
+    ],
 )
 def test_every_keyframe_is_the_lineage_read_of_its_version(
     warehouse: Warehouse, postgresql_url: str, save: Callable[[Warehouse], None]
@@ -190,6 +406,17 @@ def test_every_keyframe_is_the_lineage_read_of_its_version(
         assert _read_rows(postgresql_url, _KEYFRAME_ROWS, table) == lineage
 
 
+_FIRST_KEYFRAME_ROWS = """
+SELECT s.row_id FROM snapshot_{table} s
+JOIN version v ON v.keyframe_snapshot_id = s.snapshot_id
+WHERE v.version_number = 1
+"""
+
+_FIRST_VERSION_ROWS = """
+SELECT row_id FROM {table} WHERE added_in = 1
+"""
+
+
 def test_the_first_keyframe_lists_every_live_row_of_the_first_version(
     warehouse: Warehouse, postgresql_url: str
 ) -> None:
@@ -201,6 +428,43 @@ def test_the_first_keyframe_lists_every_live_row_of_the_first_version(
         live = _read_row_ids(postgresql_url, _LIVE_ROWS, table)
         keyframe = {row_id for _, row_id in _read_rows(postgresql_url, _KEYFRAME_ROWS, table)}
         assert keyframe == live != set()
+
+
+def test_the_first_keyframe_is_unchanged_by_later_saves(
+    warehouse: Warehouse, postgresql_url: str
+) -> None:
+    # Arrange
+    warehouse.networks.add(_solved(_network()), "create network")
+
+    # Act
+    for save in (_save_an_edit, _save_onto_an_older_version, _save_a_run_that_lost_the_race):
+        save(warehouse)
+
+    # Assert
+    for table in ("component", "value"):
+        first = _read_row_ids(postgresql_url, _FIRST_VERSION_ROWS, table)
+        assert _read_row_ids(postgresql_url, _FIRST_KEYFRAME_ROWS, table) == first
+
+
+@pytest.mark.parametrize(
+    ("save", "counts"),
+    [
+        (_save_a_removal, {"Generator": 2}),
+        (_save_onto_an_older_version, {"Generator": 2}),
+    ],
+)
+def test_a_listing_counts_the_components_the_current_version_holds(
+    warehouse: Warehouse, save: Callable[[Warehouse], None], counts: dict[str, int]
+) -> None:
+    """The current version is not its own keyframe, so the count applies its segment."""
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+
+    # Act
+    save(warehouse)
+
+    # Assert
+    assert [record.component_counts for record in warehouse.networks.list_records()] == [counts]
 
 
 def test_a_record_counts_each_typed_component_its_version_holds(warehouse: Warehouse) -> None:
