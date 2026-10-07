@@ -3,10 +3,10 @@ guard on the current version."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 
 from sqlalchemy import Row, Table, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -18,6 +18,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import (
     Lineage,
     VersionAt,
     build_live_rows_query,
+    build_live_value_keys_query,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import (
     COMPONENT,
@@ -28,6 +29,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import (
     VERSION,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_values import (
+    SERIES,
     NetworkContent,
     StoredValue,
     ValueKey,
@@ -60,6 +62,17 @@ class VersionFields:
     copied_from: CopiedFrom | None = None
 
 
+class ValueCopy(Protocol):
+    """Value rows a version adds by copying them inside the database."""
+
+    @property
+    def count(self) -> int: ...
+
+    async def write(
+        self, connection: AsyncConnection, network_id: int, version_number: int
+    ) -> None: ...
+
+
 @dataclass(frozen=True)
 class Change:
     """Row ids name what the parent held; keys name what is new."""
@@ -68,14 +81,17 @@ class Change:
     removed_components: tuple[int, ...] = ()
     added_values: Mapping[ValueKey, StoredValue] = field(default_factory=dict)
     removed_values: tuple[int, ...] = ()
+    copied_values: ValueCopy | None = None
 
     @property
     def count(self) -> int:
+        copied = 0 if self.copied_values is None else self.copied_values.count
         return (
             len(self.added_components)
             + len(self.removed_components)
             + len(self.added_values)
             + len(self.removed_values)
+            + copied
         )
 
 
@@ -95,6 +111,49 @@ async def read_live_rows(connection: AsyncConnection, lineage: Lineage) -> LiveR
         },
         {_build_value_key(row): (row.row_id, parse_stored_value(row)) for row in values},
         tuple(row.row_id for row in values if row.is_output),
+    )
+
+
+class LiveValue(NamedTuple):
+    row_id: int
+    is_output: bool
+    is_series: bool
+
+
+class LiveKeys(NamedTuple):
+    """A version's live rows, named without any of their numbers."""
+
+    components: dict[ComponentKey, int]
+    values: dict[ValueKey, LiveValue]
+
+    @property
+    def outputs(self) -> tuple[int, ...]:
+        return tuple(value.row_id for value in self.values.values() if value.is_output)
+
+    @property
+    def input_series(self) -> tuple[int, ...]:
+        return tuple(
+            value.row_id
+            for value in self.values.values()
+            if value.is_series and not value.is_output
+        )
+
+    def list_row_ids(self, keys: Iterable[ValueKey]) -> tuple[int, ...]:
+        return tuple(self.values[key].row_id for key in keys if key in self.values)
+
+
+async def read_live_keys(connection: AsyncConnection, lineage: Lineage) -> LiveKeys:
+    components = (await connection.execute(build_live_rows_query(COMPONENTS, lineage))).all()
+    values = (await connection.execute(build_live_value_keys_query(lineage))).all()
+    return LiveKeys(
+        {
+            ComponentKey(name=row.name, component_type=row.component_type): row.row_id
+            for row in components
+        },
+        {
+            _build_value_key(row): LiveValue(row.row_id, row.is_output, row.value_kind == SERIES)
+            for row in values
+        },
     )
 
 
@@ -191,6 +250,8 @@ async def write_change(
     ]
     await _insert_rows(connection, COMPONENT, components)
     await _insert_rows(connection, VALUE, values)
+    if change.copied_values is not None:
+        await change.copied_values.write(connection, network_id, number)
     for table, row_ids in (
         (COMPONENT_REMOVAL, change.removed_components),
         (VALUE_REMOVAL, change.removed_values),

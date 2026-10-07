@@ -177,6 +177,11 @@ VALUE = Table(
     Column("boolean_value", Boolean, nullable=True),
     Column("curve_x", ARRAY(Double), nullable=True),
     Column("values", ARRAY(Double), nullable=True),
+    # A series' sum, lowest and highest number, which the trigger of revision 0003 writes
+    # on insert, so no write path computes them.
+    Column("total", Double, nullable=True),
+    Column("minimum", Double, nullable=True),
+    Column("maximum", Double, nullable=True),
     *_added_in_a_version(),
     Index(None, "network_id", "component_type", "component_name", "attribute"),
     Index(None, "attribute", "number_value"),
