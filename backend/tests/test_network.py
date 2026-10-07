@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 import pytest
@@ -1034,6 +1035,20 @@ class TestRename:
 
         # Act
         copied = bus.model_copy(update={"name": "w"})
+
+        # Assert
+        assert copied.name == "w"
+        assert bus.name == "x"
+
+    def test_a_deep_copy_of_an_attached_component_may_be_renamed_by_assignment(self) -> None:
+        # Arrange
+        network = _network_around_bus_b()
+        bus = network.find_component("Bus", "x")
+        assert bus is not None
+
+        # Act
+        copied = copy.deepcopy(bus)
+        copied.name = "w"
 
         # Assert
         assert copied.name == "w"
