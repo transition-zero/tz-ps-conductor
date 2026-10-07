@@ -25,7 +25,7 @@ import {
 	type RebaseItem,
 	unresolved,
 } from "../draft/rebase";
-import { writeDraft } from "../draft/store";
+import { readDraft, writeDraft } from "../draft/store";
 import { readIncomingFields } from "../incoming";
 import { readRebase } from "./read-rebase";
 
@@ -243,8 +243,12 @@ export function RebaseDialog({
 	onDiscard: () => void;
 }) {
 	const queryClient = useQueryClient();
+	// `draft` is the one the rebase was planned on; a newer live draft is re-planned.
 	const [read, setRead] = useState<
-		{ rebase: Rebase; version: NetworkVersion | undefined } | { error: string }
+		{ draft: Draft } & (
+			| { rebase: Rebase; version: NetworkVersion | undefined }
+			| { error: string }
+		)
 	>();
 	const [choices, setChoices] = useState<ReadonlyMap<string, Choice>>(
 		new Map(),
@@ -252,7 +256,6 @@ export function RebaseDialog({
 	const [applying, setApplying] = useState(false);
 	const typeName = (type: string) => typeNames.get(type) ?? type;
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: read once, for the draft the dialog opened on
 	useEffect(() => {
 		let cancelled = false;
 		void (async () => {
@@ -270,6 +273,7 @@ export function RebaseDialog({
 					.catch(() => undefined);
 				if (!cancelled) {
 					setRead({
+						draft,
 						rebase,
 						version: versions?.items.find(
 							(version) => version.version_id === rebase.target,
@@ -279,6 +283,7 @@ export function RebaseDialog({
 			} catch (error) {
 				if (!cancelled) {
 					setRead({
+						draft,
 						error:
 							readProblem(error)?.detail ??
 							"Could not read the current version.",
@@ -289,7 +294,7 @@ export function RebaseDialog({
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [queryClient, project, network, draft]);
 
 	const rebase =
 		read !== undefined && "rebase" in read ? read.rebase : undefined;
@@ -297,10 +302,11 @@ export function RebaseDialog({
 		read !== undefined && "rebase" in read && read.version !== undefined
 			? `v${read.version.version_number}`
 			: "the current version";
+	const planned = read?.draft === draft;
 	const left = rebase === undefined ? 0 : unresolved(rebase, choices);
 
 	const save = async () => {
-		if (rebase === undefined) {
+		if (read === undefined || rebase === undefined) {
 			return;
 		}
 		setApplying(true);
@@ -334,7 +340,11 @@ export function RebaseDialog({
 		} finally {
 			setApplying(false);
 		}
-		const next = applyRebase(draft, rebase, choices, incoming);
+		if (readDraft(project, network) !== read.draft) {
+			toast.error("Your draft changed in another tab, so check it again.");
+			return;
+		}
+		const next = applyRebase(read.draft, rebase, choices, incoming);
 		writeDraft(project, network, next);
 		if (next.entries.length === 0) {
 			toast.success("Nothing is left to save.");
@@ -434,7 +444,7 @@ export function RebaseDialog({
 						Keep editing
 					</Button>
 					<Button
-						disabled={rebase === undefined || left > 0 || applying}
+						disabled={rebase === undefined || !planned || left > 0 || applying}
 						onClick={() => void save()}
 					>
 						{left > 0 ? `Save version… (${left} to resolve)` : "Save version…"}

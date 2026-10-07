@@ -373,3 +373,95 @@ test("a failed read while re-applying says so and leaves the dialog usable", asy
 		create,
 	]);
 });
+
+const CREATE_WIND = {
+	op: "create",
+	type: "generators",
+	name: "ES1-wind",
+	body: component("Generator", "ES1-wind", { p_nom: 500 }),
+};
+
+function storeDraftFromAnotherTab(entries: unknown[]) {
+	storeDraft(entries);
+	window.dispatchEvent(new StorageEvent("storage", { key: DRAFT_KEY }));
+}
+
+test("an entry another tab adds while the dialog is open is shown and saved", async () => {
+	// Arrange
+	const sent = arrange({ at: "v-9" });
+	storeDraft([EDIT_P_NOM]);
+	await renderGrid();
+	const dialog = await openRebase();
+
+	// Act
+	storeDraftFromAnotherTab([EDIT_P_NOM, CREATE_WIND]);
+
+	// Assert
+	expect(
+		await dialog.findByRole("listitem", { name: "create Generator ES1-wind" }),
+	).toHaveTextContent("carries over");
+	await saveAfterRebase(dialog);
+	expect(sent[0]?.body).toMatchObject({
+		operations: [
+			{ op: "update", name: "ES1-ccgt" },
+			{ op: "create", name: "ES1-wind" },
+		],
+	});
+});
+
+test("an entry another tab adds while re-applying stops the save", async () => {
+	// Arrange
+	const sent = arrange({ at: "v-9" });
+	const create = {
+		op: "create",
+		type: "generators",
+		name: "ES1-ccgt",
+		body: component("Generator", "ES1-ccgt", { p_nom: 100 }),
+	};
+	let saving = false;
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) => {
+			if (params.type === "buses") {
+				return HttpResponse.json(componentTypeDescription("Bus", "buses"));
+			}
+			if (saving) {
+				saving = false;
+				storeDraftFromAnotherTab([create, CREATE_WIND]);
+			}
+			return HttpResponse.json(GENERATORS);
+		}),
+	);
+	storeDraft([create]);
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/buses",
+	});
+	await screen.findByRole("heading", { level: 1 });
+	const dialog = await openRebase();
+	await userEvent.click(dialog.getByRole("button", { name: "Use this name" }));
+	saving = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version…" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Your draft changed in another tab, so check it again.",
+		),
+	).toBeInTheDocument();
+	expect(
+		await dialog.findByRole("listitem", { name: "create Generator ES1-wind" }),
+	).toBeInTheDocument();
+	expect(sent).toEqual([]);
+	expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "").entries).toEqual([
+		create,
+		CREATE_WIND,
+	]);
+});
