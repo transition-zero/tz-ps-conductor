@@ -44,6 +44,7 @@ from tz_ps_models import (
     ProjectModel,
     RunAttempt,
     SeriesIdentity,
+    SeriesIndex,
     SeriesSelection,
     VersionId,
     VersionInfo,
@@ -58,7 +59,10 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
-from tz_ps_datawarehouse.adapters.outbound._input_series import write_input_series
+from tz_ps_datawarehouse.adapters.outbound._input_series import (
+    list_held_series,
+    write_input_series,
+)
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror, ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
@@ -74,6 +78,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
     SeriesReader,
     StoredSeries,
+    build_document_with_kept_timesteps,
     build_version_to_write,
     build_version_with_incoming_series,
     build_version_without_removed_series,
@@ -97,6 +102,7 @@ from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     SeriesChange,
     SolveResult,
+    TimestepsChange,
     build_network_as_written,
     list_selected_versions,
     validate_update_arguments,
@@ -166,6 +172,8 @@ class _Save:
 
     removed_series: frozenset[SeriesIdentity] = frozenset()
 
+    kept_timesteps: tuple[int, ...] | None = None
+
     @property
     def status(self) -> str:
         return str(self.document[_STATUS])
@@ -183,7 +191,7 @@ class _WriteRequest:
     differently."""
 
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | None
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None
     status: NetworkStatus | None
     title: str
     description: str
@@ -197,6 +205,12 @@ class _WriteRequest:
         if isinstance(self.content, SeriesChange):
             return self.content.removed_series
         return frozenset()
+
+    @property
+    def kept_timesteps(self) -> tuple[int, ...] | None:
+        if isinstance(self.content, TimestepsChange):
+            return self.content.keep_indices
+        return None
 
     @property
     def run_id(self) -> str | None:
@@ -418,6 +432,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     reader=save.reader,
                     carried_from=save.carried_from,
                     removed_series=save.removed_series,
+                    kept_timesteps=save.kept_timesteps,
                 )
                 _git.record_mirror_publish(
                     self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
@@ -527,7 +542,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             save.removed_series,
         )
         return _git.write_network_tree(
-            self._root, name_segment, version_to_write, self._limits, save.carried_from
+            self._root,
+            name_segment,
+            version_to_write,
+            self._limits,
+            save.carried_from,
+            save.kept_timesteps,
         )
 
     def _read_version_number_after(self, parent_sha: str | None) -> int:
@@ -591,7 +611,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | None,
+        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -702,6 +722,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     write_request, document, parent_sha, Path(scratch)
                 ),
                 removed_series=write_request.removed_series,
+                kept_timesteps=write_request.kept_timesteps,
             )
             return self._write_version(write_request.key, save)
 
@@ -729,7 +750,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
         # A series change is an edit, so it clears the last solve as every other edit does.
-        return document_without_results(parent)
+        cleared = document_without_results(parent)
+        if isinstance(content, TimestepsChange):
+            return build_document_with_kept_timesteps(cleared, content.keep_indices)
+        return cleared
 
     def _build_incoming_series_reader(
         self, write_request: _WriteRequest, document: dict[str, Any]
@@ -824,6 +848,18 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
         return record if record.key == key else record.model_copy(update={"key": key})
+
+    def get_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        record = self._read_record_at_commit(name, commit_sha)
+        held = list_held_series(self._read_document_at_commit(name, commit_sha))
+        logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
+        return SeriesIndex(
+            record if record.key == key else record.model_copy(update={"key": key}), tuple(held)
+        )
 
     def _write_the_handover(
         self, handover: NetworkHandover, document: dict[str, Any], stored: StoredSeries

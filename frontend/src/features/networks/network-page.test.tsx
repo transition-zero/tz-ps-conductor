@@ -6,10 +6,17 @@ import {
 	getListAllComponentsQueryKey,
 	getListComponentsQueryKey,
 } from "#/sdk/generated/components/components";
-import { getGetNetworkQueryKey } from "#/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkResultsQueryKey,
+	getGetNetworkSeriesIndexQueryKey,
+	getGetNetworkSeriesItemQueryKey,
+	getGetNetworkSeriesQueryKey,
+} from "#/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 	getUpdateNetworkMockHandler,
@@ -645,4 +652,140 @@ test("deleting a network drops its cached component lists of every type, and onl
 	expect(
 		cachedComponentListsOf(queryClient, "Iberia 2035", "iberia-highvre"),
 	).toHaveLength(2);
+});
+
+function timeAxisOf() {
+	return within(screen.getByRole("region", { name: "Time axis" }));
+}
+
+test("the network page shows its time axis and how many input series it holds", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				timesteps: ["2030-01-01T00:00", "2030-01-01T01:00", "2030-01-01T02:00"],
+			}),
+		),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "iberia-base-v1",
+			series: {
+				generators: {
+					p_max_pu: { solar: 3, wind: 3 },
+				},
+				loads: { p_set: { demand: 3 } },
+			},
+		}),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await screen.findByRole("heading", { name: "Time axis" });
+
+	// Assert
+	const axis = timeAxisOf();
+	expect(axis.getByText("3")).toBeInTheDocument();
+	expect(axis.getByText("2030-01-01T00:00")).toBeInTheDocument();
+	expect(axis.getByText("2030-01-01T02:00")).toBeInTheDocument();
+	expect(await axis.findByText("3 held")).toBeInTheDocument();
+});
+
+test("a network with no time axis and no series says so", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { timesteps: [] }),
+		),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "iberia-base-v1",
+			series: {},
+		}),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await screen.findByRole("heading", { name: "Time axis" });
+
+	// Assert
+	expect(
+		timeAxisOf().getByText(
+			"No time axis. A solve uses the one its framework sets.",
+		),
+	).toBeInTheDocument();
+	expect(await timeAxisOf().findByText("None")).toBeInTheDocument();
+});
+
+function cacheSeriesReads(
+	queryClient: QueryClient,
+	project: string,
+	names: string[],
+) {
+	for (const name of names) {
+		queryClient.setQueryData(getGetNetworkSeriesQueryKey(project, name), {});
+		queryClient.setQueryData(
+			getGetNetworkSeriesQueryKey(project, name, { type: ["generators"] }),
+			{},
+		);
+		queryClient.setQueryData(getGetNetworkSeriesIndexQueryKey(project, name), {
+			version_id: "v1",
+			series: {},
+		});
+		queryClient.setQueryData(
+			getGetNetworkSeriesItemQueryKey(
+				project,
+				name,
+				"generators",
+				"p_max_pu",
+				"solar",
+			),
+			{},
+		);
+		queryClient.setQueryData(
+			getGetNetworkResultsQueryKey(project, name, { version: "v1" }),
+			{},
+		);
+	}
+}
+
+function cachedReadsOf(
+	queryClient: QueryClient,
+	project: string,
+	name: string,
+) {
+	const network = getGetNetworkQueryKey(project, name)[0];
+	return queryClient
+		.getQueryCache()
+		.findAll()
+		.map(({ queryKey }) => String(queryKey[0]))
+		.filter(
+			(key) =>
+				key.startsWith(`${network}/series`) ||
+				key.startsWith(`${network}/results`),
+		);
+}
+
+test("deleting a network drops its cached series and results reads, and only its own", async () => {
+	// Arrange
+	iberiaWithBase();
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await screen.findByRole("heading", { name: "Time axis" });
+	cacheSeriesReads(queryClient, "Iberia 2035", [
+		"iberia-base",
+		"iberia-highvre",
+	]);
+
+	// Act
+	await deleteFromHeader();
+	await screen.findByText("Deleted iberia-base.");
+
+	// Assert
+	expect(cachedReadsOf(queryClient, "Iberia 2035", "iberia-base")).toEqual([]);
+	expect(
+		cachedReadsOf(queryClient, "Iberia 2035", "iberia-highvre"),
+	).toHaveLength(5);
 });

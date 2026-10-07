@@ -159,13 +159,16 @@ def _validate_distinct_timesteps(timesteps: list[str]) -> list[str]:
     return timesteps
 
 
+Timesteps = Annotated[list[TrimmedText], AfterValidator(_validate_distinct_timesteps)]
+
+
 class NetworkCreate(BaseModel):
     name: AddressableName
     # Trimmed for the same reason a name is: Framework.get strips before it looks the
     # name up, so " " would reach it as "" and raise from below the route.
     framework: TrimmedName
 
-    timesteps: Annotated[list[TrimmedText], AfterValidator(_validate_distinct_timesteps)] = []
+    timesteps: Timesteps = []
     """The labels a per-timestep series is written against. Restated here, rather than
     left to the model, so a repeated label arrives as a 422 with a field entry instead
     of as an exception from inside a model the route has already called. Left empty the
@@ -178,6 +181,18 @@ class NetworkUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     description: str
+
+
+class NetworkTimesteps(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    timesteps: Timesteps
+
+
+class TimestepsSlice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    keep: Annotated[Timesteps, Field(min_length=1)]
 
 
 class Network(BaseModel):
@@ -460,14 +475,39 @@ class NetworkSeries(BaseModel):
     series: InputSeriesByType
 
 
+class NetworkSeriesItem(BaseModel):
+    version_id: str
+    timesteps: list[str]
+    values: list[ExtendedFloat]
+
+
+SeriesLengthsByType = dict[str, dict[str, dict[str, int]]]
+"""Url token, then attribute, then component name, then the count of values held."""
+
+
+class NetworkSeriesIndex(BaseModel):
+    version_id: str
+    series: SeriesLengthsByType
+
+
 # Never validated: `update_network_series` reads its body as bytes. It exists so the
 # served description files the schema that route's body names.
 class SeriesPatch(RootModel[dict[str, dict[str, dict[str, list[ExtendedFloat] | None]]]]):
     pass
 
 
+# Never validated either: `write_network_series_item` reads its body as bytes.
+class SeriesValues(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    values: list[ExtendedFloat] = Field(min_length=1)
+
+
 def build_series_patch_schemas() -> dict[str, Any]:
-    return {"SeriesPatch": SeriesPatch.model_json_schema(ref_template=_COMPONENT_REF)}
+    return {
+        "SeriesPatch": SeriesPatch.model_json_schema(ref_template=_COMPONENT_REF),
+        "SeriesValues": SeriesValues.model_json_schema(ref_template=_COMPONENT_REF),
+    }
 
 
 class RunResults(BaseModel):
