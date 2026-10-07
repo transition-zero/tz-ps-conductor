@@ -1,10 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { loadRunPage, RunPage } from "#/features/runs/run-page";
+import {
+	loadRunPage,
+	RunPage,
+	type RunPageSearch,
+	readRunPageSearch,
+} from "#/features/runs/run-page";
 import { ShellError } from "#/features/shell/shell-error";
 import { ShellNotFound } from "#/features/shell/shell-not-found";
 import { ShellPending } from "#/features/shell/shell-pending";
 
 export const Route = createFileRoute("/_shell/runs/$id")({
+	validateSearch: (search): RunPageSearch => readRunPageSearch(search),
 	loader: ({ context, params }) => loadRunPage(context.queryClient, params.id),
 	component: RunRoute,
 	pendingComponent: ShellPending,
@@ -14,5 +20,6 @@ export const Route = createFileRoute("/_shell/runs/$id")({
 
 function RunRoute() {
 	const { id } = Route.useParams();
-	return <RunPage id={id} />;
+	const search = Route.useSearch();
+	return <RunPage id={id} search={search} />;
 }

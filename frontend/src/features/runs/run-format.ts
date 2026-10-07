@@ -1,3 +1,4 @@
+import { formatDate } from "#/lib/format-date";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { FailureReason } from "#/sdk/generated/model/failureReason";
 import type { Run } from "#/sdk/generated/model/run";
@@ -52,4 +53,18 @@ export function formatElapsed(seconds: number): string {
 		return `${h}h ${m}m`;
 	}
 	return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+const CLOCK = new Intl.DateTimeFormat("en-GB", {
+	hour: "2-digit",
+	minute: "2-digit",
+	second: "2-digit",
+});
+
+export function formatClock(iso: string): string {
+	return CLOCK.format(new Date(iso));
+}
+
+export function formatMoment(iso: string): string {
+	return `${formatDate(iso)} ${formatClock(iso)}`;
 }

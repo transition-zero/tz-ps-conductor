@@ -42,7 +42,7 @@ const DOT: Record<RunStatus, string> = {
 const PILL =
 	"inline-flex h-6 items-center gap-1.5 rounded-full border bg-background px-2 text-foreground text-xs";
 
-function Elapsed({ since }: { since: string }) {
+export function Elapsed({ since }: { since: string }) {
 	const [now, setNow] = useState(Date.now);
 	useEffect(() => {
 		const timer = setInterval(() => setNow(Date.now()), 1_000);
@@ -74,6 +74,20 @@ function describe(run: Run) {
 	}
 }
 
+const objectiveTitle = (run: Run) =>
+	run.status === "succeeded" && run.objective != null
+		? `Objective ${fullObjective(run.objective)}`
+		: undefined;
+
+export function RunPill({ run }: { run: Run }) {
+	return (
+		<span className={PILL} title={objectiveTitle(run)}>
+			<span className={cn("size-2 rounded-full", DOT[run.status])} />
+			{describe(run)}
+		</span>
+	);
+}
+
 export function LatestRunPill({ run }: { run: Run | undefined }) {
 	if (run === undefined) {
 		return (
@@ -88,11 +102,7 @@ export function LatestRunPill({ run }: { run: Run | undefined }) {
 			to="/runs/$id"
 			params={{ id: run.id }}
 			className={cn(PILL, "hover:bg-muted")}
-			title={
-				run.status === "succeeded" && run.objective != null
-					? `Objective ${fullObjective(run.objective)}`
-					: undefined
-			}
+			title={objectiveTitle(run)}
 		>
 			<span className={cn("size-2 rounded-full", DOT[run.status])} />
 			{describe(run)}
@@ -102,12 +112,10 @@ export function LatestRunPill({ run }: { run: Run | undefined }) {
 
 // A finished run becomes the network's current version, whatever its outcome, so
 // everything read from the network is stale once it lands.
-export function announceLanding(
+export function invalidateLanded(
 	queryClient: QueryClient,
-	openRun: (id: string) => void,
 	project: string,
 	network: string,
-	run: Run,
 ) {
 	const [root] = getGetNetworkQueryKey(project, network);
 	void queryClient.invalidateQueries({
@@ -117,6 +125,16 @@ export function announceLanding(
 	void queryClient.invalidateQueries({
 		queryKey: getListNetworksQueryKey(project),
 	});
+}
+
+export function announceLanding(
+	queryClient: QueryClient,
+	openRun: (id: string) => void,
+	project: string,
+	network: string,
+	run: Run,
+) {
+	invalidateLanded(queryClient, project, network);
 	const action = { label: "Open run", onClick: () => openRun(run.id) };
 	if (run.status === "succeeded") {
 		toast.success(
