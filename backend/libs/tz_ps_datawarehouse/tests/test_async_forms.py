@@ -22,7 +22,14 @@ from tz_ps_datawarehouse import (
     build_async_run_store,
     build_async_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound import event_loop_thread as event_loop_thread_module
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.adapters.outbound.postgresql_network_warehouse import (
+    PostgresqlNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql_project_warehouse import (
+    PostgresqlProjectWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
     SyncNetworkWarehouse,
@@ -65,6 +72,30 @@ class TestEachBackendAnswersThroughItsAsyncForm:
 
         # Assert
         assert (name, keys) == ("baseline", [KEY])
+
+    def test_a_network_saved_through_the_async_postgresql_form_is_listed(
+        self, postgresql_url: str
+    ) -> None:
+        # Arrange
+        warehouse = build_async_warehouse(
+            StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+        )
+        network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
+
+        async def save_then_read() -> tuple[str, list[NetworkKey]]:
+            try:
+                await warehouse.projects.create(ProjectModel(name="acme"))
+                await warehouse.networks.add(network, "create network")
+                project = await warehouse.projects.get("acme")
+                return project.project.name, await warehouse.networks.list("acme")
+            finally:
+                await warehouse.stop()
+
+        # Act
+        name, keys = asyncio.run(save_then_read())
+
+        # Assert
+        assert (name, keys) == ("acme", [KEY])
 
     def test_a_run_recorded_through_the_async_form_reads_back_finished(
         self, tmp_path: Path
@@ -220,6 +251,33 @@ class TestTheSyncWrapper:
             "a warehouse call before start() or after stop() would never finish"
         ]
 
+    def test_stop_returns_while_a_call_blocks_the_loop(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(event_loop_thread_module, "STOP_SECONDS", 0.1)
+        event_loop_thread = EventLoopThread()
+        event_loop_thread.start()
+        release = threading.Event()
+
+        async def block_the_loop() -> None:
+            release.wait(timeout=10)
+
+        caller = threading.Thread(
+            target=event_loop_thread.run_until_complete, args=(block_the_loop(),), daemon=True
+        )
+        caller.start()
+        stopping = threading.Thread(target=event_loop_thread.stop, daemon=True)
+
+        # Act
+        stopping.start()
+        stopping.join(timeout=5)
+
+        # Assert
+        has_returned = not stopping.is_alive()
+        release.set()
+        assert has_returned
+
 
 class _AnsweringProjects:
     async def exists(self, name: str) -> bool:
@@ -283,6 +341,8 @@ _WRAPPERS_AND_THEIR_PORTS = [
     (ThreadedNetworkWarehouse, AsyncNetworkWarehouse),
     (ThreadedProjectWarehouse, AsyncProjectWarehouse),
     (ThreadedDurableRunStore, AsyncDurableRunStore),
+    (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
+    (PostgresqlProjectWarehouse, AsyncProjectWarehouse),
 ]
 
 

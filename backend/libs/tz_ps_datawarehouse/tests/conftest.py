@@ -1,16 +1,25 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from embedded_postgres.postgres_server import get_server
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
     DurableRunStore,
     NetworkWarehouse,
     ProjectWarehouse,
+    StorageConfig,
+    WarehouseKind,
+    build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
@@ -32,9 +41,42 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
 )
+from tz_ps_datawarehouse.config import POSTGRESQL_SCHEME
 from tz_ps_models import NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+
+
+@pytest.fixture(scope="session")
+def postgresql_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[URL]:
+    """One server for each test process, so each pytest-xdist worker starts its own."""
+    server = get_server(tmp_path_factory.mktemp("postgresql") / "data", cleanup_mode="delete")
+    try:
+        yield make_url(server.get_uri()).set(drivername=POSTGRESQL_SCHEME, password=None)
+    finally:
+        server.cleanup()
+
+
+@pytest.fixture()
+def postgresql_url(postgresql_server: URL) -> Iterator[str]:
+    """An empty database of its own for each test."""
+    database = f"test_{uuid.uuid4().hex}"
+    _run_as_administrator(postgresql_server, f'CREATE DATABASE "{database}"')
+    yield postgresql_server.set(database=database).render_as_string(hide_password=False)
+    _run_as_administrator(postgresql_server, f'DROP DATABASE "{database}" WITH (FORCE)')
+
+
+def _run_as_administrator(server: URL, statement: str) -> None:
+    async def run() -> None:
+        # CREATE DATABASE refuses to run inside a transaction.
+        engine = create_async_engine(server, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                await connection.exec_driver_sql(statement)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
 
 
 @pytest.fixture()
@@ -81,6 +123,10 @@ class _Warehouses(NamedTuple):
     """False for a backend storing one version and no genealogy, which the contract
     exempts from the run-authored version guarantees."""
 
+    stores_components: bool = True
+    """False for a backend that keeps each network's record and versions but not yet its
+    components, which skips every test that reads a version back."""
+
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
@@ -90,6 +136,21 @@ def _json_warehouses(root: Path) -> _Warehouses:
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJsonNetworkWarehouse(root)
     return _Warehouses(networks, GitJsonProjectWarehouse(root, networks), keeps_every_version=True)
+
+
+def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Warehouses:
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_url=request.getfixturevalue("postgresql_url"),
+    )
+    warehouse = build_warehouse(storage)
+    request.addfinalizer(warehouse.stop)
+    return _Warehouses(
+        warehouse.networks,
+        warehouse.projects,
+        keeps_every_version=True,
+        stores_components=False,
+    )
 
 
 def _through_the_async_form(
@@ -117,8 +178,9 @@ def _directly(
         _directly(_git_warehouses),
         _through_the_async_form(_json_warehouses),
         _through_the_async_form(_git_warehouses),
+        _postgresql_warehouses,
     ],
-    ids=["json", "git", "json-through-async", "git-through-async"],
+    ids=["json", "git", "json-through-async", "git-through-async", "postgresql"],
 )
 def _both_warehouses(request: pytest.FixtureRequest, tmp_path: Path) -> _Warehouses:
     """A new backend joins the contract suite by joining `params`, as a callable
@@ -141,6 +203,12 @@ def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
 @pytest.fixture()
 def keeps_every_version(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.keeps_every_version
+
+
+@pytest.fixture()
+def needs_components(_both_warehouses: _Warehouses) -> None:
+    if not _both_warehouses.stores_components:
+        pytest.skip("this backend stores no components yet")
 
 
 @dataclass(frozen=True)

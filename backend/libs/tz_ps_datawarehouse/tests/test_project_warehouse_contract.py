@@ -3,6 +3,7 @@ ProjectWarehouse answers."""
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
@@ -251,6 +253,7 @@ class TestRename:
         ]
         assert networks.list("acme") == []
 
+    @pytest.mark.usefixtures("needs_components")
     def test_every_network_keeps_its_numbers(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
     ) -> None:
@@ -265,6 +268,7 @@ class TestRename:
             _long_values(100.0)
         )
 
+    @pytest.mark.usefixtures("needs_components")
     def test_every_earlier_version_reads_back_under_the_new_key(
         self,
         projects: ProjectWarehouse,
@@ -465,6 +469,7 @@ class TestDeleteWithItsNetworks:
         with pytest.raises(NetworkNotFoundError):
             networks.get_version(NetworkKey(project="acme", name="peak"))
 
+    @pytest.mark.usefixtures("needs_components")
     def test_another_projects_networks_are_kept(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
     ) -> None:
@@ -509,6 +514,7 @@ class TestDeleteWithItsNetworks:
         # Assert
         assert networks.list("") == [NetworkKey(project="", name="baseline")]
 
+    @pytest.mark.usefixtures("needs_components")
     def test_the_name_can_be_created_again_and_starts_empty(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
     ) -> None:
@@ -645,12 +651,14 @@ class _APausedWrite(NamedTuple):
 def _the_first_write_paused(
     monkeypatch: pytest.MonkeyPatch, method: str = "write_text"
 ) -> Iterator[_APausedWrite]:
-    """Pause the first call of ``Path.<method>``: every record write reaches
-    ``write_text`` under its lock, and every record delete ``unlink``. Only the first, so
-    the other thread is not paused; released on exit, so a failed assertion leaves nothing
+    """Pause the first call of ``Path.<method>``, or the first SQL write: every file record
+    write reaches ``write_text`` under its lock, every file record delete ``unlink``, and
+    every SQL write holds its row locks once its statement has run. Only the first, so the
+    other thread is not paused; released on exit, so a failed assertion leaves nothing
     waiting."""
     paused = _APausedWrite(threading.Event(), threading.Event())
     real = getattr(Path, method)
+    real_execute = AsyncConnection.execute
 
     def pausing(self: Path, *args: Any, **kwargs: Any) -> Any:
         if not paused.entered.is_set():
@@ -658,7 +666,18 @@ def _the_first_write_paused(
             paused.release.wait(timeout=_HELD_SECONDS)
         return real(self, *args, **kwargs)
 
+    async def pausing_after_a_write(
+        self: AsyncConnection, statement: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        result = await real_execute(self, statement, *args, **kwargs)
+        if getattr(statement, "is_dml", False) and not paused.entered.is_set():
+            paused.entered.set()
+            # Off the event loop, which the other thread's call needs.
+            await asyncio.to_thread(paused.release.wait, _HELD_SECONDS)
+        return result
+
     monkeypatch.setattr(Path, method, pausing)
+    monkeypatch.setattr(AsyncConnection, "execute", pausing_after_a_write)
     try:
         yield paused
     finally:
@@ -675,8 +694,10 @@ def _wait_for_the_pause(paused: _APausedWrite, pausing: Future[Any]) -> None:
 
 BASELINE = NetworkKey(project="acme", name="baseline")
 RENAMED_BASELINE = NetworkKey(project="zenith", name="baseline")
+RENAMED_PEAK = NetworkKey(project="zenith", name="peak")
 
 
+@pytest.mark.usefixtures("needs_components")
 class TestTheRenameHoldsEveryNetworkLock:
     def test_a_save_during_a_rename_waits_then_finds_the_network_gone(
         self,
@@ -809,3 +830,28 @@ def test_a_network_deleted_while_a_cascade_runs_is_not_an_error(
     # Assert
     assert not projects.exists("acme")
     assert networks.list() == []
+
+
+def test_a_network_added_during_a_rename_waits_then_finds_the_project_gone(
+    monkeypatch: pytest.MonkeyPatch,
+    projects: ProjectWarehouse,
+    networks: NetworkWarehouse,
+    acme: ProjectRecord,
+) -> None:
+    # Act
+    with (
+        _the_first_write_paused(monkeypatch) as paused,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        renaming = pool.submit(projects.rename, "acme", "zenith")
+        _wait_for_the_pause(paused, renaming)
+        adding = pool.submit(networks.add, _network("acme", "late"), "create network")
+        waited = not wait([adding], timeout=_BLOCKED_SECONDS).done
+        paused.release.set()
+        renaming.result(timeout=_HELD_SECONDS)
+
+        # Assert
+        assert waited, "the add proceeded while the rename held the project"
+        with pytest.raises(ProjectNotFoundError):
+            adding.result(timeout=_HELD_SECONDS)
+    assert networks.list("zenith") == [RENAMED_BASELINE, RENAMED_PEAK]

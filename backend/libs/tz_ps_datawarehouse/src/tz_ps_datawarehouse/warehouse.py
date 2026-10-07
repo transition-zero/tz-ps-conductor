@@ -21,7 +21,7 @@ stored body, which is where listing reads it from.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
@@ -46,16 +46,29 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 
+def _stop_nothing() -> None:
+    return None
+
+
+async def _stop_nothing_async() -> None:
+    return None
+
+
 @dataclass(frozen=True)
 class Warehouse:
     networks: NetworkWarehouse
     projects: ProjectWarehouse
+    stop: Callable[[], None] = _stop_nothing
+    """Ends what the backend started for this warehouse, such as a connection pool. Never
+    raises; no call to either half may follow it."""
 
 
 @dataclass(frozen=True)
 class AsyncWarehouse:
     networks: AsyncNetworkWarehouse
     projects: AsyncProjectWarehouse
+    stop: Callable[[], Awaitable[None]] = _stop_nothing_async
+    """As ``Warehouse.stop``, on the event loop the warehouse was used on."""
 
 
 @dataclass(frozen=True)

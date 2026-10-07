@@ -1,9 +1,20 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_run_store, build_warehouse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+from tz_ps_datawarehouse import (
+    StorageConfig,
+    WarehouseKind,
+    build_async_warehouse,
+    build_run_store,
+    build_warehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
@@ -44,7 +55,7 @@ def test_the_non_versioned_kind_builds_the_json_backed_pair(tmp_path: Path) -> N
     assert isinstance(warehouse.projects, JsonProjectWarehouse)
 
 
-@pytest.mark.parametrize("kind", list(WarehouseKind))
+@pytest.mark.parametrize("kind", [WarehouseKind.GIT, WarehouseKind.NON_VERSIONED])
 def test_the_pair_shares_one_root(tmp_path: Path, kind: WarehouseKind) -> None:
     """add() checks the project exists before writing the network, so filing a
     network under a project the project warehouse just created only succeeds if
@@ -61,6 +72,84 @@ def test_the_pair_shares_one_root(tmp_path: Path, kind: WarehouseKind) -> None:
 
     # Assert
     assert warehouse.networks.exists(NetworkKey(project="acme", name="baseline"))
+
+
+def _postgresql_storage(url: str) -> StorageConfig:
+    return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+
+
+def test_the_postgresql_kind_builds_a_warehouse_on_its_database(postgresql_url: str) -> None:
+    # Arrange
+    first = build_warehouse(_postgresql_storage(postgresql_url))
+    first.projects.create(ProjectModel(name="acme"))
+    first.networks.add(
+        NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"), "v1"
+    )
+    first.stop()
+
+    # Act
+    second = build_warehouse(_postgresql_storage(postgresql_url))
+
+    # Assert
+    try:
+        assert second.projects.exists("acme")
+        assert second.networks.exists(NetworkKey(project="acme", name="baseline"))
+    finally:
+        second.stop()
+
+
+async def _count_other_connections(url: str) -> int:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            counted = await connection.execute(text(_OTHER_CONNECTIONS))
+            return int(counted.scalar_one())
+    finally:
+        await engine.dispose()
+
+
+_OTHER_CONNECTIONS = (
+    "SELECT count(*) FROM pg_stat_activity "
+    "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+)
+
+
+def test_stopping_a_postgresql_warehouse_closes_its_connections(postgresql_url: str) -> None:
+    # Arrange
+    warehouse = build_warehouse(_postgresql_storage(postgresql_url))
+    warehouse.projects.create(ProjectModel(name="acme"))
+    held = asyncio.run(_count_other_connections(postgresql_url))
+
+    # Act
+    warehouse.stop()
+
+    # Assert
+    assert held > 0
+    assert asyncio.run(_count_other_connections(postgresql_url)) == 0
+
+
+def test_stopping_the_async_postgresql_form_closes_its_connections(postgresql_url: str) -> None:
+    # Arrange
+    warehouse = build_async_warehouse(_postgresql_storage(postgresql_url))
+
+    async def create_then_count() -> int:
+        await warehouse.projects.create(ProjectModel(name="acme"))
+        return await _count_other_connections(postgresql_url)
+
+    async def stop_then_count() -> int:
+        await warehouse.stop()
+        return await _count_other_connections(postgresql_url)
+
+    # Act
+    counts = asyncio.run(_run_in_turn(create_then_count, stop_then_count))
+
+    # Assert
+    assert counts[0] > 0
+    assert counts[1] == 0
+
+
+async def _run_in_turn(*steps: Callable[[], Awaitable[int]]) -> list[int]:
+    return [await step() for step in steps]
 
 
 def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> None:

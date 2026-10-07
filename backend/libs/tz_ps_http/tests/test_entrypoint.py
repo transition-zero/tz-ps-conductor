@@ -35,6 +35,28 @@ def test_the_runner_is_built_at_startup_and_released_at_shutdown(
     assert events == ["built", "released"]
 
 
+def test_the_warehouse_is_stopped_at_shutdown_after_the_runner_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    app_module = sys.modules["tz_ps_http.app"]
+    events: list[tuple[str, bool]] = []
+    monkeypatch.setattr(app_module, "get_runner", lambda: None)
+    monkeypatch.setattr(
+        app_module, "clear_runner", lambda: events.append(("released", _is_loop_running()))
+    )
+    monkeypatch.setattr(
+        app_module, "stop_warehouse", lambda: events.append(("stopped", _is_loop_running()))
+    )
+
+    # Act
+    with TestClient(app_module.build_app()):
+        pass
+
+    # Assert
+    assert events == [("released", False), ("stopped", False)]
+
+
 def test_the_runner_is_built_off_the_event_loop_thread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

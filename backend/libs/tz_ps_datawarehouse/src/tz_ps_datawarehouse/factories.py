@@ -11,10 +11,18 @@ from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 def build_warehouse(storage: StorageConfig) -> Warehouse:
     if storage.warehouse_kind is WarehouseKind.GIT:
         return _build_git_warehouse(storage)
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_postgresql_warehouse(storage)
     return _build_non_versioned_warehouse(storage)
 
 
 def build_async_warehouse(storage: StorageConfig) -> AsyncWarehouse:
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_async_postgresql_warehouse(storage)
+    return _build_threaded_warehouse(storage)
+
+
+def _build_threaded_warehouse(storage: StorageConfig) -> AsyncWarehouse:
     from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
         ThreadedNetworkWarehouse,
         ThreadedProjectWarehouse,
@@ -65,3 +73,24 @@ def _build_non_versioned_warehouse(storage: StorageConfig) -> Warehouse:
     root = storage.resolved_root_path
     networks = JsonNetworkWarehouse(root, storage.max_inline_series_length, storage.duckdb_limits)
     return Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
+
+
+def _build_postgresql_warehouse(storage: StorageConfig) -> Warehouse:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql_warehouse import (
+        build_postgresql_warehouse,
+    )
+
+    return build_postgresql_warehouse(_get_warehouse_url(storage))
+
+
+def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql_warehouse import (
+        build_async_postgresql_warehouse,
+    )
+
+    return build_async_postgresql_warehouse(_get_warehouse_url(storage))
+
+
+def _get_warehouse_url(storage: StorageConfig) -> str:
+    assert storage.warehouse_url is not None
+    return storage.warehouse_url

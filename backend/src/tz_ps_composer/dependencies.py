@@ -215,6 +215,14 @@ def get_warehouse() -> Warehouse:
         return _warehouse
 
 
+def stop_warehouse() -> None:
+    global _warehouse
+    with _lock:
+        if _warehouse is not None:
+            _warehouse.stop()
+        _warehouse = None
+
+
 def get_object_store() -> ObjectStore:
     global _object_store
     with _lock:
@@ -229,17 +237,17 @@ def get_series_staging_space() -> SeriesStagingSpace:
 
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _warehouse, _object_store, _frameworks_discovered
+    global _sections, _object_store, _frameworks_discovered
     with _lock:
         try:
             clear_runner()
         finally:
             try:
+                stop_warehouse()
                 stop_telemetry()
             finally:
                 _frameworks_discovered = False
                 _sections = None
-                _warehouse = None
                 _object_store = None
 
 
@@ -298,7 +306,7 @@ def build_warehouse() -> Warehouse:
     configure_logging(build_logging_config())
     storage = _build_warehouse_storage_config()
     logger.info(
-        "opening a %s warehouse at %s", storage.warehouse_kind.value, storage.resolved_root_path
+        "opening a %s warehouse at %s", storage.warehouse_kind.value, storage.warehouse_location
     )
     return datawarehouse.build_warehouse(storage)
 

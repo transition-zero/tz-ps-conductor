@@ -58,6 +58,7 @@ from tz_ps_composer import (
     get_config,
     get_runner,
     get_warehouse,
+    stop_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.telemetry import (
@@ -529,7 +530,9 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         await asyncio.to_thread(get_runner)
         yield
         await asyncio.to_thread(clear_runner)
+        await asyncio.to_thread(stop_warehouse)
     except BaseException:
+        await asyncio.to_thread(stop_warehouse)
         # A failed stop here is logged rather than raised, so it cannot replace the
         # startup error that is the reason the lifespan is ending.
         try:

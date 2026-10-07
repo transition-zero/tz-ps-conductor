@@ -53,6 +53,9 @@ def _network() -> NetworkModel:
     return NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
 
 
+pytestmark = pytest.mark.usefixtures("needs_components")
+
+
 @pytest.fixture(autouse=True)
 def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     """A stored component is rebuilt through whichever framework is registered for
