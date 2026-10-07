@@ -191,6 +191,37 @@ class Project:
         after = self._warehouse.networks.get_document(key, version_id=to_version_id)
         return build_version_comparison(before, after)
 
+    def restore_version(
+        self,
+        name: str,
+        version_id: VersionId,
+        *,
+        title: str | None = None,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """A new version on top of the current one, holding ``version_id``'s content with
+        its results dropped, so the network reports ``not_run``. ``title`` defaults to
+        ``Restore v<number>: <title>``. Every number of the version is read and written
+        again.
+
+        Raises VersionNotFoundError for an id the network does not hold, and
+        VersionConflictError when the current version is not ``expected_version_id``.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        restored = self._warehouse.networks.get_version(key, version_id=version_id)
+        restored.network.clear_results()
+        return self._warehouse.networks.update(
+            key,
+            restored.network,
+            title or _build_restore_title(restored.version),
+            description=description,
+            # The current version, not the restored one: a save onto the version read
+            # would branch off it, numbered beside the versions that followed it.
+            parent_version_id=VersionId.LATEST,
+            expected_version_id=expected_version_id,
+        )
+
     def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
         return self._build_network(self._warehouse.networks.get_version(key, version_id=version_id))
@@ -652,6 +683,11 @@ class Project:
             parent_version_id=parent_version_id,
             expected_version_id=expected_version_id,
         )
+
+
+def _build_restore_title(restored: VersionInfo) -> str:
+    restoring = f"Restore v{restored.version_number}"
+    return f"{restoring}: {restored.title}" if restored.title else restoring
 
 
 @dataclass(frozen=True)

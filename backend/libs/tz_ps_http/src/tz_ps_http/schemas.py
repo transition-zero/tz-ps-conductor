@@ -334,12 +334,20 @@ def _validate_not_blank(text: str) -> str:
     return text
 
 
+VersionTitle = Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)]
+"""One line, because a version keeps only the first line of its title."""
+
+
 class ComponentBatch(BaseModel):
     operations: list[ComponentOperation] = Field(min_length=1)
-    title: (
-        Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)] | None
-    ) = None
-    """One line, because a version keeps only the first line of its title."""
+    title: VersionTitle | None = None
+    description: str | None = None
+
+
+class VersionRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: VersionTitle | None = None
     description: str | None = None
 
 
