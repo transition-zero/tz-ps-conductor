@@ -60,7 +60,7 @@ def test_a_loaded_network_is_its_own_results_once_the_solve_advanced_current(
 def test_results_are_refused_once_the_input_has_moved(solved_project: Project) -> None:
     # Arrange
     edited = solved_project.get_network("baseline")
-    edited.timesteps = ("a", "b")
+    edited.description = "an edit after the solve"
     edited.save(title="an edit after the solve")
 
     # Act / Assert

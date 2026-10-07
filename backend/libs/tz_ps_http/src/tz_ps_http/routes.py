@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import itertools
 import unicodedata
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
@@ -23,6 +23,7 @@ from tz_ps_models import (
     CurveSupport,
     FieldReference,
     Framework,
+    HeldSeries,
     InvalidNetworkValuesError,
     Job,
     JobStatus,
@@ -52,6 +53,7 @@ from tz_ps_composer import (
     Network,
     Project,
     ProjectFactory,
+    SeriesItem,
     SeriesStagingSpace,
     get_runner,
     get_series_staging_space,
@@ -364,6 +366,74 @@ def update_network(
     return _build_network_resource(record)
 
 
+@router.put(
+    "/projects/{project}/networks/{name}/timesteps",
+    operation_id="write_network_timesteps",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's time axis, saving a new version, while it holds no input "
+        "series. While it holds any, every change is refused; an output a solve wrote does "
+        "not count, and the results of the previous version are dropped, as they are for "
+        "any other edit. The axis it already holds writes nothing."
+    ),
+)
+def write_network_timesteps(
+    project: ProjectSegment,
+    name: str,
+    body: schemas.NetworkTimesteps,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_timesteps(
+            name,
+            body.timesteps,
+            title="replace timesteps",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/timesteps:slice",
+    operation_id="slice_network_timesteps",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Keep only the timesteps named, in axis order, and cut every series to them, "
+        "saving one new version that holds no results. Keeping every label writes "
+        "nothing."
+    ),
+)
+def slice_network_timesteps(
+    project: ProjectSegment,
+    name: str,
+    body: schemas.TimestepsSlice,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    holder = projects.get(project)
+    with _validate_if_match(if_match):
+        info = holder.slice_timesteps(
+            name,
+            body.keep,
+            title="slice timesteps",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
 @router.delete(
     "/projects/{project}/networks/{name}",
     operation_id="delete_network",
@@ -431,6 +501,60 @@ def get_network_series(
     )
 
 
+@router.get(
+    "/projects/{project}/networks/{name}/series:index",
+    operation_id="get_network_series_index",
+    response_model=schemas.NetworkSeriesIndex,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Which input series the network holds and how long each is, keyed as the series "
+        "read keys them, without reading any value. `type`, `attribute` and `component` "
+        "narrow it as they narrow the read."
+    ),
+)
+def get_network_series_index(
+    project: ProjectSegment,
+    name: str,
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+    component_type: Annotated[list[str] | None, Query(alias="type")] = None,
+    attribute: Annotated[list[str] | None, Query()] = None,
+    component: Annotated[list[str] | None, Query()] = None,
+) -> schemas.NetworkSeriesIndex:
+    index = projects.get(project).get_series_index(
+        name,
+        version_id=version,
+        url_tokens=component_type or (),
+        attributes=attribute or (),
+        component_names=component or (),
+    )
+    version_id = index.record.version.version_id
+    _set_etag(response, version_id)
+    return schemas.NetworkSeriesIndex(
+        version_id=version_id,
+        series=_build_lengths_by_token(
+            index.series, ComponentTypeSpellings.build_for_framework(index.record.framework_name)
+        ),
+    )
+
+
+def _build_lengths_by_token(
+    held: Iterable[HeldSeries], spellings: ComponentTypeSpellings
+) -> schemas.SeriesLengthsByType:
+    """A component type the framework does not declare has no url token, so its series
+    are left out, as the read leaves them out."""
+    nested: schemas.SeriesLengthsByType = {}
+    for (component_type, component_name, attribute), length in sorted(held):
+        declared = spellings.find_declared_type(component_type)
+        if declared is None:
+            continue
+        by_attribute = nested.setdefault(declared.url_token, {})
+        by_attribute.setdefault(attribute, {})[component_name] = length
+    return nested
+
+
 @router.patch(
     "/projects/{project}/networks/{name}/series",
     operation_id="update_network_series",
@@ -476,6 +600,135 @@ async def update_network_series(
     return _build_version_resource(info)
 
 
+SERIES_ITEM_PATH = (
+    "/projects/{project}/networks/{name}/series/{type}/{attribute}/{component_name:name_path}"
+)
+
+
+@router.get(
+    SERIES_ITEM_PATH,
+    operation_id="get_network_series_item",
+    response_model=schemas.NetworkSeriesItem,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "One input series, by the url token of its component's type, its attribute and "
+        "its component's name, with the timesteps it is aligned to. The name is the rest "
+        "of the path, so a name holding a slash is read with the slash left in. `offset` "
+        "and `limit` take a window of the timesteps by index."
+    ),
+)
+def get_network_series_item(
+    project: ProjectSegment,
+    name: str,
+    component_type: ComponentTypeSegment,
+    attribute: str,
+    component_name: ComponentNameSegment,
+    request: Request,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int | None, Query(ge=1)] = None,
+) -> Response:
+    read = projects.get(project).read_series_item(
+        name,
+        SeriesItem(component_type, attribute, component_name),
+        version_id=version,
+        offset=offset,
+        limit=limit,
+        staging_id=get_correlation_id(request),
+    )
+    body = read.iterate_item_json()
+    # Taken here, as get_network_series does, so a failing query answers its problem.
+    first_chunk = next(body)
+    return StreamingResponse(
+        itertools.chain((first_chunk,), body),
+        media_type=JSON_MEDIA_TYPE,
+        headers={"ETag": f'"{read.version_id}"'},
+        background=BackgroundTask(read.discard),
+    )
+
+
+@router.put(
+    SERIES_ITEM_PATH,
+    operation_id="write_network_series_item",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace one input series whole, or set it where the component holds none, saving "
+        "a new version. A write of the values already held still saves one. The results "
+        "of the previous version are dropped, as they are for any other edit."
+    ),
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {JSON_MEDIA_TYPE: {"schema": {"$ref": "#/components/schemas/SeriesValues"}}},
+        }
+    },
+)
+async def write_network_series_item(
+    project: ProjectSegment,
+    name: str,
+    component_type: ComponentTypeSegment,
+    attribute: str,
+    component_name: ComponentNameSegment,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    """Read as bytes, as ``update_network_series`` reads its body."""
+    _validate_media_type(request)
+    body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
+    item = SeriesItem(component_type, attribute, component_name)
+    info = await asyncio.to_thread(
+        _write_the_version, projects, project, name, body, request, if_match, item
+    )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+@router.delete(
+    SERIES_ITEM_PATH,
+    operation_id="delete_network_series_item",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Remove one input series, saving a new version. The attribute is left unset, "
+        "not back at a static value; set one with the component's PATCH."
+    ),
+)
+def delete_network_series_item(
+    project: ProjectSegment,
+    name: str,
+    component_type: ComponentTypeSegment,
+    attribute: str,
+    component_name: ComponentNameSegment,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    item = SeriesItem(component_type, attribute, component_name)
+    with _validate_if_match(if_match):
+        info = projects.get(project).delete_series_item(
+            name,
+            item,
+            title=f"delete series {_describe_series_item(item)}",
+            description=_build_request_note(request),
+            staging_id=get_correlation_id(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+def _describe_series_item(item: SeriesItem) -> str:
+    return f"{item.url_token} {item.component_name} {item.attribute}"
+
+
 def _validate_media_type(request: Request, wanted: str = JSON_MEDIA_TYPE) -> None:
     given = request.headers.get("content-type", "")
     # A client may add parameters, as `application/json; charset=utf-8`.
@@ -511,13 +764,17 @@ def _write_the_version(
     body: Iterator[bytes],
     request: Request,
     if_match: VersionId | None,
+    item: SeriesItem | None = None,
 ) -> VersionInfo:
     holder = projects.get(project)
     with _validate_if_match(if_match):
         return holder.write_series(
             name,
             body,
-            title="update series",
+            item=item,
+            title="update series"
+            if item is None
+            else f"update series {_describe_series_item(item)}",
             description=_build_request_note(request),
             staging_id=get_correlation_id(request),
             expected_version_id=if_match,
@@ -1147,7 +1404,8 @@ def get_network_results(
     project: ProjectSegment, name: str, projects: ProjectsDep, version: VersionQuery = None
 ) -> schemas.NetworkResults:
     """With no ``version`` this reports the most recently solved version, which is the
-    current one when nothing was saved after the solve.
+    current one when nothing was saved after the solve, and nothing once the axis has
+    changed since it (``Project.get_results``).
     """
     holder = projects.get(project)
     if version is None:

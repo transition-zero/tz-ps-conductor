@@ -7,6 +7,7 @@ from typing import Any
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import (
     SERIES_COLUMNS,
+    HeldSeries,
     SeriesIdentity,
     SeriesSelection,
     document_without_results,
@@ -23,6 +24,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _encode_sql_literal,
     _open_connection,
     build_version_to_write,
+    is_a_series,
+    read_series_length,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
@@ -64,6 +67,17 @@ def write_input_series(
     except Exception:
         target.discard()
         raise
+
+
+def list_held_series(document: dict[str, Any]) -> list[HeldSeries]:
+    """A series with no value is left out, because ``write_input_series`` copies no row
+    for it."""
+    held = (
+        HeldSeries(_build_identity(parameter), read_series_length(parameter))
+        for parameter in document_without_results(document).get("parameters", [])
+        if is_a_series(parameter)
+    )
+    return [series for series in held if series.length]
 
 
 def _select_inputs(document: dict[str, Any], selection: SeriesSelection | None) -> dict[str, Any]:

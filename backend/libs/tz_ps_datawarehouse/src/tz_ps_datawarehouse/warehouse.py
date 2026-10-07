@@ -38,6 +38,7 @@ from tz_ps_models import (
     ProjectRecord,
     RunAttempt,
     SeriesIdentity,
+    SeriesIndex,
     SeriesSelection,
     VersionId,
     VersionInfo,
@@ -70,8 +71,19 @@ class SeriesChange:
     """A removal carries no numbers, so it cannot travel in the parquet."""
 
 
+@dataclass(frozen=True)
+class TimestepsChange:
+    """The content of a version a person authored by slicing the time axis.
+
+    ``keep_indices`` are the parent's timestep indexes the version keeps, strictly
+    increasing; each series keeps the values at those indexes, renumbered from 0.
+    """
+
+    keep_indices: tuple[int, ...]
+
+
 def validate_update_arguments(
-    content: NetworkModel | SolveResult | SeriesChange | None,
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
     status: NetworkStatus | None,
     parent_version_id: VersionId,
     expected_version_id: VersionId | None = None,
@@ -278,7 +290,7 @@ class NetworkWarehouse(Protocol):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | None,
+        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -300,7 +312,11 @@ class NetworkWarehouse(Protocol):
         parquet object holding input series and the series to remove, and the version is
         the parent carrying that change, again with the parent's outputs dropped: a change
         is an edit, so it clears the last solve the way every other edit does. A series
-        the change does not name is carried forward unchanged. None is the parent with
+        the change does not name is carried forward unchanged. A ``TimestepsChange`` is
+        the parent cut to the timesteps it keeps, every series with it, again with the
+        outputs dropped; parquet is filtered and renumbered parquet to parquet, and
+        indexes that are empty, not strictly increasing or past the parent's axis raise
+        ValueError before anything is written. None is the parent with
         its outputs dropped. A call giving neither numbers nor ``status`` asks for nothing
         and raises ValueError.
 
@@ -418,6 +434,22 @@ class NetworkWarehouse(Protocol):
         object, and reads the record and the series in one step, so the record names the
         version the series came from. A version holding no such series writes an object
         with no rows.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def get_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        """The input series one stored version holds, each with its length, and that
+        version's record, read in one step.
+
+        Every fact is read off the stored document, as ``get_record``'s are: an
+        implementer must not build a ``NetworkModel``, extract a series or decode a
+        partition. It lists the series ``write_input_series`` would copy, and no other:
+        no output a solve wrote, no constant and no curve.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.

@@ -29,6 +29,8 @@ import {
 	FieldError,
 	FieldGroup,
 	FieldLabel,
+	FieldLegend,
+	FieldSet,
 } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
 import {
@@ -38,10 +40,19 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
+import {
+	countProblem,
+	defaultStart,
+	FREQUENCIES,
+	type Frequency,
+	generateTimesteps,
+	lastTimestep,
+	startProblem,
+} from "./timesteps";
 
-type NetworkField = "name" | "framework";
+type NetworkField = "name" | "framework" | "timesteps";
 
-const FIELDS: readonly NetworkField[] = ["name", "framework"];
+const FIELDS: readonly NetworkField[] = ["name", "framework", "timesteps"];
 
 const DEFAULT_FRAMEWORK = "pypsa";
 
@@ -51,6 +62,24 @@ function preselectFramework(frameworks: readonly string[]): string | undefined {
 		frameworks.find((name) => name.toLowerCase() === DEFAULT_FRAMEWORK) ??
 		fallback
 	);
+}
+
+const FREQUENCY_ITEMS = (
+	Object.entries(FREQUENCIES) as [Frequency, { label: string }][]
+).map(([value, { label }]) => ({ value, label }));
+
+function axisSummary(
+	start: string,
+	count: string,
+	frequency: Frequency,
+): string {
+	if (count === "" || countProblem(count) !== undefined) {
+		return "Leave the count empty for no time axis.";
+	}
+	const last = lastTimestep(start, Number(count), frequency);
+	return last === undefined
+		? "Leave the count empty for no time axis."
+		: `${FREQUENCIES[frequency].label}, the last at ${last}.`;
 }
 
 function frameworkProblem(framework: string): string | undefined {
@@ -133,8 +162,22 @@ function NewNetworkForm({
 	const preselected = preselectFramework(frameworks);
 
 	const form = useForm({
-		defaultValues: { name: defaultName, framework: preselected ?? "" },
+		defaultValues: {
+			name: defaultName,
+			framework: preselected ?? "",
+			start: defaultStart(),
+			count: "",
+			frequency: "hourly" as Frequency,
+		},
 		onSubmit: async ({ value }) => {
+			const timesteps =
+				value.count === ""
+					? []
+					: generateTimesteps(
+							value.start,
+							Number(value.count),
+							value.frequency,
+						);
 			setRefusal({ fields: {} });
 			onSubmittingChange(true);
 			try {
@@ -145,6 +188,7 @@ function NewNetworkForm({
 						data: {
 							name: value.name.trim(),
 							framework: value.framework,
+							...(timesteps.length > 0 ? { timesteps } : {}),
 						},
 					});
 				} catch (error) {
@@ -286,6 +330,126 @@ function NewNetworkForm({
 						);
 					}}
 				</form.Field>
+				<FieldSet>
+					<FieldLegend variant="label">Time axis</FieldLegend>
+					<form.Field
+						name="start"
+						validators={{
+							onChangeListenTo: ["count"],
+							onChange: ({ value, fieldApi }) =>
+								fieldApi.form.getFieldValue("count") === ""
+									? undefined
+									: startProblem(value),
+						}}
+					>
+						{(field) => {
+							const message = field.state.meta.isTouched
+								? field.state.meta.errors[0]
+								: undefined;
+							return (
+								<Field data-invalid={message !== undefined}>
+									<FieldLabel htmlFor="new-network-start">
+										First timestep
+									</FieldLabel>
+									<Input
+										id="new-network-start"
+										type="datetime-local"
+										value={field.state.value}
+										onBlur={field.handleBlur}
+										onChange={(event) => {
+											clearRefusal("timesteps");
+											field.handleChange(event.target.value);
+										}}
+										aria-invalid={message !== undefined}
+									/>
+									<FieldMessage
+										error={message}
+										description="The labels carry no time zone."
+									/>
+								</Field>
+							);
+						}}
+					</form.Field>
+					<div className="grid grid-cols-2 gap-4">
+						<form.Field
+							name="count"
+							validators={{ onChange: ({ value }) => countProblem(value) }}
+						>
+							{(field) => {
+								const message =
+									refusal.fields.timesteps ??
+									(field.state.meta.isTouched
+										? field.state.meta.errors[0]
+										: undefined);
+								return (
+									<Field data-invalid={message !== undefined}>
+										<FieldLabel htmlFor="new-network-count">Count</FieldLabel>
+										<Input
+											id="new-network-count"
+											inputMode="numeric"
+											placeholder="None"
+											value={field.state.value}
+											onBlur={field.handleBlur}
+											onChange={(event) => {
+												clearRefusal("timesteps");
+												field.handleChange(event.target.value.trim());
+											}}
+											aria-invalid={message !== undefined}
+										/>
+									</Field>
+								);
+							}}
+						</form.Field>
+						<form.Field name="frequency">
+							{(field) => (
+								<Field>
+									<FieldLabel htmlFor="new-network-frequency">
+										Frequency
+									</FieldLabel>
+									<Select
+										value={field.state.value}
+										onValueChange={(next) => {
+											clearRefusal("timesteps");
+											field.handleChange(next ?? "hourly");
+										}}
+										items={FREQUENCY_ITEMS}
+									>
+										<SelectTrigger
+											id="new-network-frequency"
+											className="w-full"
+										>
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											{FREQUENCY_ITEMS.map((item) => (
+												<SelectItem key={item.value} value={item.value}>
+													{item.label}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</Field>
+							)}
+						</form.Field>
+					</div>
+					<form.Subscribe selector={(state) => state.values}>
+						{(values) => (
+							<FieldMessage
+								error={
+									refusal.fields.timesteps ??
+									(form.getFieldMeta("count")?.isTouched
+										? countProblem(values.count)
+										: undefined)
+								}
+								description={axisSummary(
+									values.start,
+									values.count,
+									values.frequency,
+								)}
+							/>
+						)}
+					</form.Subscribe>
+				</FieldSet>
 			</FieldGroup>
 			<form.Subscribe selector={(state) => state.isSubmitting}>
 				{(submitting) => (

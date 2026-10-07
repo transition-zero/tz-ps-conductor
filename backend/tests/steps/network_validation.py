@@ -256,13 +256,20 @@ def validation_given_the_document_is_read(
     framework: str | Framework = document.framework
     if not registered:
         framework = register_stub_framework(document.framework)
-    # Components go in before the timesteps are set, so a series of the wrong length
-    # is held rather than refused at the add.
+    # A list is written as a parameter after the add, not through it: the add refuses a
+    # series of the wrong length, and the timesteps cannot change once a series is held.
     builder = Network(name="doc", framework=framework)
-    for kind, name, attributes in document.additions:
-        builder.add_component(kind, name, **attributes)
     builder.set_timesteps(document.timesteps)
-    for kind, name, attribute, values in document.series_overrides:
+    series = list(document.series_overrides)
+    for kind, name, attributes in document.additions:
+        scalars = {key: value for key, value in attributes.items() if not isinstance(value, list)}
+        builder.add_component(kind, name, **scalars)
+        series += [
+            (kind, name, key, tuple(value))
+            for key, value in attributes.items()
+            if isinstance(value, list)
+        ]
+    for kind, name, attribute, values in series:
         component = builder.model.find_component(ComponentKey(component_type=kind, name=name))
         assert component is not None
         component.set_parameter(

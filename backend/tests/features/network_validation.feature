@@ -18,10 +18,10 @@ Feature: Network.validate() lists every consistency problem
     And the error holds a problem located at "Generator.wind.bus" whose message names "ghost"
 
   Scenario: A series of the wrong length is reported
-    Given a PyPSA network "n" with no timesteps
-    And it holds Bus "a"
-    And it holds Generator "solar" with bus="a", p_max_pu=[0.1, 0.4]
-    And its timesteps have since been set to "t0", "t1" and "t2"
+    Given a PyPSA document with the timesteps "t0", "t1" and "t2"
+    And the document holds Bus "a"
+    And the document holds Generator "solar" with bus="a", p_max_pu=[0.1, 0.4]
+    And the document is read through parse_model
     When validate() runs
     Then the call raises InvalidNetworkValuesError
     And the error holds a problem located at "Generator.solar.p_max_pu" whose message names "2 values" and "3 timesteps"
@@ -46,11 +46,11 @@ Feature: Network.validate() lists every consistency problem
     And the error holds a problem located at "Generator.coal.marginal_cost"
 
   Scenario: Every problem is named in one error
-    Given a PyPSA network "n" with no timesteps
-    And it holds Bus "a"
-    And it holds Generator "wind" with bus="ghost"
-    And it holds Generator "solar" with bus="a", p_max_pu=[0.1, 0.4]
-    And its timesteps have since been set to "t0", "t1" and "t2"
+    Given a PyPSA document with the timesteps "t0", "t1" and "t2"
+    And the document holds Bus "a"
+    And the document holds Generator "wind" with bus="ghost"
+    And the document holds Generator "solar" with bus="a", p_max_pu=[0.1, 0.4]
+    And the document is read through parse_model
     When validate() runs
     Then the call raises InvalidNetworkValuesError
     And the error holds 2 problems
@@ -225,12 +225,12 @@ Feature: Network.validate() lists every consistency problem
     And no problem message names "3 timesteps"
 
   Scenario: Problems are listed by component type, name and attribute, whatever order the components were added in
-    Given a PyPSA network "n" with no timesteps
-    And it holds Bus "a"
-    And it holds Link "l" with bus0="a", bus1="ghost"
-    And it holds Generator "zeta" with bus="ghost", p_max_pu=[0.1, 0.4]
-    And it holds Generator "alpha" with bus="ghost"
-    And its timesteps have since been set to "t0", "t1" and "t2"
+    Given a PyPSA document with the timesteps "t0", "t1" and "t2"
+    And the document holds Bus "a"
+    And the document holds Link "l" with bus0="a", bus1="ghost"
+    And the document holds Generator "zeta" with bus="ghost", p_max_pu=[0.1, 0.4]
+    And the document holds Generator "alpha" with bus="ghost"
+    And the document is read through parse_model
     When validate() runs
     Then the call raises InvalidNetworkValuesError
     And the error holds 4 problems
