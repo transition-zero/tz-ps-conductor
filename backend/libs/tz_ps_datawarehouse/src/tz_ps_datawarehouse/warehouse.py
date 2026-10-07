@@ -55,6 +55,12 @@ class Warehouse:
 
 
 @dataclass(frozen=True)
+class AsyncWarehouse:
+    networks: AsyncNetworkWarehouse
+    projects: AsyncProjectWarehouse
+
+
+@dataclass(frozen=True)
 class SolveResult:
     """The content of a version a run authored."""
 
@@ -609,3 +615,100 @@ class NetworkWarehouse(Protocol):
         Raises TypeError if ``project`` is not None, a str, or a ProjectModel.
         """
         ...
+
+
+class AsyncProjectWarehouse(Protocol):
+    """The async form of ``ProjectWarehouse``. Each method keeps the contract that its
+    namesake there documents."""
+
+    async def create(self, project: ProjectModel) -> ProjectRecord: ...
+
+    async def update(self, project: ProjectModel) -> ProjectRecord: ...
+
+    async def rename(
+        self, old: str, new_name: str, *, description: str | None = None
+    ) -> ProjectRecord: ...
+
+    async def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None: ...
+
+    async def get(self, name: str) -> ProjectRecord: ...
+
+    async def delete(self, name: str, *, cascade: bool = False) -> None: ...
+
+    async def exists(self, name: str) -> bool: ...
+
+    async def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]: ...
+
+    async def list(self) -> list[ProjectRecord]: ...
+
+
+class AsyncNetworkWarehouse(Protocol):
+    """The async form of ``NetworkWarehouse``. Each method keeps the contract that its
+    namesake there documents."""
+
+    async def add(
+        self, network: NetworkModel, title: str, *, description: str = ""
+    ) -> VersionInfo: ...
+
+    async def update(
+        self,
+        key: NetworkKey,
+        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        title: str,
+        *,
+        status: NetworkStatus | None = None,
+        description: str = "",
+        parent_version_id: VersionId = VersionId.LATEST,
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo: ...
+
+    async def write_handover(
+        self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
+    ) -> None: ...
+
+    async def write_input_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord: ...
+
+    async def get_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex: ...
+
+    async def get_version(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkVersion: ...
+
+    async def build_diff(
+        self, network: NetworkModel, *, version_id: VersionId | None = None
+    ) -> NetworkDiff: ...
+
+    async def get_record(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkRecord: ...
+
+    async def list_versions(
+        self,
+        key: NetworkKey,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]: ...
+
+    async def delete(self, key: NetworkKey) -> None: ...
+
+    async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None: ...
+
+    async def exists(self, key: NetworkKey) -> bool: ...
+
+    async def list_records(
+        self, project: str | ProjectModel | None = None
+    ) -> list[NetworkRecord]: ...
+
+    async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]: ...

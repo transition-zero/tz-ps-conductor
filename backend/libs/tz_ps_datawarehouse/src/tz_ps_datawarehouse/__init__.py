@@ -32,8 +32,15 @@ from tz_ps_datawarehouse.errors import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.factories import build_run_store, build_warehouse
+from tz_ps_datawarehouse.factories import (
+    build_async_run_store,
+    build_async_warehouse,
+    build_run_store,
+    build_warehouse,
+)
 from tz_ps_datawarehouse.run_store import (
+    AsyncDurableRunStore,
+    AsyncRunStore,
     DurableRunStore,
     RunFilter,
     RunRequest,
@@ -41,6 +48,9 @@ from tz_ps_datawarehouse.run_store import (
     RunSubmission,
 )
 from tz_ps_datawarehouse.warehouse import (
+    AsyncNetworkWarehouse,
+    AsyncProjectWarehouse,
+    AsyncWarehouse,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -61,6 +71,11 @@ __all__ = [
     "WarehouseKind",
     "DuckdbLimits",
     # contracts
+    "AsyncDurableRunStore",
+    "AsyncNetworkWarehouse",
+    "AsyncProjectWarehouse",
+    "AsyncRunStore",
+    "AsyncWarehouse",
     "DurableRunStore",
     "NetworkWarehouse",
     "ProjectWarehouse",
@@ -94,6 +109,8 @@ __all__ = [
     "VersionConflictError",
     "VersionHasDerivedVersionsError",
     # factories
+    "build_async_run_store",
+    "build_async_warehouse",
     "build_run_store",
     "build_warehouse",
 ]
