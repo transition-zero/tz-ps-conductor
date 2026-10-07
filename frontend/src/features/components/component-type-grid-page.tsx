@@ -101,6 +101,14 @@ const NONE: string[] = [];
 
 const rowId = (row: DraftRow) => row.key;
 
+function summaryOf(selected: number, seriesFailed: boolean) {
+	const parts = [
+		...(selected > 0 ? [`${selected} selected`] : []),
+		...(seriesFailed ? ["Could not read the network's series."] : []),
+	];
+	return parts.length === 0 ? undefined : parts.join(" · ");
+}
+
 // AG Grid's theme styles rows outside Tailwind's layers, so a row's look is set on
 // its cells, and with `!` where the theme sets the same property.
 const ROW_CLASSES = {
@@ -373,13 +381,7 @@ export function ComponentTypeGridPage({
 				filterPlaceholder="Filter rows…"
 				exportFileName={`${network}-${type}.csv`}
 				selection={{ selected, onChange: select }}
-				summary={
-					seriesIndex.isError
-						? "Could not read the network's series."
-						: selected.length > 0
-							? `${selected.length} selected`
-							: undefined
-				}
+				summary={summaryOf(selected.length, seriesIndex.isError)}
 				actions={
 					<>
 						<Button
