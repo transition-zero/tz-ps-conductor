@@ -210,7 +210,7 @@ function checkInvariants(
 		report(
 			"msw-unhandled",
 			setup,
-			'MSW must listen with onUnhandledRequest: "error"',
+			'MSW must listen with onUnhandledFrame: "error"',
 		);
 	}
 
@@ -464,10 +464,10 @@ function listensWithUnhandledError(source: ts.SourceFile) {
 		ts.forEachChild(node, visit);
 	};
 	visit(source);
-	return listens.length > 0 && listens.every(setsUnhandledRequestToError);
+	return listens.length > 0 && listens.every(setsUnhandledFrameToError);
 }
 
-function setsUnhandledRequestToError(listen: ts.CallExpression) {
+function setsUnhandledFrameToError(listen: ts.CallExpression) {
 	const [options] = listen.arguments;
 	if (options === undefined || !ts.isObjectLiteralExpression(options)) {
 		return false;
@@ -476,7 +476,7 @@ function setsUnhandledRequestToError(listen: ts.CallExpression) {
 	for (const property of options.properties) {
 		if (ts.isSpreadAssignment(property)) {
 			effective = undefined;
-		} else if (propertyName(property.name) === "onUnhandledRequest") {
+		} else if (propertyName(property.name) === "onUnhandledFrame") {
 			effective =
 				ts.isPropertyAssignment(property) &&
 				ts.isStringLiteralLike(property.initializer)
