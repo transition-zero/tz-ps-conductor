@@ -80,7 +80,7 @@ def _build_postgresql_warehouse(storage: StorageConfig) -> Warehouse:
         build_postgresql_warehouse,
     )
 
-    return build_postgresql_warehouse(_get_warehouse_url(storage))
+    return build_postgresql_warehouse(_get_warehouse_url(storage), storage.duckdb_limits)
 
 
 def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
@@ -88,7 +88,7 @@ def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
         build_async_postgresql_warehouse,
     )
 
-    return build_async_postgresql_warehouse(_get_warehouse_url(storage))
+    return build_async_postgresql_warehouse(_get_warehouse_url(storage), storage.duckdb_limits)
 
 
 def _get_warehouse_url(storage: StorageConfig) -> str:

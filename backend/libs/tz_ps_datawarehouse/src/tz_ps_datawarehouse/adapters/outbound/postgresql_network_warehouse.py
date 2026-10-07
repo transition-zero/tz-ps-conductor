@@ -1,8 +1,8 @@
-"""Networks as lineage rows. A handover, a series change and a single version's delete
-raise NotImplementedError."""
+"""Networks as lineage rows. A single version's delete raises NotImplementedError."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import replace
 from datetime import datetime
@@ -32,13 +32,23 @@ from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._paths import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._postgresql_changes import (
+    Staged,
     UpdateRequest,
     build_change_without_outputs,
     build_fields,
     build_model_change,
+    build_series_change,
     build_sliced_change,
+    build_solved_change,
+    stage_content,
+)
+from tz_ps_datawarehouse.adapters.outbound._postgresql_crossings import (
+    PostgresqlAttachment,
+    copy_series,
+    write_handover_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import (
     COMPONENTS,
@@ -65,6 +75,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_saves import (
     write_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import NETWORK, PROJECT, VERSION
+from tz_ps_datawarehouse.adapters.outbound._postgresql_series import discard_staged_rows
 from tz_ps_datawarehouse.adapters.outbound._postgresql_snapshots import (
     create_snapshot,
     write_first_keyframe,
@@ -75,6 +86,8 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_values import (
     build_document_without_series,
     build_network_content,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_codec import build_version_to_write
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     NetworkAlreadyExistsError,
@@ -97,7 +110,6 @@ logger = logging.getLogger(__name__)
 FIRST_VERSION = 1
 LAST_VERSION = 2**31 - 1
 """The highest number the ``int`` version columns hold."""
-NO_HANDOVER = "the PostgreSQL warehouse crosses no handover yet"
 NO_VERSION_DELETE = "the PostgreSQL warehouse deletes no single version yet"
 
 
@@ -112,19 +124,26 @@ class _VersionRows(NamedTuple):
     def build_record(self, key: NetworkKey) -> NetworkRecord:
         return build_network_record(key, self.found.row, self.component_counts)
 
+    def list_input_series(self) -> list[Row[Any]]:
+        return [row for row in self.values if row.value_kind == SERIES and not row.is_output]
+
     def list_held_series(self) -> tuple[HeldSeries, ...]:
         return tuple(
             sorted(
                 HeldSeries(_build_series_identity(row), row.length)
-                for row in self.values
-                if row.value_kind == SERIES and not row.is_output and row.length
+                for row in self.list_input_series()
+                if row.length
             )
         )
 
 
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
-    def __init__(self, engine: AsyncEngine) -> None:
+    """A handover crosses through a DuckDB session of its own, in a worker thread, so the
+    event loop serves other calls meanwhile."""
+
+    def __init__(self, engine: AsyncEngine, limits: DuckdbLimits) -> None:
         self._engine = engine
+        self._attachment = PostgresqlAttachment.build(engine.url, limits)
 
     @property
     def keeps_history(self) -> bool:
@@ -171,10 +190,15 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         request = UpdateRequest(
             key, content, title, status, description, expected_version_id, restored_from
         )
-        async with self._engine.begin() as connection:
-            network = await _lock_network(connection, key)
-            parent = await _get_version_at(connection, key, network, parent_version_id)
-            written = await _write_version(connection, network, parent, request)
+        if isinstance(content, SolveResult):
+            replayed = await self._find_replayed_version(key, content.authored_by.attempt_id)
+            if replayed is not None:
+                return build_version_info(replayed)
+        staged = await asyncio.to_thread(stage_content, self._attachment, key, content)
+        try:
+            written = await self._write_version(request, parent_version_id, staged)
+        finally:
+            await self._discard_staged(staged)
         logger.info(
             "saved version %d of network %r (project %r)",
             written.version_number,
@@ -183,10 +207,43 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         )
         return build_version_info(written)
 
+    async def _find_replayed_version(self, key: NetworkKey, attempt_id: str) -> Row[Any] | None:
+        """Before the handover is read, which a replay need not find again."""
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            return await _find_attempt_version(connection, network.network_id, attempt_id)
+
+    async def _write_version(
+        self, request: UpdateRequest, parent_version_id: VersionId, staged: Staged | None
+    ) -> Row[Any]:
+        async with self._engine.begin() as connection:
+            network = await _lock_network(connection, request.key)
+            parent = await _get_version_at(connection, request.key, network, parent_version_id)
+            return await _write_version(connection, network, parent, request, staged)
+
+    async def _discard_staged(self, staged: Staged | None) -> None:
+        """The move takes a version's rows out of the staging table itself; this clears
+        what a failed save left there."""
+        if staged is None:
+            return
+        async with self._engine.begin() as connection:
+            await discard_staged_rows(connection, staged.staging_key)
+
     async def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
-        raise NotImplementedError(NO_HANDOVER)
+        rows = await self._read_version_without_series(key, version_id)
+        document = build_document_without_series(key, rows.found.row, rows.components, rows.values)
+        topology = build_version_to_write(document, HANDOVER_INLINE_LIMIT).document
+        series = [row.row_id for row in rows.values if row.value_kind == SERIES]
+        try:
+            await asyncio.to_thread(
+                write_handover_objects, self._attachment, handover, topology, series
+            )
+        except Exception:
+            handover.discard()
+            raise
+        logger.debug("wrote the input handover for network %r (project %r)", key.name, key.project)
 
     async def write_input_series(
         self,
@@ -196,7 +253,18 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> NetworkRecord:
-        raise NotImplementedError(NO_HANDOVER)
+        rows = await self._read_version_without_series(key, version_id)
+        selected = [
+            row.row_id
+            for row in rows.list_input_series()
+            if selection is None or selection.is_selected(_build_series_identity(row))
+        ]
+        try:
+            await asyncio.to_thread(copy_series, self._attachment, target, selected)
+        except Exception:
+            target.discard()
+            raise
+        return build_network_record(key, rows.found.row, rows.component_counts)
 
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -342,11 +410,15 @@ def _build_series_identity(row: Row[Any]) -> SeriesIdentity:
 
 
 async def _write_version(
-    connection: AsyncConnection, network: HeldNetwork, parent: VersionAt, request: UpdateRequest
+    connection: AsyncConnection,
+    network: HeldNetwork,
+    parent: VersionAt,
+    request: UpdateRequest,
+    staged: Staged | None,
 ) -> Row[Any]:
     if isinstance(request.content, SolveResult):
-        return await _write_run_version(connection, network, parent, request, request.content)
-    change, fields = await _build_person_change(connection, parent, request)
+        return await _write_run_version(connection, network, parent, request, staged)
+    change, fields = await _build_person_change(connection, parent, request, staged)
     fields = replace(fields, restored_from=request.restored_from)
     written = await create_version(connection, parent, fields, change)
     expected = _build_expected_number(request.expected_version_id, network)
@@ -358,13 +430,14 @@ async def _write_version(
 
 
 async def _build_person_change(
-    connection: AsyncConnection, parent: VersionAt, request: UpdateRequest
+    connection: AsyncConnection, parent: VersionAt, request: UpdateRequest, staged: Staged | None
 ) -> tuple[Change, VersionFields]:
     content = request.content
     if isinstance(content, NetworkModel):
         return await build_model_change(connection, parent, request, content)
     if isinstance(content, SeriesChange):
-        raise NotImplementedError(NO_HANDOVER)
+        assert staged is not None
+        return await build_series_change(connection, parent, request, staged)
     if isinstance(content, TimestepsChange):
         return await build_sliced_change(connection, parent, request, content)
     return await build_change_without_outputs(connection, parent, request)
@@ -382,17 +455,16 @@ async def _write_run_version(
     network: HeldNetwork,
     parent: VersionAt,
     request: UpdateRequest,
-    result: SolveResult,
+    staged: Staged | None,
 ) -> Row[Any]:
     """A run's save never conflicts: it takes the current version only while its parent
     still holds it, and otherwise stays in the history."""
-    if result.handover is not None:
-        raise NotImplementedError(NO_HANDOVER)
-    attempt = result.authored_by
+    assert isinstance(request.content, SolveResult)
+    attempt = request.content.authored_by
     replayed = await _find_attempt_version(connection, network.network_id, attempt.attempt_id)
     if replayed is not None:
         return replayed
-    change, fields = await build_change_without_outputs(connection, parent, request)
+    change, fields = await _build_run_change(connection, parent, request, staged)
     authored = replace(
         fields,
         authoring_run_id=attempt.run_id,
@@ -402,6 +474,14 @@ async def _write_run_version(
     written = await create_version(connection, parent, authored, change)
     await update_current_version(connection, network, written, parent.row.version_number)
     return written
+
+
+async def _build_run_change(
+    connection: AsyncConnection, parent: VersionAt, request: UpdateRequest, staged: Staged | None
+) -> tuple[Change, VersionFields]:
+    if staged is None:
+        return await build_change_without_outputs(connection, parent, request)
+    return await build_solved_change(connection, parent, request, staged)
 
 
 async def _find_attempt_version(

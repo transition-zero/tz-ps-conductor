@@ -99,10 +99,36 @@ def _read_validated_lengths(
     try:
         lengths = reader.read_lengths()
     except MisindexedSeriesError as misindexed:
-        raise SeriesChangeRefusedError(
-            key,
-            [RefusedSeries(series.identity, series.reason) for series in misindexed.misindexed],
-        ) from misindexed
+        raise build_misindexed_refusal(key, misindexed) from misindexed
+    _validate_lengths(key, facts, lengths, removed_series)
+    return lengths
+
+
+def build_misindexed_refusal(
+    key: NetworkKey, misindexed: MisindexedSeriesError
+) -> SeriesChangeRefusedError:
+    return SeriesChangeRefusedError(
+        key, [RefusedSeries(series.identity, series.reason) for series in misindexed.misindexed]
+    )
+
+
+def validate_series_lengths(
+    key: NetworkKey,
+    document: Mapping[str, Any],
+    lengths: Mapping[SeriesIdentity, int],
+    removed_series: frozenset[SeriesIdentity],
+) -> None:
+    """For lengths already read, and found indexed 0 to n-1. Raises
+    SeriesChangeRefusedError, naming every refused write and removal."""
+    _validate_lengths(key, _NetworkFacts.build_from_document(document), lengths, removed_series)
+
+
+def _validate_lengths(
+    key: NetworkKey,
+    facts: _NetworkFacts,
+    lengths: Mapping[SeriesIdentity, int],
+    removed_series: frozenset[SeriesIdentity],
+) -> None:
     refused = [
         refusal
         for identity in sorted(lengths)
@@ -112,7 +138,6 @@ def _read_validated_lengths(
     refused.extend(_list_written_and_removed_refusals(lengths, removed_series))
     if refused:
         raise SeriesChangeRefusedError(key, refused)
-    return lengths
 
 
 def _list_written_and_removed_refusals(

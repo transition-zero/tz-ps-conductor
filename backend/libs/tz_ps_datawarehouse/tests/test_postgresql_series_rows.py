@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import (
+    SeriesChange,
+    SolveResult,
     StorageConfig,
     TimestepsChange,
     Warehouse,
@@ -23,13 +25,20 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkStatus,
+    ObjectKey,
     Parameter,
     ParameterType,
     ProjectModel,
+    RunAttempt,
     SeriesIdentity,
     SeriesSupport,
     ValueType,
+    VersionId,
 )
+from tz_ps_ports import NetworkHandover, StoredObject
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.series_parquet import write_series_parquet
+from tz_ps_testing.solved_handover import write_solved_handover
 
 FRAMEWORK = "series_rows_fw"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -128,6 +137,26 @@ def _series_of(warehouse: Warehouse, key: ComponentKey, attribute: str) -> Any:
     return {each.attribute: each.values for each in held.parameters}.get(attribute)
 
 
+def _solve(
+    warehouse: Warehouse, attempt: str, solved: tuple[ComponentKey, ...] = (GAS, WIND)
+) -> VersionId:
+    """Each component in ``solved`` gets an output series ``p``."""
+    handover = NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey(f"handover/{attempt}/0/output/topology.json"),
+        series=ObjectKey(f"handover/{attempt}/0/output/series.parquet"),
+    )
+    outputs = {SeriesIdentity(key.component_type, key.name, "p"): (1.0, 2.0, 3.0) for key in solved}
+    write_solved_handover(handover, series=outputs)
+    parent = warehouse.networks.get_record(KEY).version.version_id
+    return warehouse.networks.update(
+        KEY,
+        SolveResult(RunAttempt(run_id="run-1", attempt_id=attempt), handover),
+        "results",
+        parent_version_id=parent,
+    ).version_id
+
+
 def _count_rows(read_postgresql: Callable[..., list[Any]], url: str) -> dict[str, int]:
     return {
         table: read_postgresql(url, f"SELECT count(*) FROM {table}")[0][0]
@@ -145,6 +174,58 @@ def _count_written(
 
 
 class TestAVersionWritesOnlyWhatChanged:
+    def test_a_solve_writes_one_removal_row_for_each_output_of_its_parent(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+    ) -> None:
+        # Arrange
+        warehouse.networks.add(_network(), "create network")
+        _solve(warehouse, "job-1")
+
+        # Act
+        written = _count_written(
+            read_postgresql, postgresql_url, lambda: _solve(warehouse, "job-2", solved=(GAS,))
+        )
+
+        # Assert
+        assert written == {
+            "version": 1,
+            "component": 0,
+            "component_removal": 0,
+            "value": 1,
+            "value_removal": 2,
+        }
+        removed = read_postgresql(
+            postgresql_url,
+            "SELECT x.component_name, x.attribute FROM value_removal r JOIN value x USING (row_id) "
+            "WHERE r.removed_in = 3 ORDER BY x.component_name",
+        )
+        assert [tuple(row) for row in removed] == [("gas", "p"), ("wind", "p")]
+
+    def test_an_unedited_copy_of_a_solved_version_writes_one_version_row(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+    ) -> None:
+        # Arrange
+        warehouse.networks.add(_network(), "create network")
+        solved = _solve(warehouse, "job-1")
+        copy = warehouse.networks.get_version(KEY, version_id=solved).network
+
+        # Act
+        written = _count_written(
+            read_postgresql, postgresql_url, lambda: warehouse.networks.update(KEY, copy, "copy")
+        )
+
+        # Assert
+        assert written == {
+            "version": 1,
+            "component": 0,
+            "component_removal": 0,
+            "value": 0,
+            "value_removal": 0,
+        }
+        read = warehouse.networks.get_version(KEY).network.find_component(GAS)
+        assert read is not None
+        assert {each.attribute: each.values for each in read.parameters}["p"] == (1.0, 2.0, 3.0)
+
     def test_an_unedited_copy_of_a_version_holding_output_series_writes_one_version_row(
         self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
     ) -> None:
@@ -178,8 +259,34 @@ class TestAVersionWritesOnlyWhatChanged:
         assert (written["value"], written["value_removal"]) == (0, 0)
 
 
+def _change(warehouse: Warehouse) -> None:
+    parquet = StoredObject(InMemoryObjectStore(), ObjectKey("upload/change-1/series.parquet"))
+    write_series_parquet(parquet, {SeriesIdentity("Generator", "gas", "p_max_pu"): (7.0,) * 3})
+    warehouse.networks.update(KEY, SeriesChange(parquet), "write series")
+
+
 def _slice(warehouse: Warehouse) -> None:
     warehouse.networks.update(KEY, TimestepsChange((0, 2)), "slice timesteps")
+
+
+def _solve_onto_the_first_version(warehouse: Warehouse) -> None:
+    _solve(warehouse, "job-1")
+
+
+def _solve_after_a_person_saved(warehouse: Warehouse) -> None:
+    _change(warehouse)
+    handover = NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey("handover/job-9/0/output/topology.json"),
+        series=ObjectKey("handover/job-9/0/output/series.parquet"),
+    )
+    write_solved_handover(handover, series={SeriesIdentity("Generator", "gas", "p"): (1.0,) * 3})
+    warehouse.networks.update(
+        KEY,
+        SolveResult(RunAttempt(run_id="run-9", attempt_id="job-9"), handover),
+        "results",
+        parent_version_id=VersionId("1"),
+    )
 
 
 _LIVE_ROWS = """
@@ -207,7 +314,9 @@ WHERE x.added_in = ANY(v.ancestors)
 """
 
 
-@pytest.mark.parametrize("save", [_slice])
+@pytest.mark.parametrize(
+    "save", [_change, _slice, _solve_onto_the_first_version, _solve_after_a_person_saved]
+)
 def test_every_keyframe_is_the_lineage_read_after_each_series_save(
     warehouse: Warehouse,
     postgresql_url: str,
