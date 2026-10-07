@@ -25,8 +25,9 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import METADATA
 SPINE_TABLES = {"project", "project_alias", "network", "version"}
 LINEAGE_TABLES = {"component", "component_removal", "value", "value_removal"}
 SNAPSHOT_TABLES = {"snapshot", "snapshot_component", "snapshot_value"}
+STAGING_TABLES = {"staging_value"}
 ALEMBIC_VERSION = "alembic_version"
-EVERY_TABLE = SPINE_TABLES | LINEAGE_TABLES | SNAPSHOT_TABLES | {ALEMBIC_VERSION}
+EVERY_TABLE = SPINE_TABLES | LINEAGE_TABLES | SNAPSHOT_TABLES | STAGING_TABLES | {ALEMBIC_VERSION}
 _BLOCKED_SECONDS = 0.5
 """How long a blocked migration is watched to prove it blocked."""
 CREATE_ALL_CALL = re.compile(r"\.create_all\(")

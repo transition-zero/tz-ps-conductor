@@ -1311,14 +1311,31 @@ lost.
   `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
   entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a
   non-finite number as its sentinel, so an unchanged NaN is not written again.
-- **A series is one value row, and its numbers are one array in `values`.** A handover,
-  `write_input_series`, a `SeriesChange` and `delete_version` raise `NotImplementedError`.
+- **A series is one value row, and its numbers are one array in `values`.**
+  `delete_version` raises `NotImplementedError`.
 - **Only a whole `NetworkModel` save reads the parent's numbers,** because it compares them
   with its own. Every other `update` names the parent's rows by key (`read_live_keys`), and a
-  read for the series index answers a series' length in place of its numbers
+  read for a handover or the series index answers a series' length in place of its numbers
   (`build_live_values_without_series_query`). A slice cuts each array inside the database.
   The `answered_numbers` test fixture fails any of those paths whose statement answers the
   `values` column.
+- **A handover crosses through DuckDB, never through Python** (design section 8).
+  `_postgresql_crossings` opens one DuckDB session that holds the parquet object and the
+  database, attached through DuckDB's `postgres` extension. That session writes through a
+  connection of its own, so a solve's or a person's parquet goes to `staging_value` first,
+  and the save's transaction moves the rows beside the version row. The save's `finally`
+  deletes what a failed save left. A solve stages under its network and attempt, so a
+  replay clears what a killed process left; a person's change stages under a fresh key, and
+  a killed process leaves its rows until a sweep exists. `write_handover` and
+  `write_input_series` copy rows out by row id through `postgres_query`.
+- **DuckDB downloads the `postgres` extension the first time a machine runs `INSTALL`,**
+  into `~/.duckdb/extensions`, and a later `INSTALL` reads nothing from the network. The CI
+  runners download it; the release image installs it at build time for the serving user.
+  The session connects with the warehouse URL less its driver (`PostgresqlAttachment`), so
+  a query option only asyncpg reads would fail the attach.
+- **One version per attempt within a network.** Revision 0003 makes
+  `(network_id, authoring_attempt_id)` unique, because a replay is looked up within one
+  network.
 - **Names sort `COLLATE "C"`,** which is the order Python sorts them in, whatever locale the
   database was created with.
 - **The tests run against a real server from the `embedded-postgres` wheel,** on Linux and
@@ -1328,7 +1345,8 @@ lost.
   `_Warehouses.stores_series` or `deletes_versions` is False skips, through `needs_series`
   or `needs_version_deletes`, the tests that need it; that marks a backend still being
   built, not a guarantee it does not keep. `records_a_rename_version` is a guarantee: only
-  git writes a "Rename project" version.
+  git writes a "Rename project" version. So is `writes_json_records`: only the git and JSON
+  adapters write the record that `NON_VERSIONED` reads under the root.
 - **A paused write in the project suite pauses SQL too.** `_the_first_write_paused` holds
   the first `INSERT`, `UPDATE` or `DELETE` once it has run, so its row locks are held, and
   waits off the event loop, which the other thread's call needs.

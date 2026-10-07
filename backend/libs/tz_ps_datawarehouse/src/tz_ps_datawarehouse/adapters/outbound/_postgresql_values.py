@@ -5,7 +5,7 @@ a series are entries of the document's ``parameters``."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -16,6 +16,8 @@ from tz_ps_models.values import normalise_extended_float
 SCALAR = "scalar"
 SERIES = ValueKind.SERIES.value
 UNMAPPED = "unmapped"
+_FORM = "form"
+_PARQUET = "parquet"
 _IDENTITY = frozenset({"component_type", "name"})
 
 
@@ -93,6 +95,8 @@ def _iterate_parameter_values(
     parameters: Iterable[Mapping[str, Any]],
 ) -> Iterable[tuple[ValueKey, StoredValue]]:
     for parameter in parameters:
+        if parameter.get(_FORM) == _PARQUET:
+            continue
         kind = parameter.get("value_kind", SERIES)
         key = ValueKey(
             parameter["component_type"], parameter["component_name"], parameter["attribute"], False
@@ -156,7 +160,19 @@ def build_document(
     value_rows: Iterable[Row[Any]],
 ) -> dict[str, Any]:
     """Raises KeyError when a value names a component the version does not hold."""
-    return _build_document(_Rows(key, version, component_rows, value_rows))
+    return _build_document(_Rows(key, version, component_rows, value_rows), _build_parameter)
+
+
+def build_topology(
+    key: NetworkKey,
+    version: Row[Any],
+    component_rows: Iterable[Row[Any]],
+    value_rows: Iterable[Row[Any]],
+) -> dict[str, Any]:
+    """The document a handover's topology holds. ``value_rows`` hold a series' length in
+    place of its numbers, so each series is named as held in parquet."""
+    rows = _Rows(key, version, component_rows, value_rows)
+    return _build_document(rows, _build_parameter_without_series)
 
 
 class _Rows(NamedTuple):
@@ -166,7 +182,9 @@ class _Rows(NamedTuple):
     values: Iterable[Row[Any]]
 
 
-def _build_document(rows: _Rows) -> dict[str, Any]:
+def _build_document(
+    rows: _Rows, build_parameter: Callable[[Row[Any]], dict[str, Any]]
+) -> dict[str, Any]:
     bodies = {
         (row.component_type, row.name): {"component_type": row.component_type, "name": row.name}
         for row in rows.components
@@ -178,7 +196,7 @@ def _build_document(rows: _Rows) -> dict[str, Any]:
             target = body.setdefault(UNMAPPED, {}) if row.is_unmapped else body
             target[row.attribute] = _as_scalar(row)
         else:
-            parameters.append(_build_parameter(row))
+            parameters.append(build_parameter(row))
     return _build_network_document(rows, list(bodies.values()), parameters)
 
 
@@ -210,6 +228,14 @@ def _as_scalar(row: Row[Any]) -> Any:
 
 def _build_parameter(row: Row[Any]) -> dict[str, Any]:
     return _build_parameter_holding(row, row.values)
+
+
+def _build_parameter_without_series(row: Row[Any]) -> dict[str, Any]:
+    """A series of no numbers stays in the document, as ``build_version_to_write`` keeps
+    it."""
+    if row.value_kind == SERIES and row.length:
+        return {**_build_parameter_identity(row), _FORM: _PARQUET, "length": row.length}
+    return _build_parameter_holding(row, row.curve_values)
 
 
 def _build_parameter_holding(row: Row[Any], values: Sequence[float] | None) -> dict[str, Any]:

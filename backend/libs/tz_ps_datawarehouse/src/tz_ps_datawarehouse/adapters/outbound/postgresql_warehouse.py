@@ -19,12 +19,13 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
 )
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
 logger = logging.getLogger(__name__)
 
 
-def build_postgresql_warehouse(url: str) -> Warehouse:
+def build_postgresql_warehouse(url: str, limits: DuckdbLimits) -> Warehouse:
     """Every call runs on one event loop thread of its own, which ``stop`` ends."""
     loop_thread = EventLoopThread()
     loop_thread.start()
@@ -36,19 +37,19 @@ def build_postgresql_warehouse(url: str) -> Warehouse:
         stop()
         raise
     return Warehouse(
-        networks=SyncNetworkWarehouse(PostgresqlNetworkWarehouse(engine), loop_thread),
+        networks=SyncNetworkWarehouse(PostgresqlNetworkWarehouse(engine, limits), loop_thread),
         projects=SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread),
         stop=stop,
     )
 
 
-def build_async_postgresql_warehouse(url: str) -> AsyncWarehouse:
+def build_async_postgresql_warehouse(url: str, limits: DuckdbLimits) -> AsyncWarehouse:
     """The connections open on the caller's event loop at the first call, so the
     migration runs on a loop of its own first."""
-    build_postgresql_warehouse(url).stop()
+    build_postgresql_warehouse(url, limits).stop()
     engine = build_engine(url)
     return AsyncWarehouse(
-        networks=PostgresqlNetworkWarehouse(engine),
+        networks=PostgresqlNetworkWarehouse(engine, limits),
         projects=PostgresqlProjectWarehouse(engine),
         stop=partial(_stop_engine, engine),
     )
