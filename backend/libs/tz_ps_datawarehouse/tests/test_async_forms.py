@@ -11,9 +11,11 @@ from typing import Any, cast
 import pytest
 from tz_ps_datawarehouse import (
     AsyncDurableRunStore,
+    AsyncNetworkSearch,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     DurableRunStore,
+    NetworkSearch,
     NetworkWarehouse,
     ProjectWarehouse,
     RunRequest,
@@ -28,6 +30,9 @@ from tz_ps_datawarehouse.adapters.outbound import (
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.adapters.outbound.postgresql_network_search import (
+    PostgresqlNetworkSearch,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql_network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
@@ -36,6 +41,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql_project_warehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
+    SyncNetworkSearch,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
 )
@@ -377,6 +383,7 @@ _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (NetworkWarehouse, AsyncNetworkWarehouse),
     (ProjectWarehouse, AsyncProjectWarehouse),
     (DurableRunStore, AsyncDurableRunStore),
+    (NetworkSearch, AsyncNetworkSearch),
 ]
 
 _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
@@ -388,6 +395,8 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (ThreadedDurableRunStore, AsyncDurableRunStore),
     (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
     (PostgresqlProjectWarehouse, AsyncProjectWarehouse),
+    (SyncNetworkSearch, NetworkSearch),
+    (PostgresqlNetworkSearch, AsyncNetworkSearch),
 ]
 
 

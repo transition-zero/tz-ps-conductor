@@ -8,16 +8,25 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    SearchNotSupportedError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
 from tz_ps_models import (
+    Comparison,
     ComponentKey,
     ComponentModel,
     ComponentType,
+    Edge,
     Framework,
     Inconsistency,
     InvalidNetworkValuesError,
+    SeriesCondition,
+    SeriesMeasure,
+    TimeSpan,
+    ValueCondition,
+    VersionMatch,
+    VersionQuery,
 )
 
 from tz_ps_composer.component_handle import ComponentHandle
@@ -70,6 +79,14 @@ __all__ = [
     "ComponentModel",
     "ComponentType",
     "Framework",
+    "Comparison",
+    "Edge",
+    "SeriesCondition",
+    "SeriesMeasure",
+    "TimeSpan",
+    "ValueCondition",
+    "VersionMatch",
+    "VersionQuery",
     "ComposerError",
     "DuplicateComponentError",
     "Inconsistency",
@@ -92,6 +109,7 @@ __all__ = [
     "ProjectHasNetworksError",
     "NetworkNotFoundError",
     "ProjectNotFoundError",
+    "SearchNotSupportedError",
     "VersionNotFoundError",
     "VersionHasDerivedVersionsError",
 ]

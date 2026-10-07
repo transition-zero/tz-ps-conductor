@@ -4,6 +4,8 @@ from datetime import datetime
 
 from tz_ps_models import (
     CopiedFrom,
+    Edge,
+    EdgeQuery,
     Job,
     JobStatus,
     NetworkDiff,
@@ -24,6 +26,8 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    VersionMatch,
+    VersionQuery,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
@@ -35,6 +39,7 @@ from tz_ps_datawarehouse.run_store import (
     RunSubmission,
 )
 from tz_ps_datawarehouse.warehouse import (
+    AsyncNetworkSearch,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     SeriesChange,
@@ -213,6 +218,18 @@ class SyncNetworkWarehouse:
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         return self._loop_thread.run_until_complete(self._networks.list(project))
+
+
+class SyncNetworkSearch:
+    def __init__(self, search: AsyncNetworkSearch, loop_thread: EventLoopThread) -> None:
+        self._search = search
+        self._loop_thread = loop_thread
+
+    def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]:
+        return self._loop_thread.run_until_complete(self._search.list_matching_versions(query))
+
+    def list_edges(self, query: EdgeQuery) -> list[Edge]:
+        return self._loop_thread.run_until_complete(self._search.list_edges(query))
 
 
 class SyncDurableRunStore:

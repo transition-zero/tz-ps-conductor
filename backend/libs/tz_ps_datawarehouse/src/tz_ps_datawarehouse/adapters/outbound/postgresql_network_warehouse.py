@@ -67,6 +67,14 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import (
     build_live_values_without_series_query,
     find_version,
 )
+from tz_ps_datawarehouse.adapters.outbound._postgresql_networks import (
+    FIRST_VERSION,
+    as_version_number,
+    get_version_at,
+    lock_network,
+    lock_network_for_read,
+    lock_project,
+)
 from tz_ps_datawarehouse.adapters.outbound._postgresql_records import (
     BYTE_ORDER,
     build_network_record,
@@ -100,7 +108,6 @@ from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     NetworkAlreadyExistsError,
-    NetworkNotFoundError,
     ProjectNotFoundError,
     VersionConflictError,
     VersionNotFoundError,
@@ -115,10 +122,6 @@ from tz_ps_datawarehouse.warehouse import (
 )
 
 logger = logging.getLogger(__name__)
-
-FIRST_VERSION = 1
-LAST_VERSION = 2**31 - 1
-"""The highest number the ``int`` version columns hold."""
 
 
 class _Written(NamedTuple):
@@ -179,7 +182,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         document = network.model_dump(mode="json")
         fields = replace(build_fields(document, title, description), copied_from=copied_from)
         async with self._engine.begin() as connection:
-            project_id = await _lock_project(connection, network.project_name)
+            project_id = await lock_project(connection, network.project_name)
             if project_id is None:
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             network_id = await _create_network(connection, project_id, network, fields.created_at)
@@ -255,15 +258,15 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def _find_replayed_version(self, key: NetworkKey, attempt_id: str) -> Row[Any] | None:
         """Before the handover is read, which a replay need not find again."""
         async with self._engine.begin() as connection:
-            network = await _lock_network_for_read(connection, key)
+            network = await lock_network_for_read(connection, key)
             return await _find_attempt_version(connection, network.network_id, attempt_id)
 
     async def _write_version(
         self, request: UpdateRequest, parent_version_id: VersionId, staged: Staged | None
     ) -> Row[Any]:
         async with self._engine.begin() as connection:
-            network = await _lock_network(connection, request.key)
-            parent = await _get_version_at(connection, request.key, network, parent_version_id)
+            network = await lock_network(connection, request.key)
+            parent = await get_version_at(connection, request.key, network, parent_version_id)
             written = await _write_version(connection, network, parent, request, staged)
             if self._is_keyframe_due(written):
                 lineage = _build_written_lineage(parent, written.row)
@@ -344,8 +347,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         self, key: NetworkKey, version_id: VersionId | None
     ) -> _VersionRows:
         async with self._engine.begin() as connection:
-            network = await _lock_network_for_read(connection, key)
-            found = await _get_version_at(connection, key, network, version_id)
+            network = await lock_network_for_read(connection, key)
+            found = await get_version_at(connection, key, network, version_id)
             lineage = found.lineage
             components = await connection.execute(build_live_rows_query(COMPONENTS, lineage))
             values = await connection.execute(build_live_values_without_series_query(lineage))
@@ -371,8 +374,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkVersion:
         async with self._engine.begin() as connection:
-            network = await _lock_network_for_read(connection, key)
-            found = await _get_version_at(connection, key, network, version_id)
+            network = await lock_network_for_read(connection, key)
+            found = await get_version_at(connection, key, network, version_id)
             components = (
                 await connection.execute(build_live_rows_query(COMPONENTS, found.lineage))
             ).all()
@@ -393,8 +396,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkRecord:
         async with self._engine.begin() as connection:
-            network = await _lock_network_for_read(connection, key)
-            found = await _get_version_at(connection, key, network, version_id)
+            network = await lock_network_for_read(connection, key)
+            found = await get_version_at(connection, key, network, version_id)
             counts = (await connection.execute(build_component_count_query(found.lineage))).all()
         return build_network_record(
             key, found.row, {row.component_type: row.count for row in counts}
@@ -411,7 +414,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> list[VersionInfo]:
         statement = select(VERSION).order_by(VERSION.c.version_number)
         async with self._engine.begin() as connection:
-            network = await _lock_network_for_read(connection, key)
+            network = await lock_network_for_read(connection, key)
             where = VERSION.c.network_id == network.network_id
             rows = (await connection.execute(statement.where(where))).all()
         return list_selected_versions(
@@ -424,7 +427,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
 
     async def delete(self, key: NetworkKey) -> None:
         async with self._engine.begin() as connection:
-            network = await _lock_network(connection, key)
+            network = await lock_network(connection, key)
             await connection.execute(
                 delete(NETWORK).where(NETWORK.c.network_id == network.network_id)
             )
@@ -432,7 +435,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         async with self._engine.begin() as connection:
-            network = await _lock_network(connection, key)
+            network = await lock_network(connection, key)
             found = await _find_version_by_id(connection, key, network, version_id)
             refusal = await build_delete_refusal(connection, key, network, found.row)
             if refusal is not None:
@@ -465,17 +468,6 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.connect() as connection:
             rows = (await connection.execute(statement)).all()
         return [NetworkKey(project=row.project, name=row.name) for row in rows]
-
-
-def _as_version_number(version_id: str) -> int | None:
-    """None for an id this backend never mints, such as ``"01"`` or ``"v1"``."""
-    try:
-        number = int(version_id)
-    except ValueError:
-        return None
-    if str(number) != version_id or not FIRST_VERSION <= number <= LAST_VERSION:
-        return None
-    return number
 
 
 def _build_record_identity(key: NetworkKey, found: VersionAt) -> str:
@@ -530,7 +522,7 @@ def _build_expected_number(expected_version_id: VersionId | None, network: HeldN
     """A guard naming no version this backend mints expects a number no version holds."""
     if expected_version_id is None:
         return network.current_version_number
-    return _as_version_number(expected_version_id) or 0
+    return as_version_number(expected_version_id) or 0
 
 
 async def _write_run_version(
@@ -576,27 +568,11 @@ async def _find_attempt_version(
     return (await connection.execute(statement)).first()
 
 
-async def _get_version_at(
-    connection: AsyncConnection,
-    key: NetworkKey,
-    network: HeldNetwork,
-    version_id: VersionId | None,
-) -> VersionAt:
-    if version_id is None or version_id == VersionId.LATEST:
-        number: int | None = network.current_version_number
-    else:
-        number = _as_version_number(version_id)
-    found = None if number is None else await find_version(connection, network.network_id, number)
-    if found is None:
-        raise_logged(logger, VersionNotFoundError(key, version_id or VersionId.LATEST))
-    return found
-
-
 async def _find_version_by_id(
     connection: AsyncConnection, key: NetworkKey, network: HeldNetwork, version_id: VersionId
 ) -> VersionAt:
     """Unlike a read, ``latest`` names no version here."""
-    number = _as_version_number(version_id)
+    number = as_version_number(version_id)
     found = None if number is None else await find_version(connection, network.network_id, number)
     if found is None:
         raise_logged(logger, VersionNotFoundError(key, version_id))
@@ -617,49 +593,6 @@ def _select_network_id(key: NetworkKey) -> Select[Any]:
         .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
         .where(PROJECT.c.name == key.project, NETWORK.c.name == key.name)
     )
-
-
-async def _lock_project(connection: AsyncConnection, project: str) -> int | None:
-    """In key-share mode: a rename or delete of the project waits for this call's
-    transaction, and this call waits for one already running and then finds the project
-    gone."""
-    statement = (
-        select(PROJECT.c.project_id)
-        .where(PROJECT.c.name == project)
-        # read=True: key_share alone renders FOR NO KEY UPDATE, which serialises every network.
-        .with_for_update(read=True, key_share=True)
-    )
-    found: int | None = (await connection.execute(statement)).scalar()
-    return found
-
-
-async def _lock_network(connection: AsyncConnection, key: NetworkKey) -> HeldNetwork:
-    """For a write: two writes to one network take their version numbers in turn."""
-    return await _get_locked_network(connection, key, _build_network_row_query().with_for_update())
-
-
-async def _lock_network_for_read(connection: AsyncConnection, key: NetworkKey) -> HeldNetwork:
-    """For a read: no write changes the network, and no rename moves its project, until
-    the read's transaction ends."""
-    held = _build_network_row_query().with_for_update(read=True)
-    return await _get_locked_network(connection, key, held)
-
-
-def _build_network_row_query() -> Select[Any]:
-    return select(NETWORK.c.network_id, NETWORK.c.current_version_number)
-
-
-async def _get_locked_network(
-    connection: AsyncConnection, key: NetworkKey, statement: Select[Any]
-) -> HeldNetwork:
-    project_id = await _lock_project(connection, key.project)
-    row = None
-    if project_id is not None:
-        where = (NETWORK.c.project_id == project_id, NETWORK.c.name == key.name)
-        row = (await connection.execute(statement.where(*where))).first()
-    if row is None:
-        raise_logged(logger, NetworkNotFoundError(key))
-    return HeldNetwork(row.network_id, row.current_version_number)
 
 
 async def _create_network(

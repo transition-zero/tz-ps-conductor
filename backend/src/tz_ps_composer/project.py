@@ -18,6 +18,8 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     CopiedFrom,
+    Edge,
+    EdgeQuery,
     NetworkKey,
     NetworkRecord,
     NetworkStatus,
@@ -27,6 +29,8 @@ from tz_ps_models import (
     SeriesIndex,
     VersionId,
     VersionInfo,
+    VersionMatch,
+    VersionQuery,
 )
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -84,6 +88,12 @@ class Project:
     @classmethod
     def list_projects(cls) -> list[Project]:
         return cls.build_default_factory().list_projects()
+
+    @classmethod
+    def list_matching_versions(cls, query: VersionQuery) -> list[VersionMatch]:
+        """Across every project. Raises SearchNotSupportedError unless the warehouse is a
+        POSTGRESQL one."""
+        return cls.build_default_factory().list_matching_versions(query)
 
     @property
     def record(self) -> ProjectRecord:
@@ -229,6 +239,15 @@ class Project:
             expected_version_id=expected_version_id,
             restored_from=restored.version.version_id,
         )
+
+    def list_edges(
+        self, name: str, bus_names: Iterable[str], *, version_id: VersionId | None = None
+    ) -> list[Edge]:
+        """The components of one version whose ``bus0`` and ``bus1`` are both in
+        ``bus_names``. Raises SearchNotSupportedError unless the warehouse is a POSTGRESQL
+        one."""
+        key = NetworkKey(project=self.name, name=name)
+        return self._warehouse.search.list_edges(EdgeQuery(key, frozenset(bus_names), version_id))
 
     def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
@@ -777,3 +796,6 @@ class ProjectFactory:
 
     def list_project_records(self) -> list[ProjectRecord]:
         return self.warehouse.projects.list()
+
+    def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]:
+        return self.warehouse.search.list_matching_versions(query)

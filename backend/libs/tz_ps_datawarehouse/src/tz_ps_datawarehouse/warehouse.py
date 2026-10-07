@@ -22,12 +22,14 @@ stored body, which is where listing reads it from.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
 from tz_ps_models import (
     CopiedFrom,
+    Edge,
+    EdgeQuery,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -44,8 +46,12 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    VersionMatch,
+    VersionQuery,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
+
+from tz_ps_datawarehouse.errors import SearchNotSupportedError
 
 
 def _stop_nothing() -> None:
@@ -56,13 +62,30 @@ async def _stop_nothing_async() -> None:
     return None
 
 
+class _UnsupportedSearch:
+    def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]:
+        raise SearchNotSupportedError()
+
+    def list_edges(self, query: EdgeQuery) -> list[Edge]:
+        raise SearchNotSupportedError()
+
+
+class _AsyncUnsupportedSearch:
+    async def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]:
+        raise SearchNotSupportedError()
+
+    async def list_edges(self, query: EdgeQuery) -> list[Edge]:
+        raise SearchNotSupportedError()
+
+
 @dataclass(frozen=True)
 class Warehouse:
     networks: NetworkWarehouse
     projects: ProjectWarehouse
     stop: Callable[[], None] = _stop_nothing
     """Ends what the backend started for this warehouse, such as a connection pool. Never
-    raises; no call to either half may follow it."""
+    raises; no call to any part may follow it."""
+    search: NetworkSearch = field(default_factory=_UnsupportedSearch)
 
 
 @dataclass(frozen=True)
@@ -71,6 +94,7 @@ class AsyncWarehouse:
     projects: AsyncProjectWarehouse
     stop: Callable[[], Awaitable[None]] = _stop_nothing_async
     """As ``Warehouse.stop``, on the event loop the warehouse was used on."""
+    search: AsyncNetworkSearch = field(default_factory=_AsyncUnsupportedSearch)
 
 
 @dataclass(frozen=True)
@@ -736,3 +760,36 @@ class AsyncNetworkWarehouse(Protocol):
     ) -> list[NetworkRecord]: ...
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]: ...
+
+
+class NetworkSearch(Protocol):
+    """Searches across every network and every version, which only a backend with SQL
+    serves. Every other backend raises SearchNotSupportedError from each method."""
+
+    def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]:
+        """Every version of every network that ``query`` matches, by project name, then
+        network name, then version number.
+
+        A version holds a value when the value's row is live in it, so a version on one
+        branch never matches for a value another branch holds. An implementer must find
+        the matching values first and the versions that hold them second: the time to
+        answer grows with the matching values, not with the versions that exist.
+        """
+        ...
+
+    def list_edges(self, query: EdgeQuery) -> list[Edge]:
+        """By component type, then name.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+
+class AsyncNetworkSearch(Protocol):
+    """The async form of ``NetworkSearch``. Each method keeps the contract that its
+    namesake there documents."""
+
+    async def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]: ...
+
+    async def list_edges(self, query: EdgeQuery) -> list[Edge]: ...

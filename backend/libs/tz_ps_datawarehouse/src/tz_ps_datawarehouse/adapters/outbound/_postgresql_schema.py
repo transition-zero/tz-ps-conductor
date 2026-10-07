@@ -14,6 +14,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     Table,
     Text,
@@ -104,6 +105,8 @@ VERSION = Table(
     Column("timesteps", ARRAY(Text), nullable=False),
     Column("keyframe_snapshot_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
+    # ``_postgresql_buses.hash_bus_set`` of the version's Bus names.
+    Column("bus_set_hash", LargeBinary, nullable=False, index=True),
     ForeignKeyConstraint(
         ["network_id", "parent_version_number"],
         ["version.network_id", "version.version_number"],
@@ -184,6 +187,10 @@ VALUE = Table(
     *_added_in_a_version(),
     Index(None, "network_id", "component_type", "component_name", "attribute"),
     Index(None, "attribute", "number_value"),
+    Index(None, "attribute", "text_value"),
+    Index(None, "attribute", "total"),
+    Index(None, "attribute", "minimum"),
+    Index(None, "attribute", "maximum"),
 )
 
 VALUE_REMOVAL = _removal("value_removal", "value")
