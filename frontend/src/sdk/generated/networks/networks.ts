@@ -97,7 +97,8 @@ import type {
   NetworkVersionPage,
   SeriesPatch,
   SeriesValues,
-  TimestepsSlice
+  TimestepsSlice,
+  VersionRestore
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -2541,6 +2542,107 @@ export const useDeleteNetworkVersion = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getDeleteNetworkVersionMutationOptions(options), queryClient);
+    }
+    export const getRestoreNetworkVersionUrl = (project: string,
+    name: string,
+    versionId: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/versions/${encodeURIComponent(String(versionId))}:restore`
+}
+
+/**
+ * Saves the version's content as a new version whose parent is the current
+ * version, whichever branch the restored version is on, so history is kept.
+ * The new version holds no results and reports `not_run`; `GET …/results`
+ * with no `version` answers what it did before, the most recent successful
+ * solve. Every number is written again, so a large network takes as long as
+ * a save of it.
+ *
+ * The body may be left out. A file-backed warehouse keeps one version, so
+ * only the current version's id resolves on it.
+ * @summary Restore an earlier version of the network as a new version.
+ */
+export const restoreNetworkVersion = async (project: string,
+    name: string,
+    versionId: string,
+    versionRestore?: VersionRestore, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NetworkVersion>(getRestoreNetworkVersionUrl(project,name,versionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(versionRestore)
+  }
+);}
+
+
+
+
+
+export const getRestoreNetworkVersionMutationKey = () => ['restoreNetworkVersion'] as const;
+
+export const getRestoreNetworkVersionMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreNetworkVersion>>, TError,RestoreNetworkVersionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof restoreNetworkVersion>>, TError,RestoreNetworkVersionMutationVariables, TContext> => {
+
+const mutationKey = getRestoreNetworkVersionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof restoreNetworkVersion>>, RestoreNetworkVersionMutationVariables> = (props) => {
+          const {project,name,versionId,data} = props ?? {};
+
+          return  restoreNetworkVersion(project,name,versionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RestoreNetworkVersionMutationResult = NonNullable<Awaited<ReturnType<typeof restoreNetworkVersion>>>
+    export type RestoreNetworkVersionMutationBody = VersionRestore | undefined
+    export type RestoreNetworkVersionMutationError = ErrorType<Error>
+    export type RestoreNetworkVersionMutationVariables = {project: string;name: string;versionId: string;data?: VersionRestore}
+
+    /**
+ * @summary Restore an earlier version of the network as a new version.
+ */
+export const useRestoreNetworkVersion = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreNetworkVersion>>, TError,RestoreNetworkVersionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof restoreNetworkVersion>>,
+        TError,
+        RestoreNetworkVersionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRestoreNetworkVersionMutationOptions(options), queryClient);
     }
     export const getGetNetworkResultsUrl = (project: string,
     name: string,
