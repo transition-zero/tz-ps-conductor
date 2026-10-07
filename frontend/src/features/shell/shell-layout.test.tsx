@@ -152,6 +152,8 @@ test("the shell renders and its rail still toggles when localStorage throws", as
 	} finally {
 		if (original) {
 			Object.defineProperty(globalThis, "localStorage", original);
+		} else {
+			Reflect.deleteProperty(globalThis, "localStorage");
 		}
 	}
 });

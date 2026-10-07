@@ -20,18 +20,24 @@ const RAIL_WIDTH_KEY = "shell:rail-width";
 
 // Touching `localStorage` throws in a private window or with site data blocked, and
 // `useDefaultLayout` reads it unguarded, so the shell keeps its layout in memory then.
+// A write can fail while reads succeed (quota), so memory is read first.
 const sessionMemory = new Map<string, string>();
 const shellStorage = {
 	getItem(key: string) {
+		const kept = sessionMemory.get(key);
+		if (kept !== undefined) {
+			return kept;
+		}
 		try {
 			return localStorage.getItem(key);
 		} catch {
-			return sessionMemory.get(key) ?? null;
+			return null;
 		}
 	},
 	setItem(key: string, value: string) {
 		try {
 			localStorage.setItem(key, value);
+			sessionMemory.delete(key);
 		} catch {
 			sessionMemory.set(key, value);
 		}
