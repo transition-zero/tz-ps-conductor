@@ -204,6 +204,10 @@ hooks.
   exactly until it too ignores case; the listed names are all the check sees.
 - A create dialog suggests the next free `"New <thing> N"` with `nextNewName`, over
   the same listed names, ignoring case.
+- **A variant of a create reuses its form, not a copy of it.** Duplicating a component
+  opens the Add sheet with a `source`, which sets its title, prefills the source's set
+  values and suggests the next free variant of the source's name; saving makes an
+  ordinary create. Split it into a form of its own only when its behaviour diverges.
 - A form dialog stays open while it submits: Cancel is disabled and the dialog ignores
   Escape, outside clicks and its close button until the submission settles, including
   the invalidation after it. Otherwise a request finishing after a cancel closes a
@@ -260,6 +264,10 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not run it
   as a formula. Excel export is enterprise-only and is not offered.
 - Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
+- **A control inside a cell opens that cell's editor with `startEditing(props)`** from
+  `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
+  does. Do not hand the grid API to features through the column context. If a second
+  grid wants the same control, move it into the wrapper as a column option.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and
