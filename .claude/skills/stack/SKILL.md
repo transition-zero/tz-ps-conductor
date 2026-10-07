@@ -62,12 +62,11 @@ onto their parents, lowest first.
 
    - **A draft** is rebased:
      1. `git branch backup/<branch>-<YYYYMMDDHHMM> <old head sha>`
-     2. `git rebase -X theirs --onto <parent's new head> <parent's old head> <branch>`.
-        Check the exit status. During a rebase, "theirs" is the child's commit being
-        replayed, so `-X theirs` settles only the conflicting hunks in the child's favour,
-        because the child is the newer intent. The rest of each file keeps the parent's
-        changes. If the rebase still stops, run `git rebase --abort`, stop the cascade,
-        and report the rung and its files.
+     2. `git rebase --onto <parent's new head> <parent's old head> <branch>`, with no
+        `-X` option. Check the exit status. On a conflict, resolve each hunk by hand
+        (below), `git add` the file, and `git rebase --continue`. If a hunk cannot keep
+        both sides, run `git rebase --abort`, stop the cascade, and report the rung and
+        its files.
      3. Run the diff check below.
      4. `git push --force-with-lease=<branch>:<old head sha> origin <branch>`
    - **A rung ready for review** is never rebased. A rebase rewrites the commits a
@@ -76,10 +75,16 @@ onto their parents, lowest first.
         push, because it reviews every push. If there is no "Reviews paused" reply on it yet, post
         `@coderabbitai pause` and wait up to 3 minutes for the reply. If none comes,
         push nothing and report it.
-     2. `git merge -X ours --no-edit origin/<parent branch>`. During a merge, "ours" is the
-        child: this is the child's side of each conflicting hunk. **Not** `--theirs`,
-        which in a merge is the parent. If it still stops, run `git merge --abort` and
-        report.
+     2. `git merge --no-edit origin/<parent branch>`, with no `-X` option. On a conflict,
+        resolve each hunk by hand (below) and commit. If a hunk cannot keep both sides,
+        run `git merge --abort` and report.
+   - **Resolving a conflict.** Keep both sides. The parent's side often carries a fix
+     the child never saw, such as a review finding answered on the parent, and taking
+     either side whole drops one of them: an import the parent added, a test, a guard.
+     `-X theirs` on a rebase and `-X ours` on a merge do exactly that, silently, so
+     neither is used. Combine the hunk so the parent's change and the rung's own change
+     both stand, then typecheck and run the tests of each file you resolved before the
+     diff check.
      3. Run the diff check below.
      4. `git push origin <branch>`, with no force.
    - **The diff check.** Show that the rung's own change is intact:
@@ -90,9 +95,21 @@ onto their parents, lowest first.
      binary changes both read "Binary files … differ", and `same-diff.sh` refuses them.
      3. `bash .claude/skills/stack/same-diff.sh "$tmp/old.diff" "$tmp/new.diff"`
 
-     On `changed`, or exit status 2 (a diff came out empty), stop, show the difference,
-     and push nothing. A change to the lines around a hunk also reads as `changed`. That
-     is deliberate: a false stop costs one look, and a false `same` would push silently.
+     On exit status 2 (a diff came out empty), stop and push nothing. On `changed`,
+     compare the lines each diff adds and removes, ignoring their context:
+
+     ```bash
+     grep -E '^[+-]' "$tmp/old.diff" | grep -vE '^(\+\+\+ (b/|/dev/null)|--- (a/|/dev/null))' | sort > "$tmp/old.lines"
+     grep -E '^[+-]' "$tmp/new.diff" | grep -vE '^(\+\+\+ (b/|/dev/null)|--- (a/|/dev/null))' | sort > "$tmp/new.lines"
+     diff "$tmp/old.lines" "$tmp/new.lines"
+     ```
+
+     - No output: only the lines around a hunk moved, such as a parent's new lines
+       now sitting next to the rung's. Say so in the report, and push.
+     - Output: each line must be one of your conflict resolutions keeping the parent's
+       change. Name each in the report, then push. A line of the rung's own change that
+       went missing, or a parent's line the new diff now deletes, means a side was
+       dropped: stop and push nothing.
 4. Report each rung: its old and new head, and whether it was rebased, merged or skipped.
 
 ### After a parent merges
