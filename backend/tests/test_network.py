@@ -1054,6 +1054,15 @@ class TestRename:
         assert copied.name == "w"
         assert bus.name == "x"
 
+    def test_a_component_of_a_deep_copied_network_refuses_a_rename(self) -> None:
+        # Arrange
+        copied = _network_around_bus_b().model.model_copy(deep=True)
+        bus = next(component for component in copied.components if component.name == "x")
+
+        # Act / Assert
+        with pytest.raises(AttachedComponentRenameError):
+            bus.name = "w"
+
 
 class TestSetParameterClearsTheResults:
     def test_editing_an_input_drops_what_the_last_solve_said(self) -> None:
