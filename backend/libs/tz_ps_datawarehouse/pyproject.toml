@@ -46,4 +46,7 @@ tz-ps-testing = { workspace = true }
 [tool.pytest.ini_options]
 # Isolated-run config; the suite fills up in Phase 4 (warehouse).
 testpaths = ["tests"]
-addopts = ["--import-mode=importlib"]
+addopts = ["--import-mode=importlib", "-m", "not performance"]
+markers = [
+    "performance: asserts how a time grows; minutes, so the default run leaves it out",
+]

@@ -1001,7 +1001,6 @@ class _Branched(NamedTuple):
     current: VersionId
 
 
-@pytest.mark.usefixtures("needs_version_deletes")
 class TestDeleteVersion:
     """A backend keeping one version holds only the current one, so every refusal there
     is either the last version or a version it no longer holds."""
