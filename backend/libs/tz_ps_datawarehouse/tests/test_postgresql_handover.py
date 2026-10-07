@@ -785,3 +785,64 @@ def test_the_attempt_lock_holds_no_transaction_open_while_the_publish_stages(
 
     # Assert
     assert states == ["idle"]
+
+
+class TestAVersionDeletedDuringACopy:
+    """The copy runs in DuckDB after the read's transaction ends, so a delete in between
+    takes rows the parquet would then lack."""
+
+    def test_the_input_handover_is_refused(
+        self, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The run's version loses its race to an edit, so it can be deleted."""
+        # Arrange
+        root = _current(warehouse)
+        warehouse.networks.update(KEY, _input_network((0.7, 0.8)), "edit")
+        lost = _publish(warehouse, _solved_handover({GAS_P: (5.0, 6.0)}), parent=root)
+        store = InMemoryObjectStore()
+        _delete_before_the_copy(warehouse, lost.version_id, monkeypatch, _postgresql_crossings)
+
+        # Act
+        with pytest.raises(VersionNotFoundError):
+            warehouse.networks.write_handover(
+                KEY, _handover(store=store), version_id=lost.version_id
+            )
+
+        # Assert
+        assert not store.exists(ObjectKey(f"{INPUT_PREFIX}/topology.json"))
+        assert not store.exists(ObjectKey(f"{INPUT_PREFIX}/series.parquet"))
+
+    def test_the_export_of_its_input_series_is_refused(
+        self, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The series change is left behind by a save onto version 1."""
+        # Arrange
+        root = _current(warehouse)
+        changed = warehouse.networks.update(
+            KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
+        )
+        warehouse.networks.update(KEY, _input_network((0.7, 0.8)), "edit", parent_version_id=root)
+        store = InMemoryObjectStore()
+        target = StoredObject(store, ObjectKey("export/series.parquet"))
+        module = postgresql_network_warehouse
+        _delete_before_the_copy(warehouse, changed.version_id, monkeypatch, module)
+
+        # Act
+        with pytest.raises(VersionNotFoundError):
+            warehouse.networks.write_input_series(KEY, target, version_id=changed.version_id)
+
+        # Assert
+        assert not store.exists(ObjectKey("export/series.parquet"))
+
+
+def _delete_before_the_copy(
+    warehouse: Warehouse, version_id: VersionId, monkeypatch: pytest.MonkeyPatch, module: Any
+) -> None:
+    """The copy runs in a worker thread, so the delete can run on the event loop."""
+    copy_series = module.copy_series
+
+    def delete_then_copy(*args: Any) -> None:
+        warehouse.networks.delete_version(KEY, version_id)
+        copy_series(*args)
+
+    monkeypatch.setattr(module, "copy_series", delete_then_copy)

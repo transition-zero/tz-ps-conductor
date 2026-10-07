@@ -1,4 +1,4 @@
-"""Networks as lineage rows. A single version's delete raises NotImplementedError."""
+"""Networks as lineage rows."""
 
 from __future__ import annotations
 
@@ -53,9 +53,14 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_crossings import (
     copy_series,
     write_handover_objects,
 )
+from tz_ps_datawarehouse.adapters.outbound._postgresql_deletes import (
+    build_delete_refusal,
+    delete_version,
+)
 from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import (
     COMPONENTS,
     VALUES,
+    Lineage,
     VersionAt,
     build_component_count_query,
     build_live_rows_query,
@@ -82,6 +87,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_series import discard_sta
 from tz_ps_datawarehouse.adapters.outbound._postgresql_snapshots import (
     create_snapshot,
     write_first_keyframe,
+    write_keyframe,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_values import (
     SERIES,
@@ -113,7 +119,12 @@ logger = logging.getLogger(__name__)
 FIRST_VERSION = 1
 LAST_VERSION = 2**31 - 1
 """The highest number the ``int`` version columns hold."""
-NO_VERSION_DELETE = "the PostgreSQL warehouse deletes no single version yet"
+
+
+class _Written(NamedTuple):
+    row: Row[Any]
+    is_new: bool
+    """False for a replayed publish, which answers the version the first publish wrote."""
 
 
 class _VersionRows(NamedTuple):
@@ -148,9 +159,10 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     """A handover crosses through a DuckDB session of its own, in a worker thread, so the
     event loop serves other calls meanwhile."""
 
-    def __init__(self, engine: AsyncEngine, limits: DuckdbLimits) -> None:
+    def __init__(self, engine: AsyncEngine, limits: DuckdbLimits, keyframe_interval: int) -> None:
         self._engine = engine
         self._attachment = PostgresqlAttachment.build(engine.url, limits)
+        self._keyframe_interval = keyframe_interval
 
     @property
     def keeps_history(self) -> bool:
@@ -252,7 +264,15 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, request.key)
             parent = await _get_version_at(connection, request.key, network, parent_version_id)
-            return await _write_version(connection, network, parent, request, staged)
+            written = await _write_version(connection, network, parent, request, staged)
+            if self._is_keyframe_due(written):
+                lineage = _build_written_lineage(parent, written.row)
+                await write_keyframe(connection, written.row, lineage)
+            return written.row
+
+    def _is_keyframe_due(self, written: _Written) -> bool:
+        is_due = written.row.changes_since_keyframe >= self._keyframe_interval
+        return written.is_new and is_due
 
     async def _discard_staged(self, staged: Staged | None) -> None:
         """The move takes a version's rows out of the staging table itself; this clears
@@ -273,6 +293,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             await asyncio.to_thread(
                 write_handover_objects, self._attachment, handover, topology, series
             )
+            await self._confirm_still_held(key, rows.found)
         except Exception:
             handover.discard()
             raise
@@ -294,10 +315,24 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         ]
         try:
             await asyncio.to_thread(copy_series, self._attachment, target, selected)
+            await self._confirm_still_held(key, rows.found)
         except Exception:
             target.discard()
             raise
         return build_network_record(key, rows.found.row, rows.component_counts)
+
+    async def _confirm_still_held(self, key: NetworkKey, found: VersionAt) -> None:
+        """A copy runs after its read's transaction ends, so a delete in between takes rows
+        the copy then lacks. A deleted version never comes back, and its number is never
+        given again."""
+        number = found.row.version_number
+        statement = select(VERSION.c.version_number).where(
+            VERSION.c.network_id == found.row.network_id, VERSION.c.version_number == number
+        )
+        async with self._engine.connect() as connection:
+            held = (await connection.execute(statement)).first()
+        if held is None:
+            raise_logged(logger, VersionNotFoundError(key, VersionId(str(number))))
 
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -396,7 +431,16 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
-        raise NotImplementedError(NO_VERSION_DELETE)
+        async with self._engine.begin() as connection:
+            network = await _lock_network(connection, key)
+            found = await _find_version_by_id(connection, key, network, version_id)
+            refusal = await build_delete_refusal(connection, key, network, found.row)
+            if refusal is not None:
+                raise_logged(logger, refusal)
+            await delete_version(connection, found.row)
+        logger.info(
+            "deleted version %s of network %r (project %r)", version_id, key.name, key.project
+        )
 
     async def exists(self, key: NetworkKey) -> bool:
         async with self._engine.connect() as connection:
@@ -448,7 +492,7 @@ async def _write_version(
     parent: VersionAt,
     request: UpdateRequest,
     staged: Staged | None,
-) -> Row[Any]:
+) -> _Written:
     if isinstance(request.content, SolveResult):
         return await _write_run_version(connection, network, parent, request, staged)
     change, fields = await _build_person_change(connection, parent, request, staged)
@@ -459,7 +503,13 @@ async def _write_version(
         current = VersionId(str(network.current_version_number))
         expected_id = request.expected_version_id or current
         raise_logged(logger, VersionConflictError(request.key, expected_id, current))
-    return written
+    return _Written(written, is_new=True)
+
+
+def _build_written_lineage(parent: VersionAt, written: Row[Any]) -> Lineage:
+    """A new version holds its parent's keyframe, so its segment is the parent's and itself."""
+    segment = [written.version_number, *parent.lineage.segment]
+    return Lineage(parent.lineage.network_id, parent.lineage.snapshot_id, segment)
 
 
 async def _build_person_change(
@@ -489,14 +539,14 @@ async def _write_run_version(
     parent: VersionAt,
     request: UpdateRequest,
     staged: Staged | None,
-) -> Row[Any]:
+) -> _Written:
     """A run's save never conflicts: it takes the current version only while its parent
     still holds it, and otherwise stays in the history."""
     assert isinstance(request.content, SolveResult)
     attempt = request.content.authored_by
     replayed = await _find_attempt_version(connection, network.network_id, attempt.attempt_id)
     if replayed is not None:
-        return replayed
+        return _Written(replayed, is_new=False)
     change, fields = await _build_run_change(connection, parent, request, staged)
     authored = replace(
         fields,
@@ -506,7 +556,7 @@ async def _write_run_version(
     )
     written = await create_version(connection, parent, authored, change)
     await update_current_version(connection, network, written, parent.row.version_number)
-    return written
+    return _Written(written, is_new=True)
 
 
 async def _build_run_change(
@@ -542,6 +592,17 @@ async def _get_version_at(
     return found
 
 
+async def _find_version_by_id(
+    connection: AsyncConnection, key: NetworkKey, network: HeldNetwork, version_id: VersionId
+) -> VersionAt:
+    """Unlike a read, ``latest`` names no version here."""
+    number = _as_version_number(version_id)
+    found = None if number is None else await find_version(connection, network.network_id, number)
+    if found is None:
+        raise_logged(logger, VersionNotFoundError(key, version_id))
+    return found
+
+
 def _select_keys() -> Select[Any]:
     return (
         select(PROJECT.c.name.label("project"), NETWORK.c.name)
@@ -565,7 +626,8 @@ async def _lock_project(connection: AsyncConnection, project: str) -> int | None
     statement = (
         select(PROJECT.c.project_id)
         .where(PROJECT.c.name == project)
-        .with_for_update(key_share=True)
+        # read=True: key_share alone renders FOR NO KEY UPDATE, which serialises every network.
+        .with_for_update(read=True, key_share=True)
     )
     found: int | None = (await connection.execute(statement)).scalar()
     return found
@@ -606,7 +668,7 @@ async def _create_network(
     statement = (
         insert_or_ignore(NETWORK)
         .values(project_id=project_id, name=network.name, created_at=created_at)
-        .values(current_version_number=FIRST_VERSION)
+        .values(current_version_number=FIRST_VERSION, last_version_number=FIRST_VERSION)
         .on_conflict_do_nothing(index_elements=[NETWORK.c.project_id, NETWORK.c.name])
         .returning(NETWORK.c.network_id)
     )

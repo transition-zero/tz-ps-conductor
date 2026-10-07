@@ -86,9 +86,11 @@ packages = ["src/tz_ps_composer"]
 # isolation (`uv run --directory libs/<member> pytest`) — the proof the split
 # is real.
 testpaths = ["tests", "libs"]
-addopts = ["--import-mode=importlib"]
+# `make test-performance` runs the performance tests; a later `-m` replaces this one.
+addopts = ["--import-mode=importlib", "-m", "not performance"]
 markers = [
     "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
+    "performance: asserts how a time grows; minutes, so the default run leaves it out",
 ]
 
 [tool.ruff]

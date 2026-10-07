@@ -36,6 +36,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make lint` | Every pre-commit hook but Biome: ruff check, ruff format, mypy (strict), mypy-notebooks, nbstripout, import-linter, trufflehog, check-action-pins and the generic file checks. |
 | `make lint-imports` | import-linter alone, for a quick loop. `make lint` already runs it. |
 | `make test` | `uv run pytest -n auto` (xdist, one worker per core). |
+| `make test-performance` | The PostgreSQL performance tests alone, serially; `make test` leaves them out. |
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
@@ -1388,13 +1389,31 @@ lost.
   a keyframe once it is written. A save diffs the document against its
   parent's live rows and writes only what changed (`_postgresql_saves.build_change`).
 - **The guard moves the current version, and nothing else.** `update_current_version` runs
-  the guard `UPDATE` and touches no snapshot. Only the first version has a keyframe so far.
+  the guard `UPDATE` and touches no snapshot.
+- **A version takes a keyframe when its save brings `changes_since_keyframe` to
+  `StorageConfig.keyframe_interval` (N, 50 by default) or more,** whether or not it
+  becomes current, so a run's version that lost its race gets one too. The count is the
+  rows added and removed since the nearest keyframe on its ancestor list, so a read of
+  any version applies at most N changes past its keyframe. The keyframe is the version's
+  lineage read (`_postgresql_snapshots.write_keyframe`), written in the save's
+  transaction. `keyframe_interval` is refused for every other kind, as `warehouse_url` is.
+- **`delete_version` locks the network row,** so no save adds a child while it checks. It
+  refuses, in this order, an unknown version, the last version, the current version and a
+  version that either parent column names. Deleting the version row removes, through the
+  foreign keys, the rows it added and the removals it made; the code then deletes the
+  keyframe that is exact for it. **A version number is never given twice:** a save takes
+  `network.last_version_number` plus one (revision 0005), so a run that stored a deleted
+  version's id never reads another version through it.
+- **A copy out to parquet checks that its version is still there after the copy**
+  (`_confirm_still_held`). `write_handover` and `write_input_series` read the row ids in
+  one transaction and copy them through DuckDB after it ends, so a delete in between would
+  leave a short parquet. A version deleted meanwhile raises `VersionNotFoundError`, and
+  the objects are discarded.
 - **A value row reads back as the type the document held.** An integer goes in
   `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
   entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a
   non-finite number as its sentinel, so an unchanged NaN is not written again.
 - **A series is one value row, and its numbers are one array in `values`.**
-  `delete_version` raises `NotImplementedError`.
 - **Only a whole `NetworkModel` save reads the parent's numbers,** because it compares them
   with its own. Every other `update` names the parent's rows by key (`read_live_keys`), and a
   read for a handover or the series index answers a series' length in place of its numbers
@@ -1426,14 +1445,23 @@ lost.
   Windows alike: one server for each pytest-xdist worker (`postgresql_server`), one
   empty database for each test (`postgresql_url`). The contract suites reach it as the
   `postgresql` param of `_both_warehouses`, through `build_warehouse`. A backend whose
-  `_Warehouses.stores_series` or `deletes_versions` is False skips, through `needs_series`
-  or `needs_version_deletes`, the tests that need it; that marks a backend still being
-  built, not a guarantee it does not keep. `records_a_rename_version` is a guarantee: only
+  `_Warehouses.stores_series` is False skips, through `needs_series`, the tests that need
+  it; that marks a backend still being built, not a guarantee it does not keep.
+  `records_a_rename_version` is a guarantee: only
   git writes a "Rename project" version. So is `writes_json_records`: only the git and JSON
   adapters write the record that `NON_VERSIONED` reads under the root.
 - **A paused write in the project suite pauses SQL too.** `_the_first_write_paused` holds
   the first `INSERT`, `UPDATE` or `DELETE` once it has run, so its row locks are held, and
   waits off the event loop, which the other thread's call needs.
+  `test_concurrent_writes.py` holds a PostgreSQL write the same way
+  (`_the_first_sql_write_held`), and its races run on git and PostgreSQL through the
+  `racing` fixture. A writer there names the version it read as `expected_version_id`:
+  PostgreSQL reads the current version under the network lock, so a save with no guard
+  never conflicts, where git can.
+- **The performance tests (design section 13) carry the `performance` marker,** which the
+  default run deselects through `addopts`. `make test-performance` runs them alone, and the
+  `performance` job in `backend.yml` runs that target. Each asserts a ratio between two
+  times, never a time.
 
 ### Storage: the run store
 

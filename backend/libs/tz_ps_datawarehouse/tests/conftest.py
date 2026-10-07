@@ -179,10 +179,6 @@ class _Warehouses(NamedTuple):
     """False for a backend that does not yet store a series or take a handover, which
     skips every test that needs one."""
 
-    deletes_versions: bool = True
-    """False for a backend that does not yet delete one version, which skips the tests of
-    ``delete_version``."""
-
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
@@ -218,7 +214,6 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         keeps_every_version=True,
         records_a_rename_version=False,
         writes_json_records=False,
-        deletes_versions=False,
     )
 
 
@@ -288,12 +283,6 @@ def writes_json_records(_both_warehouses: _Warehouses) -> bool:
 def needs_series(_both_warehouses: _Warehouses) -> None:
     if not _both_warehouses.stores_series:
         pytest.skip("this backend stores no series yet")
-
-
-@pytest.fixture()
-def needs_version_deletes(_both_warehouses: _Warehouses) -> None:
-    if not _both_warehouses.deletes_versions:
-        pytest.skip("this backend deletes no single version yet")
 
 
 @dataclass(frozen=True)

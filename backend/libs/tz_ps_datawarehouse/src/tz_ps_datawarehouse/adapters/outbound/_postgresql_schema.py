@@ -69,6 +69,8 @@ NETWORK = Table(
     Column("name", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("current_version_number", Integer, nullable=True),
+    # The number the last save took; a save takes the next, so a deleted number stays unused.
+    Column("last_version_number", Integer, nullable=False),
     # Null only inside the transaction that adds the network.
     UniqueConstraint("project_id", "name"),
 )
