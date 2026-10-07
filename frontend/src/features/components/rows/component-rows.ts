@@ -32,22 +32,23 @@ async function readWholeType(
 	// Later pages are read at the first page's version, so a save between two
 	// requests cannot shift a component across a page boundary.
 	const later: ComponentPage[] = [];
-	for (let start = 0; start < offsets.length; start += PAGES_IN_FLIGHT) {
-		const batch = await Promise.all(
-			offsets
-				.slice(start, start + PAGES_IN_FLIGHT)
-				.map((offset) =>
-					listComponents(
-						project,
-						network,
-						type,
-						{ limit: PAGE_SIZE, offset, version: first.version_id },
-						{ signal },
-					),
-				),
-		);
-		later.push(...batch);
+	let next = 0;
+	async function worker() {
+		while (next < offsets.length) {
+			const index = next++;
+			later[index] = await listComponents(
+				project,
+				network,
+				type,
+				{ limit: PAGE_SIZE, offset: offsets[index], version: first.version_id },
+				{ signal },
+			).catch((error) => {
+				next = offsets.length;
+				throw error;
+			});
+		}
 	}
+	await Promise.all(Array.from({ length: PAGES_IN_FLIGHT }, worker));
 	const items = [first, ...later].flatMap((page) => page.items);
 	return { ...first, items, limit: items.length };
 }

@@ -241,6 +241,58 @@ test("a type of many pages is read a few pages at a time", async () => {
 	expect(mostInFlight).toBeLessThanOrEqual(8);
 });
 
+test("a slow page does not hold back the pages after it", async () => {
+	// Arrange
+	arrange();
+	let inFlight = 0;
+	let mostInFlight = 0;
+	const requestedWhileSlow: number[] = [];
+	let slowPending = false;
+	let lastRequested: () => void = () => {};
+	const lastPage = new Promise<void>((resolve) => {
+		lastRequested = resolve;
+	});
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/generators",
+			async ({ request }) => {
+				const offset = Number(new URL(request.url).searchParams.get("offset"));
+				if (slowPending) requestedWhileSlow.push(offset);
+				if (offset === 4000) lastRequested();
+				inFlight += 1;
+				mostInFlight = Math.max(mostInFlight, inFlight);
+				if (offset === 200) {
+					slowPending = true;
+					await Promise.race([lastPage, delay(300)]);
+					slowPending = false;
+				} else {
+					await delay(5);
+				}
+				inFlight -= 1;
+				return HttpResponse.json(
+					componentPage(
+						[component("Generator", `G-${offset}`, { bus: "ES1" })],
+						{ total: 4001, offset, versionId: "v-9" },
+					),
+				);
+			},
+		),
+	);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	const rowIndex = async (name: string) =>
+		(await screen.findByTestId(gridTestId.rowNode(name))).getAttribute(
+			"row-index",
+		);
+	expect(await rowIndex("G-4000")).toBe("20");
+	expect(await rowIndex("G-0")).toBe("0");
+	expect(requestedWhileSlow).toContain(4000);
+	expect(mostInFlight).toBeLessThanOrEqual(8);
+});
+
 test("a type with no components says so", async () => {
 	// Arrange
 	arrange({ rows: [] });
