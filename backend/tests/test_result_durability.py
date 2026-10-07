@@ -26,6 +26,7 @@ from tz_ps_models import (
     Outcome,
     ParameterType,
     RecordResult,
+    RunMeasurements,
     SeriesIdentity,
     VersionId,
 )
@@ -167,12 +168,19 @@ class _RefusingTheFirstCompletion(SqliteRunStore):
         self._has_refused = False
 
     def record_outcome(
-        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self,
+        job_id: str,
+        outcome: Outcome,
+        *,
+        output_version_id: VersionId | None = None,
+        measurements: RunMeasurements | None = None,
     ) -> RecordResult:
         if not self._has_refused:
             self._has_refused = True
             raise OSError("the database was unreachable")
-        return super().record_outcome(job_id, outcome, output_version_id=output_version_id)
+        return super().record_outcome(
+            job_id, outcome, output_version_id=output_version_id, measurements=measurements
+        )
 
 
 def _authored_by(run_id: str) -> VersionId | None:

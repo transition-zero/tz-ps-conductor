@@ -259,6 +259,20 @@ def test_mark_running_advances_a_live_job(run_store: RunStore) -> None:
     assert job.status is JobStatus.RUNNING
 
 
+def test_a_redelivered_start_keeps_the_time_the_job_first_started(run_store: RunStore) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.mark_running(job_id)
+    started_at = run_store.get_job(job_id).started_at
+
+    # Act
+    run_store.mark_running(job_id)
+
+    # Assert
+    assert started_at is not None
+    assert run_store.get_job(job_id).started_at == started_at
+
+
 def test_get_job_raises_for_an_unknown_job(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
         run_store.get_job("nope")

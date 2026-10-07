@@ -20,6 +20,7 @@ from tz_ps_models import (
     Outcome,
     RecordResult,
     Run,
+    RunMeasurements,
     RunView,
     VersionId,
 )
@@ -113,7 +114,8 @@ class RunStore(Protocol):
         ...
 
     def mark_running(self, job_id: str) -> JobStatus:
-        """Advance a job to RUNNING and return its status after the call.
+        """Advance a job to RUNNING, stamping its ``started_at`` the first time, and
+        return its status after the call.
 
         Returns RUNNING when applied. If the job is already terminal it is left
         untouched and its terminal status is returned — a late or redelivered
@@ -123,14 +125,23 @@ class RunStore(Protocol):
         ...
 
     def record_outcome(
-        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self,
+        job_id: str,
+        outcome: Outcome,
+        *,
+        output_version_id: VersionId | None = None,
+        measurements: RunMeasurements | None = None,
     ) -> RecordResult:
-        """Attach a terminal outcome and, for a success, finish the run, atomically.
+        """Attach a terminal outcome, stamping the job's ``finished_at`` whatever the
+        outcome, and for a success finish the run, atomically.
 
         The run's ``finished_at`` is written in the same step as the outcome, so a run
         whose attempt succeeded can never read as unfinished. The caller stores the
-        results before it calls this, which is what makes ``finished_at`` mean the
-        results are readable.
+        results before it calls this, which is what makes the run's ``finished_at`` mean
+        the results are readable.
+
+        ``measurements`` are written onto the run beside ``output_version_id``, by the
+        same rule.
 
         ``output_version_id`` is the network version the caller wrote the results
         onto, recorded whether the outcome succeeded or failed: a failed run still

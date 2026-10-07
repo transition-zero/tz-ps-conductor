@@ -18,6 +18,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     ExtendedFloat,
+    FailureReason,
     NetworkRef,
     NetworkStatus,
     ReferenceKind,
@@ -492,8 +493,14 @@ class Run(BaseModel):
     id: str
     status: RunStatus
     error: str | None = None
+    failure_reason: FailureReason | None = None
     network: NetworkRef | None = None
     output_version_id: str | None = None
+    submitted_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    objective: ExtendedFloat | None = None
+    solve_seconds: float | None = None
 
 
 class RunPage(BaseModel):

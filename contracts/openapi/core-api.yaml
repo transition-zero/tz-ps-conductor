@@ -1181,7 +1181,7 @@ components:
 
     Run:
       type: object
-      required: [id, status]
+      required: [id, status, submitted_at]
       properties:
         id: {type: string}
         status:
@@ -1190,6 +1190,41 @@ components:
         error:
           type: [string, 'null']
           description: Failure detail (set when status is `failed`).
+        failure_reason:
+          oneOf:
+            - $ref: '#/components/schemas/FailureReason'
+            - type: 'null'
+          description: >-
+            Why the run failed, as a category a client can match on; `error` says
+            it in words. Null unless `status` is `failed`.
+        submitted_at:
+          type: string
+          format: date-time
+          description: When the run was submitted.
+        started_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the solve began. Null until it does, for a run that failed before
+            a solver took it, and for a run recorded before runs kept this time.
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the run reached its outcome, a failure as much as a success. Null
+            until it does, and for a run that failed before runs kept this time.
+        objective:
+          oneOf:
+            - $ref: '#/components/schemas/ExtendedFloat'
+            - type: 'null'
+          description: >-
+            The objective the solve reached. Null until the run succeeds, and for a
+            run that succeeded before runs kept it.
+        solve_seconds:
+          type: [number, 'null']
+          description: >-
+            How long the solver took, in seconds. Null until the run succeeds, and
+            for a run that succeeded before runs kept it.
         network:
           oneOf:
             - $ref: '#/components/schemas/RunNetwork'
@@ -1201,6 +1236,21 @@ components:
             The network version this run wrote its results onto. Follow it to read
             the solved model. Null until the run reaches an outcome, and for a solve
             of a model that was never saved.
+
+    FailureReason:
+      type: string
+      description: Why a run failed.
+      enum:
+        - infeasible
+        - timed_out
+        - solver_not_provisioned
+        - transport_not_configured
+        - no_solver_found
+        - dispatch_error
+        - storage_error
+        - solver_error
+        - retries_exhausted
+        - unknown
 
     RunPage:
       type: object

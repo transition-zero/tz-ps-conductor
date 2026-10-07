@@ -21,6 +21,7 @@ from tz_ps_models import (
     Outcome,
     ProjectModel,
     RecordResult,
+    RunMeasurements,
     VersionId,
 )
 from tz_ps_ports import Executor, ObjectStore
@@ -37,7 +38,12 @@ class NullExecutor:
 
 class UnreachableRunStore(SqliteRunStore):
     def record_outcome(
-        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self,
+        job_id: str,
+        outcome: Outcome,
+        *,
+        output_version_id: VersionId | None = None,
+        measurements: RunMeasurements | None = None,
     ) -> RecordResult:
         raise RuntimeError("store unreachable")
 

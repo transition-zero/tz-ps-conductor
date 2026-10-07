@@ -22,6 +22,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     CurveSupport,
+    FailureReason,
     FieldReference,
     Framework,
     HeldSeries,
@@ -1971,8 +1972,14 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
+        failure_reason=_find_failure_reason(attempt),
         network=_build_run_network(run.network),
         output_version_id=run.output_version_id,
+        submitted_at=run.created_at,
+        started_at=attempt.started_at,
+        finished_at=attempt.finished_at,
+        objective=run.objective,
+        solve_seconds=run.solve_seconds,
     )
 
 
@@ -1987,6 +1994,13 @@ def _build_error_message(job: Job) -> str | None:
     if outcome is None or outcome.is_success:
         return None
     return outcome.detail or _build_failure_reason(outcome)
+
+
+def _find_failure_reason(job: Job) -> FailureReason | None:
+    outcome = job.outcome
+    if outcome is None or outcome.is_success:
+        return None
+    return outcome.failure_reason
 
 
 def _build_failure_reason(outcome: Outcome) -> str:

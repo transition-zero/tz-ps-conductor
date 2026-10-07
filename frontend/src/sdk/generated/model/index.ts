@@ -73,6 +73,7 @@ export * from './deleteProjectParams.ts';
 export * from './error.ts';
 export * from './errorErrorsItem.ts';
 export * from './extendedFloat.ts';
+export * from './failureReason.ts';
 export * from './fieldDescription.ts';
 export * from './fieldReference.ts';
 export * from './framework.ts';

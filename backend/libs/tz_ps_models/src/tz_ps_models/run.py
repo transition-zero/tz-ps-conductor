@@ -3,14 +3,18 @@ execute it."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from datetime import datetime
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from tz_ps_models.errors import UnpinnedNetworkError
 from tz_ps_models.job import Job
+from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME
+from tz_ps_models.types import ExtendedFloat
+from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_models.version import VersionId
 
 
@@ -40,12 +44,47 @@ class Run(BaseModel):
     solve_params: Mapping[str, JsonValue] = {}
     created_at: datetime
     # Only a success stamps this, so it means the results are readable; a run whose
-    # attempts all failed keeps None and reports through the latest attempt's status.
+    # attempts all failed keeps None. When an attempt ended, whatever its outcome, is
+    # the attempt's own ``finished_at``.
     finished_at: datetime | None = None
     # The version this run wrote its results onto. Held here as well as on that
     # version, so naming it costs no scan of the network's history. None until the
     # run reaches a terminal outcome, and for a solve of a model never saved.
     output_version_id: VersionId | None = None
+    objective: ExtendedFloat | None = None
+    solve_seconds: float | None = None
+
+
+class RunMeasurements(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    objective: ExtendedFloat | None = None
+    solve_seconds: float | None = None
+
+    @classmethod
+    def build_from_metadata(cls, metadata: Mapping[str, MetadataValue]) -> RunMeasurements:
+        return cls(
+            objective=_as_objective(metadata.get(OBJECTIVE)),
+            solve_seconds=_as_seconds(metadata.get(SOLVE_TIME)),
+        )
+
+
+def _as_objective(value: MetadataValue | None) -> ExtendedFloat | None:
+    if value is None or isinstance(value, bool):
+        return None
+    normalised = normalise_extended_float(value)
+    if isinstance(normalised, str):
+        return cast(ExtendedFloat, normalised) if normalised in _SENTINELS else None
+    return float(normalised)
+
+
+def _as_seconds(value: MetadataValue | None) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+_SENTINELS = ("Infinity", "-Infinity", "NaN")
 
 
 class RunView(BaseModel):
