@@ -41,6 +41,7 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     SeriesIdentity,
+    SeriesIndex,
     SeriesSelection,
     VersionId,
     VersionInfo,
@@ -55,7 +56,10 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
-from tz_ps_datawarehouse.adapters.outbound._input_series import write_input_series
+from tz_ps_datawarehouse.adapters.outbound._input_series import (
+    list_held_series,
+    write_input_series,
+)
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     SERIES_DIRECTORY,
     build_fresh_series_name,
@@ -74,6 +78,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
     SeriesReader,
     StoredSeries,
+    build_document_with_kept_timesteps,
 )
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     build_solved_document,
@@ -101,6 +106,7 @@ from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     SeriesChange,
     SolveResult,
+    TimestepsChange,
     build_network_as_written,
     list_selected_versions,
     validate_update_arguments,
@@ -114,7 +120,7 @@ class _NewVersion:
     """What one call to update makes the stored version hold."""
 
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | None
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None
     status: NetworkStatus | None
 
     @property
@@ -122,6 +128,12 @@ class _NewVersion:
         if isinstance(self.content, SeriesChange):
             return self.content.removed_series
         return frozenset()
+
+    @property
+    def kept_timesteps(self) -> tuple[int, ...] | None:
+        if isinstance(self.content, TimestepsChange):
+            return self.content.keep_indices
+        return None
 
 
 class JsonNetworkWarehouse(NetworkWarehouse):
@@ -221,6 +233,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         reader: SeriesReader | None = None,
         carried_from: StoredSeries | None = None,
         removed_series: frozenset[SeriesIdentity] = frozenset(),
+        kept_timesteps: tuple[int, ...] | None = None,
     ) -> None:
         """The same write, for a caller that holds the stored document and never builds
         a NetworkModel."""
@@ -233,6 +246,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 reader,
                 carried_from,
                 removed_series,
+                kept_timesteps,
             ),
         )
 
@@ -294,7 +308,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | None,
+        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -324,6 +338,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             self._build_incoming_series_reader(new, document),
             self._build_carried_series(payload, path, new),
             new.removed_series,
+            new.kept_timesteps,
         )
         return self._build_version_info(path, created_at, NetworkStatus(document["status"]))
 
@@ -359,7 +374,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
         # A series change is an edit, so it clears the last solve as every other edit does.
-        return document_without_results(parent)
+        cleared = document_without_results(parent)
+        if isinstance(content, TimestepsChange):
+            return build_document_with_kept_timesteps(cleared, content.keep_indices)
+        return cleared
 
     def _build_incoming_series_reader(
         self, new: _NewVersion, document: dict[str, Any]
@@ -388,7 +406,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         self,
         key: NetworkKey,
         info: VersionInfo,
-        content: NetworkModel | SolveResult | SeriesChange | None,
+        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
     ) -> None:
         if not isinstance(content, SolveResult):
             logger.info(
@@ -447,6 +465,20 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
         return record if record.key == key else record.model_copy(update={"key": key})
+
+    def get_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        with self._hold_existing_record(key) as path:
+            record = self._read_record(path)
+            if version_id is not None and version_id != record.version.version_id:
+                raise_logged(logger, VersionNotFoundError(key, version_id))
+            document = self._build_document(StoredNetwork.payload_in(path), path)
+        held = list_held_series(document)
+        logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
+        return SeriesIndex(
+            record if record.key == key else record.model_copy(update={"key": key}), tuple(held)
+        )
 
     def _build_document(self, payload: dict[str, Any], path: Path) -> dict[str, Any]:
         try:

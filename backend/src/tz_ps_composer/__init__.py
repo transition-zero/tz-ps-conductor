@@ -32,10 +32,14 @@ from tz_ps_composer.errors import (
     MalformedSeriesChangeError,
     NetworkNotSolvedError,
     ProjectMismatchError,
+    RefusedTimestep,
+    SeriesNotFoundError,
+    TimestepsHaveSeriesError,
+    TimestepsSliceRefusedError,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project, ProjectFactory
-from tz_ps_composer.series_patch import SeriesStagingSpace
+from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace
 
 __version__ = "0.1.0"
 
@@ -45,6 +49,7 @@ __all__ = [
     "ComponentHandle",
     "Project",
     "ProjectFactory",
+    "SeriesItem",
     "SeriesStagingSpace",
     "get_object_store",
     "get_runner",
@@ -65,6 +70,10 @@ __all__ = [
     "ProjectMismatchError",
     "ComponentHasReferrersError",
     "ComponentNotFoundError",
+    "SeriesNotFoundError",
+    "TimestepsHaveSeriesError",
+    "TimestepsSliceRefusedError",
+    "RefusedTimestep",
     "CurrentVersionCannotBeDeletedError",
     "LastVersionError",
     "NetworkAlreadyExistsError",

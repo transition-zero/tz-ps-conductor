@@ -75,6 +75,7 @@ class NetworkMirror:
         reader: SeriesReader | None = None,
         carried_from: StoredSeries | None = None,
         removed_series: frozenset[SeriesIdentity] = frozenset(),
+        kept_timesteps: tuple[int, ...] | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``created_at`` is the record's own creation time (its
         root commit's date on the git side), used only if this write turns out to be a
@@ -82,9 +83,9 @@ class NetworkMirror:
         the same rule JsonNetworkWarehouse applies to every other caller.
 
         A document and not a `NetworkModel`, because a version built from a solve or from
-        a series change never builds one. ``reader``, ``carried_from`` and
-        ``removed_series`` say where that version's numbers are, as `build_split_record`
-        reads them.
+        a series change never builds one. ``reader``, ``carried_from``,
+        ``removed_series`` and ``kept_timesteps`` say where that version's numbers are, as
+        `build_split_record` reads them.
 
         Returns the mirror's resulting mtime, for the caller to record as this write's
         publish marker.
@@ -93,7 +94,7 @@ class NetworkMirror:
         with record_lock(path):
             held = StoredNetwork.created_at_in(path) if path.exists() else created_at
             self._warehouse._write_document(
-                path, document, held, reader, carried_from, removed_series
+                path, document, held, reader, carried_from, removed_series, kept_timesteps
             )
             return int(path.stat().st_mtime_ns)
 

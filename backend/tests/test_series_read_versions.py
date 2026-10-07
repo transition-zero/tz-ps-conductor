@@ -80,3 +80,62 @@ def test_a_read_at_an_earlier_version_keys_its_series_by_that_versions_framework
     # Assert
     held = json.loads(b"".join(read.iterate_json()))
     assert held["series"] == {"loads": {"p_set": {"demand": [1.0, 2.0]}}}
+
+
+def test_the_index_at_an_earlier_version_keys_its_series_by_that_versions_framework(
+    renaming_framework: None,
+) -> None:
+    # Arrange
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name="acme"))
+    warehouse.networks.add(_build_network(tz_ps_pypsa.FRAMEWORK_NAME), "create network")
+    body = json.dumps({"loads": {"p_set": {"demand": [1.0, 2.0]}}}).encode("utf-8")
+    written = Project.get("acme").write_series("baseline", [body], title="update series")
+    warehouse.networks.update(
+        NetworkKey(project="acme", name="baseline"),
+        _build_network(_RENAMING_FRAMEWORK),
+        "change framework",
+    )
+
+    # Act
+    index = Project.get("acme").get_series_index(
+        "baseline", version_id=written.version_id, url_tokens=("loads",)
+    )
+
+    # Assert
+    assert [(held.identity.identifier, held.length) for held in index.series] == [
+        ("Load.demand.p_set", 2)
+    ]
+
+
+def test_the_index_is_filtered_by_the_framework_of_the_version_it_lists(
+    renaming_framework: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name="acme"))
+    warehouse.networks.add(_build_network(tz_ps_pypsa.FRAMEWORK_NAME), "create network")
+    body = json.dumps({"loads": {"p_set": {"demand": [1.0, 2.0]}}}).encode("utf-8")
+    written = Project.get("acme").write_series("baseline", [body], title="update series")
+    key = NetworkKey(project="acme", name="baseline")
+    reads = {name: getattr(warehouse.networks, name) for name in ("get_record", "get_series_index")}
+
+    def read_then_change_framework(name: str) -> Any:
+        def read(*args: Any, **kwargs: Any) -> Any:
+            found = reads[name](*args, **kwargs)
+            for restored, original in reads.items():
+                monkeypatch.setattr(warehouse.networks, restored, original)
+            warehouse.networks.update(key, _build_network(_RENAMING_FRAMEWORK), "change framework")
+            return found
+
+        return read
+
+    for name in reads:
+        monkeypatch.setattr(warehouse.networks, name, read_then_change_framework(name))
+
+    # Act
+    index = Project.get("acme").get_series_index("baseline", url_tokens=("loads",))
+
+    # Assert
+    assert index.record.version.version_id == written.version_id
+    assert [held.identity.identifier for held in index.series] == ["Load.demand.p_set"]

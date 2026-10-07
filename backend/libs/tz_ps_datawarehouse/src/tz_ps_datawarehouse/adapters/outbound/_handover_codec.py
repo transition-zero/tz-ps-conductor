@@ -26,7 +26,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 HANDOVER_INLINE_LIMIT = 0
-"""Every series leaves the document, whatever its length. ``_is_a_series`` answers False
+"""Every series leaves the document, whatever its length. ``is_a_series`` answers False
 for a constant and for a curve, so both stay where they are."""
 
 

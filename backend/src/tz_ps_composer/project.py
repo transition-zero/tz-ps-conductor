@@ -4,12 +4,18 @@ and staging space. A caller with its own goes through
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import uuid4
 
-from tz_ps_datawarehouse import NetworkNotFoundError, Warehouse
+from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
+    SeriesChangeRefusedError,
+    TimestepsChange,
+    VersionConflictError,
+    Warehouse,
+)
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
@@ -17,21 +23,30 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     ProjectRecord,
+    SeriesIndex,
     VersionId,
     VersionInfo,
 )
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
-from tz_ps_composer.errors import NetworkNotSolvedError, ProjectMismatchError
+from tz_ps_composer.errors import (
+    ComponentNotFoundError,
+    NetworkNotSolvedError,
+    ProjectMismatchError,
+    SeriesNotFoundError,
+    TimestepsHaveSeriesError,
+)
 from tz_ps_composer.network import Network
 from tz_ps_composer.series_patch import (
     SeriesChangeStaging,
+    SeriesItem,
     SeriesPatch,
     SeriesStagingSpace,
     build_series_change,
 )
 from tz_ps_composer.series_read import NetworkSeriesRead, build_selection
+from tz_ps_composer.timestep_slices import build_kept_indices
 
 
 class Project:
@@ -199,6 +214,10 @@ class Project:
         went another way is found with ``list_versions(name, status=...)``, and one
         version in particular with ``get_network(name, version_id=...)``.
 
+        Unnarrowed, the search answers nothing once the time axis has changed since that
+        solve, as a slice changes it: those results are not on the network's axis. They
+        stay readable with ``get_network(name, version_id=...)``.
+
         Raises NetworkNotSolvedError when nothing answers.
         """
         key = NetworkKey(project=self.name, name=name)
@@ -238,7 +257,18 @@ class Project:
             # why there are no results to report.
             newest = self.list_versions(name)[-1]
             raise NetworkNotSolvedError(self.name, name, newest.status.value)
+        if run_id is None and parent_version_id is None:
+            self._validate_results_on_the_current_axis(name, found[-1])
         return found[-1]
+
+    def _validate_results_on_the_current_axis(self, name: str, solved: VersionInfo) -> None:
+        current = self.get_network_record(name)
+        if current.version.version_id == solved.version_id:
+            return
+        if self.get_network_record(name, version_id=solved.version_id).timesteps != (
+            current.timesteps
+        ):
+            raise NetworkNotSolvedError(self.name, name, current.version.status.value)
 
     def write_series(
         self,
@@ -246,6 +276,7 @@ class Project:
         content: Iterable[bytes] | SeriesPatch,
         *,
         title: str,
+        item: SeriesItem | None = None,
         description: str = "",
         staging_id: str | None = None,
         expected_version_id: VersionId | None = None,
@@ -261,6 +292,10 @@ class Project:
         sequence against a name removes that series. No ``NetworkModel`` is built on
         either side.
 
+        Given ``item``, ``content`` is the bytes of that one series' ``{"values": [...]}``,
+        which replace the series whole, and an absent component raises
+        ComponentNotFoundError rather than refusing the series.
+
         ``staging_id`` is the key segment of the staged objects, so an object a killed
         process leaves behind names the caller that wrote it. It defaults to a fresh id.
 
@@ -274,7 +309,9 @@ class Project:
         key = NetworkKey(project=self.name, name=name)
         staging = self._build_staging(key, staging_id)
         try:
-            change = build_series_change(key, staging, content)
+            if item is not None:
+                staging.spellings.get_component_type_by_url_token(item.url_token)
+            change = build_series_change(key, staging, content, item)
             return self._warehouse.networks.update(
                 key,
                 change,
@@ -282,6 +319,10 @@ class Project:
                 description=description,
                 expected_version_id=expected_version_id,
             )
+        except SeriesChangeRefusedError:
+            if item is not None:
+                self._validate_component_held(name, item)
+            raise
         finally:
             # The staged objects are the wire of this one call, so they never outlive it.
             staging.discard()
@@ -323,6 +364,186 @@ class Project:
         stop = None if limit is None else offset + limit
         start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
         return NetworkSeriesRead(record, staging, start, max(start, stop))
+
+    def read_series_item(
+        self,
+        name: str,
+        item: SeriesItem,
+        *,
+        version_id: VersionId | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+        staging_id: str | None = None,
+    ) -> NetworkSeriesRead:
+        """One series, read as ``read_series`` reads it. Raises what that raises, and
+        ComponentNotFoundError or SeriesNotFoundError when the version holds no such
+        series."""
+        index = self._get_item_index(name, item, version_id)
+        return self.read_series(
+            name,
+            version_id=index.record.version.version_id,
+            url_tokens=(item.url_token,),
+            attributes=(item.attribute,),
+            component_names=(item.component_name,),
+            offset=offset,
+            limit=limit,
+            staging_id=staging_id,
+        )
+
+    def delete_series_item(
+        self,
+        name: str,
+        item: SeriesItem,
+        *,
+        title: str,
+        description: str = "",
+        staging_id: str | None = None,
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Leaves the attribute unset, never back at a static value. Raises
+        ComponentNotFoundError or SeriesNotFoundError when the current version holds no
+        such series, and otherwise what ``write_series`` raises."""
+        self._get_item_index(name, item, None)
+        removal: SeriesPatch = {item.url_token: {item.attribute: {item.component_name: None}}}
+        return self.write_series(
+            name,
+            removal,
+            title=title,
+            description=description,
+            staging_id=staging_id,
+            expected_version_id=expected_version_id,
+        )
+
+    def _get_item_index(
+        self, name: str, item: SeriesItem, version_id: VersionId | None
+    ) -> SeriesIndex:
+        """Read off the document, so a held series costs no number; only an absent one
+        loads the network, to say whether its component is absent too."""
+        index = self.get_series_index(
+            name,
+            version_id=version_id,
+            url_tokens=(item.url_token,),
+            attributes=(item.attribute,),
+            component_names=(item.component_name,),
+        )
+        if index.series:
+            return index
+        self._validate_component_held(name, item, index.record.version.version_id)
+        raise SeriesNotFoundError(
+            f"network {name!r} holds no {item.attribute} series for {item.url_token} "
+            f"{item.component_name!r}"
+        )
+
+    def _validate_component_held(
+        self, name: str, item: SeriesItem, version_id: VersionId | None = None
+    ) -> None:
+        network = self.get_network(name, version_id=version_id)
+        declared = ComponentTypeSpellings.build_for_framework(
+            network.framework_name
+        ).get_component_type_by_url_token(item.url_token)
+        if not any(
+            component.name == item.component_name
+            for component in network.list_components(declared.name)
+        ):
+            raise ComponentNotFoundError(
+                f"network {name!r} holds no {declared.name} {item.component_name!r}"
+            )
+
+    def get_series_index(
+        self,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        url_tokens: Collection[str] = (),
+        attributes: Collection[str] = (),
+        component_names: Collection[str] = (),
+    ) -> SeriesIndex:
+        """Read from the stored document without touching a number. It narrows as
+        ``read_series`` does and raises what it raises, but keeps a series whose component
+        type the framework no longer declares, which ``read_series`` leaves out."""
+        index = self._warehouse.networks.get_series_index(
+            NetworkKey(project=self.name, name=name), version_id=version_id
+        )
+        spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
+        selection = build_selection(spellings, url_tokens, attributes, component_names)
+        if selection is None:
+            return index
+        return replace(
+            index,
+            series=tuple(held for held in index.series if selection.is_selected(held.identity)),
+        )
+
+    def update_timesteps(
+        self,
+        name: str,
+        timesteps: Sequence[str],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the time axis of one of this project's networks, as the
+        ``Network.timesteps`` setter does, dropping the results. The axis already held
+        writes nothing and answers the current version.
+
+        Whether a series is in the way is read off the document, so a refusal loads no
+        number. A stale ``expected_version_id`` raises VersionConflictError before that
+        check, so a client re-reads before it is told about series it may not see.
+        Raises TimestepsHaveSeriesError while the network holds an input series, and
+        otherwise what ``save_network`` raises.
+        """
+        index = self.get_series_index(name)
+        current = index.record.version.version_id
+        if tuple(timesteps) == index.record.timesteps:
+            return index.record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(index.record.key, expected_version_id, current)
+        if index.series:
+            raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
+        network = self.get_network(name)
+        network.timesteps = timesteps
+        # Guarded on the version the series check read, so a series written since
+        # refuses the save rather than being dropped by it.
+        return self.save_network(
+            network, title=title, description=description, expected_version_id=current
+        )
+
+    def slice_timesteps(
+        self,
+        name: str,
+        keep: Sequence[str],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Keep only the timesteps labelled ``keep`` of one of this project's networks, in
+        axis order, cutting every series to them in one new version that holds no results.
+        Keeping every label writes nothing and answers the current version.
+
+        No stored number becomes a Python object. A stale ``expected_version_id`` raises
+        VersionConflictError before the labels are checked, so a client re-reads before it
+        is told about an axis it may not see. The write is guarded on the version whose
+        axis the labels were checked against, so a change landing in between raises
+        VersionConflictError rather than cutting the wrong positions.
+
+        Raises TimestepsSliceRefusedError, before anything is written, for a label not on
+        the axis, a repeated or out-of-order label, or an empty ``keep``.
+        """
+        record = self.get_network_record(name)
+        current = record.version.version_id
+        if keep and tuple(keep) == record.timesteps:
+            return record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(record.key, expected_version_id, current)
+        kept = build_kept_indices(record.timesteps, keep)
+        return self._warehouse.networks.update(
+            NetworkKey(project=self.name, name=name),
+            TimestepsChange(kept),
+            title,
+            description=description,
+            expected_version_id=current,
+        )
 
     def _build_staging(
         self, key: NetworkKey, staging_id: str | None, *, version_id: VersionId | None = None

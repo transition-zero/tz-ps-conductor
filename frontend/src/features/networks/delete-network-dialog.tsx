@@ -7,6 +7,8 @@ import {
 	getDeleteNetworkMutationKey,
 	getGetNetworkQueryKey,
 	getGetNetworkResultsQueryKey,
+	getGetNetworkSeriesIndexQueryKey,
+	getGetNetworkSeriesQueryKey,
 	getListNetworksQueryKey,
 	getListNetworkVersionsQueryKey,
 	useDeleteNetwork,
@@ -39,14 +41,21 @@ export function removeNetworkQueries(
 		getListNetworkVersionsQueryKey(project, name),
 		getListAllComponentsQueryKey(project, name),
 		getGetNetworkResultsQueryKey(project, name),
+		getGetNetworkSeriesQueryKey(project, name),
+		getGetNetworkSeriesIndexQueryKey(project, name),
 	]) {
 		queryClient.removeQueries({ queryKey });
 	}
-	// A generated key is one URL string, so a type's list is matched by its prefix.
-	const components = `${getListAllComponentsQueryKey(project, name)[0]}/`;
+	// A generated key is one URL string, so a type's list and a series item are
+	// matched by their prefix.
+	const prefixes = [
+		`${getListAllComponentsQueryKey(project, name)[0]}/`,
+		`${getGetNetworkSeriesQueryKey(project, name)[0]}/`,
+	];
 	queryClient.removeQueries({
 		predicate: ({ queryKey }) =>
-			typeof queryKey[0] === "string" && queryKey[0].startsWith(components),
+			typeof queryKey[0] === "string" &&
+			prefixes.some((prefix) => (queryKey[0] as string).startsWith(prefix)),
 	});
 }
 

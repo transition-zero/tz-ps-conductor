@@ -85,6 +85,26 @@ class NetworkSeriesRead:
         finally:
             self.discard()
 
+    def iterate_item_json(self) -> Iterator[bytes]:
+        """The body of a read of one series: its values beside the timesteps, never keyed.
+        A read that staged no series answers its values as ``[]``."""
+        import duckdb
+
+        try:
+            with duckdb.connect() as connection:
+                values = _read_first_values_json(connection, self)
+            yield (
+                b'{"version_id": '
+                + _encode(str(self.version_id))
+                + b', "timesteps": '
+                + json.dumps(list(self.timesteps)).encode("utf-8")
+                + b', "values": '
+                + values.encode("utf-8")
+                + b"}"
+            )
+        finally:
+            self.discard()
+
     def discard(self) -> None:
         self.staging.discard()
 
@@ -96,6 +116,11 @@ def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> Du
     _create_type_lookup_table(connection, read.staging.spellings)
     connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
     return connection.execute(_build_series_query(), [read.start, read.stop])
+
+
+def _read_first_values_json(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> str:
+    row = _query_series(connection, read).fetchone()
+    return "[]" if row is None else str(row[3])
 
 
 def _iterate_series_json(found: DuckDBPyConnection) -> Iterator[bytes]:

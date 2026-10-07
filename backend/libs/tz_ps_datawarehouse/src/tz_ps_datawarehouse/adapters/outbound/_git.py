@@ -308,6 +308,7 @@ def write_network_tree(
     version_to_write: VersionToWrite,
     limits: DuckdbLimits,
     carried_from: StoredSeries | None = None,
+    kept_timesteps: tuple[int, ...] | None = None,
 ) -> str:
     """A version's document and every partition it names, as one tree.
 
@@ -327,7 +328,9 @@ def write_network_tree(
             version_to_write.rows,
             version_to_write.series_to_copy_from_update,
             SeriesToCopy.build_if_any(
-                carried_from, version_to_write.series_to_copy_from_previous_version
+                carried_from,
+                version_to_write.series_to_copy_from_previous_version,
+                kept_timesteps,
             ),
         )
         entries.update(

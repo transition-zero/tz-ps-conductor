@@ -579,6 +579,36 @@ repeated here.
   uniqueness in `schemas.NetworkCreate`, counted in one pass, so a repeat arrives as a 422
   with a field entry rather than a bare `ValueError` from inside a model the route has
   already called.
+- **`PUT …/networks/{name}/timesteps` replaces the axis while the network holds no input
+  series,** with the labels checked as on create, and answers `NetworkVersion` titled
+  `replace timesteps`, taking `If-Match`. `Project.update_timesteps` decides from
+  `get_series_index`, so a refusal loads no number. The axis already held writes nothing,
+  whatever `If-Match` says. While any input series is held, every change is
+  `TimestepsHaveSeriesError`, 409 `timesteps-have-series`, a subset included: the slice is
+  its own operation. `errors` names the first `SERIES_IN_THE_WAY_LISTED` (20) as
+  `Load.demand.p_set` and `detail` counts them all; a stale `If-Match` is 412 before the
+  series are checked, because `update_timesteps` compares it with the version the index
+  read. An output does not count (`NetworkModel.list_input_series` skips one), so a network
+  solved with no axis can still take one. **The `Network.timesteps` setter keeps the same
+  rule,** deciding on `normalise_timesteps`' answer before it writes, so a refusal changes
+  nothing; a change it allows drops the results.
+- **`POST …/networks/{name}/timesteps:slice` keeps the timesteps `{keep}` names and cuts
+  every series to them,** in one version titled `slice timesteps` that holds no results,
+  answering `NetworkVersion` and taking `If-Match`. A label not on the axis or out of axis
+  order is `TimestepsSliceRefusedError`, which `app.py` reports as 422 `validation-failed`
+  at `body.keep.<n>`; a repeated label and an empty `keep` are refused by the schema at
+  `body.keep`. A stale `If-Match` is 412 before the labels are checked, as on the
+  replace. Keeping every label writes nothing, whatever `If-Match` says.
+  `Project.slice_timesteps` maps labels to indexes off the record and writes a
+  `TimestepsChange` guarded on the version it read, so a concurrent change is 409
+  `version-conflict` rather than a cut at the wrong positions.
+  A network holding no series goes the same way. `Network.slice_timesteps` is the
+  in-memory twin, and makes a Python float per number.
+- **Results stop at an axis change.** `Project.get_results(name)` with neither `run_id`
+  nor `parent_version_id` raises `NetworkNotSolvedError` when the latest succeeded version
+  holds other timesteps than the current version, so `GET …/results` answers 409 after a
+  slice until the network is solved again, however it was edited since; `?version=` still
+  reads the earlier results.
 - **`GET …/series` reads a network's input series in the shape `PATCH` takes,** with
   `timesteps` and `version_id` beside them and the version as the `ETag`. No component body
   carries one. `?type=&attribute=&component=` narrow it, each repeatable, ANDed; a `type`
@@ -598,6 +628,27 @@ repeated here.
   `tests/test_series_read_memory.py` fails if the peak grows with the count of numbers. The
   staged object is discarded when the stream ends, and by the response's background task
   for a stream that never started.
+- **`GET …/series:index` lists which input series a network holds and how long each
+  is,** keyed as the read keys them with the count in place of the values, narrowed and
+  versioned as the read is, with the version as the `ETag`. `Project.get_series_index`
+  answers a `SeriesIndex` from `NetworkWarehouse.get_series_index`, which reads the
+  stored document's `form`, `length` and inline `values` tags alone: **an implementer
+  must not extract a series or decode a partition to answer it.**
+  `tests/test_series_index.py` refuses `duckdb.connect`, `StoredSeries.read` and
+  `_git.extract_series` while it lists.
+- **One series is addressed as `…/series/{type}/{attribute}/{component_name:name_path}`,**
+  the component name last for the reason a component's is, so an attribute holding
+  brackets and a name holding `@` or `/` are both reachable. `GET` answers
+  `NetworkSeriesItem {version_id, timesteps, values}`, versioned and windowed as the
+  collection read is. `PUT` takes `{"values": [...]}` as bytes and `write_series` stages it
+  as the patch naming that one series (`item=SeriesItem(...)`), so it is checked by the
+  same statement; an empty `values` is refused, because removing is `DELETE`'s. `DELETE`
+  writes the removal and leaves the attribute unset. Both writes answer `NetworkVersion`,
+  take `If-Match`, and save a version even when nothing changed. A url token the framework
+  does not declare is 422 `unknown-component-type`; an absent component is 404
+  `component-not-found` and an absent series 404 `series-not-found`. **Whether a series is
+  held is read off the index, never by loading the network:** only an absence, or a `PUT`
+  the warehouse refused, loads it, to tell a missing component from a missing series.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
   `RunResult`'s result parameters into `OutputSeries` values and nests them into the
   wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
@@ -848,14 +899,19 @@ repeated here.
   reachable from current. It is a required field of the stored document
   (`stored_network.py`); a document missing it is `CorruptRecordError`.
 - **`update` takes the new version's content in whichever form the caller has it** —
-  `NetworkModel | SolveResult | SeriesChange | None` — and the
+  `NetworkModel | SolveResult | SeriesChange | TimestepsChange | None` — and the
   `NetworkWarehouse.update` docstring is the contract. Each form carries its own facts,
   so the signature cannot express a wrong combination: a `SolveResult` holds the run's
   `RunAttempt` and its handover, or no handover for a solve that produced no results, and
   a `SeriesChange` holds one parquet object of input series and the series to remove. A
   `SeriesChange` version is the parent carrying the change with the parent's outputs
   dropped, so a change is an edit and the status reads `not_run` again. A series the
-  change does not name is carried from the parent's own parquet. The traps:
+  change does not name is carried from the parent's own parquet. A `TimestepsChange`
+  holds the parent's timestep indexes a slice keeps: the document's axis, inline values and
+  parquet `length` tags are cut by `build_document_with_kept_timesteps`, and the parent's
+  parquet is filtered and renumbered in the copy (`SeriesToCopy.kept_timesteps`), so no
+  stored number becomes a Python object. A series stays in the form it had, so a sliced
+  parquet series can be shorter than the inline limit. The traps:
   - `status` wins over the content's own status; left None it comes from the content. A
     call carrying neither numbers nor status raises `ValueError` in
     `validate_update_arguments`, which keeps the return `VersionInfo` rather than
@@ -1480,7 +1536,7 @@ DuckDB binds that solver alone.
 - **A handover's format is fixed and a stored version's is not.**
   `_handover_codec.HANDOVER_INLINE_LIMIT` is 0, so every series leaves the handover's
   document; `DEFAULT_MAX_INLINE_SERIES_LENGTH` governs a stored version. A constant and a
-  curve stay in the document (`_is_a_series`). **Write no new code that splits a series:**
+  curve stay in the document (`is_a_series`). **Write no new code that splits a series:**
   `build_version_to_write` does it.
 - **The split reads the `form` tag before it counts anything.** A stored document holds
   `"form": "parquet"` and a `length` for a series it sent to parquet; a split that
@@ -1698,6 +1754,7 @@ belongs to a different step of that path. The qualifier says which step.
 | What a solve reads its input from and writes its output to | `NetworkHandover` | `tz_ps_ports` |
 | One object in the object store, reached without its key | `StoredObject` | `tz_ps_ports` |
 | What a person's change to series is, as the warehouse takes it | `SeriesChange` | `tz_ps_datawarehouse` |
+| What a person's slice of the time axis is, as the warehouse takes it | `TimestepsChange` | `tz_ps_datawarehouse` |
 | The directory a solve wrote | `SolvedSeriesFile` | `tz_ps_models` |
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
 | Incoming parquet, from a solve or a change, as the warehouse reads it | `ParquetSeriesReader` | `tz_ps_datawarehouse` |
@@ -1705,6 +1762,9 @@ belongs to a different step of that path. The qualifier says which step.
 | One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
 | Which series a read keeps, by type, attribute and component | `SeriesSelection` | `tz_ps_models` |
 | A network's input series staged for a read, streamed out as JSON | `NetworkSeriesRead` | `tz_ps_composer` |
+| One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |
+| Every input series one version holds, with that version's record | `SeriesIndex` | `tz_ps_models` |
+| One series as the item route addresses it, by url token, attribute and component name | `SeriesItem` | `tz_ps_composer` |
 
 Each noun reuses a word this backend already uses. `StoredSeries` matches
 `StoredNetwork`. `OutputSeries` matches the wire alias `OutputsByType`.
