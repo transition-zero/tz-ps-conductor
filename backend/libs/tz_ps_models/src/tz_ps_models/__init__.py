@@ -34,6 +34,7 @@ from tz_ps_models.job import (
 )
 from tz_ps_models.network import (
     NetworkDiff,
+    NetworkDocument,
     NetworkKey,
     NetworkMetadata,
     NetworkModel,
@@ -100,6 +101,7 @@ __all__ = [
     "NetworkDiff",
     "NetworkMetadata",
     "NetworkRecord",
+    "NetworkDocument",
     "NetworkVersion",
     "normalise_timesteps",
     "document_without_results",
