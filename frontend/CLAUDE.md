@@ -367,7 +367,10 @@ under jsdom, which fails every `renderWithRouter` test.
   that setting changes.
 - Grid tests: `src/test/setup.ts` calls `configureGridForTests()`, which suppresses row
   virtualisation, parents popups on `document.body` (jsdom gives the unstyled grid no
-  offset parent) and makes ag-grid's dev validations throw, so an option whose module
+  offset parent), gives each cell a one-pixel box (ag-grid closes, every 200 ms, a
+  popup editor whose cell measures zero, which would drop any edit slower than that)
+  and makes ag-grid's
+  dev validations throw, so an option whose module
   is missing fails the run. The tests are edition-aware rather than unchanged by a
   fork: shared fixtures carry no edition-specific option, and a test of one asserts
   per `gridEdition()`. Keep grid fixtures to ten rows or fewer (a jsdom grid of 200

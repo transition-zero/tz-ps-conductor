@@ -322,10 +322,7 @@ test("a refused save marks the cell with the server's message and keeps the draf
 	).toHaveLength(2);
 });
 
-// Slow on a loaded runner; see #599.
-test("editing a refused cell clears its mark", {
-	timeout: 15_000,
-}, async () => {
+test("editing a refused cell clears its mark", async () => {
 	// Arrange
 	arrange(() =>
 		problemResponse(
@@ -359,14 +356,11 @@ test("editing a refused cell clears its mark", {
 	await userEvent.type(input, "900{Enter}");
 
 	// Assert
-	await waitFor(
-		() => {
-			const edited = screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
-			expect(edited).toHaveTextContent(/^900/);
-			expect(edited).not.toHaveTextContent("Refused:");
-		},
-		{ timeout: 4000 },
-	);
+	await waitFor(() => {
+		const edited = screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
+		expect(edited).toHaveTextContent(/^900/);
+		expect(edited).not.toHaveTextContent("Refused:");
+	});
 });
 
 const P_NOM_REFUSED = (operation: number) => () =>
