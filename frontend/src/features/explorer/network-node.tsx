@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
+import { typeCounts } from "#/features/components/draft/draft";
+import { useDraft } from "#/features/components/use-draft";
 import { NetworkActions } from "#/features/networks/network-actions";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { Network } from "#/sdk/generated/model/network";
@@ -29,6 +31,7 @@ export function NetworkNode({
 	currentType,
 }: NetworkNodeProps) {
 	const { name } = network;
+	const draft = useDraft(project, name);
 	const [open, setOpen] = useState(current && currentType !== undefined);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
@@ -67,6 +70,7 @@ export function NetworkNode({
 					}
 				>
 					<span>{name}</span>
+					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
 			</div>
 			<NetworkActions
@@ -97,6 +101,7 @@ export function NetworkNode({
 							network={network}
 							types={types.data.items}
 							currentType={current ? currentType : undefined}
+							changed={draft === undefined ? NO_CHANGES : typeCounts(draft)}
 						/>
 					)}
 				</SidebarMenuSub>
@@ -105,16 +110,29 @@ export function NetworkNode({
 	);
 }
 
+const NO_CHANGES: ReadonlyMap<string, number> = new Map();
+
+function DraftDot() {
+	return (
+		<>
+			<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+			<span className="sr-only">, unsaved changes</span>
+		</>
+	);
+}
+
 function TypeItems({
 	project,
 	network,
 	types,
 	currentType,
+	changed,
 }: {
 	project: string;
 	network: Network;
 	types: ComponentTypeSummary[];
 	currentType: string | undefined;
+	changed: ReadonlyMap<string, number>;
 }) {
 	const [unfolded, setUnfolded] = useState(false);
 	const counts = network.component_counts ?? {};
@@ -122,7 +140,10 @@ function TypeItems({
 	const folded = unfolded
 		? []
 		: types.filter(
-				(type) => countOf(type) === 0 && type.url_token !== currentType,
+				(type) =>
+					countOf(type) === 0 &&
+					type.url_token !== currentType &&
+					!changed.has(type.url_token),
 			);
 	const listed = types.filter((type) => !folded.includes(type));
 
@@ -146,7 +167,10 @@ function TypeItems({
 								/>
 							}
 						>
-							<span>{type.component_type}</span>
+							<span className="flex min-w-0 items-center gap-1.5">
+								<span className="truncate">{type.component_type}</span>
+								{changed.has(type.url_token) && <DraftDot />}
+							</span>
 							<span className="text-muted-foreground text-xs tabular-nums">
 								{count}
 								<span className="sr-only">

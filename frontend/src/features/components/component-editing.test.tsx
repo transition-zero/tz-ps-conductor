@@ -1,0 +1,597 @@
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { FieldReference } from "#/sdk/generated/model/fieldReference";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import {
+	getListFrameworkComponentTypesMockHandler,
+	getListFrameworkStandardTypesMockHandler,
+} from "#/sdk/generated/registry/registry.msw";
+import { tree } from "#/test/explorer";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	network,
+	networkPage,
+	project,
+	projectPage,
+} from "#/test/fixtures";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+
+const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
+
+function componentReference(
+	componentType: string,
+	overrides: Partial<FieldReference> = {},
+): FieldReference {
+	return {
+		kind: "component",
+		component_types: [componentType],
+		type_from_field: null,
+		component_type: null,
+		strength: "required",
+		also_catalogue: false,
+		...overrides,
+	};
+}
+
+const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
+	generators: componentTypeDescription("Generator", "generators", {
+		fields: [
+			field("bus", {
+				display_name: "Bus",
+				value_type: "string",
+				required: true,
+				references: componentReference("Bus"),
+			}),
+			field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+			field("p_nom_max", {
+				display_name: "P Nom Max",
+				unit: "MW",
+				default: "Infinity",
+			}),
+			field("marginal_cost", {
+				display_name: "Marginal Cost",
+				unit: "currency/MWh",
+				default: 0,
+			}),
+		],
+	}),
+	buses: componentTypeDescription("Bus", "buses", {
+		fields: [field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 })],
+		referenced_by: [
+			{ component_type: "Generator", field: "bus", port_family: false },
+			{ component_type: "Line", field: "bus0", port_family: false },
+		],
+	}),
+	lines: componentTypeDescription("Line", "lines", {
+		fields: [
+			field("bus0", {
+				display_name: "Bus0",
+				value_type: "string",
+				required: true,
+				references: componentReference("Bus"),
+			}),
+			field("type", {
+				display_name: "Type",
+				value_type: "string",
+				default: "",
+				references: componentReference("LineType", {
+					strength: "advisory",
+					also_catalogue: true,
+				}),
+			}),
+		],
+	}),
+};
+
+const ROWS: Record<string, ComponentBody[]> = {
+	generators: [
+		component("Generator", "ES1-solar", {
+			bus: "ES1",
+			p_nom: 4200,
+			p_nom_max: 5000,
+		}),
+		component("Generator", "ES1-ccgt", {
+			bus: "ES1",
+			p_nom: 3300,
+			marginal_cost: 61,
+		}),
+	],
+	buses: [
+		component("Bus", "ES1", { v_nom: 380 }),
+		component("Bus", "ES2", { v_nom: 380 }),
+		component("Bus", "ES3", { v_nom: 220 }),
+	],
+	lines: [component("Line", "L1", { bus0: "ES1", type: "my-type" })],
+	line_types: [component("LineType", "my-type")],
+};
+
+const IBERIA = network("Iberia 2035", "iberia-base", {
+	version_id: "v-8",
+	component_counts: { generators: 2, buses: 3, lines: 1, line_types: 1 },
+});
+
+function arrange() {
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getGetNetworkMockHandler(IBERIA),
+		getListNetworksMockHandler(networkPage([IBERIA])),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Line", "lines"),
+				componentTypeSummary("LineType", "line_types"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
+			HttpResponse.json(
+				DESCRIPTIONS[String(params.type)] ??
+					componentTypeDescription("LineType", "line_types"),
+			),
+		),
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ params }) =>
+				HttpResponse.json(componentPage(ROWS[String(params.type)] ?? [])),
+		),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+		getListFrameworkStandardTypesMockHandler({
+			items: [{ name: "Al/St 240/40", values: {} }],
+		}),
+	);
+}
+
+function storeDraft(entries: unknown[]) {
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({ baseVersion: "v-8", entries }),
+	);
+}
+
+function storedDraft() {
+	const raw = localStorage.getItem(DRAFT_KEY);
+	return raw === null ? null : JSON.parse(raw);
+}
+
+async function renderGrid(type = "generators") {
+	const rendered = await renderWithRouter({
+		initialLocation: `/projects/Iberia%202035/networks/iberia-base/components/${type}`,
+	});
+	await screen.findByRole("heading", { level: 1 });
+	return rendered;
+}
+
+async function cell(row: string, column: string) {
+	return screen.findByTestId(gridTestId.cell(row, column));
+}
+
+async function editCell(
+	row: string,
+	column: string,
+	label: string,
+	text: string,
+) {
+	await userEvent.dblClick(await cell(row, column));
+	const input = await screen.findByRole("textbox", { name: label });
+	await userEvent.clear(input);
+	await userEvent.type(input, `${text}{Enter}`);
+}
+
+function draftBar() {
+	return screen.queryByRole("region", { name: "Draft" });
+}
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+test("a cell edit joins the draft, survives a remount, and the bar counts it", async () => {
+	// Arrange
+	arrange();
+	const { unmount } = await renderGrid();
+
+	// Act
+	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
+	unmount();
+	await renderGrid();
+
+	// Assert
+	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,450");
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
+	expect(bar).toHaveTextContent("Generator ×1");
+	expect(storedDraft()).toEqual({
+		baseVersion: "v-8",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 3450 },
+				before: { p_nom: 3300 },
+			},
+		],
+	});
+});
+
+test("editing a cell back to its saved value takes it out of the draft", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
+	await screen.findByRole("region", { name: "Draft" });
+
+	// Act
+	await editCell("ES1-ccgt", "p_nom", "P Nom", "3300");
+
+	// Assert
+	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
+	expect(storedDraft()).toBeNull();
+});
+
+test("a changed cell is marked and its Revert takes it out of the draft", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	await editCell("ES1-ccgt", "marginal_cost", "Marginal Cost", "58.4");
+
+	// Act
+	await waitFor(async () =>
+		expect(await cell("ES1-ccgt", "marginal_cost")).toHaveClass(
+			"bg-warning/25",
+		),
+	);
+	await userEvent.click(
+		within(await cell("ES1-ccgt", "marginal_cost")).getByRole("button", {
+			name: "Revert Marginal Cost",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
+	expect(await cell("ES1-ccgt", "marginal_cost")).toHaveTextContent("61");
+	expect(await cell("ES1-ccgt", "marginal_cost")).not.toHaveClass(
+		"bg-warning/25",
+	);
+});
+
+test("a value that does not parse as its field's type stays in the editor with the reason", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+
+	// Act
+	await editCell("ES1-ccgt", "p_nom", "P Nom", "lots");
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(screen.getByLabelText("P Nom")).toHaveValue("lots");
+	expect(draftBar()).not.toBeInTheDocument();
+	expect(storedDraft()).toBeNull();
+});
+
+test.each(["0x10", "0b1", "0o7"])(
+	"a float refuses %s, which is not decimal",
+	async (text) => {
+		// Arrange
+		arrange();
+		await renderGrid();
+
+		// Act
+		await editCell("ES1-ccgt", "p_nom", "P Nom", text);
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Enter a number.",
+		);
+		expect(storedDraft()).toBeNull();
+	},
+);
+
+test("a float whose default is not finite takes Infinity", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+
+	// Act
+	await editCell("ES1-solar", "p_nom_max", "P Nom Max", "-Infinity");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell("ES1-solar", "p_nom_max")).toHaveTextContent("-Infinity"),
+	);
+	expect(storedDraft().entries[0].patch).toEqual({ p_nom_max: "-Infinity" });
+});
+
+test("reset to default clears the value the component set", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	await userEvent.dblClick(await cell("ES1-ccgt", "marginal_cost"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Reset to default (0)" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(
+			within(await cell("ES1-ccgt", "marginal_cost")).getByText("0"),
+		).toHaveClass("italic"),
+	);
+	expect(storedDraft().entries[0].patch).toEqual({ marginal_cost: null });
+});
+
+test("a reference picker lists the target type's names as the draft leaves them", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{ op: "create", type: "buses", name: "ES9", body: {} },
+		{ op: "delete", type: "buses", name: "ES2", cascade: false, referrers: [] },
+	]);
+	await renderGrid();
+
+	// Act
+	await userEvent.dblClick(await cell("ES1-ccgt", "bus"));
+
+	// Assert
+	const group = await screen.findByRole("group", { name: "Bus (3)" });
+	expect(
+		within(group)
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["ES1", "ES3", "ES9"]);
+	await userEvent.click(within(group).getByRole("option", { name: "ES3" }));
+	await waitFor(async () =>
+		expect(await cell("ES1-ccgt", "bus")).toHaveTextContent("ES3"),
+	);
+	expect(screen.getByRole("region", { name: "Draft" })).toHaveTextContent(
+		"Generator ×1",
+	);
+});
+
+test("a field that may name a standard type also lists the framework's", async () => {
+	// Arrange
+	arrange();
+	await renderGrid("lines");
+
+	// Act
+	await userEvent.dblClick(await cell("L1", "type"));
+
+	// Assert
+	expect(
+		within(
+			await screen.findByRole("group", { name: "LineType (1)" }),
+		).getByRole("option", { name: "my-type" }),
+	).toBeInTheDocument();
+	await userEvent.click(
+		within(
+			await screen.findByRole("group", { name: "Standard types (1)" }),
+		).getByRole("option", { name: "Al/St 240/40" }),
+	);
+	await waitFor(async () =>
+		expect(await cell("L1", "type")).toHaveTextContent("Al/St 240/40"),
+	);
+});
+
+test("a rename rewrites a draft reference to the old name", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { bus: "ES3" },
+			before: { bus: "ES1" },
+		},
+	]);
+	const { unmount } = await renderGrid("buses");
+
+	// Act
+	await editCell("ES3", "name", "Name", "ES3-north");
+	await waitFor(async () =>
+		expect(await cell("ES3", "name")).toHaveTextContent("ES3-north"),
+	);
+	unmount();
+	await renderGrid("generators");
+
+	// Assert
+	expect(await cell("ES1-ccgt", "bus")).toHaveTextContent("ES3-north");
+	expect(
+		within(screen.getByRole("region", { name: "Draft" })).getByText(
+			"2 unsaved changes",
+		),
+	).toBeInTheDocument();
+});
+
+test("a rename onto a name in use stays in the editor with the reason", async () => {
+	// Arrange
+	arrange();
+	await renderGrid("buses");
+
+	// Act
+	await editCell("ES3", "name", "Name", "ES1");
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"ES1 is already in use.",
+	);
+	expect(storedDraft()).toBeNull();
+});
+
+test("created rows come first and deleted rows are struck through", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{ op: "delete", type: "buses", name: "ES2", cascade: false, referrers: [] },
+		{ op: "create", type: "buses", name: "ES9", body: { v_nom: 110 } },
+	]);
+
+	// Act
+	await renderGrid("buses");
+
+	// Assert
+	const created = await screen.findByTestId(gridTestId.rowNode("ES9"));
+	expect(created.getAttribute("row-index")).toBe("0");
+	expect(created).toHaveClass("[&_.ag-cell]:bg-success/10");
+	expect(screen.getByTestId(gridTestId.rowNode("ES2"))).toHaveClass(
+		"[&_.ag-cell]:line-through",
+	);
+});
+
+test("Discard asks first, then empties the draft", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 1 },
+			before: { p_nom: 3300 },
+		},
+	]);
+	await renderGrid();
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
+			"button",
+			{ name: "Discard" },
+		),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Discard changes",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
+	expect(storedDraft()).toBeNull();
+	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,300");
+});
+
+test("after Discard, the next edit does not reopen the discard dialog", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 1 },
+			before: { p_nom: 3300 },
+		},
+	]);
+	await renderGrid();
+	await userEvent.click(
+		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
+			"button",
+			{ name: "Discard" },
+		),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Discard changes",
+		}),
+	);
+	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
+
+	// Act
+	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
+
+	// Assert
+	await screen.findByRole("region", { name: "Draft" });
+	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+test("the tree marks a network with a draft and each type it changes", async () => {
+	// Arrange
+	arrange();
+	storeDraft([{ op: "create", type: "buses", name: "ES9", body: {} }]);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	const types = await waitFor(() =>
+		tree().getByRole("list", { name: "iberia-base types" }),
+	);
+	expect(
+		within(types).getByRole("link", { name: /^Bus/ }),
+	).toHaveAccessibleName(/unsaved changes/);
+	expect(
+		within(types).getByRole("link", { name: /^Generator/ }),
+	).not.toHaveAccessibleName(/unsaved changes/);
+	expect(
+		tree().getByRole("link", { name: "iberia-base, unsaved changes" }),
+	).toBeInTheDocument();
+});
+
+test("storage that throws does not stop an edit joining the draft", async () => {
+	// Arrange
+	arrange();
+	const getItem = Storage.prototype.getItem;
+	const setItem = Storage.prototype.setItem;
+	vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+		this: Storage,
+		key,
+	) {
+		if (key.startsWith("composer.draft.")) {
+			throw new DOMException("denied", "SecurityError");
+		}
+		return getItem.call(this, key);
+	});
+	vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+		this: Storage,
+		key,
+		value,
+	) {
+		if (key.startsWith("composer.draft.")) {
+			throw new DOMException("denied", "SecurityError");
+		}
+		setItem.call(this, key, value);
+	});
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/lines",
+	});
+	await screen.findByRole("heading", { level: 1 });
+
+	// Act
+	await userEvent.dblClick(await cell("L1", "type"));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Al/St 240/40" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "Draft" }),
+	).toHaveTextContent("1 unsaved change");
+	expect(await cell("L1", "type")).toHaveTextContent("Al/St 240/40");
+});

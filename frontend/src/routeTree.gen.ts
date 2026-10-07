@@ -19,6 +19,7 @@ import { Route as ShellProjectsProjectIndexRouteImport } from './routes/_shell/p
 import { Route as ShellFrameworksFrameworkComponentTypesTypeRouteImport } from './routes/_shell/frameworks/$framework/component-types/$type'
 import { Route as ShellProjectsProjectNetworksNameRouteImport } from './routes/_shell/projects/$project/networks/$name'
 import { Route as ShellProjectsProjectNetworksNameIndexRouteImport } from './routes/_shell/projects/$project/networks/$name/index'
+import { Route as ShellProjectsProjectNetworksNameComponentsRouteImport } from './routes/_shell/projects/$project/networks/$name/components'
 import { Route as ShellProjectsProjectNetworksNameComponentsTypeRouteImport } from './routes/_shell/projects/$project/networks/$name/components/$type'
 
 const IndexRoute = IndexRouteImport.update({
@@ -75,11 +76,17 @@ const ShellProjectsProjectNetworksNameIndexRoute =
     path: '/',
     getParentRoute: () => ShellProjectsProjectNetworksNameRoute,
   } as any)
+const ShellProjectsProjectNetworksNameComponentsRoute =
+  ShellProjectsProjectNetworksNameComponentsRouteImport.update({
+    id: '/components',
+    path: '/components',
+    getParentRoute: () => ShellProjectsProjectNetworksNameRoute,
+  } as any)
 const ShellProjectsProjectNetworksNameComponentsTypeRoute =
   ShellProjectsProjectNetworksNameComponentsTypeRouteImport.update({
-    id: '/components/$type',
-    path: '/components/$type',
-    getParentRoute: () => ShellProjectsProjectNetworksNameRoute,
+    id: '/$type',
+    path: '/$type',
+    getParentRoute: () => ShellProjectsProjectNetworksNameComponentsRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -91,6 +98,7 @@ export interface FileRoutesByFullPath {
   '/projects/$project/': typeof ShellProjectsProjectIndexRoute
   '/frameworks/$framework/component-types/$type': typeof ShellFrameworksFrameworkComponentTypesTypeRoute
   '/projects/$project/networks/$name': typeof ShellProjectsProjectNetworksNameRouteWithChildren
+  '/projects/$project/networks/$name/components': typeof ShellProjectsProjectNetworksNameComponentsRouteWithChildren
   '/projects/$project/networks/$name/': typeof ShellProjectsProjectNetworksNameIndexRoute
   '/projects/$project/networks/$name/components/$type': typeof ShellProjectsProjectNetworksNameComponentsTypeRoute
 }
@@ -102,6 +110,7 @@ export interface FileRoutesByTo {
   '/frameworks/$framework': typeof ShellFrameworksFrameworkIndexRoute
   '/projects/$project': typeof ShellProjectsProjectIndexRoute
   '/frameworks/$framework/component-types/$type': typeof ShellFrameworksFrameworkComponentTypesTypeRoute
+  '/projects/$project/networks/$name/components': typeof ShellProjectsProjectNetworksNameComponentsRouteWithChildren
   '/projects/$project/networks/$name': typeof ShellProjectsProjectNetworksNameIndexRoute
   '/projects/$project/networks/$name/components/$type': typeof ShellProjectsProjectNetworksNameComponentsTypeRoute
 }
@@ -116,6 +125,7 @@ export interface FileRoutesById {
   '/_shell/projects/$project/': typeof ShellProjectsProjectIndexRoute
   '/_shell/frameworks/$framework/component-types/$type': typeof ShellFrameworksFrameworkComponentTypesTypeRoute
   '/_shell/projects/$project/networks/$name': typeof ShellProjectsProjectNetworksNameRouteWithChildren
+  '/_shell/projects/$project/networks/$name/components': typeof ShellProjectsProjectNetworksNameComponentsRouteWithChildren
   '/_shell/projects/$project/networks/$name/': typeof ShellProjectsProjectNetworksNameIndexRoute
   '/_shell/projects/$project/networks/$name/components/$type': typeof ShellProjectsProjectNetworksNameComponentsTypeRoute
 }
@@ -130,6 +140,7 @@ export interface FileRouteTypes {
     | '/projects/$project/'
     | '/frameworks/$framework/component-types/$type'
     | '/projects/$project/networks/$name'
+    | '/projects/$project/networks/$name/components'
     | '/projects/$project/networks/$name/'
     | '/projects/$project/networks/$name/components/$type'
   fileRoutesByTo: FileRoutesByTo
@@ -141,6 +152,7 @@ export interface FileRouteTypes {
     | '/frameworks/$framework'
     | '/projects/$project'
     | '/frameworks/$framework/component-types/$type'
+    | '/projects/$project/networks/$name/components'
     | '/projects/$project/networks/$name'
     | '/projects/$project/networks/$name/components/$type'
   id:
@@ -154,6 +166,7 @@ export interface FileRouteTypes {
     | '/_shell/projects/$project/'
     | '/_shell/frameworks/$framework/component-types/$type'
     | '/_shell/projects/$project/networks/$name'
+    | '/_shell/projects/$project/networks/$name/components'
     | '/_shell/projects/$project/networks/$name/'
     | '/_shell/projects/$project/networks/$name/components/$type'
   fileRoutesById: FileRoutesById
@@ -235,27 +248,49 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellProjectsProjectNetworksNameIndexRouteImport
       parentRoute: typeof ShellProjectsProjectNetworksNameRoute
     }
+    '/_shell/projects/$project/networks/$name/components': {
+      id: '/_shell/projects/$project/networks/$name/components'
+      path: '/components'
+      fullPath: '/projects/$project/networks/$name/components'
+      preLoaderRoute: typeof ShellProjectsProjectNetworksNameComponentsRouteImport
+      parentRoute: typeof ShellProjectsProjectNetworksNameRoute
+    }
     '/_shell/projects/$project/networks/$name/components/$type': {
       id: '/_shell/projects/$project/networks/$name/components/$type'
-      path: '/components/$type'
+      path: '/$type'
       fullPath: '/projects/$project/networks/$name/components/$type'
       preLoaderRoute: typeof ShellProjectsProjectNetworksNameComponentsTypeRouteImport
-      parentRoute: typeof ShellProjectsProjectNetworksNameRoute
+      parentRoute: typeof ShellProjectsProjectNetworksNameComponentsRoute
     }
   }
 }
 
-interface ShellProjectsProjectNetworksNameRouteChildren {
-  ShellProjectsProjectNetworksNameIndexRoute: typeof ShellProjectsProjectNetworksNameIndexRoute
+interface ShellProjectsProjectNetworksNameComponentsRouteChildren {
   ShellProjectsProjectNetworksNameComponentsTypeRoute: typeof ShellProjectsProjectNetworksNameComponentsTypeRoute
+}
+
+const ShellProjectsProjectNetworksNameComponentsRouteChildren: ShellProjectsProjectNetworksNameComponentsRouteChildren =
+  {
+    ShellProjectsProjectNetworksNameComponentsTypeRoute:
+      ShellProjectsProjectNetworksNameComponentsTypeRoute,
+  }
+
+const ShellProjectsProjectNetworksNameComponentsRouteWithChildren =
+  ShellProjectsProjectNetworksNameComponentsRoute._addFileChildren(
+    ShellProjectsProjectNetworksNameComponentsRouteChildren,
+  )
+
+interface ShellProjectsProjectNetworksNameRouteChildren {
+  ShellProjectsProjectNetworksNameComponentsRoute: typeof ShellProjectsProjectNetworksNameComponentsRouteWithChildren
+  ShellProjectsProjectNetworksNameIndexRoute: typeof ShellProjectsProjectNetworksNameIndexRoute
 }
 
 const ShellProjectsProjectNetworksNameRouteChildren: ShellProjectsProjectNetworksNameRouteChildren =
   {
+    ShellProjectsProjectNetworksNameComponentsRoute:
+      ShellProjectsProjectNetworksNameComponentsRouteWithChildren,
     ShellProjectsProjectNetworksNameIndexRoute:
       ShellProjectsProjectNetworksNameIndexRoute,
-    ShellProjectsProjectNetworksNameComponentsTypeRoute:
-      ShellProjectsProjectNetworksNameComponentsTypeRoute,
   }
 
 const ShellProjectsProjectNetworksNameRouteWithChildren =
