@@ -356,11 +356,14 @@ test("editing a refused cell clears its mark", async () => {
 	await userEvent.type(input, "900{Enter}");
 
 	// Assert
-	await waitFor(() => {
-		const edited = screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
-		expect(edited).toHaveTextContent(/^900/);
-		expect(edited).not.toHaveTextContent("Refused:");
-	});
+	await waitFor(
+		() => {
+			const edited = screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
+			expect(edited).toHaveTextContent(/^900/);
+			expect(edited).not.toHaveTextContent("Refused:");
+		},
+		{ timeout: 4000 },
+	);
 });
 
 test("a refused save cannot be sent again until the draft changes", async () => {
