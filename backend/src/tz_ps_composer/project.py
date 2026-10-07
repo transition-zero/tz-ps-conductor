@@ -12,6 +12,7 @@ from uuid import uuid4
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     SeriesChangeRefusedError,
+    TimestepsChange,
     VersionConflictError,
     Warehouse,
 )
@@ -45,6 +46,7 @@ from tz_ps_composer.series_patch import (
     build_series_change,
 )
 from tz_ps_composer.series_read import NetworkSeriesRead, build_selection
+from tz_ps_composer.timestep_slices import build_kept_indices
 
 
 class Project:
@@ -212,6 +214,10 @@ class Project:
         went another way is found with ``list_versions(name, status=...)``, and one
         version in particular with ``get_network(name, version_id=...)``.
 
+        Unnarrowed, the search answers nothing once the time axis has changed since that
+        solve, as a slice changes it: those results are not on the network's axis. They
+        stay readable with ``get_network(name, version_id=...)``.
+
         Raises NetworkNotSolvedError when nothing answers.
         """
         key = NetworkKey(project=self.name, name=name)
@@ -251,7 +257,18 @@ class Project:
             # why there are no results to report.
             newest = self.list_versions(name)[-1]
             raise NetworkNotSolvedError(self.name, name, newest.status.value)
+        if run_id is None and parent_version_id is None:
+            self._validate_results_on_the_current_axis(name, found[-1])
         return found[-1]
+
+    def _validate_results_on_the_current_axis(self, name: str, solved: VersionInfo) -> None:
+        current = self.get_network_record(name)
+        if current.version.version_id == solved.version_id:
+            return
+        if self.get_network_record(name, version_id=solved.version_id).timesteps != (
+            current.timesteps
+        ):
+            raise NetworkNotSolvedError(self.name, name, current.version.status.value)
 
     def write_series(
         self,
@@ -489,6 +506,43 @@ class Project:
         # refuses the save rather than being dropped by it.
         return self.save_network(
             network, title=title, description=description, expected_version_id=current
+        )
+
+    def slice_timesteps(
+        self,
+        name: str,
+        keep: Sequence[str],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Keep only the timesteps labelled ``keep`` of one of this project's networks, in
+        axis order, cutting every series to them in one new version that holds no results.
+        Keeping every label writes nothing and answers the current version.
+
+        No stored number becomes a Python object. A stale ``expected_version_id`` raises
+        VersionConflictError before the labels are checked, so a client re-reads before it
+        is told about an axis it may not see. The write is guarded on the version whose
+        axis the labels were checked against, so a change landing in between raises
+        VersionConflictError rather than cutting the wrong positions.
+
+        Raises TimestepsSliceRefusedError, before anything is written, for a label not on
+        the axis, a repeated or out-of-order label, or an empty ``keep``.
+        """
+        record = self.get_network_record(name)
+        current = record.version.version_id
+        if keep and tuple(keep) == record.timesteps:
+            return record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(record.key, expected_version_id, current)
+        kept = build_kept_indices(record.timesteps, keep)
+        return self._warehouse.networks.update(
+            NetworkKey(project=self.name, name=name),
+            TimestepsChange(kept),
+            title,
+            description=description,
+            expected_version_id=current,
         )
 
     def _build_staging(

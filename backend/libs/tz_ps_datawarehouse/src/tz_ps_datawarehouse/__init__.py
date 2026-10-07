@@ -44,6 +44,7 @@ from tz_ps_datawarehouse.warehouse import (
     ProjectWarehouse,
     SeriesChange,
     SolveResult,
+    TimestepsChange,
     Warehouse,
 )
 
@@ -66,6 +67,7 @@ __all__ = [
     "RunStore",
     "RunSubmission",
     "SeriesChange",
+    "TimestepsChange",
     "SolveResult",
     "Warehouse",
     # errors

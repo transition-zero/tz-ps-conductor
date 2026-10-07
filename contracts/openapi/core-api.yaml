@@ -541,6 +541,19 @@ components:
             They must be distinct, and are kept in the order given. Empty leaves the
             network with no time axis.
 
+    TimestepsSlice:
+      type: object
+      additionalProperties: false
+      required: [keep]
+      properties:
+        keep:
+          type: array
+          minItems: 1
+          items: {type: string, minLength: 1}
+          description: |
+            The labels of the timesteps to keep, each on the network's axis, distinct,
+            and in the axis order. Every other timestep is dropped.
+
     NetworkPage:
       type: object
       required: [items]
@@ -1600,6 +1613,77 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/timesteps:slice:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: slice_network_timesteps
+      summary: Keep some of a network's timesteps, cutting every series to them.
+      description: |
+        Saves one new version holding only the timesteps named in `keep`. Every
+        series, inline or not, keeps the values at those timesteps, in order. The
+        network holds no results afterwards and reports `not_run`, and
+        `GET …/results` with no `version` answers 409 `network-not-solved` until it is
+        solved again; the results of earlier versions stay readable with `version`.
+        Keeping every label writes nothing, and the body reports the current version,
+        whatever `If-Match` says. A network holding no series is sliced the same way.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TimestepsSlice'}
+      responses:
+        '200':
+          description: The version holding the sliced axis.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). A refused slice that a stale `If-Match`
+            names is reported this way too, so the client reads the axis again first.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error (`validation-failed`): `keep` is missing, empty, holds a
+            blank, non-string or repeated label, or the body names another field; or a
+            label is not on the network's axis or is out of axis order, located at
+            `body.keep.<n>`; or the `If-Match` is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/series:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -2377,7 +2461,11 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: The version carries no results.
+          description: |
+            The version carries no results (`/problems/network-not-solved`). With no
+            `version`, the most recent solve does not count once the time axis has
+            changed since it, as a slice changes it, so a sliced network answers this
+            until it is solved again.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

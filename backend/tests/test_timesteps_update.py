@@ -116,6 +116,27 @@ def test_a_stale_expected_version_is_refused_before_the_series_in_the_way(
     assert project.get_network_record("baseline") == before
 
 
+def test_a_stale_expected_version_is_refused_before_the_slice_is_refused(
+    project: Project,
+) -> None:
+    # Arrange
+    before = project.get_network_record("baseline")
+
+    # Act
+    with pytest.raises(VersionConflictError) as refused:
+        project.slice_timesteps(
+            "baseline",
+            ("t0", "absent"),
+            title="slice timesteps",
+            expected_version_id=VersionId("stale"),
+        )
+
+    # Assert
+    assert refused.value.expected == "stale"
+    assert refused.value.found == before.version.version_id
+    assert project.get_network_record("baseline") == before
+
+
 def test_a_series_written_after_the_check_stops_an_unguarded_replace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -396,6 +396,40 @@ def write_network_timesteps(
     return _build_version_resource(info)
 
 
+@router.post(
+    "/projects/{project}/networks/{name}/timesteps:slice",
+    operation_id="slice_network_timesteps",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Keep only the timesteps named, in axis order, and cut every series to them, "
+        "saving one new version that holds no results. Keeping every label writes "
+        "nothing."
+    ),
+)
+def slice_network_timesteps(
+    project: ProjectSegment,
+    name: str,
+    body: schemas.TimestepsSlice,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    holder = projects.get(project)
+    with _validate_if_match(if_match):
+        info = holder.slice_timesteps(
+            name,
+            body.keep,
+            title="slice timesteps",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
 @router.delete(
     "/projects/{project}/networks/{name}",
     operation_id="delete_network",
@@ -1316,7 +1350,8 @@ def get_network_results(
     project: ProjectSegment, name: str, projects: ProjectsDep, version: VersionQuery = None
 ) -> schemas.NetworkResults:
     """With no ``version`` this reports the most recently solved version, which is the
-    current one when nothing was saved after the solve.
+    current one when nothing was saved after the solve, and nothing once the axis has
+    changed since it (``Project.get_results``).
     """
     holder = projects.get(project)
     if version is None:

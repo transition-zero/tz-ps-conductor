@@ -10,6 +10,7 @@ import { problemSlug, readProblem } from "#/features/projects/problem";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
 	getGetNetworkQueryKey,
+	getGetNetworkSeriesIndexQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
 	getListNetworksQueryKey,
 	getListNetworkVersionsQueryKey,
@@ -29,6 +30,7 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { NetworkActions } from "./network-actions";
+import { NetworkTimeAxis } from "./network-time-axis";
 import { NetworkVersion } from "./network-version";
 
 export async function loadNetworkPage(
@@ -42,6 +44,9 @@ export async function loadNetworkPage(
 		);
 		void queryClient.prefetchQuery(
 			getListNetworkVersionsQueryOptions(project, name),
+		);
+		void queryClient.prefetchQuery(
+			getGetNetworkSeriesIndexQueryOptions(project, name),
 		);
 	} catch (error) {
 		throw notFoundFrom(error, { project, network: name });
@@ -158,6 +163,7 @@ export function NetworkPage({
 					/>
 				</PageHeaderActions>
 			</PageHeader>
+			<NetworkTimeAxis network={network} />
 		</PageBody>
 	);
 }

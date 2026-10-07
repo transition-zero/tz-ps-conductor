@@ -130,6 +130,7 @@ export * from './seriesValues.ts';
 export * from './standardType.ts';
 export * from './standardTypePage.ts';
 export * from './standardTypeValues.ts';
+export * from './timestepsSlice.ts';
 export * from './valueType.ts';
 export * from './versionedComponent.ts';
 export * from './writeWarning.ts';
