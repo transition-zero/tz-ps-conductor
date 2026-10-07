@@ -430,7 +430,7 @@ repeated here.
   the header. A component body carries no series: an array for any attribute is refused
   with 422 `invalid-component-attributes` at that attribute, before the network is read.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
-  and `offset` beside `items`,** as `list_projects` and `list_components` do: `limit` 1 to
+  and `offset` beside `items`,** as `list_projects`, `list_components` and `list_runs` do: `limit` 1 to
   200, default 50, and `offset` from 0, each out of range a 422 `validation-failed`. The
   contract shares them as `components/parameters/PageLimit` and `PageOffset`. A list of one
   component type is in the stored network's order, by name in code-point order
@@ -1253,6 +1253,9 @@ lost.
   `RunStore.get_latest_job` answers one run's latest attempt in one statement, and
   `RunStore.list` answers `RunView` (a `Run` with its `latest_attempt`), so no caller
   reads a job per run. There is no `Run`-only listing.
+- **The run store pages in its query.** `RunStore.list(filter, offset=, limit=)` takes the
+  window in SQL, newest first, and `RunStore.read_count(filter)` answers the `total` for the
+  same `RunFilter`, so `GET /runs` never reads every run to slice one page.
 - **One store owns a run and its attempts,** because they are written together:
   `submit` claims the idempotency key, creates the run and its first job in one
   transaction; `record_outcome` writes a successful attempt's outcome and the run's

@@ -61,6 +61,7 @@ import type {
 
 import type {
   Run,
+  RunPage,
   RunResults
 } from '../model';
 
@@ -86,7 +87,7 @@ export const getCreateRunMockHandler = (overrideResponse?: Run | ((info: Paramet
   }, options)
 }
 
-export const getListRunsMockHandler = (overrideResponse?: Run[] | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<Run[]> | Run[]), options?: RequestHandlerOptions) => {
+export const getListRunsMockHandler = (overrideResponse?: RunPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<RunPage> | RunPage), options?: RequestHandlerOptions) => {
   return http.get('*/runs', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
 
 

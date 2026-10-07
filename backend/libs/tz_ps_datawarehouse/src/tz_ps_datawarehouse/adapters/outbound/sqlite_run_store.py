@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, Connection, Row, ScalarSelect, Select, select
+from sqlalchemy import ColumnElement, Connection, Row, ScalarSelect, Select, func, select
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     FailureReason,
@@ -39,7 +39,7 @@ from tz_ps_datawarehouse.errors import (
     RunNotFoundError,
     UnknownJobError,
 )
-from tz_ps_datawarehouse.run_store import DurableRunStore, RunRequest, RunSubmission
+from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 
 logger = logging.getLogger(__name__)
 
@@ -197,14 +197,24 @@ class SqliteRunStore(DurableRunStore):
         logger.debug("listed jobs: %d found", len(jobs))
         return jobs
 
-    def list(self, network: NetworkRef | None = None) -> list[RunView]:
-        statement = _build_runs_with_their_latest_job_query()
-        if network is not None:
-            statement = statement.where(*_build_columns_naming(network))
+    def list(
+        self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[RunView]:
+        statement = (
+            _build_runs_with_their_latest_job_query()
+            .where(*_build_columns_naming(filter))
+            .offset(offset)
+            .limit(limit)
+        )
         with self._engine.connect() as connection:
             views = [_build_run_view(row) for row in connection.execute(statement)]
         logger.debug("listed runs: %d found", len(views))
         return views
+
+    def read_count(self, filter: RunFilter | None = None) -> int:
+        statement = select(func.count()).select_from(RUNS).where(*_build_columns_naming(filter))
+        with self._engine.connect() as connection:
+            return int(connection.execute(statement).scalar_one())
 
     def _get_run(self, connection: Connection, run_id: str) -> Run:
         row = connection.execute(select(RUNS).where(RUNS.c.run_id == run_id)).one_or_none()
@@ -253,11 +263,17 @@ def _build_runs_with_their_latest_job_query() -> Select[Any]:
     )
 
 
-def _build_columns_naming(network: NetworkRef) -> list[ColumnElement[bool]]:
-    """A reference that pins no version filters on the network alone: a predicate for
-    None renders as IS NULL, and every stored run pins a version."""
-    named = _parse_network_columns(network)
-    return [RUNS.c[column] == value for column, value in named.items() if value is not None]
+def _build_columns_naming(filter: RunFilter | None) -> list[ColumnElement[bool]]:
+    """A field left None is skipped rather than compared: a predicate for None renders as
+    IS NULL, which would match only the runs of a model never saved."""
+    if filter is None:
+        return []
+    named = {
+        RUNS.c.network_project: filter.project,
+        RUNS.c.network_name: filter.network,
+        RUNS.c.network_version_id: filter.version_id,
+    }
+    return [column == value for column, value in named.items() if value is not None]
 
 
 def _create_run_row(

@@ -58,6 +58,7 @@ import {
 import type {
   Run,
   RunNetwork,
+  RunPage,
   RunResults
 } from '../model';
 
@@ -68,7 +69,7 @@ export const getCreateRunResponseMock = (overrideResponse: Partial<Extract<Run, 
 
 export const getListRunsResponseRunNetworkMock = (overrideResponse: Partial<RunNetwork> = {}): RunNetwork => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}, ...overrideResponse});
 
-export const getListRunsResponseMock = (): Run[] => (Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({id: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['queued','running','succeeded','failed','cancelled'] as const), error: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), network: faker.helpers.arrayElement([{...getListRunsResponseRunNetworkMock()},null,]), output_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])})))
+export const getListRunsResponseMock = (overrideResponse: Partial<Extract<RunPage, object>> = {}): RunPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({id: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['queued','running','succeeded','failed','cancelled'] as const), error: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), network: faker.helpers.arrayElement([{...getListRunsResponseRunNetworkMock()},null,]), output_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])})), total: faker.number.int(), limit: faker.number.int(), offset: faker.number.int(), ...overrideResponse})
 
 export const getGetRunResponseRunNetworkMock = (overrideResponse: Partial<RunNetwork> = {}): RunNetwork => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}, ...overrideResponse});
 
