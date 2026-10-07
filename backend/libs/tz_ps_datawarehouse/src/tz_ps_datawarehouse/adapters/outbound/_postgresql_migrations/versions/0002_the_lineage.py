@@ -1,0 +1,183 @@
+"""the lineage: components, values, their removals and the snapshots
+
+Revision ID: 0002
+Revises: 0001
+"""
+
+from __future__ import annotations
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects import postgresql
+
+revision = "0002"
+down_revision = "0001"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    _create_snapshot()
+    _create_component()
+    _create_value()
+    for removal, removed in (("component_removal", "component"), ("value_removal", "value")):
+        _create_removal(removal, removed)
+    for listing, listed in (("snapshot_component", "component"), ("snapshot_value", "value")):
+        _create_snapshot_rows(listing, listed)
+    _add_the_snapshot_columns()
+
+
+def _create_snapshot() -> None:
+    op.create_table(
+        "snapshot",
+        sa.Column("snapshot_id", sa.BigInteger(), sa.Identity(always=True), nullable=False),
+        sa.Column("network_id", sa.BigInteger(), nullable=False),
+        sa.Column("version_number", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["network_id"],
+            ["network.network_id"],
+            name=op.f("fk_snapshot_network_id"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("snapshot_id", name=op.f("pk_snapshot")),
+    )
+    op.create_index(op.f("ix_snapshot_network_id"), "snapshot", ["network_id"])
+
+
+def _added_in(table: str) -> tuple[sa.Column[int], sa.ForeignKeyConstraint]:
+    return (
+        sa.Column("added_in", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["network_id", "added_in"],
+            ["version.network_id", "version.version_number"],
+            name=op.f(f"fk_{table}_network_id_added_in"),
+            ondelete="CASCADE",
+        ),
+    )
+
+
+def _create_component() -> None:
+    op.create_table(
+        "component",
+        sa.Column("row_id", sa.BigInteger(), sa.Identity(always=True), nullable=False),
+        sa.Column("network_id", sa.BigInteger(), nullable=False),
+        sa.Column("component_type", sa.Text(), nullable=False),
+        sa.Column("name", sa.Text(), nullable=False),
+        *_added_in("component"),
+        sa.PrimaryKeyConstraint("row_id", name=op.f("pk_component")),
+    )
+    op.create_index(
+        op.f("ix_component_network_id_added_in"), "component", ["network_id", "added_in"]
+    )
+    op.create_index(
+        op.f("ix_component_network_id_component_type_name"),
+        "component",
+        ["network_id", "component_type", "name"],
+    )
+
+
+def _create_value() -> None:
+    op.create_table(
+        "value",
+        sa.Column("row_id", sa.BigInteger(), sa.Identity(always=True), nullable=False),
+        sa.Column("network_id", sa.BigInteger(), nullable=False),
+        sa.Column("component_type", sa.Text(), nullable=False),
+        sa.Column("component_name", sa.Text(), nullable=False),
+        sa.Column("attribute", sa.Text(), nullable=False),
+        sa.Column("is_unmapped", sa.Boolean(), nullable=False),
+        sa.Column("is_output", sa.Boolean(), nullable=False),
+        sa.Column("value_kind", sa.Text(), nullable=False),
+        sa.Column("number_value", sa.Double(), nullable=True),
+        sa.Column("integer_value", sa.BigInteger(), nullable=True),
+        sa.Column("text_value", sa.Text(), nullable=True),
+        sa.Column("boolean_value", sa.Boolean(), nullable=True),
+        sa.Column("curve_x", postgresql.ARRAY(sa.Double()), nullable=True),
+        sa.Column("values", postgresql.ARRAY(sa.Double()), nullable=True),
+        *_added_in("value"),
+        sa.PrimaryKeyConstraint("row_id", name=op.f("pk_value")),
+    )
+    op.create_index(op.f("ix_value_attribute_number_value"), "value", ["attribute", "number_value"])
+    op.create_index(op.f("ix_value_network_id_added_in"), "value", ["network_id", "added_in"])
+    op.create_index(
+        op.f("ix_value_network_id_component_type_component_name_attribute"),
+        "value",
+        ["network_id", "component_type", "component_name", "attribute"],
+    )
+
+
+def _create_removal(table: str, removed: str) -> None:
+    op.create_table(
+        table,
+        sa.Column("row_id", sa.BigInteger(), nullable=False),
+        sa.Column("removed_in", sa.Integer(), nullable=False),
+        sa.Column("network_id", sa.BigInteger(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["network_id", "removed_in"],
+            ["version.network_id", "version.version_number"],
+            name=op.f(f"fk_{table}_network_id_removed_in"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["row_id"], [f"{removed}.row_id"], name=op.f(f"fk_{table}_row_id"), ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("row_id", "removed_in", name=op.f(f"pk_{table}")),
+    )
+    op.create_index(op.f(f"ix_{table}_network_id_removed_in"), table, ["network_id", "removed_in"])
+
+
+def _create_snapshot_rows(table: str, listed: str) -> None:
+    op.create_table(
+        table,
+        sa.Column("snapshot_id", sa.BigInteger(), nullable=False),
+        sa.Column("row_id", sa.BigInteger(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["row_id"], [f"{listed}.row_id"], name=op.f(f"fk_{table}_row_id"), ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(
+            ["snapshot_id"],
+            ["snapshot.snapshot_id"],
+            name=op.f(f"fk_{table}_snapshot_id"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("snapshot_id", "row_id", name=op.f(f"pk_{table}")),
+    )
+    op.create_index(op.f(f"ix_{table}_row_id"), table, ["row_id"])
+
+
+def _add_the_snapshot_columns() -> None:
+    """``NOT NULL`` with no default, so a database already holding a version refuses it."""
+    op.add_column("network", sa.Column("current_snapshot_id", sa.BigInteger(), nullable=True))
+    op.create_foreign_key(
+        op.f("fk_network_current_snapshot_id"),
+        "network",
+        "snapshot",
+        ["current_snapshot_id"],
+        ["snapshot_id"],
+    )
+    op.add_column("version", sa.Column("keyframe_snapshot_id", sa.BigInteger(), nullable=False))
+    op.add_column("version", sa.Column("changes_since_keyframe", sa.Integer(), nullable=False))
+    op.create_foreign_key(
+        op.f("fk_version_keyframe_snapshot_id"),
+        "version",
+        "snapshot",
+        ["keyframe_snapshot_id"],
+        ["snapshot_id"],
+    )
+
+
+def downgrade() -> None:
+    op.drop_constraint(op.f("fk_version_keyframe_snapshot_id"), "version", type_="foreignkey")
+    op.drop_column("version", "changes_since_keyframe")
+    op.drop_column("version", "keyframe_snapshot_id")
+    op.drop_constraint(op.f("fk_network_current_snapshot_id"), "network", type_="foreignkey")
+    op.drop_column("network", "current_snapshot_id")
+    for table in (
+        "value_removal",
+        "snapshot_value",
+        "snapshot_component",
+        "component_removal",
+        "value",
+        "component",
+        "snapshot",
+    ):
+        op.drop_table(table)
