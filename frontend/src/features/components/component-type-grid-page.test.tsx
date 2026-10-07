@@ -348,6 +348,32 @@ test("a series index that cannot be read is said, not shown as no series", async
 	).toBeVisible();
 });
 
+test("a selection while the series index cannot be read shows both the count and the failure", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/projects/:project/networks/:name/series\\:index", () =>
+			problemResponse(500, "internal-error", "The index could not be read."),
+		),
+	);
+	await renderGrid();
+	await screen.findByText("Could not read the network's series.");
+
+	// Act
+	for (const row of ["ES1-solar", "ES1-ccgt"]) {
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.selectionColumnCheckbox(row)),
+		);
+	}
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"2 selected · Could not read the network's series.",
+		),
+	).toBeVisible();
+});
+
 describe("export", () => {
 	const downloads = captureDownloads();
 
