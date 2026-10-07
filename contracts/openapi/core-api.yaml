@@ -11,20 +11,21 @@ info:
       * **Networks** — create and inspect modelling networks.
       * **Components** — create, list, read, update, rename and delete
         network components, one at a time or as a batch saved in one
-        version, with strongly typed, per-type request and response schemas.
+        version, with one generic body for every component type.
       * **Component types** — discover at runtime which component types
         a deployment accepts.
       * **Runs** — submit asynchronous optimisation runs, track their
         progress, and retrieve objective values and result series.
 
-    Component request and response bodies are strongly typed per
-    component type and form a discriminated union: the `component_type`
-    property selects the concrete schema and must name the same component
-    type as the `{type}` path segment - `Link` for `links`. Naming a
-    different type is rejected with 422. The available
-    component types and their fields are defined by the modelling
-    framework this deployment is configured with — discover them at
-    runtime via `GET /frameworks/{framework}/component-types`.
+    Every component type shares one generic body: `component_type` and
+    `name`, plus the type's attributes keyed by name. `component_type`
+    must name the same component type as the `{type}` path segment -
+    `Link` for `links`. Naming a different type is rejected with 422. The
+    available component types are defined by the modelling framework a
+    network is built on: discover them at runtime via
+    `GET /frameworks/{framework}/component-types`, and read the fields one
+    type accepts from `GET /frameworks/{framework}/component-types/{type}`.
+    The server checks a body against them on every write.
 
     ### Conventions
 
@@ -46,10 +47,10 @@ info:
         when the run succeeded but its results are gone.
       * Component attributes are stored sparsely: supply only the
         fields you intend to set. Unset fields take their default
-        values, documented per field in the component schemas.
+        values, documented per field by the framework's component-type
+        description.
       * Non-finite numeric values are encoded as the JSON strings
-        `"Infinity"`, `"-Infinity"` and `"NaN"` (see `ExtendedFloat`
-        in the component schemas).
+        `"Infinity"`, `"-Infinity"` and `"NaN"` (see `ExtendedFloat`).
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -152,13 +153,12 @@ components:
       name: type
       in: path
       required: true
-      schema:
-        $ref: './components.gen.yaml#/ComponentTypeUrlSegment'
+      schema: {type: string, minLength: 1}
       description: |
-        The plural path segment for a component type, e.g. `links`. Discover
-        the accepted set at runtime via
-        GET /frameworks/{framework}/component-types. Tokens admitted by the
-        schema but not enabled in a deployment are rejected with 422.
+        The plural path segment for a component type, e.g. `links`, as the
+        `url_token` of GET /frameworks/{framework}/component-types names it
+        for the network's framework. A token that framework does not define
+        is rejected with 422.
     FrameworkName:
       name: framework
       in: path
@@ -408,13 +408,43 @@ components:
         component, leaving the attribute unset. An attribute holds one value, so
         a series written here replaces any static value it had and a removal
         never uncovers one.
+
+        A value is a JSON number or one of the strings `"Infinity"`,
+        `"-Infinity"` and `"NaN"` (see `ExtendedFloat`). A boolean, any other
+        string, an array or an object is refused.
       additionalProperties:
         type: object
         additionalProperties:
           type: object
           additionalProperties:
             type: [array, 'null']
-            items: {type: number}
+            items: {$ref: '#/components/schemas/ExtendedFloat'}
+
+    NetworkSeries:
+      type: object
+      required: [version_id, timesteps, series]
+      properties:
+        version_id:
+          type: string
+          description: The version the series were read at, as the `ETag` repeats it.
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The labels the series are aligned to, one per value.
+        series:
+          type: object
+          description: |
+            The network's input series, keyed as `SeriesPatch` keys them: url
+            token, then attribute, then component name, then one value per entry of
+            `timesteps`. No series a solve wrote is included. A non-finite value is
+            its `ExtendedFloat` string.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties:
+                type: array
+                items: {$ref: '#/components/schemas/ExtendedFloat'}
 
     NetworkCreate:
       type: object
@@ -453,6 +483,95 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Network'}
 
+    ExtendedFloat:
+      description: A numeric field that can also carry an unbounded or unset sentinel. A plain
+        JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express
+        an unbounded upper/lower limit, and "NaN" expresses "unset" (PyPSA's own NaN-means-unset
+        convention for these fields) -- null is reserved for genuinely absent fields elsewhere
+        in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
+      oneOf:
+      - type: number
+      - type: string
+        enum:
+        - Infinity
+        - -Infinity
+        - NaN
+
+    ComponentBody:
+      type: object
+      required: [component_type, name]
+      additionalProperties: true
+      description: |
+        One component, as every component type shares it: `component_type`
+        and `name`, then each attribute it sets, keyed by the field's `name`
+        in `GET /frameworks/{framework}/component-types/{type}`. The server
+        checks the attributes against those fields on every write; the rules
+        below are the ones a field description does not state.
+
+        * **Non-finite values.** A `float` field whose `default` is
+          `"Infinity"`, `"-Infinity"` or `"NaN"` takes an `ExtendedFloat`:
+          a number, or one of those three strings.
+        * **Curves.** A field whose `curve` is not null may hold, in place
+          of a number, a piecewise linear curve: an object of breakpoint to
+          value, with at least two entries. Each key is a number written as
+          a string, because a JSON object has string keys, and the whole key
+          matches `^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?(?![\s\S])`.
+          Each value is a number. Two keys naming the same number are
+          refused, and the order the keys are written in does not matter.
+        * **Port families.** A type with `port_families` also takes, for
+          each family whose `input` is true, members named the family's
+          `name` followed by a port number of 2 or more with no leading
+          zero, the whole name matching `^<name>(?:[2-9]|[1-9]\d+)(?![\s\S])`: `bus2`,
+          `efficiency3`. A member takes what the family's `base` field takes.
+        * **`unmapped`** is read-only. An import fills it and a request body
+          that names it is refused with 422.
+      properties:
+        component_type:
+          type: string
+          minLength: 1
+          description: >-
+            The type's singular name, as the framework's component-type
+            description gives it, e.g. `Link`.
+        name: {type: string, minLength: 1}
+        unmapped:
+          type: object
+          readOnly: true
+          description: >-
+            Values the source file held that the framework declares no
+            attribute for, carried verbatim so an import loses nothing.
+          additionalProperties:
+            type: [boolean, integer, number, string]
+
+    ComponentCreate:
+      type: object
+      required: [component_type, name]
+      additionalProperties: true
+      description: >-
+        A new component, under the rules of `ComponentBody`. It never names
+        `unmapped`.
+      properties:
+        component_type:
+          type: string
+          minLength: 1
+          description: Must name the same component type as the `{type}` path segment.
+        name: {type: string, minLength: 1}
+
+    ComponentUpdate:
+      type: object
+      additionalProperties: true
+      description: >-
+        A JSON Merge Patch on a component, under the rules of `ComponentBody`.
+        An attribute left out is carried forward and a `null` clears it. It
+        never names `unmapped`.
+      properties:
+        component_type:
+          type: string
+          description: Optional, and must be the component's own.
+        name:
+          type: string
+          minLength: 1
+          description: A name other than the component's own renames it. A `null` is refused.
+
     ComponentPage:
       type: object
       required: [version_id, items, total, limit, offset]
@@ -463,8 +582,8 @@ components:
         items:
           type: array
           items:
-            $ref: './components.gen.yaml#/Component'
-          description: Concrete typed records for the requested {type}.
+            $ref: '#/components/schemas/ComponentBody'
+          description: The components of the requested {type}.
         total:
           type: integer
           description: How many components the list holds after `name_prefix`, across every page.
@@ -479,7 +598,7 @@ components:
           type: string
           description: The version this component is from.
         component:
-          $ref: './components.gen.yaml#/Component'
+          $ref: '#/components/schemas/ComponentBody'
 
     WriteWarning:
       type: object
@@ -513,7 +632,7 @@ components:
             repeats.
         component:
           oneOf:
-            - $ref: './components.gen.yaml#/Component'
+            - $ref: '#/components/schemas/ComponentBody'
             - type: 'null'
           description: The component as the write left it, or null for a delete.
         warnings:
@@ -554,10 +673,12 @@ components:
             renames it with a `name` in its body.
         body:
           description: >-
-            For a create, the component's attributes; for an update, a JSON Merge
-            Patch, as `PATCH` on the component takes. A delete carries none.
+            For a create, the component's attributes, which take
+            `component_type` and `name` from the operation, so the body may leave
+            them out or be absent; for an update, a JSON Merge Patch, as
+            `ComponentUpdate`. A delete carries none.
           oneOf:
-            - $ref: './components.gen.yaml#/ComponentUpdate'
+            - $ref: '#/components/schemas/ComponentUpdate'
             - type: 'null'
 
     ComponentBatch:
@@ -582,7 +703,7 @@ components:
           type: array
           items:
             oneOf:
-              - $ref: './components.gen.yaml#/Component'
+              - $ref: '#/components/schemas/ComponentBody'
               - type: 'null'
           description: >-
             One per operation, in order: the component as that operation left
@@ -1340,6 +1461,109 @@ paths:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
       - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_series
+      summary: Read the per-timestep series of a network.
+      description: |
+        The network's input series in the shape `PATCH` takes, with the timesteps
+        they are aligned to and the version they were read at, so a client can send
+        a read straight back. No series a solve wrote is included; those are read
+        from `GET /projects/{project}/networks/{name}/results`.
+
+        `type`, `attribute` and `component` each narrow the read to the series
+        naming one of the values given, and may each be repeated; the three AND
+        together. A component that is not held, or an attribute no series names,
+        narrows to nothing rather than being refused.
+
+        `offset` and `limit` take a window of the timesteps by index: `timesteps`
+        holds only the window, and every series is cut to it. A window starting
+        past the last timestep holds no timesteps, and every series is then `[]`,
+        which a `PATCH` reads as a removal.
+
+        The body is streamed as the server builds it, without making a Python
+        object for any number.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            Keep the series of the component types this url token addresses. A token
+            the framework does not declare is refused with 422
+            `unknown-component-type`.
+        - name: attribute
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of these attributes.
+        - name: component
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of the components with these names.
+        - name: offset
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, default: 0}
+          description: The index of the first timestep to read. Below zero is a 422.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1}
+          description: >-
+            The most timesteps to read. Left out, the window runs to the last one.
+            Below one is a 422.
+      responses:
+        '200':
+          description: The series, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeries'}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A `type` names no component type the framework declares
+            (`unknown-component-type`), or `offset` or `limit` is out of range
+            (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
     patch:
       tags: [networks]
       operationId: update_network_series
@@ -1364,9 +1588,9 @@ paths:
 
         Every series in the body must name a url token the framework declares,
         name a component the network holds, name an attribute the framework lets
-        carry a series and that a solve does not write, hold one number per
-        timestep of the network with no `null` among them, and be named once in
-        the body. A body failing any of these is refused whole with 422
+        carry a series and that a solve does not write, hold one value per
+        timestep of the network with no `null` among them, each a JSON number or
+        `"Infinity"`, `"-Infinity"` or `"NaN"`, and be named once in the body. A body failing any of these is refused whole with 422
         `invalid-uploaded-series`, whose `errors` member names each failing
         series as `<component_type>.<component_name>.<attribute>`. A url token
         that no component type answers is named in the caller's own spelling, as
@@ -1751,8 +1975,7 @@ paths:
       responses:
         '200':
           description: >-
-            One page of the components, as concrete typed records, by name in
-            code-point order.
+            One page of the components, by name in code-point order.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
           content:
@@ -1781,11 +2004,12 @@ paths:
       operationId: create_component
       summary: Create a component.
       description: |
-        The body's `component_type` discriminator must name the same
-        component type as the `{type}` path segment: `Link` for `links`.
-        Attributes are stored sparsely — supply only the fields you intend
-        to set. Unset fields take their default values, documented per
-        field in the component schemas.
+        The body's `component_type` must name the same component type as
+        the `{type}` path segment: `Link` for `links`. The attributes it
+        accepts are the fields of
+        `GET /frameworks/{framework}/component-types/{type}`. Attributes are
+        stored sparsely — supply only the fields you intend to set. Unset
+        fields take their default values, documented per field there.
 
         A body carries no series: an array for any attribute is refused
         with 422 `invalid-component-attributes`. Send a per-timestep series
@@ -1797,7 +2021,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: './components.gen.yaml#/ComponentInput'
+              $ref: '#/components/schemas/ComponentCreate'
       responses:
         '201':
           description: |
@@ -1934,7 +2158,7 @@ paths:
         content:
           application/merge-patch+json:
             schema:
-              $ref: './components.gen.yaml#/ComponentUpdate'
+              $ref: '#/components/schemas/ComponentUpdate'
       responses:
         '200':
           description: The component as it now stands, and the version it is at.

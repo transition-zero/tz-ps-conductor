@@ -8,20 +8,21 @@
  *   * **Networks** — create and inspect modelling networks.
  *   * **Components** — create, list, read, update, rename and delete
  *     network components, one at a time or as a batch saved in one
- *     version, with strongly typed, per-type request and response schemas.
+ *     version, with one generic body for every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
  *     progress, and retrieve objective values and result series.
  *
- * Component request and response bodies are strongly typed per
- * component type and form a discriminated union: the `component_type`
- * property selects the concrete schema and must name the same component
- * type as the `{type}` path segment - `Link` for `links`. Naming a
- * different type is rejected with 422. The available
- * component types and their fields are defined by the modelling
- * framework this deployment is configured with — discover them at
- * runtime via `GET /frameworks/{framework}/component-types`.
+ * Every component type shares one generic body: `component_type` and
+ * `name`, plus the type's attributes keyed by name. `component_type`
+ * must name the same component type as the `{type}` path segment -
+ * `Link` for `links`. Naming a different type is rejected with 422. The
+ * available component types are defined by the modelling framework a
+ * network is built on: discover them at runtime via
+ * `GET /frameworks/{framework}/component-types`, and read the fields one
+ * type accepts from `GET /frameworks/{framework}/component-types/{type}`.
+ * The server checks a body against them on every write.
  *
  * ### Conventions
  *
@@ -43,40 +44,25 @@
  *     when the run succeeded but its results are gone.
  *   * Component attributes are stored sparsely: supply only the
  *     fields you intend to set. Unset fields take their default
- *     values, documented per field in the component schemas.
+ *     values, documented per field by the framework's component-type
+ *     description.
  *   * Non-finite numeric values are encoded as the JSON strings
- *     `"Infinity"`, `"-Infinity"` and `"NaN"` (see `ExtendedFloat`
- *     in the component schemas).
+ *     `"Infinity"`, `"-Infinity"` and `"NaN"` (see `ExtendedFloat`).
  *
  * OpenAPI spec version: 0.1.0
  */
 
-export * from './bus.ts';
-export * from './busComponentType.ts';
-export * from './busInput.ts';
-export * from './busInputComponentType.ts';
-export * from './busUnmapped.ts';
-export * from './busUpdate.ts';
-export * from './busUpdateComponentType.ts';
-export * from './carrier.ts';
-export * from './carrierComponentType.ts';
-export * from './carrierInput.ts';
-export * from './carrierInputComponentType.ts';
-export * from './carrierUnmapped.ts';
-export * from './carrierUpdate.ts';
-export * from './carrierUpdateComponentType.ts';
-export * from './component.ts';
 export * from './componentBatch.ts';
 export * from './componentBatchWrite.ts';
-export * from './componentInput.ts';
+export * from './componentBody.ts';
+export * from './componentBodyUnmapped.ts';
+export * from './componentCreate.ts';
 export * from './componentOperation.ts';
 export * from './componentOperationOp.ts';
 export * from './componentPage.ts';
 export * from './componentTypeDescription.ts';
-export * from './componentTypeDiscriminator.ts';
 export * from './componentTypeSummary.ts';
 export * from './componentTypeSummaryPage.ts';
-export * from './componentTypeUrlSegment.ts';
 export * from './componentUpdate.ts';
 export * from './componentWrite.ts';
 export * from './curveSupport.ts';
@@ -89,80 +75,18 @@ export * from './fieldDescription.ts';
 export * from './fieldReference.ts';
 export * from './framework.ts';
 export * from './frameworkPage.ts';
-export * from './generator.ts';
-export * from './generatorCapitalCost.ts';
-export * from './generatorComponentType.ts';
-export * from './generatorEfficiency.ts';
-export * from './generatorInput.ts';
-export * from './generatorInputCapitalCost.ts';
-export * from './generatorInputComponentType.ts';
-export * from './generatorInputEfficiency.ts';
-export * from './generatorInputMarginalCost.ts';
-export * from './generatorMarginalCost.ts';
-export * from './generatorUnmapped.ts';
-export * from './generatorUpdate.ts';
-export * from './generatorUpdateCapitalCost.ts';
-export * from './generatorUpdateComponentType.ts';
-export * from './generatorUpdateEfficiency.ts';
-export * from './generatorUpdateMarginalCost.ts';
 export * from './getNetworkParams.ts';
 export * from './getNetworkResultsParams.ts';
-export * from './globalConstraint.ts';
-export * from './globalConstraintComponentType.ts';
-export * from './globalConstraintInput.ts';
-export * from './globalConstraintInputComponentType.ts';
-export * from './globalConstraintUnmapped.ts';
-export * from './globalConstraintUpdate.ts';
-export * from './globalConstraintUpdateComponentType.ts';
+export * from './getNetworkSeriesParams.ts';
 export * from './idempotencyKeyParameter.ts';
 export * from './ifMatchParameter.ts';
 export * from './ifNoneMatchParameter.ts';
 export * from './incomingReference.ts';
-export * from './line.ts';
-export * from './lineCapitalCost.ts';
-export * from './lineComponentType.ts';
-export * from './lineInput.ts';
-export * from './lineInputCapitalCost.ts';
-export * from './lineInputComponentType.ts';
-export * from './lineType.ts';
-export * from './lineTypeComponentType.ts';
-export * from './lineTypeInput.ts';
-export * from './lineTypeInputComponentType.ts';
-export * from './lineTypeUnmapped.ts';
-export * from './lineTypeUpdate.ts';
-export * from './lineTypeUpdateComponentType.ts';
-export * from './lineUnmapped.ts';
-export * from './lineUpdate.ts';
-export * from './lineUpdateCapitalCost.ts';
-export * from './lineUpdateComponentType.ts';
-export * from './link.ts';
-export * from './linkCapitalCost.ts';
-export * from './linkComponentType.ts';
-export * from './linkEfficiency.ts';
-export * from './linkInput.ts';
-export * from './linkInputCapitalCost.ts';
-export * from './linkInputComponentType.ts';
-export * from './linkInputEfficiency.ts';
-export * from './linkInputMarginalCost.ts';
-export * from './linkMarginalCost.ts';
-export * from './linkUnmapped.ts';
-export * from './linkUpdate.ts';
-export * from './linkUpdateCapitalCost.ts';
-export * from './linkUpdateComponentType.ts';
-export * from './linkUpdateEfficiency.ts';
-export * from './linkUpdateMarginalCost.ts';
 export * from './listAllComponentsParams.ts';
 export * from './listComponentsParams.ts';
 export * from './listNetworkVersionsParams.ts';
 export * from './listNetworkVersionsStatus.ts';
 export * from './listProjectsParams.ts';
-export * from './load.ts';
-export * from './loadComponentType.ts';
-export * from './loadInput.ts';
-export * from './loadInputComponentType.ts';
-export * from './loadUnmapped.ts';
-export * from './loadUpdate.ts';
-export * from './loadUpdateComponentType.ts';
 export * from './network.ts';
 export * from './networkComponents.ts';
 export * from './networkComponentsComponents.ts';
@@ -172,6 +96,8 @@ export * from './networkMetadata.ts';
 export * from './networkPage.ts';
 export * from './networkResults.ts';
 export * from './networkResultsOutputs.ts';
+export * from './networkSeries.ts';
+export * from './networkSeriesSeries.ts';
 export * from './networkStatus.ts';
 export * from './networkUpdate.ts';
 export * from './networkVersion.ts';
@@ -180,25 +106,6 @@ export * from './networkVersionStatus.ts';
 export * from './pageLimitParameter.ts';
 export * from './pageOffsetParameter.ts';
 export * from './portFamily.ts';
-export * from './process.ts';
-export * from './processCapitalCost.ts';
-export * from './processComponentType.ts';
-export * from './processInput.ts';
-export * from './processInputCapitalCost.ts';
-export * from './processInputComponentType.ts';
-export * from './processInputMarginalCost.ts';
-export * from './processInputRate0.ts';
-export * from './processInputRate1.ts';
-export * from './processMarginalCost.ts';
-export * from './processRate0.ts';
-export * from './processRate1.ts';
-export * from './processUnmapped.ts';
-export * from './processUpdate.ts';
-export * from './processUpdateCapitalCost.ts';
-export * from './processUpdateComponentType.ts';
-export * from './processUpdateMarginalCost.ts';
-export * from './processUpdateRate0.ts';
-export * from './processUpdateRate1.ts';
 export * from './project.ts';
 export * from './projectCreate.ts';
 export * from './projectPage.ts';
@@ -213,66 +120,9 @@ export * from './runResultsOutputs.ts';
 export * from './runStatus.ts';
 export * from './seriesPatch.ts';
 export * from './seriesSupport.ts';
-export * from './shape.ts';
-export * from './shapeComponentType.ts';
-export * from './shapeInput.ts';
-export * from './shapeInputComponentType.ts';
-export * from './shapeUnmapped.ts';
-export * from './shapeUpdate.ts';
-export * from './shapeUpdateComponentType.ts';
-export * from './shuntImpedance.ts';
-export * from './shuntImpedanceComponentType.ts';
-export * from './shuntImpedanceInput.ts';
-export * from './shuntImpedanceInputComponentType.ts';
-export * from './shuntImpedanceUnmapped.ts';
-export * from './shuntImpedanceUpdate.ts';
-export * from './shuntImpedanceUpdateComponentType.ts';
 export * from './standardType.ts';
 export * from './standardTypePage.ts';
 export * from './standardTypeValues.ts';
-export * from './storageUnit.ts';
-export * from './storageUnitCapitalCost.ts';
-export * from './storageUnitComponentType.ts';
-export * from './storageUnitInput.ts';
-export * from './storageUnitInputCapitalCost.ts';
-export * from './storageUnitInputComponentType.ts';
-export * from './storageUnitInputMarginalCost.ts';
-export * from './storageUnitMarginalCost.ts';
-export * from './storageUnitUnmapped.ts';
-export * from './storageUnitUpdate.ts';
-export * from './storageUnitUpdateCapitalCost.ts';
-export * from './storageUnitUpdateComponentType.ts';
-export * from './storageUnitUpdateMarginalCost.ts';
-export * from './store.ts';
-export * from './storeCapitalCost.ts';
-export * from './storeComponentType.ts';
-export * from './storeInput.ts';
-export * from './storeInputCapitalCost.ts';
-export * from './storeInputComponentType.ts';
-export * from './storeInputMarginalCost.ts';
-export * from './storeMarginalCost.ts';
-export * from './storeUnmapped.ts';
-export * from './storeUpdate.ts';
-export * from './storeUpdateCapitalCost.ts';
-export * from './storeUpdateComponentType.ts';
-export * from './storeUpdateMarginalCost.ts';
-export * from './transformer.ts';
-export * from './transformerCapitalCost.ts';
-export * from './transformerComponentType.ts';
-export * from './transformerInput.ts';
-export * from './transformerInputCapitalCost.ts';
-export * from './transformerInputComponentType.ts';
-export * from './transformerType.ts';
-export * from './transformerTypeComponentType.ts';
-export * from './transformerTypeInput.ts';
-export * from './transformerTypeInputComponentType.ts';
-export * from './transformerTypeUnmapped.ts';
-export * from './transformerTypeUpdate.ts';
-export * from './transformerTypeUpdateComponentType.ts';
-export * from './transformerUnmapped.ts';
-export * from './transformerUpdate.ts';
-export * from './transformerUpdateCapitalCost.ts';
-export * from './transformerUpdateComponentType.ts';
 export * from './valueType.ts';
 export * from './versionedComponent.ts';
 export * from './writeWarning.ts';

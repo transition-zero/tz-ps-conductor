@@ -39,7 +39,7 @@ const MAY_IMPORT: Record<Layer, readonly Target[]> = {
 	test: ["app", "routes", "features", "lib", "ui", "sdk", "outside"],
 };
 
-const SDK_HAND_WRITTEN = ["client.ts", "bundle-spec.ts"];
+const SDK_HAND_WRITTEN = ["client.ts"];
 
 const UI_CLI_DIRECTORIES = ["components", "hooks", "lib"];
 

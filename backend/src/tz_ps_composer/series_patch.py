@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse import RefusedSeries, SeriesChange, SeriesChangeRefusedError
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_models import SERIES_COLUMNS, NetworkKey, ObjectKey, SeriesIdentity
+from tz_ps_models import SERIES_COLUMNS, ExtendedFloat, NetworkKey, ObjectKey, SeriesIdentity
 from tz_ps_ports import ObjectStore, StoredObject
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -28,7 +28,7 @@ from tz_ps_composer.errors import MalformedSeriesChangeError
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
 
-SeriesPatch = Mapping[str, Mapping[str, Mapping[str, Sequence[float] | None]]]
+SeriesPatch = Mapping[str, Mapping[str, Mapping[str, Sequence[ExtendedFloat] | None]]]
 """Url token, then attribute, then component name, then the series or ``None``.
 
 ``{"generators": {"p_max_pu": {"gas": [0.1, 0.2]}}}`` sets one series. ``None`` and an
@@ -46,6 +46,14 @@ _PARQUET_OBJECT = "series.parquet"
 _TYPE_LOOKUP_TABLE = "type_lookup_table"
 
 _CHANGE_SERIES = "change_series"
+
+_NUMBER_OF_VALUE = """CASE
+    WHEN json_type(x) IN ('UBIGINT', 'BIGINT', 'DOUBLE') THEN CAST(x AS DOUBLE)
+    WHEN CAST(x AS VARCHAR) = '"Infinity"' THEN CAST('inf' AS DOUBLE)
+    WHEN CAST(x AS VARCHAR) = '"-Infinity"' THEN CAST('-inf' AS DOUBLE)
+    WHEN CAST(x AS VARCHAR) = '"NaN"' THEN CAST('nan' AS DOUBLE)
+END"""
+"""One JSON value ``x`` as the number it stands for, or NULL when it stands for none."""
 
 
 @dataclass(frozen=True)
@@ -89,7 +97,8 @@ def build_series_change(
 
     Raises MalformedSeriesChangeError when ``content`` is not a series patch or names no
     series, and SeriesChangeRefusedError when it names a url token the framework does not
-    declare, names one series twice, or holds a null inside a series.
+    declare, names one series twice, or holds a null or a value that is not a number
+    inside a series.
     """
     import duckdb
 
@@ -166,6 +175,7 @@ def _validate_the_change(key: NetworkKey, connection: DuckDBPyConnection) -> Non
         *_list_unknown_token_refusals(connection),
         *_list_repeated_series_refusals(connection),
         *_list_null_value_refusals(connection),
+        *_list_non_number_refusals(connection),
     ]
     if refused:
         raise SeriesChangeRefusedError(key, refused)
@@ -208,17 +218,35 @@ def _list_repeated_series_refusals(connection: DuckDBPyConnection) -> list[Refus
 
 
 def _list_null_value_refusals(connection: DuckDBPyConnection) -> list[RefusedSeries]:
+    return [
+        RefusedSeries(
+            identity, f"the series holds null at timestep index {index}, where a number must be"
+        )
+        for identity, index in _list_first_indexes(connection, "null_index")
+    ]
+
+
+def _list_non_number_refusals(connection: DuckDBPyConnection) -> list[RefusedSeries]:
+    return [
+        RefusedSeries(
+            identity,
+            f"the series holds a value that is not a number at timestep index {index}; a "
+            'value is a JSON number or one of "Infinity", "-Infinity" and "NaN"',
+        )
+        for identity, index in _list_first_indexes(connection, "non_number_index")
+    ]
+
+
+def _list_first_indexes(
+    connection: DuckDBPyConnection, column: str
+) -> list[tuple[SeriesIdentity, int]]:
     found = connection.execute(
-        f"SELECT DISTINCT component_type, component_name, attribute, "
-        f"list_position(held, NULL) - 1 FROM {_CHANGE_SERIES} "
-        "WHERE component_type IS NOT NULL AND list_position(held, NULL) IS NOT NULL "
+        f"SELECT DISTINCT component_type, component_name, attribute, {column} "
+        f"FROM {_CHANGE_SERIES} WHERE component_type IS NOT NULL AND {column} IS NOT NULL "
         "ORDER BY ALL"
     ).fetchall()
     return [
-        RefusedSeries(
-            _build_identity(component_type, component_name, attribute),
-            f"the series holds null at timestep index {index}, where a number must be",
-        )
+        (_build_identity(component_type, component_name, attribute), int(index))
         for component_type, component_name, attribute, index in found
     ]
 
@@ -268,13 +296,18 @@ def _build_change_series_statement(size: int) -> str:
 
     A url token the framework does not declare answers a NULL component type, which
     ``_list_unknown_token_refusals`` refuses.
+
+    Each value is read as JSON and converted here, not cast to DOUBLE with the document:
+    that cast takes ``true``, ``"1.5"`` and ``"inf"`` as numbers. A value that is neither
+    a JSON number nor one of the three sentinels converts to NULL, and
+    ``non_number_index`` says where, apart from a null the body sent.
     """
     from tz_ps_duckdb_filesystem import SERIES_URL
 
     return f"""
     CREATE TABLE {_CHANGE_SERIES} AS
     WITH document AS (
-        SELECT json::MAP(VARCHAR, MAP(VARCHAR, MAP(VARCHAR, DOUBLE[]))) AS body
+        SELECT json::MAP(VARCHAR, MAP(VARCHAR, MAP(VARCHAR, JSON[]))) AS body
         FROM read_json_objects('{SERIES_URL}', maximum_object_size={size})
     ),
          tokens AS (SELECT unnest(map_entries(body)) AS token FROM document),
@@ -293,7 +326,18 @@ def _build_change_series_statement(size: int) -> str:
            components.attribute AS attribute,
            components.component.value IS NULL
                OR len(components.component.value) = 0 AS is_a_removal,
-           coalesce(components.component.value, CAST([] AS DOUBLE[])) AS held
+           coalesce(
+               list_transform(components.component.value, lambda x: {_NUMBER_OF_VALUE}),
+               CAST([] AS DOUBLE[])
+           ) AS held,
+           list_position(components.component.value, NULL) - 1 AS null_index,
+           list_position(
+               list_transform(
+                   components.component.value,
+                   lambda x: x IS NOT NULL AND ({_NUMBER_OF_VALUE}) IS NULL
+               ),
+               true
+           ) - 1 AS non_number_index
     FROM components
     LEFT JOIN {_TYPE_LOOKUP_TABLE} ON {_TYPE_LOOKUP_TABLE}.url_token = components.url_token
     """

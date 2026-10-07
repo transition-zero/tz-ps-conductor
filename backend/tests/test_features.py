@@ -25,6 +25,7 @@ from tests.steps.network_versions import *  # noqa: F401, F403
 from tests.steps.piecewise_curves import *  # noqa: F401, F403
 from tests.steps.pypsa_time_series import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403
+from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.series_values import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403

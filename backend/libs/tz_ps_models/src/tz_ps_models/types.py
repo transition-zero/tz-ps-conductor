@@ -10,7 +10,7 @@ ExtendedFloat: TypeAlias = float | Literal["Infinity", "-Infinity", "NaN"]
 
 A plain number is a concrete value; the strings "Infinity" / "-Infinity"
 express an unbounded upper/lower limit, and "NaN" expresses "unset".
-Mirrors the ``ExtendedFloat`` schema in ``contracts/openapi/components.gen.yaml``.
+Mirrors the ``ExtendedFloat`` schema in ``contracts/openapi/core-api.yaml``.
 """
 
 _CHARACTERS_A_PATH_SEGMENT_CANNOT_CARRY = frozenset("/?#")

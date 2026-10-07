@@ -37,5 +37,29 @@ class SeriesIdentity(NamedTuple):
 
 
 @dataclass(frozen=True)
+class SeriesSelection:
+    """Which series a read keeps. An empty set keeps every value of that column, and the
+    three sets AND together. A component type matches whatever its case."""
+
+    component_types: frozenset[str] = frozenset()
+    attributes: frozenset[str] = frozenset()
+    component_names: frozenset[str] = frozenset()
+
+    def is_selected(self, identity: SeriesIdentity) -> bool:
+        return (
+            _is_kept(self.attributes, identity.attribute)
+            and _is_kept(self.component_names, identity.component_name)
+            and _is_kept(
+                frozenset(name.lower() for name in self.component_types),
+                identity.component_type.lower(),
+            )
+        )
+
+
+def _is_kept(wanted: frozenset[str], value: str) -> bool:
+    return not wanted or value in wanted
+
+
+@dataclass(frozen=True)
 class SolvedSeriesFile:
     location: Path
