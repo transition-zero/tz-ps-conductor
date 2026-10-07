@@ -694,6 +694,17 @@ repeated here.
   must not extract a series or decode a partition to answer it.**
   `tests/test_series_index.py` refuses `duckdb.connect`, `StoredSeries.read` and
   `_git.extract_series` while it lists.
+- **`GET …/versions:compare?from=&to=` compares two versions off their stored documents.**
+  `Project.compare_versions` reads each with `NetworkWarehouse.get_document` and strips
+  outputs with `document_without_results`, so neither version's model is built and no
+  partition is read; `tests/test_version_comparison.py` refuses both. Components match by
+  url token (a stored casing folded through `ComponentTypeSpellings`) and name, so a
+  rename is one removed and one added; a type the framework does not declare is left out,
+  as the series index leaves it. A changed field takes the union of both bodies' keys and
+  compares JSON text, never `==` (`1` is not `true`), with an unset field `null`. A
+  constant or curve held as a parameter is a field value, a curve as `{x: y}` as a read
+  shows it. Series compare by identity and length only. An id the network does not hold
+  is 404 `version-not-found`, so a file-backed warehouse resolves only its current one.
 - **One series is addressed as `…/series/{type}/{attribute}/{component_name:name_path}`,**
   the component name last for the reason a component's is, so an attribute holding
   brackets and a name holding `@` or `/` are both reachable. `GET` answers
@@ -950,11 +961,13 @@ repeated here.
   lifecycle transition is the exception: `mark_running` and `record_outcome` report a
   `RecordResult` disposition instead of raising, because a redelivered event is normal.
 - **A read answers in one call what the caller needs, and there is one read per
-  shape.** `NetworkWarehouse` reads a network three ways: `get_version` (the model with
+  shape.** `NetworkWarehouse` reads a network four ways: `get_version` (the model with
   its `VersionInfo`, as `NetworkVersion`), `get_record` (everything the stored document
   says about one version, at `version_id` or current, without the values it holds —
   **an implementer may not build a `NetworkModel` or touch a partition to answer it**),
-  and `list_records` for those across a project. There is no plain `get`. An adapter
+  `get_document` (that version's stored document as written, with its record and the
+  series `get_series_index` lists, on the same terms), and `list_records` for those
+  across a project. There is no plain `get`. An adapter
   wanting the model alone internally uses a private helper. `list` walks keys only,
   because a `NetworkRecord` costs more git calls.
 - **Versions are listed through one method with filters.** `list_versions` on

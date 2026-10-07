@@ -66,6 +66,12 @@ from tz_ps_composer import (
 from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.version_comparison import (
+    ComparedComponent,
+    ComparedSeries,
+    SeriesComparison,
+    VersionComparison,
+)
 from tz_ps_http import schemas
 from tz_ps_http.correlation import get_correlation_id
 from tz_ps_http.errors import (
@@ -831,6 +837,115 @@ def get_network_version(
     holder = projects.get(project)
     record = holder.get_network_record(name, version_id=VersionId(version_id))
     return _build_version_resource(record.version)
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/versions:compare",
+    operation_id="compare_network_versions",
+    response_model=schemas.NetworkVersionComparison,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "What differs between two versions of the network, whichever derives from which: "
+        "components added, removed and changed field by field, the time axis, the "
+        "description, and the input series by identity and length. No series' values "
+        "are read."
+    ),
+)
+def compare_network_versions(
+    project: ProjectSegment,
+    name: str,
+    projects: ProjectsDep,
+    from_version: Annotated[str, Query(alias="from", min_length=1)],
+    to_version: Annotated[str, Query(alias="to", min_length=1)],
+) -> schemas.NetworkVersionComparison:
+    comparison = projects.get(project).compare_versions(
+        name, VersionId(from_version), VersionId(to_version)
+    )
+    return _build_comparison_resource(comparison)
+
+
+def _build_comparison_resource(comparison: VersionComparison) -> schemas.NetworkVersionComparison:
+    components = {
+        token: schemas.ComponentTypeComparison(
+            added=[_build_compared_component(component) for component in compared.added],
+            removed=[_build_compared_component(component) for component in compared.removed],
+            changed=[
+                schemas.ChangedComponent(
+                    name=component.name,
+                    fields=[
+                        schemas.FieldChange(
+                            field=change.field,
+                            from_value=change.from_value,
+                            to_value=change.to_value,
+                        )
+                        for change in component.fields
+                    ],
+                )
+                for component in compared.changed
+            ],
+        )
+        for token, compared in comparison.components.items()
+    }
+    return schemas.NetworkVersionComparison(
+        from_version=_build_version_resource(comparison.from_record.version),
+        to_version=_build_version_resource(comparison.to_record.version),
+        timesteps=schemas.TimestepsComparison(
+            changed=comparison.has_changed_timesteps,
+            from_timesteps=_build_timesteps_summary(comparison.from_record.timesteps),
+            to_timesteps=_build_timesteps_summary(comparison.to_record.timesteps),
+        ),
+        description=schemas.DescriptionComparison(
+            changed=comparison.has_changed_description,
+            from_description=comparison.from_record.description,
+            to_description=comparison.to_record.description,
+        ),
+        components=components,
+        series=_build_series_comparison(comparison.series),
+        summary=schemas.ComparisonSummary(
+            added=sum(len(compared.added) for compared in components.values()),
+            removed=sum(len(compared.removed) for compared in components.values()),
+            changed=sum(len(compared.changed) for compared in components.values()),
+        ),
+    )
+
+
+def _build_compared_component(component: ComparedComponent) -> schemas.ComparedComponent:
+    return schemas.ComparedComponent(name=component.name, body=dict(component.body))
+
+
+def _build_timesteps_summary(timesteps: tuple[str, ...]) -> schemas.TimestepsSummary:
+    return schemas.TimestepsSummary(
+        count=len(timesteps),
+        first=timesteps[0] if timesteps else None,
+        last=timesteps[-1] if timesteps else None,
+    )
+
+
+def _build_series_comparison(series: SeriesComparison) -> schemas.SeriesComparison:
+    return schemas.SeriesComparison(
+        added=[_build_compared_series(compared) for compared in series.added],
+        removed=[_build_compared_series(compared) for compared in series.removed],
+        changed=[
+            schemas.ChangedSeries(
+                type=changed.item.url_token,
+                attribute=changed.item.attribute,
+                component=changed.item.component_name,
+                from_length=changed.from_length,
+                to_length=changed.to_length,
+            )
+            for changed in series.changed
+        ],
+    )
+
+
+def _build_compared_series(compared: ComparedSeries) -> schemas.ComparedSeries:
+    return schemas.ComparedSeries(
+        type=compared.item.url_token,
+        attribute=compared.item.attribute,
+        component=compared.item.component_name,
+        length=compared.length,
+    )
 
 
 @router.delete(
