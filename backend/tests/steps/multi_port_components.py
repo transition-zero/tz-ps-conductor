@@ -1,24 +1,15 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
 import tz_ps_pypsa
-import yaml
-from jsonschema import Draft202012Validator
-from pydantic import ValidationError
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, Parameter
 
 from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
-
-_SPEC = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "components.gen.yaml"
-
-_MULTI_PORT = {"bus0": "elec", "bus1": "h2", "bus2": "heat", "efficiency2": 0.2}
-_MISTYPED = {"bus0": "elec", "bus1": "h2", "p_nomm": 5}
 
 
 @dataclass
@@ -26,9 +17,7 @@ class MultiPortContext:
     network: Network | None = None
     attached: ComponentModel | None = None
     refusal: Exception | None = None
-    schemas: dict[str, Any] = field(default_factory=dict)
     last_attribute: str = ""
-    verdicts: list[bool] = field(default_factory=list)
     series_values: tuple[float, ...] = ()
     buses: tuple[str, str, str] = ("", "", "")
 
@@ -62,11 +51,6 @@ def _(multi_port_context: MultiPortContext, first: str, second: str, third: str)
 def _(multi_port_context: MultiPortContext, count: int) -> None:
     assert multi_port_context.network is not None
     multi_port_context.network.timesteps = tuple(f"t{index}" for index in range(count))
-
-
-@given("the generated OpenAPI component schemas")
-def _(multi_port_context: MultiPortContext) -> None:
-    multi_port_context.schemas = yaml.safe_load(_SPEC.read_text(encoding="utf-8"))
 
 
 @given(
@@ -158,26 +142,6 @@ def _(multi_port_context: MultiPortContext, name: str) -> None:
     _add_component(multi_port_context, "Link", name, bus0="elec", bus1="h2", bus2="")
 
 
-_PAYLOADS = {"multi-port": _MULTI_PORT, "mistyped": _MISTYPED}
-
-
-@when(parsers.parse("a {payload} link body is checked against both projections"))
-def _(multi_port_context: MultiPortContext, payload: str) -> None:
-    # Looked up rather than branched on, so a new row in the Examples table
-    # fails loudly instead of silently reusing the mistyped body.
-    fields = _PAYLOADS[payload]
-    schemas = multi_port_context.schemas
-    schema_accepts = Draft202012Validator({"$ref": "#/LinkInput", **schemas}).is_valid(
-        {"name": "candidate", "component_type": "Link", **fields}
-    )
-    try:
-        tz_ps_pypsa.models.Link(name="candidate", **fields)  # type: ignore[arg-type]
-        model_accepts = True
-    except ValidationError:
-        model_accepts = False
-    multi_port_context.verdicts = [schema_accepts, model_accepts]
-
-
 @then(parsers.parse("the {noun} is attached"))
 def _(multi_port_context: MultiPortContext, noun: str) -> None:
     assert multi_port_context.refusal is None, multi_port_context.refusal
@@ -255,9 +219,3 @@ def _(multi_port_context: MultiPortContext) -> None:
         multi_port_context.attached.serialize_write_body()[multi_port_context.last_attribute]
         == "heat"
     )
-
-
-@then(parsers.parse("both {verdict} it"))
-def _(multi_port_context: MultiPortContext, verdict: str) -> None:
-    expected = {"accept": True, "reject": False}[verdict]
-    assert multi_port_context.verdicts == [expected, expected]

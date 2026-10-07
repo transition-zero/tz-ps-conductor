@@ -38,6 +38,7 @@ from tz_ps_models import (
     ProjectRecord,
     RunAttempt,
     SeriesIdentity,
+    SeriesSelection,
     VersionId,
     VersionInfo,
 )
@@ -394,6 +395,29 @@ class NetworkWarehouse(Protocol):
         The caller owns where the handover sits, so an implementer must never build a
         key. A write through a handover commits when its stream closes, so an
         implementer whose own work then raises discards both objects itself.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def write_input_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        """Put the input series of one stored version into ``target``, as one parquet
+        object in ``SERIES_COLUMNS``, and answer that version's record.
+
+        Every input series the selection keeps is written, whether the version holds it
+        in its document or apart from it; no output a solve wrote is. An implementer
+        copies parquet to parquet, so none of a stored series' numbers becomes a Python
+        object, and reads the record and the series in one step, so the record names the
+        version the series came from. A version holding no such series writes an object
+        with no rows.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.

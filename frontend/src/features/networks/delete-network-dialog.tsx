@@ -2,11 +2,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { problemSlug, readProblem } from "#/features/projects/problem";
-import {
-	getListAllComponentsQueryKey,
-	getListComponentsQueryKey,
-} from "#/sdk/generated/components/components";
-import { ComponentTypeUrlSegment } from "#/sdk/generated/model/componentTypeUrlSegment";
+import { getListAllComponentsQueryKey } from "#/sdk/generated/components/components";
 import {
 	getDeleteNetworkMutationKey,
 	getGetNetworkQueryKey,
@@ -42,13 +38,16 @@ export function removeNetworkQueries(
 		getGetNetworkQueryKey(project, name),
 		getListNetworkVersionsQueryKey(project, name),
 		getListAllComponentsQueryKey(project, name),
-		...Object.values(ComponentTypeUrlSegment).map((type) =>
-			getListComponentsQueryKey(project, name, type),
-		),
 		getGetNetworkResultsQueryKey(project, name),
 	]) {
 		queryClient.removeQueries({ queryKey });
 	}
+	// A generated key is one URL string, so a type's list is matched by its prefix.
+	const components = `${getListAllComponentsQueryKey(project, name)[0]}/`;
+	queryClient.removeQueries({
+		predicate: ({ queryKey }) =>
+			typeof queryKey[0] === "string" && queryKey[0].startsWith(components),
+	});
 }
 
 export function DeleteNetworkDialog({

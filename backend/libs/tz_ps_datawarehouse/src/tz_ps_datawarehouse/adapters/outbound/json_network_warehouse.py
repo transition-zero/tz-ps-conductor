@@ -41,11 +41,12 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     SeriesIdentity,
+    SeriesSelection,
     VersionId,
     VersionInfo,
     document_without_results,
 )
-from tz_ps_ports import NetworkHandover
+from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound import _json_rename
@@ -54,6 +55,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
+from tz_ps_datawarehouse.adapters.outbound._input_series import write_input_series
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     SERIES_DIRECTORY,
     build_fresh_series_name,
@@ -422,6 +424,29 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 handover.discard()
                 raise
         logger.debug("wrote the input handover for network %r (project %r)", key.name, key.project)
+
+    def write_input_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        with self._hold_existing_record(key) as path:
+            record = self._read_record(path)
+            if version_id is not None and version_id != record.version.version_id:
+                raise_logged(logger, VersionNotFoundError(key, version_id))
+            payload = StoredNetwork.payload_in(path)
+            write_input_series(
+                target,
+                self._build_document(payload, path),
+                self._build_stored_series(payload, path),
+                self._limits,
+                selection,
+            )
+        logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
+        return record if record.key == key else record.model_copy(update={"key": key})
 
     def _build_document(self, payload: dict[str, Any], path: Path) -> dict[str, Any]:
         try:

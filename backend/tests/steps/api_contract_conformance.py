@@ -37,7 +37,7 @@ def _operations(spec: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
 
 
 def _resolve(spec: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any] | None:
-    """None for a reference into another document, which is not comparable here."""
+    """None for a reference into another document, or one that names nothing."""
     reference = schema.get("$ref")
     if reference is None:
         return schema
@@ -45,6 +45,8 @@ def _resolve(spec: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any] | N
         return None
     node: Any = spec
     for part in reference.removeprefix("#/").split("/"):
+        if part not in node:
+            return None
         node = node[part]
     return {str(key): value for key, value in node.items()}
 
@@ -135,19 +137,162 @@ def _(conformance_context: ConformanceContext) -> None:
             _assert_required(conformance_context, operation, served[key], status)
 
 
+def _references(node: Any) -> list[str]:
+    if isinstance(node, dict):
+        own = [node["$ref"]] if isinstance(node.get("$ref"), str) else []
+        return own + [ref for value in node.values() for ref in _references(value)]
+    if isinstance(node, list):
+        return [ref for value in node for ref in _references(value)]
+    return []
+
+
+@then("no reference in the contract leaves it")
+def _(conformance_context: ConformanceContext) -> None:
+    external = sorted(
+        {ref for ref in _references(conformance_context.contract) if not ref.startswith("#/")}
+    )
+    assert not external, f"the contract refers to other documents: {external}"
+
+
+@then("every reference in the API's own description resolves within it")
+def _(conformance_context: ConformanceContext) -> None:
+    served = conformance_context.served
+    dangling = sorted(
+        {ref for ref in _references(served) if _resolve(served, {"$ref": ref}) is None}
+    )
+    assert not dangling, f"the app's description names what it does not file: {dangling}"
+
+
+_SENTINELS = {"Infinity", "-Infinity", "NaN"}
+
+_SERIES_SCHEMAS = ("SeriesPatch", "NetworkSeries")
+
+
+def _find_series_values(spec: dict[str, Any], name: str) -> dict[str, Any]:
+    """The schema of one value of a series, three maps below the series mapping."""
+    node = spec["components"]["schemas"][name]
+    if name == "NetworkSeries":
+        node = node["properties"]["series"]
+    for _ in range(3):
+        node = node["additionalProperties"]
+    array = next((branch for branch in node.get("anyOf", []) if "items" in branch), node)
+    items: dict[str, Any] = array["items"]
+    return items
+
+
+@then("the contract's series values are ExtendedFloat")
+def _(conformance_context: ConformanceContext) -> None:
+    found = {
+        name: _find_series_values(conformance_context.contract, name) for name in _SERIES_SCHEMAS
+    }
+    expected = {"$ref": "#/components/schemas/ExtendedFloat"}
+    assert all(values == expected for values in found.values()), found
+
+
+@then("the app's series values take a number or an ExtendedFloat sentinel")
+def _(conformance_context: ConformanceContext) -> None:
+    for name in _SERIES_SCHEMAS:
+        branches = _find_series_values(conformance_context.served, name)["anyOf"]
+        assert {"type": "number"} in branches, (name, branches)
+        assert any(set(branch.get("enum", ())) == _SENTINELS for branch in branches), (
+            name,
+            branches,
+        )
+
+
+def _request_bodies(operation: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    content = operation.get("requestBody", {}).get("content", {})
+    return {media: body["schema"] for media, body in content.items()}
+
+
+def _paired_request_bodies(
+    context: ConformanceContext,
+) -> list[tuple[str, str, dict[str, Any], dict[str, Any]]]:
+    served = _operations(context.served)
+    pairs = []
+    for key, operation in _operations(context.contract).items():
+        assert key in served, f"the contract operation {key!r} is not served"
+        serving = _request_bodies(served[key])
+        for media, schema in _request_bodies(operation).items():
+            operation_id = operation["operationId"]
+            documented = _resolve(context.contract, schema)
+            assert documented is not None, f"{operation_id} {media} body is in another document"
+            assert media in serving, f"{operation_id} serves no {media} body"
+            described = _resolve(context.served, serving[media])
+            assert described is not None, f"{operation_id} {media} body names nothing served"
+            pairs.append((operation_id, media, documented, described))
+    return pairs
+
+
+@then("each documented request body requires the fields the app requires")
+def _(conformance_context: ConformanceContext) -> None:
+    differing = {
+        (operation_id, media): (
+            sorted(documented.get("required", ())),
+            sorted(serving.get("required", ())),
+        )
+        for operation_id, media, documented, serving in _paired_request_bodies(conformance_context)
+        if set(documented.get("required", ())) != set(serving.get("required", ()))
+    }
+    assert not differing, f"contract and app require different request fields: {differing}"
+
+
+@then("each documented request body admits extra members exactly where the app does")
+def _(conformance_context: ConformanceContext) -> None:
+    differing = {
+        (operation_id, media): (
+            documented.get("additionalProperties"),
+            serving["additionalProperties"],
+        )
+        for operation_id, media, documented, serving in _paired_request_bodies(conformance_context)
+        if "additionalProperties" in serving
+        and bool(documented.get("additionalProperties")) != bool(serving["additionalProperties"])
+    }
+    assert not differing, f"contract and app disagree on extra request members: {differing}"
+
+
+def _path_parameters(spec: dict[str, Any], parameters: list[Any]) -> dict[str, Any]:
+    resolved = [_resolve(spec, parameter) or {} for parameter in parameters]
+    return {
+        parameter["name"]: _resolve(spec, parameter["schema"])
+        for parameter in resolved
+        if parameter.get("in") == "path"
+    }
+
+
+def _differs(documented: dict[str, Any] | None, serving: dict[str, Any]) -> bool:
+    return (
+        documented is None
+        or documented.get("type") != serving.get("type")
+        or ("enum" in documented and "enum" not in serving)
+    )
+
+
+@then("each path parameter has the type the app gives it, and no list of values the app lacks")
+def _(conformance_context: ConformanceContext) -> None:
+    contract, served = conformance_context.contract, _operations(conformance_context.served)
+    differing = {}
+    for (path, method), operation in _operations(contract).items():
+        shared = contract["paths"][path].get("parameters", [])
+        documented = _path_parameters(contract, [*shared, *operation.get("parameters", [])])
+        serving = _path_parameters(
+            conformance_context.served, served[(path, method)].get("parameters", [])
+        )
+        for name, schema in documented.items():
+            if _differs(schema, serving.get(name) or {}):
+                differing[(operation["operationId"], name)] = (schema, serving.get(name))
+    assert not differing, f"contract and app describe path parameters differently: {differing}"
+
+
 def _assert_required(
     context: ConformanceContext, documented: dict[str, Any], serving: dict[str, Any], status: str
 ) -> None:
     schema = _success_schema(documented, status)
     if schema is None:
         return
-    required = _required_of(context.contract, schema)
-    if required is None:
-        # A reference into components.gen.yaml: the app cannot import the generated
-        # component union, so its body stays a free-form object (see routes.py).
-        assert schema["$ref"].startswith("./components.gen.yaml#"), schema
-        return
     operation_id = documented["operationId"]
+    required = _required_of(context.contract, schema)
+    assert required is not None, f"{operation_id} {status} body is in another document"
     served_schema = _success_schema(serving, status)
     assert served_schema is not None, f"{operation_id} {status} serves no {_JSON} body"
     assert required <= (_required_of(context.served, served_schema) or set()), (
