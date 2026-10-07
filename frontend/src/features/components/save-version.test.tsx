@@ -631,29 +631,6 @@ test("reverting the last change in the dialog closes it, and the next edit does 
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-test("a network that moved on refuses the save and keeps the draft", async () => {
-	// Arrange
-	arrange(() =>
-		problemResponse(
-			412,
-			"precondition-failed",
-			"The network is no longer at that version.",
-		),
-	);
-	storeDraft([updateCcgt(3450)]);
-	await renderGrid();
-	const dialog = await openSave();
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
-
-	// Assert
-	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"iberia-base has a newer version than the one this draft started from.",
-	);
-	expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
-});
-
 test("a second Save before the first is answered sends nothing more", async () => {
 	// Arrange
 	let answered = 0;

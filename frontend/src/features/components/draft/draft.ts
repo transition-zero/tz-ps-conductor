@@ -77,7 +77,7 @@ export function currentName(entry: DraftEntry): string {
 		: entry.name;
 }
 
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
 	if (a === b) {
 		return true;
 	}
