@@ -134,3 +134,16 @@ def test_a_body_carries_the_declared_spelling_not_the_stored_one(
 
     assert body["component_type"] == "Bus"
     assert component.serialize_write_body()["component_type"] == "bus"
+
+
+def test_counts_add_casings_together_and_leave_out_blank_and_undeclared_types(
+    registered: _StubFramework,
+) -> None:
+    # Arrange
+    spellings = ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
+
+    # Act
+    counts = spellings.count_by_url_token({"Bus": 2, "bus": 1, "  ": 4, "Widget": 5})
+
+    # Assert
+    assert counts == {"buses": 3}

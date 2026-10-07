@@ -335,7 +335,10 @@ def _validate_not_blank(text: str) -> str:
 
 class ComponentBatch(BaseModel):
     operations: list[ComponentOperation] = Field(min_length=1)
-    title: Annotated[str, AfterValidator(_validate_not_blank)] | None = None
+    title: (
+        Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)] | None
+    ) = None
+    """One line, because a version keeps only the first line of its title."""
     description: str | None = None
 
 

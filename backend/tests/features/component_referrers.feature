@@ -31,6 +31,14 @@ Feature: Reading a component's referrers
     Then the API answers 200
     And the write removed "buses/b", then the remembered cascade
 
+  Scenario: The cascade takes a component that requires a component the cascade takes
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" on a stub framework "chain_fw" where meter "m" requires generator "g", which requires bus "b"
+    When the referrers of "buses/b" of "acme"/"baseline" are read
+    Then the API answers 200
+    And the read requires "generators/g/bus"
+    And the read cascades to "generators/g", "meters/m"
+
   Scenario: A component nothing refers to has no referrers
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
@@ -85,6 +93,13 @@ Feature: Reading a component's referrers
     When the referrers of "widgets/w" of "acme"/"baseline" are read
     Then the API answers 422
     And the problem is a "unknown-component-type"
+
+  Scenario: A network on a framework this deployment does not register is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline", stored on the unregistered framework "nobody" with components typed Bus
+    When the referrers of "buses/c0" of "acme"/"baseline" are read
+    Then the API answers 422
+    And the problem is a "unknown-framework"
 
   Scenario Outline: A read missing its <missing> is refused
     Given a running API against an empty warehouse

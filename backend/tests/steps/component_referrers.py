@@ -10,9 +10,26 @@ from typing import Any
 import pytest
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
+from tz_ps_models import (
+    ComponentModel,
+    ComponentType,
+    FieldReference,
+    Framework,
+    ParameterType,
+    ReferenceKind,
+    ReferenceStrength,
+    ValueType,
+)
 
-from tests.steps.api_client import components_url, network_url, post
+from tests.steps.api_client import (
+    components_url,
+    create_network,
+    create_project,
+    network_url,
+    post,
+)
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.steps.framework_description import _StubFramework
 from tests.steps.network_versions import VersionsContext
 
 _BUS_B_AND_ITS_REFERRERS: tuple[tuple[str, dict[str, Any]], ...] = (
@@ -24,6 +41,55 @@ _BUS_B_AND_ITS_REFERRERS: tuple[tuple[str, dict[str, Any]], ...] = (
     ("links", {"component_type": "Link", "name": "l", "bus0": "x", "bus1": "b", "bus2": "b"}),
     ("shapes", {"component_type": "Shape", "name": "s", "component": "Bus", "idx": "b"}),
 )
+
+# No PyPSA type requires a component that itself requires another, so a chain two
+# required references deep needs a framework of its own.
+_METER_ON_GENERATOR_ON_BUS: tuple[tuple[str, dict[str, Any]], ...] = (
+    ("buses", {"component_type": "Bus", "name": "b"}),
+    ("generators", {"component_type": "Generator", "name": "g", "bus": "b"}),
+    ("meters", {"component_type": "Meter", "name": "m", "generator": "g"}),
+)
+
+
+class _ChainFramework(_StubFramework):
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel.model_validate(data)
+
+
+def _build_required_reference(framework: str, field_name: str, target: str) -> ParameterType:
+    return ParameterType(
+        name=field_name,
+        framework_name=framework,
+        value_type=ValueType.STRING,
+        display_name=field_name,
+        is_output_field=False,
+        references=FieldReference(
+            kind=ReferenceKind.COMPONENT,
+            component_types=(target,),
+            strength=ReferenceStrength.REQUIRED,
+        ),
+    )
+
+
+def _build_chain_framework(framework: str) -> _ChainFramework:
+    return _ChainFramework(
+        framework,
+        (
+            ComponentType(name="Bus", url_token="buses", framework_name=framework),
+            ComponentType(
+                name="Generator",
+                url_token="generators",
+                framework_name=framework,
+                parameter_types=(_build_required_reference(framework, "bus", "Bus"),),
+            ),
+            ComponentType(
+                name="Meter",
+                url_token="meters",
+                framework_name=framework,
+                parameter_types=(_build_required_reference(framework, "generator", "Generator"),),
+            ),
+        ),
+    )
 
 
 @dataclass
@@ -63,6 +129,33 @@ def _list_removed(context: LifecycleContext) -> list[str]:
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     client = _client(lifecycle_context)
     for segment, body in _BUS_B_AND_ITS_REFERRERS:
+        response = post(client, components_url(segment, project, network), body)
+        assert response.status_code == 201, response.text
+
+
+@given(
+    parsers.parse(
+        'project "{project}" holds network "{network}" on a stub framework "{framework}" '
+        'where meter "m" requires generator "g", which requires bus "b"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    project: str,
+    network: str,
+    framework: str,
+) -> None:
+    stub = _build_chain_framework(framework)
+    installed = {item.normalised_name: item for item in Framework.list_frameworks()}
+    monkeypatch.setattr(
+        "tz_ps_models.framework._frameworks", {**installed, stub.normalised_name: stub}
+    )
+    client = _client(lifecycle_context)
+    create_project(client, project)
+    created = create_network(client, project, network, framework)
+    assert created.status_code == 201, created.text
+    for segment, body in _METER_ON_GENERATOR_ON_BUS:
         response = post(client, components_url(segment, project, network), body)
         assert response.status_code == 201, response.text
 

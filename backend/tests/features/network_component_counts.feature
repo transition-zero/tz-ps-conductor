@@ -47,3 +47,10 @@ Feature: A network counts its components per type
     When the networks of "acme" are listed
     Then the API answers 200
     And every listed network counts its components as {"buses": 1}
+
+  Scenario: A network on a framework this deployment does not register counts none
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline", stored on the unregistered framework "nobody" with components typed Bus, Generator
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    And the network counts its components as {}

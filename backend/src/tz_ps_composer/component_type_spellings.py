@@ -68,7 +68,9 @@ class ComponentTypeSpellings:
         )
 
     def count_by_url_token(self, counts_by_type_name: Mapping[str, int]) -> dict[str, int]:
-        """A type this framework does not declare is left out."""
+        """The casings of one declared type are added together; a blank type, or one this
+        framework does not declare, is left out, so the counts can total less than the
+        components held."""
         counts: Counter[str] = Counter()
         for type_name, count in counts_by_type_name.items():
             declared = self.find_declared_type(type_name) if type_name.strip() else None

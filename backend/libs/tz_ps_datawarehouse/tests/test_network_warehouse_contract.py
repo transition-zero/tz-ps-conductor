@@ -794,6 +794,16 @@ class TestGetRecord:
         # Assert
         assert record.component_counts == {"Generator": 1}
 
+    def test_a_component_with_a_blank_type_is_not_counted(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.update(KEY, _with_components(("Bus", "a"), ("", "untyped")), "add")
+
+        # Act
+        record = stored.get_record(KEY)
+
+        # Assert
+        assert record.component_counts == {"Bus": 1}
+
     def test_a_network_holding_no_component_counts_none(self, stored: NetworkWarehouse) -> None:
         assert stored.get_record(KEY).component_counts == {}
 

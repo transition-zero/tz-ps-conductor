@@ -786,9 +786,11 @@ components:
         title:
           type: string
           minLength: 1
+          pattern: '^[^\r\n]*$'
           description: >-
-            The saved version's title. A blank title is rejected with 422. Left out,
-            the title counts the operations, as `edit 3 components`.
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title counts the operations, as `edit 3 components`.
         description:
           type: string
           description: >-
@@ -2462,9 +2464,10 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            `type` or `name` is missing or empty (`validation-failed`), or `type`
-            is not a component type of the network's framework, or that framework
-            is not registered in this deployment (`unknown-component-type`).
+            `type` or `name` is missing or empty (`validation-failed`), `type` is
+            not a component type of the network's framework
+            (`unknown-component-type`), or that framework is not registered in
+            this deployment (`unknown-framework`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

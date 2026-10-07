@@ -18,10 +18,28 @@ from tz_ps_composer.dependencies import get_warehouse
     )
 )
 def _(lifecycle_context: LifecycleContext, project: str, network: str, types: str) -> None:
+    _store_network(lifecycle_context, project, network, FRAMEWORK, types)
+
+
+@given(
+    parsers.parse(
+        'project "{project}" holds network "{network}", stored on the unregistered framework '
+        '"{framework}" with components typed {types}'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, project: str, network: str, framework: str, types: str
+) -> None:
+    _store_network(lifecycle_context, project, network, framework, types)
+
+
+def _store_network(
+    lifecycle_context: LifecycleContext, project: str, network: str, framework: str, types: str
+) -> None:
     # set_components, because adding one refuses a type not in its declared spelling,
     # which an imported or older document can still hold.
     create_project(_client(lifecycle_context), project)
-    stored = NetworkModel(name=network, project_name=project, framework_name=FRAMEWORK)
+    stored = NetworkModel(name=network, project_name=project, framework_name=framework)
     stored.set_components(
         [
             ComponentModel(component_type=component_type.strip(), name=f"c{index}")

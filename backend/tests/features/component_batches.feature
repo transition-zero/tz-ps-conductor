@@ -90,6 +90,26 @@ Feature: Several component edits in one version
       | ""    |
       | "   " |
 
+  # A version keeps the first line of its title, so a title with a line break would be
+  # saved as a different one. A Gherkin cell reads "\\" as one backslash, which leaves
+  # "\n" for the JSON to read.
+  Scenario Outline: A title with a line break is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"title": <title>, "operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "body.title"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+    Examples:
+      | title                 |
+      | "line one\\nline two" |
+      | "line one\\rline two" |
+      | "line one\\n"         |
+
   Scenario: A failing operation writes nothing, and the refusal names it
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
@@ -274,6 +294,15 @@ Feature: Several component edits in one version
     And {"operations": [{"op": "delete", "type": "buses", "name": "b", "cascade": true}]} is sent as a batch to "acme"/"twin"
     Then the API answers 200
     And the write removed the remembered components
+
+  Scenario: A batch delete with cascade takes a component that requires a component it takes
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" on a stub framework "chain_fw" where meter "m" requires generator "g", which requires bus "b"
+    When {"operations": [{"op": "delete", "type": "buses", "name": "b", "cascade": true}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the write removed "buses/b", "generators/g", "meters/m"
+    When "meters/m" of "acme"/"baseline" is read
+    Then the API answers 404
 
   Scenario: Every delete is listed in removed, in operation order, each cascade after its target
     Given a running API against an empty warehouse
