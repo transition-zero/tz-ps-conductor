@@ -330,7 +330,7 @@ test("a delete of a component already gone is dropped and noted", async () => {
 	});
 });
 
-test("a failed read while re-applying says so and leaves the dialog usable", async () => {
+test("a failed registry read at save time says so and leaves the dialog usable", async () => {
 	// Arrange
 	arrange({ at: "v-9" });
 	server.use(
@@ -372,6 +372,31 @@ test("a failed read while re-applying says so and leaves the dialog usable", asy
 	expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "").entries).toEqual([
 		create,
 	]);
+});
+
+test("a failed read of the current version says so in the dialog", async () => {
+	// Arrange
+	arrange({ at: "v-9" });
+	storeDraft([EDIT_P_NOM]);
+	await renderGrid();
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			HttpResponse.error(),
+		),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Re-apply on v9…" }),
+	);
+
+	// Assert
+	const dialog = within(await screen.findByRole("dialog"));
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"Could not read the current version.",
+	);
+	expect(dialog.getByRole("button", { name: "Save version…" })).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Keep editing" })).toBeEnabled();
 });
 
 const CREATE_WIND = {
