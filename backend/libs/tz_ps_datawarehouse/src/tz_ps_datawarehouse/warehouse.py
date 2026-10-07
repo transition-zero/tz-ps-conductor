@@ -38,6 +38,7 @@ from tz_ps_models import (
     ProjectRecord,
     RunAttempt,
     SeriesIdentity,
+    SeriesIndex,
     SeriesSelection,
     VersionId,
     VersionInfo,
@@ -418,6 +419,22 @@ class NetworkWarehouse(Protocol):
         object, and reads the record and the series in one step, so the record names the
         version the series came from. A version holding no such series writes an object
         with no rows.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def get_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        """The input series one stored version holds, each with its length, and that
+        version's record, read in one step.
+
+        Every fact is read off the stored document, as ``get_record``'s are: an
+        implementer must not build a ``NetworkModel``, extract a series or decode a
+        partition. It lists the series ``write_input_series`` would copy, and no other:
+        no output a solve wrote, no constant and no curve.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.

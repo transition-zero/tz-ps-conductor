@@ -446,6 +446,59 @@ components:
                 type: array
                 items: {$ref: '#/components/schemas/ExtendedFloat'}
 
+    NetworkSeriesIndex:
+      type: object
+      required: [version_id, series]
+      properties:
+        version_id:
+          type: string
+          description: The version the series were listed at, as the `ETag` repeats it.
+        series:
+          type: object
+          description: |
+            The network's input series, keyed as `NetworkSeries` keys them: url
+            token, then attribute, then component name, then the count of values
+            the series holds, which is the network's timestep count.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties:
+                type: integer
+                minimum: 1
+
+    NetworkSeriesItem:
+      type: object
+      required: [version_id, timesteps, values]
+      properties:
+        version_id:
+          type: string
+          description: The version the series was read at, as the `ETag` repeats it.
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The labels the series is aligned to, one per value.
+        values:
+          type: array
+          description: |
+            One value per entry of `timesteps`. A non-finite value is its
+            `ExtendedFloat` string. Sent back as the `values` of a `PUT`.
+          items: {$ref: '#/components/schemas/ExtendedFloat'}
+
+    SeriesValues:
+      type: object
+      additionalProperties: false
+      required: [values]
+      properties:
+        values:
+          type: array
+          minItems: 1
+          description: |
+            One value per timestep of the network, each a JSON number or one of the
+            strings `"Infinity"`, `"-Infinity"` and `"NaN"` (see `ExtendedFloat`).
+            A boolean, any other string, an array, an object or `null` is refused.
+          items: {$ref: '#/components/schemas/ExtendedFloat'}
+
     NetworkCreate:
       type: object
       required: [name, framework]
@@ -1646,6 +1699,300 @@ paths:
           description: |
             A stored network cannot be read by this deployment's model, or the
             body is too large to parse within the server's DuckDB memory limit.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/series:index:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_series_index
+      summary: List which series a network holds, and how long each is.
+      description: |
+        Every input series `GET /projects/{project}/networks/{name}/series` would
+        answer, keyed the same way, with the count of values it holds in place of
+        the values. No value is read, so this is cheap whatever the network's size.
+        No series a solve wrote is listed.
+
+        `type`, `attribute` and `component` narrow it as they narrow the read, and
+        may each be repeated; the three AND together.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: List this version's series rather than the latest's.
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            Keep the series of the component types this url token addresses. A token
+            the framework does not declare is refused with 422
+            `unknown-component-type`.
+        - name: attribute
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of these attributes.
+        - name: component
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of the components with these names.
+      responses:
+        '200':
+          description: The series held, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A `type` names no component type the framework declares
+            (`unknown-component-type`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/series/{type}/{attribute}/{component_name}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+      - $ref: '#/components/parameters/ComponentType'
+      - name: attribute
+        in: path
+        required: true
+        schema: {type: string, minLength: 1}
+        description: |
+          The attribute that holds the series, as the framework names it. A name
+          holding brackets, such as `flow_cap_max[carriers=power]`, is sent
+          percent-encoded.
+      - $ref: '#/components/parameters/ComponentName'
+    get:
+      tags: [networks]
+      operationId: get_network_series_item
+      summary: Read one series of a network.
+      description: |
+        One input series, with the timesteps it is aligned to and the version it
+        was read at. A series is held once a write sets it; a component that holds
+        no series for the attribute answers 404 `series-not-found`, and a
+        component the network does not hold answers 404 `component-not-found`.
+
+        `offset` and `limit` take a window of the timesteps by index, as they do
+        on `GET /projects/{project}/networks/{name}/series`.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - name: offset
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, default: 0}
+          description: The index of the first timestep to read. Below zero is a 422.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1}
+          description: >-
+            The most timesteps to read. Left out, the window runs to the last one.
+            Below one is a 422.
+      responses:
+        '200':
+          description: The series, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
+        '404':
+          description: |
+            Project, network, version, component or series not found
+            (`project-not-found`, `network-not-found`, `version-not-found`,
+            `component-not-found`, `series-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The url token names no component type the framework declares
+            (`unknown-component-type`), or `offset` or `limit` is out of range
+            (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    put:
+      tags: [networks]
+      operationId: write_network_series_item
+      summary: Replace one series of a network.
+      description: |
+        Replace the series whole, or set it where the component holds none, saving
+        a new version. It is checked as `PATCH
+        /projects/{project}/networks/{name}/series` checks a series, and refused
+        with 422 `invalid-uploaded-series` located at
+        `<component_type>.<component_name>.<attribute>` when the attribute cannot
+        carry a series, the count is not the network's timestep count, or a value
+        is not a number. An empty `values` is refused the same way; `DELETE`
+        removes a series. A body that is not `{"values": [...]}` is refused with
+        422 `malformed-series-change`.
+
+        A write of the values already held still saves a version. The results of
+        the previous version are dropped, as they are for any other edit.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SeriesValues'}
+      responses:
+        '200':
+          description: The version the write saved.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: |
+            Project, network or component not found (`project-not-found`,
+            `network-not-found`, `component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: Another writer moved the network on while this write ran.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: The body is not `application/json`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The series cannot be taken (`invalid-uploaded-series`), the body is not
+            one series' values (`malformed-series-change`), the url token names no
+            component type the framework declares (`unknown-component-type`), or
+            the `If-Match` is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    delete:
+      tags: [networks]
+      operationId: delete_network_series_item
+      summary: Remove one series from a network.
+      description: |
+        Remove the series, saving a new version. The attribute is left unset, not
+        back at a static value; set one with the component's `PATCH`. A series the
+        current version does not hold answers 404 `series-not-found`.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: The version the removal saved.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: |
+            Project, network, component or series not found (`project-not-found`,
+            `network-not-found`, `component-not-found`, `series-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: Another writer moved the network on while this removal ran.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). Read the network again and retry.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The url token names no component type the framework declares
+            (`unknown-component-type`), or the `If-Match` is not one strong
+            entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

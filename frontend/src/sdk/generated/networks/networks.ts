@@ -78,6 +78,8 @@ import type {
   Error,
   GetNetworkParams,
   GetNetworkResultsParams,
+  GetNetworkSeriesIndexParams,
+  GetNetworkSeriesItemParams,
   GetNetworkSeriesParams,
   ListNetworkVersionsParams,
   Network,
@@ -85,10 +87,13 @@ import type {
   NetworkPage,
   NetworkResults,
   NetworkSeries,
+  NetworkSeriesIndex,
+  NetworkSeriesItem,
   NetworkUpdate,
   NetworkVersion,
   NetworkVersionPage,
-  SeriesPatch
+  SeriesPatch,
+  SeriesValues
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -1047,6 +1052,635 @@ export const useUpdateNetworkSeries = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getUpdateNetworkSeriesMutationOptions(options), queryClient);
+    }
+    export const getGetNetworkSeriesIndexUrl = (project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["type","attribute","component"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series:index?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series:index`
+}
+
+/**
+ * Every input series `GET /projects/{project}/networks/{name}/series` would
+ * answer, keyed the same way, with the count of values it holds in place of
+ * the values. No value is read, so this is cheap whatever the network's size.
+ * No series a solve wrote is listed.
+ *
+ * `type`, `attribute` and `component` narrow it as they narrow the read, and
+ * may each be repeated; the three AND together.
+ * @summary List which series a network holds, and how long each is.
+ */
+export const getNetworkSeriesIndex = async (project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSeriesIndex> => {
+
+  return customFetch<NetworkSeriesIndex>(getGetNetworkSeriesIndexUrl(project,name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetNetworkSeriesIndexQueryKey = (project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams,) => {
+    return [
+    `/projects/${project}/networks/${name}/series:index`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetNetworkSeriesIndexQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkSeriesIndexQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkSeriesIndex>>> = ({ signal }) => getNetworkSeriesIndex(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetNetworkSeriesIndexQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesIndex>>>
+export type GetNetworkSeriesIndexQueryError = ErrorType<Error>
+
+
+export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: undefined |  GetNetworkSeriesIndexParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNetworkSeriesIndex>>,
+          TError,
+          Awaited<ReturnType<typeof getNetworkSeriesIndex>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNetworkSeriesIndex>>,
+          TError,
+          Awaited<ReturnType<typeof getNetworkSeriesIndex>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List which series a network holds, and how long each is.
+ */
+
+export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkSeriesIndexQueryOptions(project,name,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetNetworkSeriesIndexSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkSeriesIndexQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkSeriesIndex>>> = ({ signal }) => getNetworkSeriesIndex(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetNetworkSeriesIndexSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesIndex>>>
+export type GetNetworkSeriesIndexSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: undefined |  GetNetworkSeriesIndexParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List which series a network holds, and how long each is.
+ */
+
+export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkSeriesIndexSuspenseQueryOptions(project,name,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetNetworkSeriesItemUrl = (project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series/${encodeURIComponent(String(type))}/${encodeURIComponent(String(attribute))}/${encodeURIComponent(String(componentName))}?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series/${encodeURIComponent(String(type))}/${encodeURIComponent(String(attribute))}/${encodeURIComponent(String(componentName))}`
+}
+
+/**
+ * One input series, with the timesteps it is aligned to and the version it
+ * was read at. A series is held once a write sets it; a component that holds
+ * no series for the attribute answers 404 `series-not-found`, and a
+ * component the network does not hold answers 404 `component-not-found`.
+ *
+ * `offset` and `limit` take a window of the timesteps by index, as they do
+ * on `GET /projects/{project}/networks/{name}/series`.
+ * @summary Read one series of a network.
+ */
+export const getNetworkSeriesItem = async (project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSeriesItem> => {
+
+  return customFetch<NetworkSeriesItem>(getGetNetworkSeriesItemUrl(project,name,type,attribute,componentName,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetNetworkSeriesItemQueryKey = (project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams,) => {
+    return [
+    `/projects/${project}/networks/${name}/series/${type}/${attribute}/${componentName}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetNetworkSeriesItemQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkSeriesItemQueryKey(project,name,type,attribute,componentName,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkSeriesItem>>> = ({ signal }) => getNetworkSeriesItem(project,name,type,attribute,componentName,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && type !== null && type !== undefined && attribute !== null && attribute !== undefined && componentName !== null && componentName !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetNetworkSeriesItemQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesItem>>>
+export type GetNetworkSeriesItemQueryError = ErrorType<Error>
+
+
+export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params: undefined |  GetNetworkSeriesItemParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNetworkSeriesItem>>,
+          TError,
+          Awaited<ReturnType<typeof getNetworkSeriesItem>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNetworkSeriesItem>>,
+          TError,
+          Awaited<ReturnType<typeof getNetworkSeriesItem>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read one series of a network.
+ */
+
+export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkSeriesItemQueryOptions(project,name,type,attribute,componentName,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetNetworkSeriesItemSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkSeriesItemQueryKey(project,name,type,attribute,componentName,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkSeriesItem>>> = ({ signal }) => getNetworkSeriesItem(project,name,type,attribute,componentName,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetNetworkSeriesItemSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesItem>>>
+export type GetNetworkSeriesItemSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params: undefined |  GetNetworkSeriesItemParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read one series of a network.
+ */
+
+export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    params?: GetNetworkSeriesItemParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkSeriesItemSuspenseQueryOptions(project,name,type,attribute,componentName,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getWriteNetworkSeriesItemUrl = (project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series/${encodeURIComponent(String(type))}/${encodeURIComponent(String(attribute))}/${encodeURIComponent(String(componentName))}`
+}
+
+/**
+ * Replace the series whole, or set it where the component holds none, saving
+ * a new version. It is checked as `PATCH
+ * /projects/{project}/networks/{name}/series` checks a series, and refused
+ * with 422 `invalid-uploaded-series` located at
+ * `<component_type>.<component_name>.<attribute>` when the attribute cannot
+ * carry a series, the count is not the network's timestep count, or a value
+ * is not a number. An empty `values` is refused the same way; `DELETE`
+ * removes a series. A body that is not `{"values": [...]}` is refused with
+ * 422 `malformed-series-change`.
+ *
+ * A write of the values already held still saves a version. The results of
+ * the previous version are dropped, as they are for any other edit.
+ * @summary Replace one series of a network.
+ */
+export const writeNetworkSeriesItem = async (project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,
+    seriesValues: SeriesValues, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NetworkVersion>(getWriteNetworkSeriesItemUrl(project,name,type,attribute,componentName),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(seriesValues)
+  }
+);}
+
+
+
+
+
+export const getWriteNetworkSeriesItemMutationKey = () => ['writeNetworkSeriesItem'] as const;
+
+export const getWriteNetworkSeriesItemMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkSeriesItem>>, TError,WriteNetworkSeriesItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof writeNetworkSeriesItem>>, TError,WriteNetworkSeriesItemMutationVariables, TContext> => {
+
+const mutationKey = getWriteNetworkSeriesItemMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof writeNetworkSeriesItem>>, WriteNetworkSeriesItemMutationVariables> = (props) => {
+          const {project,name,type,attribute,componentName,data} = props ?? {};
+
+          return  writeNetworkSeriesItem(project,name,type,attribute,componentName,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WriteNetworkSeriesItemMutationResult = NonNullable<Awaited<ReturnType<typeof writeNetworkSeriesItem>>>
+    export type WriteNetworkSeriesItemMutationBody = SeriesValues
+    export type WriteNetworkSeriesItemMutationError = ErrorType<Error>
+    export type WriteNetworkSeriesItemMutationVariables = {project: string;name: string;type: string;attribute: string;componentName: string;data: SeriesValues}
+
+    /**
+ * @summary Replace one series of a network.
+ */
+export const useWriteNetworkSeriesItem = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkSeriesItem>>, TError,WriteNetworkSeriesItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof writeNetworkSeriesItem>>,
+        TError,
+        WriteNetworkSeriesItemMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWriteNetworkSeriesItemMutationOptions(options), queryClient);
+    }
+    export const getDeleteNetworkSeriesItemUrl = (project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series/${encodeURIComponent(String(type))}/${encodeURIComponent(String(attribute))}/${encodeURIComponent(String(componentName))}`
+}
+
+/**
+ * Remove the series, saving a new version. The attribute is left unset, not
+ * back at a static value; set one with the component's `PATCH`. A series the
+ * current version does not hold answers 404 `series-not-found`.
+ * @summary Remove one series from a network.
+ */
+export const deleteNetworkSeriesItem = async (project: string,
+    name: string,
+    type: string,
+    attribute: string,
+    componentName: string, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+  return customFetch<NetworkVersion>(getDeleteNetworkSeriesItemUrl(project,name,type,attribute,componentName),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteNetworkSeriesItemMutationKey = () => ['deleteNetworkSeriesItem'] as const;
+
+export const getDeleteNetworkSeriesItemMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteNetworkSeriesItem>>, TError,DeleteNetworkSeriesItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteNetworkSeriesItem>>, TError,DeleteNetworkSeriesItemMutationVariables, TContext> => {
+
+const mutationKey = getDeleteNetworkSeriesItemMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteNetworkSeriesItem>>, DeleteNetworkSeriesItemMutationVariables> = (props) => {
+          const {project,name,type,attribute,componentName} = props ?? {};
+
+          return  deleteNetworkSeriesItem(project,name,type,attribute,componentName,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteNetworkSeriesItemMutationResult = NonNullable<Awaited<ReturnType<typeof deleteNetworkSeriesItem>>>
+
+    export type DeleteNetworkSeriesItemMutationError = ErrorType<Error>
+    export type DeleteNetworkSeriesItemMutationVariables = {project: string;name: string;type: string;attribute: string;componentName: string}
+
+    /**
+ * @summary Remove one series from a network.
+ */
+export const useDeleteNetworkSeriesItem = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteNetworkSeriesItem>>, TError,DeleteNetworkSeriesItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteNetworkSeriesItem>>,
+        TError,
+        DeleteNetworkSeriesItemMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteNetworkSeriesItemMutationOptions(options), queryClient);
     }
     export const getListNetworkVersionsUrl = (project: string,
     name: string,

@@ -51,6 +51,9 @@ export default defineConfig({
 							},
 						},
 					},
+					get_network_series_item: {
+						mock: { properties: { values: [1.5, "Infinity", "NaN"] } },
+					},
 				},
 			},
 		},

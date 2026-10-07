@@ -44,6 +44,7 @@ from tz_ps_models import (
     ProjectModel,
     RunAttempt,
     SeriesIdentity,
+    SeriesIndex,
     SeriesSelection,
     VersionId,
     VersionInfo,
@@ -58,7 +59,10 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
-from tz_ps_datawarehouse.adapters.outbound._input_series import write_input_series
+from tz_ps_datawarehouse.adapters.outbound._input_series import (
+    list_held_series,
+    write_input_series,
+)
 from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror, ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     PROJECTS_DIRECTORY,
@@ -824,6 +828,18 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
         return record if record.key == key else record.model_copy(update={"key": key})
+
+    def get_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        record = self._read_record_at_commit(name, commit_sha)
+        held = list_held_series(self._read_document_at_commit(name, commit_sha))
+        logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
+        return SeriesIndex(
+            record if record.key == key else record.model_copy(update={"key": key}), tuple(held)
+        )
 
     def _write_the_handover(
         self, handover: NetworkHandover, document: dict[str, Any], stored: StoredSeries

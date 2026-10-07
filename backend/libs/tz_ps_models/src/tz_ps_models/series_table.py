@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from tz_ps_models.network import NetworkRecord
 
 SERIES_COLUMNS = (
     "component_type",
@@ -34,6 +37,19 @@ class SeriesIdentity(NamedTuple):
     @property
     def identifier(self) -> str:
         return f"{self.component_type}.{self.component_name}.{self.attribute}"
+
+
+class HeldSeries(NamedTuple):
+    identity: SeriesIdentity
+    length: int
+
+
+@dataclass(frozen=True)
+class SeriesIndex:
+    """The input series one version holds, read from its document alone."""
+
+    record: NetworkRecord
+    series: tuple[HeldSeries, ...]
 
 
 @dataclass(frozen=True)

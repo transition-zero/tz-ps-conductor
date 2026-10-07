@@ -460,14 +460,39 @@ class NetworkSeries(BaseModel):
     series: InputSeriesByType
 
 
+class NetworkSeriesItem(BaseModel):
+    version_id: str
+    timesteps: list[str]
+    values: list[ExtendedFloat]
+
+
+SeriesLengthsByType = dict[str, dict[str, dict[str, int]]]
+"""Url token, then attribute, then component name, then the count of values held."""
+
+
+class NetworkSeriesIndex(BaseModel):
+    version_id: str
+    series: SeriesLengthsByType
+
+
 # Never validated: `update_network_series` reads its body as bytes. It exists so the
 # served description files the schema that route's body names.
 class SeriesPatch(RootModel[dict[str, dict[str, dict[str, list[ExtendedFloat] | None]]]]):
     pass
 
 
+# Never validated either: `write_network_series_item` reads its body as bytes.
+class SeriesValues(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    values: list[ExtendedFloat] = Field(min_length=1)
+
+
 def build_series_patch_schemas() -> dict[str, Any]:
-    return {"SeriesPatch": SeriesPatch.model_json_schema(ref_template=_COMPONENT_REF)}
+    return {
+        "SeriesPatch": SeriesPatch.model_json_schema(ref_template=_COMPONENT_REF),
+        "SeriesValues": SeriesValues.model_json_schema(ref_template=_COMPONENT_REF),
+    }
 
 
 class RunResults(BaseModel):

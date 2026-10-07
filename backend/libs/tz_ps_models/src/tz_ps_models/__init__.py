@@ -70,7 +70,9 @@ from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunView
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
+    HeldSeries,
     SeriesIdentity,
+    SeriesIndex,
     SeriesSelection,
     SolvedSeriesFile,
 )
@@ -141,7 +143,9 @@ __all__ = [
     "RunAttribute",
     "RunResult",
     "SERIES_COLUMNS",
+    "HeldSeries",
     "SeriesIdentity",
+    "SeriesIndex",
     "SeriesSelection",
     "SolvedSeriesFile",
     "ObjectKey",

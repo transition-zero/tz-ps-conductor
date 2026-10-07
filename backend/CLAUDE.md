@@ -598,6 +598,27 @@ repeated here.
   `tests/test_series_read_memory.py` fails if the peak grows with the count of numbers. The
   staged object is discarded when the stream ends, and by the response's background task
   for a stream that never started.
+- **`GET …/series:index` lists which input series a network holds and how long each
+  is,** keyed as the read keys them with the count in place of the values, narrowed and
+  versioned as the read is, with the version as the `ETag`. `Project.get_series_index`
+  answers a `SeriesIndex` from `NetworkWarehouse.get_series_index`, which reads the
+  stored document's `form`, `length` and inline `values` tags alone: **an implementer
+  must not extract a series or decode a partition to answer it.**
+  `tests/test_series_index.py` refuses `duckdb.connect`, `StoredSeries.read` and
+  `_git.extract_series` while it lists.
+- **One series is addressed as `…/series/{type}/{attribute}/{component_name:name_path}`,**
+  the component name last for the reason a component's is, so an attribute holding
+  brackets and a name holding `@` or `/` are both reachable. `GET` answers
+  `NetworkSeriesItem {version_id, timesteps, values}`, versioned and windowed as the
+  collection read is. `PUT` takes `{"values": [...]}` as bytes and `write_series` stages it
+  as the patch naming that one series (`item=SeriesItem(...)`), so it is checked by the
+  same statement; an empty `values` is refused, because removing is `DELETE`'s. `DELETE`
+  writes the removal and leaves the attribute unset. Both writes answer `NetworkVersion`,
+  take `If-Match`, and save a version even when nothing changed. A url token the framework
+  does not declare is 422 `unknown-component-type`; an absent component is 404
+  `component-not-found` and an absent series 404 `series-not-found`. **Whether a series is
+  held is read off the index, never by loading the network:** only an absence, or a `PUT`
+  the warehouse refused, loads it, to tell a missing component from a missing series.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
   `RunResult`'s result parameters into `OutputSeries` values and nests them into the
   wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
@@ -1466,7 +1487,7 @@ DuckDB binds that solver alone.
 - **A handover's format is fixed and a stored version's is not.**
   `_handover_codec.HANDOVER_INLINE_LIMIT` is 0, so every series leaves the handover's
   document; `DEFAULT_MAX_INLINE_SERIES_LENGTH` governs a stored version. A constant and a
-  curve stay in the document (`_is_a_series`). **Write no new code that splits a series:**
+  curve stay in the document (`is_a_series`). **Write no new code that splits a series:**
   `build_version_to_write` does it.
 - **The split reads the `form` tag before it counts anything.** A stored document holds
   `"form": "parquet"` and a `length` for a series it sent to parquet; a split that
@@ -1691,6 +1712,9 @@ belongs to a different step of that path. The qualifier says which step.
 | One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
 | Which series a read keeps, by type, attribute and component | `SeriesSelection` | `tz_ps_models` |
 | A network's input series staged for a read, streamed out as JSON | `NetworkSeriesRead` | `tz_ps_composer` |
+| One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |
+| Every input series one version holds, with that version's record | `SeriesIndex` | `tz_ps_models` |
+| One series as the item route addresses it, by url token, attribute and component name | `SeriesItem` | `tz_ps_composer` |
 
 Each noun reuses a word this backend already uses. `StoredSeries` matches
 `StoredNetwork`. `OutputSeries` matches the wire alias `OutputsByType`.

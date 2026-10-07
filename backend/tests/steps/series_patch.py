@@ -85,6 +85,7 @@ def _create_dispatch_network(context: LifecycleContext, project: str, network: s
 
 
 @given("the network's current version is remembered")
+@when("the network's current version is remembered")
 def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.version_id = _fetch_network(lifecycle_context)["version_id"]
 
