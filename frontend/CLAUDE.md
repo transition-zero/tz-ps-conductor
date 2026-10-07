@@ -248,6 +248,9 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
 - Columns take edition-neutral options: `filter: "set"`, `groupBy`, `numeric`. The
   wrapper translates them for the edition it has; community maps a set filter to a
   text filter and drops grouping. Never pass an enterprise option through.
+  `pinned`, `hide` and `headerSubtitle` (a second line under the header's name) work
+  in either edition, and the grid's `actions` slot puts controls in the toolbar
+  beside Export CSV.
 - A long text column sets `wrapText` and `autoHeight`, so its rows grow to fit.
   `fitRows` sizes the grid to its rows instead of filling its parent, for a short
   list on a page that scrolls.
