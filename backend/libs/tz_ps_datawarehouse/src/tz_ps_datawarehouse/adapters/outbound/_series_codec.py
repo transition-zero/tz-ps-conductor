@@ -186,7 +186,7 @@ def build_document_with_kept_timesteps(
     cut = deepcopy(document)
     cut["timesteps"] = [timesteps[index] for index in kept]
     for parameter in cut.get(_PARAMETERS, []) or []:
-        if not _is_a_series(parameter):
+        if not is_a_series(parameter):
             continue
         if parameter.get(_FORM) == _PARQUET:
             parameter[_LENGTH] = len(kept)
