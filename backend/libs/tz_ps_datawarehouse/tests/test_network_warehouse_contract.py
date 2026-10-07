@@ -303,7 +303,6 @@ class TestAddAuthoredVersion:
         written = ("results", "why it ran") if keeps_every_version else ("", "")
         assert (info.title, info.description) == written
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_version_a_person_saved_names_no_run(self, stored: NetworkWarehouse) -> None:
         assert stored.update(KEY, _network(), "add wind").authoring_run_id is None
 
@@ -335,7 +334,6 @@ class TestAddAuthoredVersion:
         assert read.network.status is NetworkStatus.SUCCEEDED
         assert read.version.authoring_run_id == (RUN if keeps_every_version else None)
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_an_unknown_parent_is_refused(
         self,
         stored: NetworkWarehouse,
@@ -350,7 +348,6 @@ class TestAddAuthoredVersion:
         with pytest.raises(VersionNotFoundError):
             _authored(stored, build_solved_handover, VersionId("nope"))
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_an_unknown_network_is_refused(
         self, networks: NetworkWarehouse, build_solved_handover: Callable[..., Any]
     ) -> None:
@@ -358,7 +355,6 @@ class TestAddAuthoredVersion:
             _published(networks, build_solved_handover().handover, VersionId("whatever"))
 
 
-@pytest.mark.usefixtures("needs_saves")
 class TestARestoredVersion:
     def test_names_the_version_it_restored_on_every_read(
         self, stored: NetworkWarehouse, keeps_every_version: bool
@@ -397,7 +393,6 @@ def test_the_warehouse_says_whether_it_keeps_history(
     assert stored.keeps_history is keeps_every_version
 
 
-@pytest.mark.usefixtures("needs_saves")
 class TestASolveAdvancingTheCurrentVersion:
     """A version becomes the current version when the current version is still the one
     its writer built on. That is the whole rule: the outcome of the solve does not enter
@@ -559,7 +554,6 @@ def one_clock_tick(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("one_clock_tick")
-@pytest.mark.usefixtures("needs_saves")
 class TestAWriteGuardedOnTheVersionItRead:
     """``expected_version_id`` guards the tip, and ``parent_version_id`` chooses the
     lineage, so the two may differ."""
@@ -698,7 +692,6 @@ class TestEveryKindOfValueReadsBackAsSaved:
             _with_every_kind_of_value()
         )
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_later_version(self, stored: NetworkWarehouse) -> None:
         # Act
         stored.update(KEY, _with_every_kind_of_value(), "add gas")
@@ -714,7 +707,6 @@ class TestStatusIsStored:
         assert stored.get_version(KEY).network.status is NetworkStatus.NOT_RUN
 
     @pytest.mark.parametrize("status", list(NetworkStatus))
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_status_survives_a_save(
         self, stored: NetworkWarehouse, status: NetworkStatus
     ) -> None:
@@ -839,7 +831,6 @@ class TestGetRecord:
             stored.get_record(KEY).version.version_id == stored.get_version(KEY).version.version_id
         )
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_it_reports_the_status_and_the_metadata(self, stored: NetworkWarehouse) -> None:
         solved = _network()
         solved.status = NetworkStatus.SUCCEEDED
@@ -851,7 +842,6 @@ class TestGetRecord:
         assert record.version.status is NetworkStatus.SUCCEEDED
         assert record.metadata == {"objective": 1234.5}
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_network_holding_a_long_series_still_answers(
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -867,7 +857,6 @@ class TestGetRecord:
         assert record.version.status is NetworkStatus.SUCCEEDED
         assert record.metadata == {"objective": 1234.5}
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_named_version_is_read(
         self, stored: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
@@ -883,7 +872,6 @@ class TestGetRecord:
 
         assert record.version.version_id == wanted
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_metadata_is_read_at_the_version_asked_for(
         self, stored: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
@@ -913,7 +901,6 @@ class TestGetRecord:
             assert earlier.metadata == {"objective": 100.0}
             assert earlier.created_at == created_at
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_it_counts_the_components_by_type_as_stored(self, stored: NetworkWarehouse) -> None:
         # Arrange
         stored.update(KEY, _with_components(("Bus", "a"), ("Bus", "b"), ("bus", "c")), "add")
@@ -924,7 +911,6 @@ class TestGetRecord:
         # Assert
         assert record.component_counts == {"Bus": 2, "bus": 1}
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_listed_record_counts_the_components_too(self, stored: NetworkWarehouse) -> None:
         # Arrange
         stored.update(KEY, _with_components(("Generator", "gas")), "add")
@@ -935,7 +921,6 @@ class TestGetRecord:
         # Assert
         assert record.component_counts == {"Generator": 1}
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_component_with_a_blank_type_is_not_counted(self, stored: NetworkWarehouse) -> None:
         # Arrange
         stored.update(KEY, _with_components(("Bus", "a"), ("", "untyped")), "add")
@@ -1120,7 +1105,6 @@ class TestDelete:
         # Assert
         assert stored.list(KEY.project) == [other]
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_the_name_starts_a_new_history(self, stored: NetworkWarehouse) -> None:
         # Arrange
         stored.update(KEY, _network(), "a second version")
@@ -1230,7 +1214,6 @@ class TestDeleteVersion:
             networks.delete_version(KEY, VersionId("no-such-version"))
 
 
-@pytest.mark.usefixtures("needs_saves")
 class TestListVersionsFilters:
     @pytest.fixture()
     def solved_once(self, stored: NetworkWarehouse) -> NetworkWarehouse:
@@ -1338,7 +1321,6 @@ class TestListVersionsFilters:
             solved_once.list_versions(NetworkKey(project="acme", name="nope"), solved=True)
 
 
-@pytest.mark.usefixtures("needs_saves")
 class TestListVersionsDecodesNoPartition:
     def test_a_network_holding_a_long_series_still_lists(
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
@@ -1375,7 +1357,6 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
             parent_version_id=parent,
         )
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_the_version_reports_the_status_it_was_written_with(
         self, stored: NetworkWarehouse
     ) -> None:
@@ -1383,7 +1364,6 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
 
         assert info.status is NetworkStatus.INFEASIBLE
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_the_stored_network_reports_it_too(self, stored: NetworkWarehouse) -> None:
         info = self._with_status(stored, stored.get_version(KEY).version.version_id)
 
@@ -1404,7 +1384,6 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
 
         assert stored.get_version(KEY, version_id=failed.version_id).network.metadata == {}
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_replayed_publish_answers_the_version_the_first_call_wrote(
         self, stored: NetworkWarehouse, keeps_every_version: bool
     ) -> None:
@@ -1421,7 +1400,6 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
         with pytest.raises(ValueError, match="must name the parent_version_id"):
             self._with_status(stored, VersionId.LATEST)
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
             networks.update(
@@ -1501,7 +1479,6 @@ class TestACopyNamesItsSource:
         expected = source if keeps_every_version else None
         assert (info.copied_from, read.copied_from) == (expected, expected)
 
-    @pytest.mark.usefixtures("needs_saves")
     def test_a_later_version_of_the_copy_names_no_source(
         self, stored: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
