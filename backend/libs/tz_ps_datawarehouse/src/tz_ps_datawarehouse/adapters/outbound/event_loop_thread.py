@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 from collections.abc import Coroutine
 from typing import Any, TypeVar
 
 _Answer = TypeVar("_Answer")
+
+logger = logging.getLogger(__name__)
+
+STOP_SECONDS = 10.0
+"""How long ``stop`` waits for a call that still runs on the loop."""
 
 
 class EventLoopThread:
@@ -31,8 +37,13 @@ class EventLoopThread:
         self._thread.start()
 
     def stop(self) -> None:
+        """Leaves a loop that a call still blocks to end with the process, since the thread
+        is a daemon, rather than wait for it."""
         if self._thread.is_alive():
             self._loop.call_soon_threadsafe(self._loop.stop)
-            self._thread.join()
+            self._thread.join(timeout=STOP_SECONDS)
+        if self._thread.is_alive():
+            logger.warning("the warehouse event loop is still busy, so it ends with the process")
+            return
         if not self._loop.is_closed():
             self._loop.close()

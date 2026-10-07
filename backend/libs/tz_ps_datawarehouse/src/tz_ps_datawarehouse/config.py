@@ -6,8 +6,10 @@ from __future__ import annotations
 
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, Self
+from urllib.parse import urlsplit
 
+from pydantic import model_validator
 from tz_ps_models import Config
 
 from tz_ps_datawarehouse.duckdb_limits import (
@@ -24,20 +26,26 @@ DEFAULT_ROOT_PATH = "~/tz-ps-composer"
 STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
+POSTGRESQL_SCHEME = "postgresql+asyncpg"
 
 
 class WarehouseKind(StrEnum):
     # Spelt out rather than auto(), which would lowercase the member name.
     NON_VERSIONED = "NON_VERSIONED"
     GIT = "GIT"
+    POSTGRESQL = "POSTGRESQL"
 
 
 class StorageConfig(Config):
     key: ClassVar[str] = "storage"
 
     kind: Literal["local"] = "local"
-    # A directory for a local deployment; a server DSN once Postgres exists.
     warehouse_kind: WarehouseKind = WarehouseKind.GIT
+
+    warehouse_url: str | None = None
+    """The database of a ``POSTGRESQL`` warehouse, as ``postgresql+asyncpg://host/name``.
+
+    It must carry no password: the driver reads ``PGPASSWORD`` or a password file."""
 
     root_path: str = DEFAULT_ROOT_PATH
 
@@ -51,6 +59,22 @@ class StorageConfig(Config):
     """How much memory a query over a version's parquet may use before it writes to
     disk instead. Lower it on a small machine; a query then takes longer rather than
     failing."""
+
+    @model_validator(mode="after")
+    def _validate_warehouse_url(self) -> Self:
+        is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
+        if is_postgresql and self.warehouse_url is None:
+            raise ValueError("a POSTGRESQL warehouse needs a warehouse_url")
+        if self.warehouse_url is None:
+            return self
+        if not is_postgresql:
+            raise ValueError("warehouse_url is read only when warehouse_kind is POSTGRESQL")
+        _validate_postgresql_url(self.warehouse_url)
+        return self
+
+    @property
+    def warehouse_location(self) -> str:
+        return self.warehouse_url or str(self.resolved_root_path)
 
     @property
     def duckdb_limits(self) -> DuckdbLimits:
@@ -77,3 +101,11 @@ class StorageConfig(Config):
     def build_url(self, database: str) -> str:
         # as_posix, or the url carries backslashes on Windows.
         return f"sqlite:///{(self.state_path / f'{database}.sqlite').as_posix()}"
+
+
+def _validate_postgresql_url(url: str) -> None:
+    parts = urlsplit(url)
+    if parts.scheme != POSTGRESQL_SCHEME:
+        raise ValueError(f"warehouse_url must start {POSTGRESQL_SCHEME}://, not {parts.scheme}://")
+    if parts.password:
+        raise ValueError("warehouse_url must carry no password; set PGPASSWORD instead")

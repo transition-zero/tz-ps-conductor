@@ -28,6 +28,7 @@ from tz_ps_composer.dependencies import (
     get_runner,
     get_series_staging_space,
     get_warehouse,
+    stop_warehouse,
 )
 from tz_ps_composer.errors import (
     ComponentHasReferrersError,
@@ -64,6 +65,7 @@ __all__ = [
     "get_warehouse",
     "get_config",
     "clear_runner",
+    "stop_warehouse",
     "ComponentKey",
     "ComponentModel",
     "ComponentType",

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tz_ps_datawarehouse import StorageConfig
+import pytest
+from pydantic import ValidationError
+from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 
 
 def test_the_object_store_sits_beside_the_state_under_the_root(tmp_path: Path) -> None:
@@ -22,3 +24,73 @@ def test_the_object_store_root_is_not_the_state_root(tmp_path: Path) -> None:
     storage = StorageConfig(root_path=str(tmp_path))
 
     assert storage.object_store_path != storage.state_path
+
+
+_DATABASE_URL = "postgresql+asyncpg://db.internal:5432/warehouse"
+_DATABASE_URL_WITH_A_PASSWORD = (
+    "postgresql+asyncpg://warehouse:secret@db.internal/warehouse"  # trufflehog:ignore
+)
+
+
+def test_the_postgresql_kind_reads_its_database_url() -> None:
+    # Act
+    storage = StorageConfig.model_validate(
+        {"warehouse_kind": "POSTGRESQL", "warehouse_url": _DATABASE_URL}
+    )
+
+    # Assert
+    assert storage.warehouse_kind is WarehouseKind.POSTGRESQL
+    assert storage.warehouse_url == _DATABASE_URL
+
+
+def test_the_postgresql_kind_without_a_database_url_is_refused() -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="warehouse_url"):
+        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL)
+
+
+@pytest.mark.parametrize("kind", [WarehouseKind.GIT, WarehouseKind.NON_VERSIONED])
+def test_a_database_url_for_a_kind_that_reads_none_is_refused(kind: WarehouseKind) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="POSTGRESQL"):
+        StorageConfig(warehouse_kind=kind, warehouse_url=_DATABASE_URL)
+
+
+def test_a_database_url_that_carries_a_password_is_refused() -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="PGPASSWORD"):
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_url=_DATABASE_URL_WITH_A_PASSWORD,
+        )
+
+
+@pytest.mark.parametrize(
+    "url", ["postgresql://db.internal/warehouse", "postgresql+psycopg://db.internal/warehouse"]
+)
+def test_a_database_url_naming_another_driver_is_refused(url: str) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match=r"postgresql\+asyncpg"):
+        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+
+
+def test_the_warehouse_location_of_a_postgresql_kind_is_its_database_url() -> None:
+    # Arrange
+    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=_DATABASE_URL)
+
+    # Act
+    location = storage.warehouse_location
+
+    # Assert
+    assert location == _DATABASE_URL
+
+
+def test_the_warehouse_location_of_a_file_kind_is_its_root(tmp_path: Path) -> None:
+    # Arrange
+    storage = StorageConfig(root_path=str(tmp_path))
+
+    # Act
+    location = storage.warehouse_location
+
+    # Assert
+    assert location == str(tmp_path)
