@@ -5,6 +5,7 @@ import { useState } from "react";
 import { NetworkStatus } from "#/features/networks/network-status";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkSuspenseQueryOptions,
 	getListNetworkVersionsSuspenseQueryOptions,
@@ -22,6 +23,7 @@ import {
 } from "#/ui/components/page-header";
 import { buildHistory, type HistoryRow } from "./history";
 import { HistoryGutter } from "./history-gutter";
+import { RestoreVersionDialog } from "./restore-dialog";
 
 export async function loadVersionsPage(
 	queryClient: QueryClient,
@@ -57,6 +59,7 @@ export function VersionsPage({
 	);
 	const navigate = useNavigate();
 	const [selected, setSelected] = useState<string[]>([]);
+	const [restoring, setRestoring] = useState<NetworkVersion>();
 	const history = buildHistory(versions.items, network.version_id);
 	const current = history.rows.find((row) => row.current);
 
@@ -134,9 +137,25 @@ export function VersionsPage({
 								: () =>
 										compare(row.version.version_id, current.version.version_id)
 						}
+						onRestore={
+							row.current ? undefined : () => setRestoring(row.version)
+						}
 					/>
 				))}
 			</ul>
+			{restoring !== undefined && (
+				<RestoreVersionDialog
+					project={project}
+					name={name}
+					version={restoring}
+					onClose={() => setRestoring(undefined)}
+					onCompare={
+						current === undefined
+							? undefined
+							: () => compare(restoring.version_id, current.version.version_id)
+					}
+				/>
+			)}
 		</PageBody>
 	);
 }
@@ -147,12 +166,14 @@ function VersionRow({
 	checked,
 	onCheckedChange,
 	onCompareWithCurrent,
+	onRestore,
 }: {
 	row: HistoryRow;
 	laneCount: number;
 	checked: boolean;
 	onCheckedChange: (checked: boolean) => void;
 	onCompareWithCurrent: (() => void) | undefined;
+	onRestore: (() => void) | undefined;
 }) {
 	const { version } = row;
 	const runId = version.authoring_run_id;
@@ -205,10 +226,15 @@ function VersionRow({
 				<span className="w-36 shrink-0 text-muted-foreground text-xs tabular-nums">
 					{formatMoment(version.created_at)}
 				</span>
-				<span className="w-40 shrink-0 text-right">
+				<span className="flex w-64 shrink-0 justify-end gap-2">
 					{onCompareWithCurrent !== undefined && (
 						<Button variant="outline" size="sm" onClick={onCompareWithCurrent}>
 							Compare with current
+						</Button>
+					)}
+					{onRestore !== undefined && (
+						<Button variant="outline" size="sm" onClick={onRestore}>
+							Restore…
 						</Button>
 					)}
 				</span>
