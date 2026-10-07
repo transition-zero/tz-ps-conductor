@@ -528,6 +528,19 @@ components:
       properties:
         description: {type: string}
 
+    NetworkTimesteps:
+      type: object
+      additionalProperties: false
+      required: [timesteps]
+      properties:
+        timesteps:
+          type: array
+          items: {type: string, minLength: 1}
+          description: |
+            The network's new time axis, as labels a solve uses for its snapshots.
+            They must be distinct, and are kept in the order given. Empty leaves the
+            network with no time axis.
+
     NetworkPage:
       type: object
       required: [items]
@@ -1501,6 +1514,83 @@ paths:
           description: Deleted.
         '404':
           description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/timesteps:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    put:
+      tags: [networks]
+      operationId: write_network_timesteps
+      summary: Replace a network's time axis.
+      description: |
+        Saves a new version holding the new timesteps, while the network holds no
+        input series. Its results are dropped and the network reports `not_run`, as
+        for any other edit. An output series a solve wrote does not count, so a
+        network created with no axis and then solved can still take one. The axis the
+        network already holds writes nothing, and the body reports the current
+        version, whatever `If-Match` says.
+
+        While any input series is held, every change is refused: extending,
+        reordering, relabelling and cutting alike, because each series is aligned to
+        the axis by position. Remove the series first.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkTimesteps'}
+      responses:
+        '200':
+          description: The version holding the axis.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The network holds input series aligned to its timesteps
+            (`/problems/timesteps-have-series`). `errors` names up to 20 of them, one
+            entry each, located as `Load.demand.p_set`, and `detail` gives how many
+            there are. Or another request changed the network while this one was
+            being written (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). A refusal that a stale `If-Match`
+            names is reported this way too, so the client reads the network again
+            first.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error (`validation-failed`): the body names no timesteps, or
+            names another field, a label is blank, not a string or repeated, or the
+            `If-Match` is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

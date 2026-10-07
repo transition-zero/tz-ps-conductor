@@ -4,12 +4,17 @@ and staging space. A caller with its own goes through
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import uuid4
 
-from tz_ps_datawarehouse import NetworkNotFoundError, SeriesChangeRefusedError, Warehouse
+from tz_ps_datawarehouse import (
+    NetworkNotFoundError,
+    SeriesChangeRefusedError,
+    VersionConflictError,
+    Warehouse,
+)
 from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
@@ -29,6 +34,7 @@ from tz_ps_composer.errors import (
     NetworkNotSolvedError,
     ProjectMismatchError,
     SeriesNotFoundError,
+    TimestepsHaveSeriesError,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.series_patch import (
@@ -448,6 +454,41 @@ class Project:
         return replace(
             index,
             series=tuple(held for held in index.series if selection.is_selected(held.identity)),
+        )
+
+    def update_timesteps(
+        self,
+        name: str,
+        timesteps: Sequence[str],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the time axis of one of this project's networks, as the
+        ``Network.timesteps`` setter does, dropping the results. The axis already held
+        writes nothing and answers the current version.
+
+        Whether a series is in the way is read off the document, so a refusal loads no
+        number. A stale ``expected_version_id`` raises VersionConflictError before that
+        check, so a client re-reads before it is told about series it may not see.
+        Raises TimestepsHaveSeriesError while the network holds an input series, and
+        otherwise what ``save_network`` raises.
+        """
+        index = self.get_series_index(name)
+        current = index.record.version.version_id
+        if tuple(timesteps) == index.record.timesteps:
+            return index.record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(index.record.key, expected_version_id, current)
+        if index.series:
+            raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
+        network = self.get_network(name)
+        network.timesteps = timesteps
+        # Guarded on the version the series check read, so a series written since
+        # refuses the save rather than being dropped by it.
+        return self.save_network(
+            network, title=title, description=description, expected_version_id=current
         )
 
     def _build_staging(

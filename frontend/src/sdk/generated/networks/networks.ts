@@ -89,6 +89,7 @@ import type {
   NetworkSeries,
   NetworkSeriesIndex,
   NetworkSeriesItem,
+  NetworkTimesteps,
   NetworkUpdate,
   NetworkVersion,
   NetworkVersionPage,
@@ -720,6 +721,106 @@ export const useDeleteNetwork = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getDeleteNetworkMutationOptions(options), queryClient);
+    }
+    export const getWriteNetworkTimestepsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/timesteps`
+}
+
+/**
+ * Saves a new version holding the new timesteps, while the network holds no
+ * input series. Its results are dropped and the network reports `not_run`, as
+ * for any other edit. An output series a solve wrote does not count, so a
+ * network created with no axis and then solved can still take one. The axis the
+ * network already holds writes nothing, and the body reports the current
+ * version, whatever `If-Match` says.
+ *
+ * While any input series is held, every change is refused: extending,
+ * reordering, relabelling and cutting alike, because each series is aligned to
+ * the axis by position. Remove the series first.
+ * @summary Replace a network's time axis.
+ */
+export const writeNetworkTimesteps = async (project: string,
+    name: string,
+    networkTimesteps: NetworkTimesteps, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NetworkVersion>(getWriteNetworkTimestepsUrl(project,name),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(networkTimesteps)
+  }
+);}
+
+
+
+
+
+export const getWriteNetworkTimestepsMutationKey = () => ['writeNetworkTimesteps'] as const;
+
+export const getWriteNetworkTimestepsMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkTimesteps>>, TError,WriteNetworkTimestepsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof writeNetworkTimesteps>>, TError,WriteNetworkTimestepsMutationVariables, TContext> => {
+
+const mutationKey = getWriteNetworkTimestepsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof writeNetworkTimesteps>>, WriteNetworkTimestepsMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  writeNetworkTimesteps(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WriteNetworkTimestepsMutationResult = NonNullable<Awaited<ReturnType<typeof writeNetworkTimesteps>>>
+    export type WriteNetworkTimestepsMutationBody = NetworkTimesteps
+    export type WriteNetworkTimestepsMutationError = ErrorType<Error>
+    export type WriteNetworkTimestepsMutationVariables = {project: string;name: string;data: NetworkTimesteps}
+
+    /**
+ * @summary Replace a network's time axis.
+ */
+export const useWriteNetworkTimesteps = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkTimesteps>>, TError,WriteNetworkTimestepsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof writeNetworkTimesteps>>,
+        TError,
+        WriteNetworkTimestepsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWriteNetworkTimestepsMutationOptions(options), queryClient);
     }
     export const getGetNetworkSeriesUrl = (project: string,
     name: string,

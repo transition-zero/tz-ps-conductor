@@ -20,6 +20,7 @@ from tz_ps_models import (
     ParameterType,
     ReferenceKind,
     ReferenceStrength,
+    SeriesIdentity,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueType,
@@ -32,6 +33,7 @@ from tz_ps_composer.errors import (
     ComponentNotFoundError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
+    TimestepsHaveSeriesError,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -542,6 +544,90 @@ class TestTimesteps:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.timesteps = [1, 2, 3]
         assert n.timesteps == ("1", "2", "3")
+
+
+def _dispatch_over(timesteps: tuple[str, ...]) -> Network:
+    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = timesteps
+    network.add_component_by_name("Bus", "zone_1")
+    network.add_component_by_name("Generator", "gas", bus="zone_1", p_nom=100.0)
+    network.add_component_by_name("Load", "demand", bus="zone_1", p_set=30.0)
+    return network
+
+
+class TestTimestepsWhileSeriesAreHeld:
+    def test_an_axis_holding_no_series_is_replaced_freely(self) -> None:
+        # Arrange
+        network = _dispatch_over(("t0", "t1"))
+
+        # Act
+        network.timesteps = ("a", "b", "c")
+        network.timesteps = ("c", "a")
+
+        # Assert
+        assert network.timesteps == ("c", "a")
+
+    @pytest.mark.parametrize(
+        "axis",
+        [("t0", "t1", "t2"), ("t1", "t0"), ("a", "b"), ("t0",), ()],
+        ids=["extending", "reordering", "relabelling", "cutting", "emptying"],
+    )
+    def test_any_change_while_an_input_series_is_held_is_refused(
+        self, axis: tuple[str, ...]
+    ) -> None:
+        # Arrange
+        network = _dispatch_over(("t0", "t1"))
+        load = network.find_component(Load, "demand")
+        assert load is not None
+        load.p_set = [30.0, 20.0]
+        before = network.model.model_dump()
+
+        # Act
+        with pytest.raises(TimestepsHaveSeriesError, match="slice") as refused:
+            network.timesteps = axis
+
+        # Assert
+        assert refused.value.series == (SeriesIdentity("Load", "demand", "p_set"),)
+        assert network.model.model_dump() == before
+
+    def test_the_axis_already_held_is_kept_while_an_input_series_is_held(self) -> None:
+        # Arrange
+        network = _dispatch_over(("1", "2"))
+        load = network.find_component(Load, "demand")
+        assert load is not None
+        load.p_set = [30.0, 20.0]
+
+        # Act
+        network.timesteps = [1, 2]
+
+        # Assert
+        assert network.timesteps == ("1", "2")
+
+    def test_an_output_series_does_not_hold_the_axis_and_a_replace_drops_it(self) -> None:
+        # Arrange
+        document = _dispatch_over(("now",)).model.model_dump()
+        document["status"] = NetworkStatus.SUCCEEDED.value
+        document["metadata"] = {"objective": 1500.0}
+        document["parameters"] = [
+            *document.get("parameters", []),
+            {
+                "component_type": "Generator",
+                "component_name": "gas",
+                "attribute": "p",
+                "value_kind": "series",
+                "values": [30.0],
+            },
+        ]
+        solved = Network.parse_model(document)
+
+        # Act
+        solved.timesteps = ("t0", "t1")
+
+        # Assert
+        assert solved.timesteps == ("t0", "t1")
+        assert solved.model.status is NetworkStatus.NOT_RUN
+        assert solved.model.metadata == {}
+        assert "p" not in {parameter.attribute for parameter in solved.model.parameters}
 
 
 class TestSeries:

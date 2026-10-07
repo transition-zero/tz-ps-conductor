@@ -362,6 +362,40 @@ def update_network(
     return _build_network_resource(record)
 
 
+@router.put(
+    "/projects/{project}/networks/{name}/timesteps",
+    operation_id="write_network_timesteps",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's time axis, saving a new version, while it holds no input "
+        "series. While it holds any, every change is refused; an output a solve wrote does "
+        "not count, and the results of the previous version are dropped, as they are for "
+        "any other edit. The axis it already holds writes nothing."
+    ),
+)
+def write_network_timesteps(
+    project: ProjectSegment,
+    name: str,
+    body: schemas.NetworkTimesteps,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_timesteps(
+            name,
+            body.timesteps,
+            title="replace timesteps",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
 @router.delete(
     "/projects/{project}/networks/{name}",
     operation_id="delete_network",

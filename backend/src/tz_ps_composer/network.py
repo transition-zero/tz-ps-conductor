@@ -30,6 +30,7 @@ from tz_ps_models import (
     get_series_fields,
     list_dependents,
     list_referrers,
+    normalise_timesteps,
 )
 from tz_ps_models.parameter import ValueKind
 from tz_ps_runner import Runner, SolveRun
@@ -42,6 +43,7 @@ from tz_ps_composer.errors import (
     DuplicateComponentError,
     InvalidComponentAttributesError,
     NetworkNotSolvedError,
+    TimestepsHaveSeriesError,
 )
 
 if TYPE_CHECKING:
@@ -791,8 +793,18 @@ class Network:
         canonicalisation. This is the entry point for adding a time index to a
         network built manually; the PyPSA importer sets them from the network's
         snapshots.
+
+        While the network holds an input series, any change raises
+        TimestepsHaveSeriesError, a subset included: every series is aligned to the axis
+        by position. An output series does not hold it, and a change drops the results.
         """
-        self._model.timesteps = timesteps  # type: ignore[assignment]
+        normalised = normalise_timesteps(timesteps)
+        if normalised == self._model.timesteps:
+            return
+        if held := self._model.list_input_series():
+            raise TimestepsHaveSeriesError(tuple(held))
+        self._model.timesteps = normalised
+        self._model.clear_results()
 
     def solve(
         self,
