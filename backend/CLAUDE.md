@@ -1269,8 +1269,8 @@ lost.
   so a redelivered start keeps the first, and `record_outcome` stamps the job's
   `finished_at` on every terminal outcome, a failure included. `/runs` reports the latest
   attempt's two as the run's `started_at` and `finished_at`, beside the run's `created_at`
-  as `submitted_at`. A run whose solver cannot be resolved fails before it is marked
-  running, so it never starts. Revision 0004 copied a succeeded run's `finished_at` onto
+  as `submitted_at`. A run that fails before a solver takes it, such as one whose network
+  record cannot be read or whose solver cannot be resolved, never starts. Revision 0004 copied a succeeded run's `finished_at` onto
   its succeeded jobs; every other time recorded before it is null.
 - **A run's network names the version it solved.** `RunStore.submit` refuses a
   `NetworkRef` with no `version_id`. Params are stored with the run, so `Network.solve`

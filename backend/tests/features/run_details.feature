@@ -16,13 +16,19 @@ Feature: A run says when it happened, why it failed, and what it found
     And the run reports no failure reason
     And the run is listed as it reads
 
-  Scenario: An objective no number can hold is reported as its sentinel
-    Given a running API whose solver reports an objective of "Infinity" in 2.5 seconds
+  # SQLite stores a NaN REAL as NULL, which is why the run store keeps the objective as text.
+  Scenario Outline: An objective no number can hold is reported as its sentinel
+    Given a running API whose solver reports an objective of "<objective>" in 2.5 seconds
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     Then the run succeeded
-    And the run reports an objective of "Infinity"
+    And the run reports an objective of "<objective>"
+
+    Examples:
+      | objective |
+      | Infinity  |
+      | NaN       |
 
   Scenario: A solve time no number can hold costs the measurements, not the outcome
     Given a running API whose solver reports a solve time too large for a float

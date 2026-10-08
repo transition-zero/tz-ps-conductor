@@ -10,6 +10,7 @@ from typing import NamedTuple, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
+from tz_ps_models.component import _EXTENDED_FLOAT_SENTINELS
 from tz_ps_models.errors import UnpinnedNetworkError
 from tz_ps_models.job import Job
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME
@@ -74,7 +75,7 @@ def _as_objective(value: MetadataValue | None) -> ExtendedFloat | None:
         return None
     normalised = normalise_extended_float(value)
     if isinstance(normalised, str):
-        return cast(ExtendedFloat, normalised) if normalised in _SENTINELS else None
+        return cast(ExtendedFloat, normalised) if normalised in _EXTENDED_FLOAT_SENTINELS else None
     return float(normalised)
 
 
@@ -82,9 +83,6 @@ def _as_seconds(value: MetadataValue | None) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value) if math.isfinite(value) else None
-
-
-_SENTINELS = ("Infinity", "-Infinity", "NaN")
 
 
 class RunView(BaseModel):

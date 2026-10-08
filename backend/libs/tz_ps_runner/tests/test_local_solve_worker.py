@@ -18,6 +18,7 @@ from tz_ps_models import (
     ComponentModel,
     NetworkKey,
     NetworkModel,
+    NetworkRecord,
     NetworkRef,
     NetworkStatus,
     ObjectKey,
@@ -325,6 +326,29 @@ def test_a_lifecycle_read_that_fails_is_recorded_rather_than_stranding_the_job(
     outcome = runner.runs.get_job(job_id).outcome
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+
+
+def test_a_measurement_read_that_fails_costs_the_measurements_not_the_outcome(
+    runner: Runner, run_id: str, stored_network: NetworkRef, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    runner.solvers.add_solver(_Solver("ok"))
+    job_id = runner.runs.create_job(run_id)
+    attempt = runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
+    published = runner.worker.publish(job_id, attempt)
+
+    def _refuse(*_args: object, **_kwargs: object) -> NetworkRecord:
+        raise OSError("disk unavailable")
+
+    monkeypatch.setattr(runner.networks, "get_record", _refuse)
+
+    # Act
+    runner.worker.record_outcome(job_id, published)
+
+    # Assert
+    run = runner.runs.get(run_id)
+    assert runner.runs.get_job(job_id).status is JobStatus.SUCCEEDED
+    assert (run.objective, run.solve_seconds) == (None, None)
 
 
 _KEY = NetworkKey(project="acme", name="baseline")

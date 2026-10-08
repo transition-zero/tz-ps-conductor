@@ -78,10 +78,10 @@ export interface Run {
      * @nullable
      */
   finished_at?: string | null;
-  /** The objective the solve reached. Null until the run succeeds, and for a run that succeeded before runs kept it. */
+  /** The objective the solve reached. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none; for a solve of a model that was never saved; and when the solved version's record could not be read. A null objective therefore does not mean an old run. */
   objective?: ExtendedFloat | null;
   /**
-     * How long the solver took, in seconds. Null until the run succeeds, and for a run that succeeded before runs kept it.
+     * How long the solver took, in seconds. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none or a time no number can hold; for a solve of a model that was never saved; and when the solved version's record could not be read.
      * @nullable
      */
   solve_seconds?: number | null;

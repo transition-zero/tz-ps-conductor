@@ -261,7 +261,7 @@ def _build_latest_job_id_query() -> ScalarSelect[Any]:
 
 
 def _build_runs_with_their_latest_job_query() -> Select[Any]:
-    """Only the job columns ``_build_job`` reads are selected, and the job's times under
+    """Only the job columns ``_build_attempt`` reads are selected, and the job's times under
     labels of their own: ``created_at``, ``finished_at`` and ``sequence`` are named by
     both tables, and a row cannot answer for two."""
     return (
