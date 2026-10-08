@@ -1358,8 +1358,9 @@ lost.
 - **A run keeps a copy of both, so a listing reads no version.**
   `LocalSolveWorker.record_outcome` reads them off the authored version's record
   (`get_record`, never the model) and passes them to `record_outcome` as
-  `RunMeasurements`, which the run store writes beside `output_version_id` by the same
-  rule. A failed read costs the measurements, not the outcome. The objective is stored as
+  `RunMeasurements`, which the run store writes beside `output_version_id` and keeps
+  only for a success. A failed read or conversion costs the measurements, not the
+  outcome. The objective is stored as
   text, so a non-finite one keeps its `ExtendedFloat` sentinel.
 - **`Project` owns the by-name method; `Network` offers the self-named call over it.**
   `Network.save` delegates to `Project.save_network`, `_save_before_solving` to

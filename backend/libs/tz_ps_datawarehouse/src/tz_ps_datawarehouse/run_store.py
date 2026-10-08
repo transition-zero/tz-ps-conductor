@@ -141,7 +141,8 @@ class RunStore(Protocol):
         the results are readable.
 
         ``measurements`` are written onto the run beside ``output_version_id``, by the
-        same rule.
+        same rule, except that a failure's are dropped: a run reports them only once it
+        has succeeded.
 
         ``output_version_id`` is the network version the caller wrote the results
         onto, recorded whether the outcome succeeded or failed: a failed run still

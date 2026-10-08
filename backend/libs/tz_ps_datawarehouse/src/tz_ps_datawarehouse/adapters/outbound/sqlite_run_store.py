@@ -342,11 +342,11 @@ def _close_the_run_of_job(
     authored, because a failed run writes one too to carry its status. An attempt that
     authored none writes NULL rather than skipping the column: leaving it would report
     a later attempt's results as the version an earlier, failed one wrote. The
-    measurements follow the same rule as the version.
+    measurements are written the same way, but only a success's are kept.
     """
     values: dict[str, Any] = {
         "output_version_id": None if output_version_id is None else str(output_version_id),
-        **_serialize_measurements(measurements),
+        **_serialize_measurements(measurements if finished else None),
     }
     if finished:
         values["finished_at"] = _build_now_timestamp()

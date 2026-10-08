@@ -305,7 +305,7 @@ class LocalSolveWorker:
 
     def _find_measurements(self, job_id: str, published: Published) -> RunMeasurements | None:
         """Read off the version's record, never its model, so no output number becomes a
-        Python float. A failed read costs the measurements, not the outcome."""
+        Python float. A failed read or conversion costs the measurements, not the outcome."""
         version_id = published.output_version_id
         if not published.outcome.is_success or version_id is None:
             return None
@@ -315,10 +315,10 @@ class LocalSolveWorker:
                 return None
             key = read_current_key(self._projects, run, run.network)
             record = self._networks.get_record(key, version_id=version_id)
+            return RunMeasurements.build_from_metadata(record.metadata)
         except Exception:
             logger.exception("could not read what job %r measured", job_id)
             return None
-        return RunMeasurements.build_from_metadata(record.metadata)
 
     def _get_solver(self, framework: str) -> Solver:
         # Translate every resolution failure into the one SolveError channel.

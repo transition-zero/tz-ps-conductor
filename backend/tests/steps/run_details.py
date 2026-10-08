@@ -52,7 +52,7 @@ def _parse_objective(value: str) -> float | str:
     return value if value in ("Infinity", "-Infinity", "NaN") else float(value)
 
 
-def _reporting_measurements(objective: float | str, seconds: float) -> SolvedResult:
+def _reporting_measurements(objective: float | str, seconds: float | int) -> SolvedResult:
     def _write(handover: NetworkHandover) -> NetworkHandover:
         return write_solved_handover(
             handover,
@@ -76,6 +76,12 @@ def _(
     seconds: float,
 ) -> None:
     solved = _reporting_measurements(_parse_objective(objective), seconds)
+    _start_with_solver(lifecycle_context, run_store, solved)
+
+
+@given("a running API whose solver reports a solve time too large for a float")
+def _(lifecycle_context: LifecycleContext, run_store: DurableRunStore) -> None:
+    solved = _reporting_measurements(1500.0, 10**400)
     _start_with_solver(lifecycle_context, run_store, solved)
 
 

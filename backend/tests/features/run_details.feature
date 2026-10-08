@@ -24,6 +24,14 @@ Feature: A run says when it happened, why it failed, and what it found
     Then the run succeeded
     And the run reports an objective of "Infinity"
 
+  Scenario: A solve time no number can hold costs the measurements, not the outcome
+    Given a running API whose solver reports a solve time too large for a float
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    And the run reports no objective and no solve time
+
   Scenario: An infeasible run reports when it finished and why it failed
     Given a running API whose solver refuses the model as "infeasible"
     And project "acme" holds network "baseline" with the dispatch components
