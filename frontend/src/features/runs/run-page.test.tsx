@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
@@ -483,6 +483,35 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
 	expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("a succeeded run's solved grid is read before the page shows", async () => {
+	// Arrange
+	const { componentReads } = arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	server.use(
+		http.get("*/projects/:project/networks/:name", async () => {
+			await delay(200);
+			return HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: "v-10",
+					timesteps: ["t1", "t2", "t3"],
+					component_counts: { generators: 2, buses: 1 },
+				}),
+			);
+		}),
+	);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(
+		componentReads.map((read) => [
+			read.pathname.split("/").at(-1),
+			read.searchParams.get("version"),
+		]),
+	).toEqual([["buses", "v-10"]]);
 });
 
 test("the type rail lists the solved types with their counts, opens on the first, and choosing one shows its grid", async () => {

@@ -11,7 +11,9 @@ import { ShellPending } from "#/features/shell/shell-pending";
 
 export const Route = createFileRoute("/_shell/runs/$id")({
 	validateSearch: (search): RunPageSearch => readRunPageSearch(search),
-	loader: ({ context, params }) => loadRunPage(context.queryClient, params.id),
+	loaderDeps: ({ search }) => ({ tab: search.tab, type: search.type }),
+	loader: ({ context, params, deps }) =>
+		loadRunPage(context.queryClient, params.id, deps),
 	component: RunRoute,
 	pendingComponent: ShellPending,
 	errorComponent: ShellError,

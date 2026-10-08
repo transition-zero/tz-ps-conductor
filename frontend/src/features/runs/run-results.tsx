@@ -1,18 +1,27 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { ComponentVersionGrid } from "#/features/components/component-version-grid";
+import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import { readProblem } from "#/features/projects/problem";
+import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
+import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
 import {
 	getGetNetworkQueryOptions,
+	getGetNetworkSeriesIndexSuspenseQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
 	getListNetworkVersionsQueryOptions,
 } from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import {
+	getGetFrameworkComponentTypeSuspenseQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+	getListFrameworkComponentTypesSuspenseQueryOptions,
+} from "#/sdk/generated/registry/registry";
 import { getRunResults } from "#/sdk/generated/runs/runs";
 import {
 	AlertDialog,
@@ -56,6 +65,63 @@ function solvedNetworkQueryOptions(solved: Solved) {
 	return getGetNetworkQueryOptions(solved.project, solved.network, {
 		version: solved.version,
 	});
+}
+
+function solvedTypes(
+	network: Network,
+	types: ComponentTypeSummaryPage,
+	type: string | undefined,
+) {
+	const counts = network.component_counts ?? {};
+	const held = types.items.filter((item) => (counts[item.url_token] ?? 0) > 0);
+	const current =
+		held.find((item) => item.url_token === type)?.url_token ??
+		held[0]?.url_token;
+	return { held, current };
+}
+
+export async function prefetchRunResults(
+	queryClient: QueryClient,
+	solved: Solved,
+	type: string | undefined,
+): Promise<void> {
+	const network = await queryClient.ensureQueryData(
+		getGetNetworkSuspenseQueryOptions(solved.project, solved.network, {
+			version: solved.version,
+		}),
+	);
+	const types = await queryClient.ensureQueryData(
+		getListFrameworkComponentTypesSuspenseQueryOptions(network.framework),
+	);
+	const { current } = solvedTypes(network, types, type);
+	if (current === undefined) {
+		return;
+	}
+	await Promise.all([
+		queryClient.ensureQueryData(
+			getGetFrameworkComponentTypeSuspenseQueryOptions(
+				network.framework,
+				current,
+			),
+		),
+		queryClient.ensureQueryData(
+			componentRowsQueryOptions(
+				solved.project,
+				solved.network,
+				current,
+				solved.version,
+			),
+		),
+		queryClient.ensureQueryData(
+			getGetNetworkSeriesIndexSuspenseQueryOptions(
+				solved.project,
+				solved.network,
+				{
+					version: solved.version,
+				},
+			),
+		),
+	]);
 }
 
 function saveJson(fileName: string, value: unknown) {
@@ -185,12 +251,7 @@ function TypeRail({
 		return <Skeleton className="m-4 h-60" />;
 	}
 	const counts = network.data.component_counts ?? {};
-	const held = types.data.items.filter(
-		(item) => (counts[item.url_token] ?? 0) > 0,
-	);
-	const current =
-		held.find((item) => item.url_token === type)?.url_token ??
-		held[0]?.url_token;
+	const { held, current } = solvedTypes(network.data, types.data, type);
 	return (
 		<div className="grid min-h-96 flex-1 grid-cols-[12rem_1fr] overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
 			<nav

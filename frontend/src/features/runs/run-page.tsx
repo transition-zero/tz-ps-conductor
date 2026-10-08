@@ -31,7 +31,12 @@ import {
 } from "#/ui/components/tooltip";
 import { formatMoment, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
-import { DownloadResults, RunResults, solvedFrom } from "./run-results";
+import {
+	DownloadResults,
+	prefetchRunResults,
+	RunResults,
+	solvedFrom,
+} from "./run-results";
 
 type RunTab = "log" | "results";
 
@@ -66,9 +71,11 @@ function runQueryOptions(id: string) {
 export async function loadRunPage(
 	queryClient: QueryClient,
 	id: string,
+	search: RunPageSearch,
 ): Promise<void> {
+	let run: Run;
 	try {
-		await queryClient.ensureQueryData(runQueryOptions(id));
+		run = await queryClient.ensureQueryData(runQueryOptions(id));
 	} catch (error) {
 		if (readProblem(error)?.status === 404) {
 			throw notFound({
@@ -76,6 +83,13 @@ export async function loadRunPage(
 			});
 		}
 		throw error;
+	}
+	const solved = solvedFrom(run);
+	if (solved !== undefined && search.tab !== "log") {
+		// A read that fails here is left for the results pane, which reports it.
+		await prefetchRunResults(queryClient, solved, search.type).catch(
+			() => undefined,
+		);
 	}
 }
 
