@@ -5,8 +5,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FieldMessage } from "#/features/forms/field-message";
-import { nameInUse, nameProblem, nextNewName } from "#/features/forms/names";
-import { mapProblem, type ProblemMapping } from "#/features/forms/problem";
+import { nameRefusal, nextNewName } from "#/features/forms/names";
+import { shownError, useRefusal } from "#/features/forms/refusal";
 import { projectLabel } from "#/features/projects/reserved-project";
 import type { Network } from "#/sdk/generated/model/network";
 import {
@@ -147,9 +147,7 @@ function NewNetworkForm({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const createNetwork = useCreateNetwork();
-	const [refusal, setRefusal] = useState<ProblemMapping<NetworkField>>({
-		fields: {},
-	});
+	const { refusal, reset, refuse, clear } = useRefusal<NetworkField>();
 
 	const listed = useQuery(getListNetworksQueryOptions(project));
 	const names = listed.data?.items.map((network) => network.name) ?? [];
@@ -178,7 +176,7 @@ function NewNetworkForm({
 							Number(value.count),
 							value.frequency,
 						);
-			setRefusal({ fields: {} });
+			reset();
 			onSubmittingChange(true);
 			try {
 				let created: Network;
@@ -192,7 +190,7 @@ function NewNetworkForm({
 						},
 					});
 				} catch (error) {
-					setRefusal(mapProblem(error, FIELDS));
+					refuse(error, FIELDS);
 					return;
 				}
 				await queryClient.invalidateQueries({
@@ -222,12 +220,6 @@ function NewNetworkForm({
 		}
 	}, [form, preselected]);
 
-	const clearRefusal = (field: NetworkField) =>
-		setRefusal((current) => ({
-			...current,
-			fields: { ...current.fields, [field]: undefined },
-		}));
-
 	return (
 		<form
 			noValidate
@@ -249,23 +241,11 @@ function NewNetworkForm({
 				<form.Field
 					name="name"
 					validators={{
-						onChange: ({ value }) => {
-							const held = nameInUse(value, names);
-							return (
-								nameProblem(value) ??
-								(held === undefined
-									? undefined
-									: `A network named ${held} already exists.`)
-							);
-						},
+						onChange: ({ value }) => nameRefusal(value, names, "network"),
 					}}
 				>
 					{(field) => {
-						const message =
-							refusal.fields.name ??
-							(field.state.meta.isTouched
-								? field.state.meta.errors[0]
-								: undefined);
+						const message = shownError(refusal.fields.name, field.state.meta);
 						return (
 							<Field data-invalid={message !== undefined}>
 								<FieldLabel htmlFor="new-network-name">Name</FieldLabel>
@@ -274,7 +254,7 @@ function NewNetworkForm({
 									value={field.state.value}
 									onBlur={field.handleBlur}
 									onChange={(event) => {
-										clearRefusal("name");
+										clear("name");
 										field.handleChange(event.target.value);
 									}}
 									aria-invalid={message !== undefined}
@@ -289,11 +269,10 @@ function NewNetworkForm({
 					validators={{ onChange: ({ value }) => frameworkProblem(value) }}
 				>
 					{(field) => {
-						const message =
-							refusal.fields.framework ??
-							(field.state.meta.isTouched
-								? field.state.meta.errors[0]
-								: undefined);
+						const message = shownError(
+							refusal.fields.framework,
+							field.state.meta,
+						);
 						return (
 							<Field data-invalid={message !== undefined}>
 								<FieldLabel htmlFor="new-network-framework">
@@ -302,7 +281,7 @@ function NewNetworkForm({
 								<Select
 									value={field.state.value === "" ? null : field.state.value}
 									onValueChange={(next) => {
-										clearRefusal("framework");
+										clear("framework");
 										field.handleChange(next ?? "");
 									}}
 								>
@@ -343,9 +322,7 @@ function NewNetworkForm({
 						}}
 					>
 						{(field) => {
-							const message = field.state.meta.isTouched
-								? field.state.meta.errors[0]
-								: undefined;
+							const message = shownError(undefined, field.state.meta);
 							return (
 								<Field data-invalid={message !== undefined}>
 									<FieldLabel htmlFor="new-network-start">
@@ -357,7 +334,7 @@ function NewNetworkForm({
 										value={field.state.value}
 										onBlur={field.handleBlur}
 										onChange={(event) => {
-											clearRefusal("timesteps");
+											clear("timesteps");
 											field.handleChange(event.target.value);
 										}}
 										aria-invalid={message !== undefined}
@@ -376,11 +353,10 @@ function NewNetworkForm({
 							validators={{ onChange: ({ value }) => countProblem(value) }}
 						>
 							{(field) => {
-								const message =
-									refusal.fields.timesteps ??
-									(field.state.meta.isTouched
-										? field.state.meta.errors[0]
-										: undefined);
+								const message = shownError(
+									refusal.fields.timesteps,
+									field.state.meta,
+								);
 								return (
 									<Field data-invalid={message !== undefined}>
 										<FieldLabel htmlFor="new-network-count">Count</FieldLabel>
@@ -391,7 +367,7 @@ function NewNetworkForm({
 											value={field.state.value}
 											onBlur={field.handleBlur}
 											onChange={(event) => {
-												clearRefusal("timesteps");
+												clear("timesteps");
 												field.handleChange(event.target.value.trim());
 											}}
 											aria-invalid={message !== undefined}
@@ -409,7 +385,7 @@ function NewNetworkForm({
 									<Select
 										value={field.state.value}
 										onValueChange={(next) => {
-											clearRefusal("timesteps");
+											clear("timesteps");
 											field.handleChange(next ?? "hourly");
 										}}
 										items={FREQUENCY_ITEMS}

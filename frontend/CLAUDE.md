@@ -192,7 +192,9 @@ hooks.
   no form, such as an edit in place or a confirmed delete, toasts the problem
   document's `detail` from `readProblem`.
 - Server refusals live in component state beside the TanStack Form, not in its error
-  map, and a field's refusal clears when that field is edited.
+  map, and a field's refusal clears when that field is edited. `useRefusal` in
+  `src/features/forms/refusal.ts` holds that state, and `shownError` shows a field's
+  refusal, else its first error once touched.
 - **Every field's message goes through `FieldMessage`** in
   `src/features/forms/field-message.tsx`. Its line keeps its height whether it
   shows an error, a warning, a description or nothing, so a message appearing does not
@@ -203,7 +205,8 @@ hooks.
   `projectNameProblem` in `src/features/forms/names.ts` check the trimmed name.
 - **A name already in use is refused in any case.** `nameInUse` compares the trimmed
   name, ignoring case, with the names already listed for that scope (all projects, or
-  the project's networks), and the message names the spelling held. The API compares
+  the project's networks), and the message names the spelling held. `nameRefusal` runs
+  the name check, then this one. The API compares
   exactly until it too ignores case; the listed names are all the check sees.
 - A create dialog suggests the next free `"New <thing> N"` with `nextNewName`, over
   the same listed names, ignoring case.
