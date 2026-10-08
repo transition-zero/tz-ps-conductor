@@ -185,6 +185,11 @@ test of the entry. Do not delete a test before the last entry is done.
 3. Put the breaks in different functions where possible.
 4. Make one break.
 5. Run A and B. Record which of the two tests fail.
+   - A collection error stops the run before a test runs. The run then gives no result
+     for A and no result for B.
+   - pytest shows a collection error as a line `ERROR <file>` with no `::`. Vitest shows it
+     as a `FAIL` line that names a file and no test, with no ` > `.
+   - If the run shows a collection error, the break is a discarded break. Go to step 9.
 6. If A fails, and the file of A holds other tests, run all tests in the file once.
    Keep the break in place for this run.
 7. In this run, ignore each test in the list of failing tests under "The input".
@@ -207,8 +212,10 @@ test of the entry. Do not delete a test before the last entry is done.
 21. If five breaks in a row are discarded breaks, keep A. Report the cause. Go to the next
     entry.
 
-A discarded break is a break in shared setup. Examples of shared setup are a file-level
-`beforeEach` and a module fixture. Five frontend test files have file-level hooks now:
+A discarded break is a break in shared setup, or a break that causes a collection error.
+Examples of shared setup are a file-level `beforeEach` and a module fixture. Code that a
+test module runs on import is shared setup too. A break in it causes a collection error.
+Five frontend test files have file-level hooks now:
 
 - `frontend/src/features/components/component-editing.test.tsx`
 - `frontend/src/features/components/draft/store.test.ts`
@@ -371,7 +378,13 @@ Write the report to `<report file>`. Put these parts in this order:
 3. The heading `Not deleted`, then one line for each pair that you did not delete. Give A,
    B and the break that only A finds. For another cause, such as a B that is not stable,
    give the cause.
-4. The heading `Check`, then the last output line of each check command.
+4. The heading `Check`. Under it, write these lines for each check command:
+   - the command and its exit status;
+   - its last output line that does not start with `make`;
+   - each line that names a failed test.
+
+The last output line of a `make` command is often a `make` line, for example
+`make: *** [Makefile:27: test] Error 1`. It does not show the result of the tests.
 
 A proof section has this form:
 
@@ -380,15 +393,18 @@ A proof section has this form:
 Kept test: `backend/tests/features/network_descriptions.feature::Rename a network`
 | Break in production code | Deleted test | Kept test |
 | --- | --- | --- |
-| `network.py:212` `>=` changed to `>` | fails | fails |
-| `network.py:230` guard removed | fails | fails |
-| `network.py:241` returns `None` | fails | fails |
+| `backend/src/tz_ps_composer/network.py:212` `>=` changed to `>` | fails | fails |
+| `backend/src/tz_ps_composer/network.py:230` guard removed | fails | fails |
+| `backend/src/tz_ps_composer/network.py:241` returns `None` | fails | fails |
 
 ### `test_component.py::test_default_carrier`
 Tautology: no break of 10 made it fail.
 ```
 
 - Write a row only for a break that makes the deleted test fail.
+- Name the file of a break by its path from the root of the repo. Do this in a proof
+  section and in a `Not deleted` line. A file name alone, such as `network.py`, can match
+  two files.
 - Name the deleted test by its test ID without the `<suite>/` part.
 - Name the kept test by its full test ID.
 - For a tautology, give the number of breaks that you made.
