@@ -220,7 +220,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             yield
             return
         attempt = {"key": build_attempt_staging_key(request.key, content.authored_by.attempt_id)}
-        async with self._engine.connect() as connection:
+        async with self._engine.connect() as opened:
+            # A session lock needs no transaction, and an open one would sit idle for the call.
+            connection = await opened.execution_options(isolation_level="AUTOCOMMIT")
             await connection.execute(_LOCK_THE_ATTEMPT, attempt)
             try:
                 yield

@@ -23,6 +23,7 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound import (
+    _postgresql_changes,
     _postgresql_crossings,
     postgresql_network_warehouse,
 )
@@ -753,3 +754,34 @@ def test_concurrent_publishes_of_one_attempt_all_answer_its_one_version(
     # Assert
     assert len(answers) == CONCURRENT_PUBLISHES
     assert set(answers) == {VersionId("2")}
+
+
+_LOCK_HOLDERS = """
+SELECT activity.state FROM pg_locks AS held JOIN pg_stat_activity AS activity USING (pid)
+WHERE held.locktype = 'advisory' AND held.granted
+"""
+
+
+def test_the_attempt_lock_holds_no_transaction_open_while_the_publish_stages(
+    warehouse: Warehouse,
+    postgresql_url: str,
+    read_postgresql: Callable[..., list[Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An idle transaction can meet ``idle_in_transaction_session_timeout``, which would
+    end the session and release the lock while the publish still runs."""
+    # Arrange
+    stage_content = _postgresql_changes.stage_content
+    states: list[str] = []
+
+    def stage_and_look(*arguments: Any) -> Any:
+        states.extend(row.state for row in read_postgresql(postgresql_url, _LOCK_HOLDERS))
+        return stage_content(*arguments)
+
+    monkeypatch.setattr(postgresql_network_warehouse, "stage_content", stage_and_look)
+
+    # Act
+    _publish(warehouse, _solved_handover({GAS_P: (5.0, 6.0)}))
+
+    # Assert
+    assert states == ["idle"]
