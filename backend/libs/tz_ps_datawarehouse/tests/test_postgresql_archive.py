@@ -25,6 +25,7 @@ from tz_ps_datawarehouse import (
     build_async_warehouse,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound import _postgresql_archive, postgresql_series_archive
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentKey,
@@ -415,6 +416,36 @@ class TestWhereTheNumbersGo:
         # Assert
         assert moved == 1
         assert len(_list_archive_keys(object_store)) == 1
+
+
+class _CommitFailure(Exception):
+    pass
+
+
+def test_an_archive_whose_transaction_fails_keeps_its_object(
+    warehouse: Warehouse,
+    postgresql_url: str,
+    object_store: InMemoryObjectStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A commit that fails on the way back may have committed, and its rows then name the
+    object, so the object must stay."""
+    # Arrange
+    _set_last_read(postgresql_url, _long_ago())
+    archive_rows = _postgresql_archive.archive_rows
+
+    async def archive_then_fail(*arguments: Any) -> Any:
+        await archive_rows(*arguments)
+        raise _CommitFailure
+
+    monkeypatch.setattr(postgresql_series_archive, "archive_rows", archive_then_fail)
+
+    # Act
+    with pytest.raises(_CommitFailure):
+        warehouse.archive.archive_unread_series()
+
+    # Assert
+    assert len(_list_archive_keys(object_store)) == 1
 
 
 class TestAReadOfAnArchivedVersion:

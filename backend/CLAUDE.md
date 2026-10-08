@@ -1425,7 +1425,8 @@ lost.
     numbers never change, so the next archive of the row writes no second object. A
     restore whose object is gone raises `CorruptRecordError`.
   - **No sweep removes an object yet.** A deleted version or network leaves its objects,
-    and so does a job stopped between the write and the transaction.
+    and so does a job stopped between the write and the transaction, or one whose
+    transaction failed, since a failed commit may have committed.
 - **The performance tests (design section 13) carry the `performance` marker,** which the
   default run deselects through `addopts`. `make test-performance` runs them alone, and the
   `performance` job in `backend.yml` runs that target. Each asserts a ratio between two

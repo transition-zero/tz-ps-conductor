@@ -62,11 +62,12 @@ class PostgresqlSeriesArchive(AsyncSeriesArchive):
         target = self._archive.build_object(policy.network_id, batch)
         try:
             await self._write_archive_object(target, archivable)
-            async with self._engine.begin() as connection:
-                moved = await archive_rows(connection, policy, _list_row_ids(archivable), batch)
         except Exception:
             target.discard()
             raise
+        # A failed commit may still have committed, so only an answered one may discard.
+        async with self._engine.begin() as connection:
+            moved = await archive_rows(connection, policy, _list_row_ids(archivable), batch)
         if not any(row.archived_in == batch for row in moved):
             target.discard()
         return moved
