@@ -60,6 +60,36 @@ test("the projects grid lists every project, most recently updated first", async
 	).toHaveAttribute("href", "/projects/Iberia%202035");
 });
 
+test("<No Project> stays first, as in the tree, whatever the sort", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([
+				project("Iberia 2035", { updated_at: "2026-09-20T09:00:00Z" }),
+				project("_unassigned", { updated_at: "2026-01-01T09:00:00Z" }),
+				project("Sandbox", { updated_at: "2026-08-02T09:00:00Z" }),
+			]),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	const rowIndex = (name: string) =>
+		screen.getByTestId(gridTestId.rowNode(name)).getAttribute("aria-rowindex");
+	await screen.findByTestId(gridTestId.rowNode("Sandbox"));
+	const byUpdated = rowIndex("_unassigned");
+
+	// Act
+	const updated = within(
+		screen.getByTestId(gridTestId.headerCell("updated")),
+	).getByText("Updated");
+	await userEvent.click(updated);
+	await userEvent.click(updated);
+
+	// Assert
+	expect(byUpdated).toBe("2");
+	await waitFor(() => expect(rowIndex("Sandbox")).toBe("3"));
+	expect(rowIndex("_unassigned")).toBe("2");
+});
+
 function threeProjects() {
 	server.use(
 		getListProjectsMockHandler(
