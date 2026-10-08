@@ -66,13 +66,16 @@ read at run time with `gh api user --jq .login`. The process is
    A kept test can be in any suite of the side, so a change anywhere on the side can make a
    test redundant. That is why the rule looks at the whole side.
 3. **Find candidates.** For each chosen suite:
-   - The backend script `coverage-backend.sh` runs the suite with
-     `pytest --cov --cov-context=test`. It also runs the BDD scenarios, so that a scenario
-     can be a kept test. It writes one line set for each test.
-   - The frontend script `coverage-frontend.sh` runs each test of the suite alone, with
-     `vitest run --coverage -t "<test name>" <file>`. Vitest has no coverage context, so one
-     run for each test is the only way to get a line set for each test. It writes one line
-     set for each test.
+   - The backend script `coverage-backend.sh` runs the whole backend suite once with
+     `pytest -n auto --cov --cov-context=test`, so that a test in any suite can be a kept
+     test. It reads the coverage database directly, one test at a time, because
+     `coverage json --show-contexts` needs more than 16 GB of memory for this suite. It
+     writes one line set for each test.
+   - The frontend script `coverage-frontend.sh` runs each frontend test alone, with
+     `vitest run --coverage <file>:<line>`. Vitest has no coverage context, so one run for
+     each test is the only way to get a line set for each test. A run by line, not by name
+     with `-t`, also finds a test inside a `describe` block. It writes one line set for each
+     test.
    - `candidates.py` reads the line sets and prints the candidate pairs. A suite with no
      pairs is done.
 4. **Prove and delete.** For each suite with pairs, start one sub-agent with the Agent tool,
@@ -99,12 +102,17 @@ for it. It prints pairs in this order of rules:
 2. Drop each test whose file matches a pattern in `excluded.txt`.
 3. Drop each test ID that a closed, unmerged PR from this routine lists. "Memory between
    runs" below says how.
-4. Remove from each line set the lines that every test in the same file runs. These are
-   the setup of the file, such as a `beforeAll` hook or a module fixture. Without this rule,
-   two tests in one file look alike only because they share setup.
+4. Drop each test that fails on `main`. It is not a deleted test and not a kept test.
 5. Make a pair when the line set of test A is a subset of the line set of test B. The kept
    test can be in any suite.
 6. Order the pair by level. A is the deleted test only if B is at the same level or higher.
+7. For each deleted test, list up to five kept tests: the highest level first, then the
+   smallest line set. If test A and test B have the same line set and the same level, the
+   pair is a tie, and the sub-agent decides which test to keep.
+
+**One test is one function.** The cases of a parametrised test, the examples of a scenario
+outline, and the cases of a `test.each` share one line set and one test ID. A case often
+comes from a fixture parameter, such as `[git-backed]`, which a PR cannot delete alone.
 
 The levels, highest first:
 
@@ -113,8 +121,8 @@ The levels, highest first:
 | Backend | a BDD scenario | a test in `backend/tests/` | a test in `backend/libs/*/tests/` |
 | Frontend | a test in a file that calls `renderWithRouter` | another test in `src/features` | a test in `src/ui`, `src/lib`, `src/sdk`, or directly in `src` |
 
-At the same level, the test that finds more breaks is kept. On a tie, the test with fewer
-lines of setup is kept.
+In a tie, the sub-agent keeps the test that finds more breaks. If both find the same
+breaks, it keeps the test with fewer lines of setup.
 
 ### Tests the routine never deletes
 
@@ -157,8 +165,7 @@ no such breaks.
 
 ### What the sub-agent deletes
 
-- A plain test: the function.
-- A case of a parametrised test: that one case from the parameter list.
+- A test: the function, with all its cases.
 - A BDD scenario: the `Scenario` block, and each step definition that no other scenario
   uses.
 - A fixture or a helper that nothing uses after the deletion.
@@ -167,7 +174,8 @@ A kept test must not be in the set of deleted tests. When A and B prove each oth
 sub-agent deletes only one, by the rule in "Candidate pairs".
 
 After all deletions in the suite, the sub-agent runs `make -C backend check` or
-`make -C frontend check` and commits once. The commit ends with these trailers:
+`make -C frontend check`. The check must pass, or fail only on the tests that fail on
+`main`. Then the sub-agent commits once. The commit ends with these trailers:
 
 ```text
 Redundant-Tests-Run: <YYYY-MM-DD>
@@ -240,7 +248,8 @@ The cloud workspace is new each run, so GitHub keeps all state.
 Each failure goes under "Problems" in the status comment. The run then continues with the
 next suite.
 
-- The suite fails on `main` before any break: skip the suite.
+- A test fails on `main`: it is not a deleted test or a kept test. The status comment
+  names it.
 - `make check` fails after the deletions, and the one fix round does not repair it: no PR.
 - The path check fails: no PR.
 - GitHub or the session's permission check refuses a write: no second try by another
@@ -307,11 +316,12 @@ labels, because a label write from the shell is refused in the cloud.
   `candidates.py` fixed line sets. They check that:
   - a subset gives a pair;
   - an empty set gives no pair;
-  - the common setup lines of a file do not count;
   - a scenario is the kept test against a unit test;
   - a rejected test ID gives no pair;
   - an excluded file gives no pair;
-  - a tie keeps the test with fewer setup lines.
+  - the same line set at the same level gives one pair, marked as a tie;
+  - a test that fails on `main` gives no pair;
+  - the cases of a parametrised test make one test.
 - Before the first schedule, run `/redundant-tests dry-run` in a local session and read the
   proof tables.
 
