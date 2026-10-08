@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import ast
+import warnings
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pypsa
 import pytest
+import tz_ps_models.errors as models_errors
 import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
-from pydantic import ValidationError
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, Framework
 from tz_ps_models.errors import (
@@ -35,6 +36,7 @@ class UnregisteredFrameworksContext:
     project: Project | None = None
     returned: Network | None = None
     saved: Network | None = None
+    caught: list[warnings.WarningMessage] = field(default_factory=list)
     error: Exception | None = None
 
 
@@ -436,7 +438,12 @@ def unregistered_when_document_parsed(unregistered_context: UnregisteredFramewor
 def _store_parsed(
     context: UnregisteredFrameworksContext, document: dict[str, object] | None
 ) -> None:
-    context.saved = Network.parse_model(document)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            context.saved = Network.parse_model(document)
+        finally:
+            context.caught = list(caught)
 
 
 @then(parsers.parse('generator "{generator}" holds both series'))
@@ -529,24 +536,134 @@ def unregistered_given_pypsa_document_with_type(
 @given(
     parsers.parse(
         'a PyPSA document holding bus "a" and generator "{generator}" on bus "a" '
-        'with an attribute "{attribute}" of {value:f}'
+        'with p_nom {p_nom:f} and an attribute "{attribute}" of {value:f}'
     )
 )
 def unregistered_given_pypsa_document_with_attribute(
     unregistered_context: UnregisteredFrameworksContext,
     generator: str,
+    p_nom: float,
     attribute: str,
     value: float,
 ) -> None:
     _pypsa_document_with(
         unregistered_context,
-        {"component_type": "Generator", "name": generator, "bus": "a", attribute: value},
+        {
+            "component_type": "Generator",
+            "name": generator,
+            "bus": "a",
+            "p_nom": p_nom,
+            attribute: value,
+        },
     )
 
 
-@then(parsers.parse('the call raises ValidationError naming "{text}"'))
-def unregistered_then_validation_error(
-    unregistered_context: UnregisteredFrameworksContext, text: str
+@given(
+    parsers.parse(
+        'a PyPSA network read through parse_model from a document holding component "{name}" '
+        'of type "{component_type}" and generator "{generator}" with an attribute '
+        '"{attribute}" of {value:f}'
+    )
+)
+def unregistered_given_pypsa_network_with_parts(
+    unregistered_context: UnregisteredFrameworksContext,
+    name: str,
+    component_type: str,
+    generator: str,
+    attribute: str,
+    value: float,
 ) -> None:
-    assert isinstance(unregistered_context.error, ValidationError), repr(unregistered_context.error)
-    assert text in str(unregistered_context.error)
+    _pypsa_document_with(
+        unregistered_context, {"component_type": component_type, "name": name, "bus": "a"}
+    )
+    components = unregistered_context.document["components"]  # type: ignore[index]
+    components.append(  # type: ignore[union-attr]
+        {"component_type": "Generator", "name": generator, "bus": "a", attribute: value}
+    )
+    _store_parsed(unregistered_context, unregistered_context.document)
+
+
+@when("it is saved to a project and read back")
+def unregistered_when_saved_and_read_back(
+    unregistered_context: UnregisteredFrameworksContext,
+) -> None:
+    network = unregistered_context.saved
+    assert network is not None
+    project = Project.create("p")
+    network.project_name = "p"
+    network.save(title="with undeclared parts")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        unregistered_context.returned = project.get_network(network.name)
+
+
+@then(parsers.parse("it warns once with an UndeclaredComponentWarning naming {names}"))
+def unregistered_then_warned_once(
+    unregistered_context: UnregisteredFrameworksContext, names: str
+) -> None:
+    assert unregistered_context.error is None, repr(unregistered_context.error)
+    warned = [
+        w
+        for w in unregistered_context.caught
+        if issubclass(w.category, models_errors.UndeclaredComponentWarning)
+    ]
+    assert len(warned) == 1, [str(w.message) for w in unregistered_context.caught]
+    for quoted in names.replace(" and ", ", ").split(", "):
+        assert quoted.strip('"') in str(warned[0].message)
+
+
+@then(parsers.parse('component "{name}" is a generic ComponentModel holding bus "{bus}"'))
+def unregistered_then_generic_with_bus(
+    unregistered_context: UnregisteredFrameworksContext, name: str, bus: str
+) -> None:
+    assert unregistered_context.saved is not None
+    found = unregistered_context.saved.find_component("DataCentre", name)
+    assert type(found) is ComponentModel
+    assert found.model_dump()["bus"] == bus
+
+
+@then(parsers.parse('bus "{bus}" is still a typed PyPSA Bus'))
+def unregistered_then_bus_typed(
+    unregistered_context: UnregisteredFrameworksContext, bus: str
+) -> None:
+    assert unregistered_context.saved is not None
+    assert isinstance(unregistered_context.saved.find_component("Bus", bus), Bus)
+
+
+@then(
+    parsers.parse(
+        'generator "{generator}" is a generic ComponentModel holding p_nom {p_nom:f} '
+        "and my_field {value:f}"
+    )
+)
+def unregistered_then_generic_generator_with_field(
+    unregistered_context: UnregisteredFrameworksContext,
+    generator: str,
+    p_nom: float,
+    value: float,
+) -> None:
+    assert unregistered_context.saved is not None
+    found = unregistered_context.saved.find_component("Generator", generator)
+    assert type(found) is ComponentModel
+    assert found.find_value("p_nom") == p_nom
+    assert found.find_value("my_field") == value
+
+
+@then(
+    parsers.parse(
+        'component "{name}" and generator "{generator}" read back with every attribute they held'
+    )
+)
+def unregistered_then_parts_read_back(
+    unregistered_context: UnregisteredFrameworksContext, name: str, generator: str
+) -> None:
+    read = unregistered_context.returned
+    assert read is not None
+    dc = read.find_component("DataCentre", name)
+    gen = read.find_component("Generator", generator)
+    assert type(dc) is ComponentModel
+    assert dc.model_dump()["bus"] == "a"
+    assert type(gen) is ComponentModel
+    assert gen.model_dump()["bus"] == "a"
+    assert gen.find_value("my_field") == 1.0
+    assert isinstance(read.find_component("Bus", "a"), Bus)

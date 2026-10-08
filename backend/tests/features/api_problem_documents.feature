@@ -131,6 +131,11 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure type reads "/problems/unknown-framework"
     And the failure detail does not mention "register_unsupported"
 
+  Scenario: The HTTP read of a stored network with an undeclared part answers 200
+    Given a running API against a warehouse holding a PyPSA network whose stored document holds component "dc" of type "DataCentre"
+    When the components of the network holding the undeclared part are read
+    Then the read of the stored network answers 200
+
   # These three are the responses FastAPI writes itself, which were plain
   # application/json with a bare detail before this feature existed.
   Scenario: A body that fails validation reports each field separately

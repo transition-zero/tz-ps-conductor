@@ -205,6 +205,10 @@ repeated here.
   `UnsupportedFrameworkWarning`, and the network then holds generic `ComponentModel`s with
   no kind checks, and any attribute may hold a series. An HTTP client has no such opt-in,
   so the HTTP refusal does not name it.
+  A load is also lenient about a part a registered framework does not declare. A component
+  of an undeclared type, or one holding an undeclared attribute, loads as a generic
+  `ComponentModel` and warns with `UndeclaredComponentWarning`. The rest of the network
+  stays typed, and the part is kept on the next save. Building such a part is still refused.
 - **Every registry read discovers first, through a setting the composer installs.**
   `tz_ps_models` sits below every framework and does not load entry points itself
   (`tests/test_framework_discovery.py` checks it), so `Framework.set_discovery` holds a

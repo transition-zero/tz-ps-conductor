@@ -92,12 +92,20 @@ Feature: A framework nothing registers is refused when a network is built, and t
     Then reading the document raises no error
     And generator "g" holds p_max_pu [0.5, 0.6, 0.7]
 
-  Scenario: A stored PyPSA network holding a component type PyPSA does not declare is refused at load
+  Scenario: A stored PyPSA network holding a component type PyPSA does not declare loads it as generic
     Given a PyPSA document holding bus "a" and a component of type "DataCentre" named "dc"
     When the document is read through parse_model
-    Then the call raises ValidationError naming "DataCentre"
+    Then it warns once with an UndeclaredComponentWarning naming "DataCentre"
+    And component "dc" is a generic ComponentModel holding bus "a"
+    And bus "a" is still a typed PyPSA Bus
 
-  Scenario: A stored PyPSA network holding an attribute PyPSA does not declare is refused at load
-    Given a PyPSA document holding bus "a" and generator "g" on bus "a" with an attribute "my_field" of 1.0
+  Scenario: A stored PyPSA network holding an attribute PyPSA does not declare loads that component as generic
+    Given a PyPSA document holding bus "a" and generator "g" on bus "a" with p_nom 100.0 and an attribute "my_field" of 1.0
     When the document is read through parse_model
-    Then the call raises ValidationError naming "my_field"
+    Then it warns once with an UndeclaredComponentWarning naming "Generator", "g" and "my_field"
+    And generator "g" is a generic ComponentModel holding p_nom 100.0 and my_field 1.0
+
+  Scenario: A network with an undeclared part saves and reads back with it
+    Given a PyPSA network read through parse_model from a document holding component "dc" of type "DataCentre" and generator "g" with an attribute "my_field" of 1.0
+    When it is saved to a project and read back
+    Then component "dc" and generator "g" read back with every attribute they held
