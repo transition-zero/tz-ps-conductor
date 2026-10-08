@@ -109,9 +109,9 @@ The design comes from a review of `fix/no-ticket-ui-fixes-first-list` (#660). Ev
   - There are no cascades, but nothing starts until five PRs land.
 
 **Recommendation:** A. The stack is a queue already, and the rungs that touch
+`versions/` cannot be written against `main`.
 
 **Decided:** A, stack on #660, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/662#issuecomment-6064486131).
-`versions/` cannot be written against `main`.
 
 ### 2. Where the four bugs go — **Decided**
 
@@ -122,9 +122,9 @@ The design comes from a review of `fix/no-ticket-ui-fixes-first-list` (#660). Ev
   - One place to track everything, but the fixes ride behind a pure refactor.
 
 **Recommendation:** A. They are behaviour fixes that each want a failing test, and they
+should not wait on a tidy-up.
 
 **Decided:** A, separate bug issues #663, #664, #665, #666, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/662#issuecomment-6064486131).
-should not wait on a tidy-up.
 
 ### 3. A shared home for the form and problem helpers — **Decided**
 
