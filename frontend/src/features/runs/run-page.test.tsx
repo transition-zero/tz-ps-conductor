@@ -232,6 +232,22 @@ test("a run whose version is not listed shows the version's id", async () => {
 	expect(await screen.findByText("v-gone")).toBeInTheDocument();
 });
 
+test("a run whose network names no version reads no versions", async () => {
+	// Arrange
+	const { versionReads } = arrangeNetwork();
+	arrangeRun({ ...QUEUED, network: { ...SOLVED, version_id: null } });
+
+	// Act
+	await renderRun();
+	await new Promise((resolve) => setTimeout(resolve, 50));
+
+	// Assert
+	expect(
+		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
+	).toBeInTheDocument();
+	expect(versionReads).toEqual([]);
+});
+
 test("a queued run opens on its Log, with Results disabled, the queue step current, and where solver output will go", async () => {
 	// Arrange
 	arrangeNetwork();

@@ -76,9 +76,10 @@ export async function loadRunPage(
 }
 
 function SolvedVersion({ network }: { network: RunNetwork }) {
-	const versions = useQuery(
-		getListNetworkVersionsQueryOptions(network.project, network.name),
-	);
+	const versions = useQuery({
+		...getListNetworkVersionsQueryOptions(network.project, network.name),
+		enabled: network.version_id != null,
+	});
 	if (network.version_id == null) {
 		return null;
 	}
