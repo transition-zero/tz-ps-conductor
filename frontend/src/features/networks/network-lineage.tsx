@@ -42,7 +42,7 @@ function CopiedFromLine({ source }: { source: CopiedFrom }) {
 			<Link
 				to="/projects/$project/networks/$name"
 				params={{ project: source.project, name: source.network }}
-				className="underline-offset-4 hover:underline"
+				className="text-foreground underline-offset-4 hover:underline"
 			>
 				{projectLabel(source.project)} / {source.network} {label}
 			</Link>

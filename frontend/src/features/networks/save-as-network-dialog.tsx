@@ -320,7 +320,11 @@ function SaveAsNetworkForm({
 									}}
 									aria-invalid={message !== undefined}
 								/>
-								<FieldMessage error={message} value={field.state.value} />
+								<FieldMessage
+									error={message}
+									value={field.state.value}
+									description={`Not already used in ${projectLabel(target)}.`}
+								/>
 							</Field>
 						);
 					}}
