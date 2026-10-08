@@ -23,6 +23,7 @@ from tz_ps_http.routes import get_warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
     UNASSIGNED_PROJECT_TOKEN,
+    ComponentModel,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -50,6 +51,8 @@ from tests.steps.api_client import (
     store_dispatch_network,
 )
 from tz_ps_composer import get_runner, get_warehouse
+from tz_ps_composer.network import Network
+from tz_ps_composer.project import Project
 
 _UNMAPPED = "an unmapped failure"
 
@@ -467,6 +470,48 @@ def _(problem_context: ProblemContext) -> None:
 @when(parsers.parse("the request that provokes {case} is sent"))
 def _(problem_context: ProblemContext, case: str) -> None:
     problem_context.response = _REQUEST_BY_CASE[case](_client(problem_context))
+
+
+@given(
+    parsers.parse(
+        "a running API against a warehouse holding a PyPSA network whose stored document "
+        'holds component "{name}" of type "{component_type}"'
+    )
+)
+def _(
+    problem_context: ProblemContext,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    component_type: str,
+) -> None:
+    problem_context.client = build_client_on(problem_context.stack, monkeypatch, "git-backed")
+    network = Network(name=NETWORK, framework="pypsa")
+    network.add_component("Bus", "a")
+    network.components = [
+        *network.components,
+        ComponentModel.model_validate({"component_type": component_type, "name": name, "bus": "a"}),
+    ]
+    Project.create(PROJECT).save_network(network, title="with an undeclared part")
+
+
+@when("the components of the network holding the undeclared part are read")
+def _(problem_context: ProblemContext) -> None:
+    problem_context.response = get(
+        _client(problem_context), f"{network_url(PROJECT, NETWORK)}/components"
+    )
+
+
+@then(parsers.parse("the read of the stored network answers {status:d}"))
+def _(problem_context: ProblemContext, status: int) -> None:
+    assert problem_context.response is not None
+    assert problem_context.response.status_code == status, _body(problem_context)
+
+
+@when(parsers.parse('a network on framework "{framework}" is created'))
+def _(problem_context: ProblemContext, framework: str) -> None:
+    client = _client(problem_context)
+    create_project(client)
+    problem_context.response = create_network(client, framework=framework)
 
 
 @then(parsers.parse("the failure is {status:d}"))

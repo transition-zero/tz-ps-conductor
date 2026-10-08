@@ -18,10 +18,23 @@ class AttachedComponentRenameError(ModelsError): ...
 class UnknownFrameworkError(ModelsError): ...
 
 
+class UnsupportedFrameworkWarning(UserWarning): ...
+
+
+class UndeclaredComponentWarning(UserWarning): ...
+
+
 class ValueCountError(ModelsError):
-    """A series length is checked by ``NetworkModel.validate_values``, not when the
-    parameter is attached, because only the network knows the timestep count. A
-    constant needs no network to judge, so that case is checked at construction."""
+    """A value holds the wrong number of entries.
+
+    ``NetworkModel.validate_values`` checks every series. A call that writes a value
+    through the keyword form of an add or ``ComponentHandle.set`` checks the count
+    itself once the timesteps are known. A constant needs no network to judge, so
+    that case is checked at construction."""
+
+    def __init__(self, message: str, failures: tuple[AttributeFailure, ...] = ()) -> None:
+        super().__init__(message)
+        self.failures = failures
 
 
 class AttributeFailure(NamedTuple):

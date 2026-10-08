@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, TypeAlias, TypeGuard
+from typing import Any, NamedTuple, TypeAlias, TypeGuard
 
 from tz_ps_models.errors import AttributeFailure, BreakpointOrderError
 from tz_ps_models.types import ExtendedFloat
@@ -133,10 +133,10 @@ def normalise_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
 def validate_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
     """Read a written curve's keys as written, before pydantic coerces them.
 
-    A declared curve field is typed ``Mapping[float, float]``, and pydantic gets
-    to it first: it collapses two keys naming one breakpoint, and its own
-    string-to-float coercion is looser than the grammar the contract publishes.
-    Both are invisible downstream once that has happened.
+    When a curve's keys mix types, pydantic reads it as ``Mapping[float, float]``.
+    That collapses two keys naming one breakpoint, and reads strings more loosely
+    than the grammar the contract publishes. Pydantic keeps all-string keys as
+    written, so this check is also what holds them to the grammar.
     """
     unreadable = [key for key in curve if not is_breakpoint(key)]
     if unreadable:
@@ -158,3 +158,134 @@ def build_mapping_failure(attribute: str) -> AttributeFailure:
     return AttributeFailure(
         attribute, "was given a mapping, which is a curve; write a curve with set_curve"
     )
+
+
+def normalise_timestep(item: Any) -> str:
+    """Canonicalise one timestep to its string value.
+
+    A ``None`` timestep is rejected (never coerced to ``"None"``); a tuple is
+    a MultiIndex timestep and is rejected; a string is kept verbatim; a
+    datetime-like value (duck-typed on ``isoformat``) becomes its
+    ``isoformat()``; an integer-valued number is normalised to its integer
+    form (so ``1`` and ``1.0`` agree); any other scalar becomes ``str(item)``.
+
+    Canonicalisation is by representation: framework-neutral (no numpy/pandas
+    import), so two representations of the *same* datetime that differ in what
+    they expose (e.g. a pandas ``Timestamp`` vs a bare ``numpy.datetime64``)
+    can produce different strings. Callers pass a consistent representation;
+    the PyPSA adapter does so by handing pandas ``Timestamp`` values.
+    """
+    if item is None:
+        raise ValueError("a timestep must not be None")
+    if isinstance(item, tuple):
+        raise ValueError(
+            "MultiIndex / structured timesteps are not supported; "
+            "provide a flat sequence of timesteps"
+        )
+    if isinstance(item, str):
+        return item
+    isoformat = getattr(item, "isoformat", None)
+    if callable(isoformat):
+        try:
+            converted = isoformat()
+        except TypeError as exc:
+            raise ValueError(
+                f"timestep {item!r} has an isoformat() that cannot be called without arguments"
+            ) from exc
+        if not isinstance(converted, str):
+            raise ValueError(f"timestep {item!r} isoformat() did not return a string")
+        return converted
+    if hasattr(item, "__iter__"):
+        # A scalar reaches str() with a stable representation; a structured
+        # timestep (list, dict, set, array, bytes) would be stringified to an
+        # unstable repr, so reject it rather than silently coerce.
+        raise ValueError(
+            f"timestep {item!r} is not a scalar; structured timesteps "
+            "(lists, dicts, sets, arrays) are not supported"
+        )
+    # Normalise an integer-valued float so 1.0 and 1 canonicalise alike.
+    # ``bool`` is an ``int`` subclass (not ``float``), so True/False are
+    # unaffected and reach str() below.
+    if isinstance(item, float) and item.is_integer():
+        return str(int(item))
+    return str(item)
+
+
+class Accepted(NamedTuple):
+    value: object
+
+
+class Refusal(NamedTuple):
+    failure: AttributeFailure
+    wrong_count: bool = False
+
+
+def is_indexed_series(value: object) -> bool:
+    """A pandas Series by its shape, so that this package imports no pandas."""
+    return (
+        not isinstance(value, (list, tuple, Mapping, str, bytes))
+        and _has_data_index(value)
+        and getattr(value, "ndim", None) == 1
+    )
+
+
+def _has_data_index(value: object) -> bool:
+    return hasattr(value, "index") and not callable(value.index)
+
+
+def build_written_value(
+    value: object, attribute: str, timesteps: tuple[str, ...]
+) -> Accepted | Refusal:
+    """A value ready to assign, or the refusal that explains why it cannot be.
+
+    A list or tuple is read by position and its count is checked once the timesteps
+    are known. A Series is read by its index, which must equal the timesteps.
+    """
+    if is_curve_value(value):
+        return Refusal(build_mapping_failure(attribute))
+    if _has_data_index(value):
+        if not is_indexed_series(value):
+            return Refusal(AttributeFailure(attribute, "is not a one-dimensional series"))
+        return _build_indexed_series_value(value, attribute, timesteps)
+    if is_series_value(value) and timesteps and len(value) != len(timesteps):
+        return _build_wrong_count_refusal(attribute, len(value), len(timesteps))
+    return Accepted(value)
+
+
+def _build_wrong_count_refusal(attribute: str, value_count: int, timestep_count: int) -> Refusal:
+    counts = (
+        f"{_build_count_text(value_count, 'value')} "
+        f"for {_build_count_text(timestep_count, 'timestep')}"
+    )
+    return Refusal(AttributeFailure(attribute, f"has {counts}"), wrong_count=True)
+
+
+def _build_count_text(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+
+
+def _build_indexed_series_value(
+    series: Any, attribute: str, timesteps: tuple[str, ...]
+) -> Accepted | Refusal:
+    if not timesteps:
+        return Refusal(
+            AttributeFailure(
+                attribute, "is a Series, which needs the network's timesteps set first"
+            )
+        )
+    if len(series) != len(timesteps):
+        return _build_wrong_count_refusal(attribute, len(series), len(timesteps))
+    try:
+        labels = tuple(normalise_timestep(label) for label in series.index)
+    except ValueError as error:
+        return Refusal(AttributeFailure(attribute, f"has an index that is not a timestep: {error}"))
+    for position, (label, timestep) in enumerate(zip(labels, timesteps, strict=True)):
+        if label != timestep:
+            return Refusal(
+                AttributeFailure(
+                    attribute,
+                    f"has an index label {label!r} at position {position}, "
+                    f"where the network's timestep is {timestep!r}",
+                )
+            )
+    return Accepted(tuple(series))

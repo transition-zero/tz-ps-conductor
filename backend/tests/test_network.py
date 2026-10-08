@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -31,6 +32,7 @@ from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.types import NetworkStatus
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
 
+from tests.conftest import StubFramework
 from tz_ps_composer.errors import (
     ComponentNotFoundError,
     DuplicateComponentError,
@@ -274,7 +276,7 @@ class TestRemoveWithDependents:
 
     def test_on_an_unregistered_framework_only_the_named_component_is_removed(self) -> None:
         # Arrange
-        network = Network(framework="unknown", name="n")
+        network = _load_on_unregistered_framework()
         network.add_component(ComponentModel(component_type="Bus", name="b"))
         network.add_component(
             ComponentModel.model_validate({"component_type": "Generator", "name": "g", "bus": "b"})
@@ -395,17 +397,21 @@ class TestEquality:
         assert n.name == "my-network"
 
 
+def _load_on_unregistered_framework() -> Network:
+    return Network.parse_model(NetworkModel(name="n", framework_name="unknown"))
+
+
 class TestFramework:
     def test_framework_is_registered_true(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         assert n.has_registered_framework is True
 
     def test_framework_is_registered_false(self) -> None:
-        n = Network(name="n", framework="unknown")
+        n = _load_on_unregistered_framework()
         assert n.has_registered_framework is False
 
     def test_get_framework_raises_for_unregistered(self) -> None:
-        n = Network(name="n", framework="unknown")
+        n = _load_on_unregistered_framework()
         with pytest.raises(UnknownFrameworkError, match="not registered"):
             _ = n.framework
 
@@ -415,18 +421,50 @@ class TestFramework:
             tz_ps_pypsa.FRAMEWORK_NAME, "framework name"
         )
 
-    def test_framework_name_setter(self) -> None:
+    def test_framework_name_setter(self, acme_framework: Framework) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        n.framework_name = "unknown"
-        assert n.framework_name == "unknown"
-        assert n.has_registered_framework is False
+        n.framework_name = "acme-fw"
+        assert n.framework_name == "acme-fw"
+        assert n.has_registered_framework is True
+
+    def test_framework_name_setter_refuses_an_unregistered_name(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(UnknownFrameworkError, match="'unknown'"):
+            n.framework_name = "unknown"
+        assert n.framework_name == "pypsa"
+
+    def test_load_network_file_refuses_an_unregistered_name(self, tmp_path: Path) -> None:
+        with pytest.raises(UnknownFrameworkError, match="'pypssa'"):
+            Network.load_network_file("pypssa", tmp_path / "x.nc")
+
+    @pytest.mark.parametrize("value", [None, 5])
+    def test_framework_name_setter_refuses_a_non_string(self, value: object) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(TypeError, match="framework_name"):
+            n.framework_name = value  # type: ignore[assignment]
+        assert n.framework_name == "pypsa"
+
+    def test_an_instance_other_than_the_registered_one_is_refused(self) -> None:
+        impostor = StubFramework("PyPSA")
+        with pytest.raises(UnknownFrameworkError, match="'PyPSA'"):
+            Network(name="n", framework=impostor)
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(UnknownFrameworkError, match="'PyPSA'"):
+            n.framework = impostor
+        assert n.framework is Framework.get(tz_ps_pypsa.FRAMEWORK_NAME)
+
+    def test_framework_setter_refuses_an_unregistered_instance(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        with pytest.raises(UnknownFrameworkError, match="'stub-fw'"):
+            n.framework = StubFramework("stub-fw")
+        assert n.framework_name == "pypsa"
 
     def test_framework_getter_returns_registered_framework(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         assert n.framework is Framework.get(tz_ps_pypsa.FRAMEWORK_NAME)
 
-    def test_framework_setter_updates_framework_name(self) -> None:
-        n = Network(name="n", framework="unknown")
+    def test_framework_setter_updates_framework_name(self, acme_framework: Framework) -> None:
+        n = Network(name="n", framework="acme-fw")
         fw = Framework.get(tz_ps_pypsa.FRAMEWORK_NAME)
         n.framework = fw
         assert n.framework_name == fw.name.lower()
@@ -440,25 +478,42 @@ class TestFramework:
 
 class TestUnregisteredFramework:
     def test_add_creates_component_model(self) -> None:
-        n = Network(name="n", framework="unknown")
+        n = _load_on_unregistered_framework()
         c = n.add_component("Bus", "zone_1").find_component("Bus", "zone_1")
         assert isinstance(c, ComponentModel)
         assert c.name == "zone_1"
         assert c.component_type == "Bus"
 
     def test_add_with_valid_metadata_attributes(self) -> None:
-        n = Network(name="n", framework="unknown")
+        n = _load_on_unregistered_framework()
         c = n.add_component("Bus", "zone_1", v_nom=110.0).find_component("Bus", "zone_1")
         assert c is not None
         assert c.metadata["v_nom"] == 110.0
 
     def test_add_rejects_invalid_attribute_type(self) -> None:
-        n = Network(name="n", framework="unknown")
+        n = _load_on_unregistered_framework()
         with pytest.raises(ValueError, match="Invalid component attributes"):
             n.add_component("Bus", "zone_1", tags=["a", "b"])
 
+    def test_add_names_each_refused_attribute(self) -> None:
+        n = _load_on_unregistered_framework()
+        with pytest.raises(InvalidComponentAttributesError) as refused:
+            n.add_component("Bus", "zone_1", v_nom=110.0, tags=["a"], owner=object())
+        assert [failure.attribute for failure in refused.value.failures] == ["tags", "owner"]
+
+    @pytest.mark.parametrize("values", [[0.1, 0.2, 0.3], [0.1, 0.2]])
+    def test_add_refuses_a_series_for_holding_none_not_for_its_length(
+        self, values: list[float]
+    ) -> None:
+        # A generic component takes no series, so a list is refused for that whatever its
+        # length, as on a registered framework's attribute that takes no series.
+        n = _load_on_unregistered_framework().set_timesteps(["t0", "t1", "t2"])
+        with pytest.raises(InvalidComponentAttributesError) as refused:
+            n.add_component("Generator", "g", p_max_pu=values)
+        assert [failure.attribute for failure in refused.value.failures] == ["p_max_pu"]
+
     def test_component_methods_permissive_for_unregistered_framework(self) -> None:
-        n = Network(name="n", framework="unknown")
+        n = _load_on_unregistered_framework()
         widget = ComponentModel(component_type="Widget", name="w1")
         assert n.add_component(widget) is n
         assert n.remove_component_if_present(widget) is widget
@@ -794,6 +849,7 @@ class TestSeries:
         assert self._solar(network).p_max_pu == (0.2, 0.6, 1.0)
 
 
+@pytest.mark.usefixtures("acme_framework")
 class TestProject:
     def test_defaults_to_empty_string(self) -> None:
         n = Network(name="n", framework="acme-fw")
@@ -805,6 +861,7 @@ class TestProject:
         assert n.project_name == "acme"
 
 
+@pytest.mark.usefixtures("acme_framework")
 class TestSave:
     def test_raises_when_project_does_not_exist(
         self,
@@ -855,6 +912,7 @@ class TestSave:
         assert info.version_number == 2
 
 
+@pytest.mark.usefixtures("acme_framework")
 class TestDescription:
     def test_defaults_to_empty(self) -> None:
         assert Network(name="n", framework="acme-fw").description == ""
@@ -914,6 +972,7 @@ class TestDescription:
         assert network.model.status is NetworkStatus.SUCCEEDED
 
 
+@pytest.mark.usefixtures("acme_framework")
 class TestValidationOnSaveAndSolve:
     """A network with a series of the wrong length must not reach storage or a
     solver: both entry points validate first."""

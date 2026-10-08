@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections import Counter
 from collections.abc import Mapping, Set
 from datetime import datetime
@@ -11,6 +12,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
+    ValidationError,
     computed_field,
     field_serializer,
     field_validator,
@@ -33,10 +35,11 @@ from tz_ps_models.component import (
 from tz_ps_models.errors import (
     InvalidNetworkValuesError,
     MalformedParameterError,
+    UndeclaredComponentWarning,
     ValueCountError,
     ValueKindError,
 )
-from tz_ps_models.framework import Framework, find_declared_kind
+from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
 from tz_ps_models.references import UnresolvedReference, list_unresolved_references
 from tz_ps_models.run_result import OBJECTIVE
@@ -47,7 +50,12 @@ from tz_ps_models.types import (
     NetworkStatus,
     validate_addressable_name,
 )
-from tz_ps_models.values import MetadataValue, is_metadata_value, normalise_extended_float
+from tz_ps_models.values import (
+    MetadataValue,
+    is_metadata_value,
+    normalise_extended_float,
+    normalise_timestep,
+)
 from tz_ps_models.version import VersionInfo
 
 
@@ -68,7 +76,7 @@ def normalise_timesteps(value: Any) -> tuple[str, ...]:
     The input must be an *ordered* sequence of scalar timesteps: strings,
     byte blobs, mappings and sets are rejected (a mapping would silently drop
     its values, a set has no source order to preserve). Each timestep is
-    canonicalised by ``_normalise_timestep``; uniqueness is validated *after*
+    canonicalised by ``normalise_timestep``; uniqueness is validated *after*
     conversion, so ``1`` and ``"1"`` collide. Kept framework-neutral: no
     pandas/pypsa import.
     """
@@ -85,63 +93,12 @@ def normalise_timesteps(value: Any) -> tuple[str, ...]:
     except TypeError as exc:
         raise ValueError("timesteps must be an iterable") from exc
 
-    timesteps = [_normalise_timestep(item) for item in raw]
+    timesteps = [normalise_timestep(item) for item in raw]
 
     duplicates = sorted({s for s, count in Counter(timesteps).items() if count > 1})
     if duplicates:
         raise ValueError(f"timesteps are not unique after canonicalisation: {duplicates}")
     return tuple(timesteps)
-
-
-def _normalise_timestep(item: Any) -> str:
-    """Canonicalise one timestep to its string value.
-
-    A ``None`` timestep is rejected (never coerced to ``"None"``); a tuple is
-    a MultiIndex timestep and is rejected; a string is kept verbatim; a
-    datetime-like value (duck-typed on ``isoformat``) becomes its
-    ``isoformat()``; an integer-valued number is normalised to its integer
-    form (so ``1`` and ``1.0`` agree); any other scalar becomes ``str(item)``.
-
-    Canonicalisation is by representation: framework-neutral (no numpy/pandas
-    import), so two representations of the *same* datetime that differ in what
-    they expose (e.g. a pandas ``Timestamp`` vs a bare ``numpy.datetime64``)
-    can produce different strings. Callers pass a consistent representation;
-    the PyPSA adapter does so by handing pandas ``Timestamp`` values.
-    """
-    if item is None:
-        raise ValueError("a timestep must not be None")
-    if isinstance(item, tuple):
-        raise ValueError(
-            "MultiIndex / structured timesteps are not supported; "
-            "provide a flat sequence of timesteps"
-        )
-    if isinstance(item, str):
-        return item
-    isoformat = getattr(item, "isoformat", None)
-    if callable(isoformat):
-        try:
-            converted = isoformat()
-        except TypeError as exc:
-            raise ValueError(
-                f"timestep {item!r} has an isoformat() that cannot be called without arguments"
-            ) from exc
-        if not isinstance(converted, str):
-            raise ValueError(f"timestep {item!r} isoformat() did not return a string")
-        return converted
-    if hasattr(item, "__iter__"):
-        # A scalar reaches str() with a stable representation; a structured
-        # timestep (list, dict, set, array, bytes) would be stringified to an
-        # unstable repr, so reject it rather than silently coerce.
-        raise ValueError(
-            f"timestep {item!r} is not a scalar; structured timesteps "
-            "(lists, dicts, sets, arrays) are not supported"
-        )
-    # Normalise an integer-valued float so 1.0 and 1 canonicalise alike.
-    # ``bool`` is an ``int`` subclass (not ``float``), so True/False are
-    # unaffected and reach str() below.
-    if isinstance(item, float) and item.is_integer():
-        return str(int(item))
-    return str(item)
 
 
 class NetworkModel(NamedModel):
@@ -335,7 +292,7 @@ class NetworkModel(NamedModel):
             if isinstance(c, ComponentModel):
                 components.append(c)
             elif isinstance(c, dict):
-                built = fw.build_component(c)
+                built = _load_component(fw, c)
                 if not isinstance(built, ComponentModel):
                     raise TypeError(
                         f"component factory must return ComponentModel, got {type(built)}"
@@ -857,10 +814,12 @@ class NetworkModel(NamedModel):
         return [c for c in self._components.values() if isinstance(c, component_class)]
 
     def validate_component_type(self, type_name: str) -> None:
-        """A no-op when the framework isn't registered, so an unvalidated network
-        stays usable."""
+        """A no-op when the framework isn't registered or is registered as unsupported,
+        so a network with nothing to validate against stays usable."""
         if Framework.is_registered(self.framework_name):
-            self.framework.get_component_type(type_name)
+            framework = self.framework
+            if not isinstance(framework, ComponentModelFramework):
+                framework.get_component_type(type_name)
 
     def _list_components_of_type_name(
         self, component_type: str | ComponentType
@@ -912,6 +871,41 @@ def _parameters_without_outputs(
         for parameter in _parameters_of(document)
         if not _names_an_output(framework, parameter)
     ]
+
+
+def _load_component(framework: Framework, raw: dict[str, Any]) -> ComponentModel:
+    """Loading is lenient where building is strict: a part the framework does not declare
+    loads as a generic component, so the rest of the network stays typed and the part is
+    kept on the next save."""
+    try:
+        return framework.build_component(raw)
+    except ValidationError as refusal:
+        undeclared = [error for error in refusal.errors() if error["type"] in _UNDECLARED]
+        if len(undeclared) != len(refusal.errors()):
+            raise
+        # A declared output is not an undeclared attribute: a solved document holding
+        # one in a component body is still an error.
+        declared = framework.find_component_type(str(raw.get("component_type", "")))
+        if declared is not None and any(
+            error["type"] == "extra_forbidden"
+            and declared.is_output_attribute(str(error["loc"][-1]))
+            for error in undeclared
+        ):
+            raise
+    attributes = sorted(
+        str(error["loc"][-1]) for error in undeclared if error["type"] == "extra_forbidden"
+    )
+    where = f" attribute {', '.join(repr(a) for a in attributes)}" if attributes else ""
+    warnings.warn(
+        f"{framework.name} does not declare{where} of {raw.get('component_type')!r} component "
+        f"{raw.get('name')!r}, so it is loaded as a generic component",
+        UndeclaredComponentWarning,
+        stacklevel=2,
+    )
+    return ComponentModel(**raw)
+
+
+_UNDECLARED = frozenset({"union_tag_invalid", "extra_forbidden"})
 
 
 def _raw_components_without_outputs(framework: Framework, raw: Any) -> Any:

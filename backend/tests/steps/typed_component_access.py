@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import pytest
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import ComponentModel
+from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_pypsa.models import Bus
 
 from tz_ps_composer.errors import ComponentNotFoundError, DuplicateComponentError
@@ -103,7 +103,9 @@ def given_a_parsed_and_a_plain_bus(typed_access_context: TypedAccessContext) -> 
 def given_an_unregistered_framework(
     typed_access_context: TypedAccessContext, framework_name: str
 ) -> None:
-    typed_access_context.network = Network(name="typed-access", framework=framework_name)
+    typed_access_context.network = Network.parse_model(
+        NetworkModel(name="typed-access", framework_name=framework_name)
+    )
 
 
 @when(parsers.parse('bus "{name}" is looked up by {form}'))

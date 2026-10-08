@@ -183,6 +183,32 @@ repeated here.
   stored loads with its series intact, every component degrades to a generic
   `ComponentModel`, `validate_values` stops checking value kinds, and a later series
   write is refused as not series-capable without naming the framework as the cause.
+- **A network is strict when it is built or imported, and lenient when it is loaded.**
+  `Network(name, framework)`, `net.framework_name = ...` and `net.framework = ...` raise
+  `UnknownFrameworkError` for a framework nothing registers. A `Framework` instance is
+  checked against the registry, so an instance that is not the registered one is refused
+  even when its name is registered. A mistyped name then fails at that line.
+  `import_network` and `load_network_file` refuse an unregistered name the same way. Given
+  a `Framework` instance, `import_network` uses it as given, registered or not. When it is
+  not registered, the network's later edits build generic components and its `framework`
+  raises `UnknownFrameworkError`. `parse_model`, `Project.get_network` and every warehouse
+  read load a stored network on whatever framework it names, without checking it. If the
+  framework is not registered, its components are generic `ComponentModel`s. A saved
+  network therefore stays readable on a host without its framework. `Network(...)` checks
+  the name, then calls the private `Network._build_around(model)`, which does no check.
+  `import_network` and `parse_model` call it directly, and `Project.get_network` uses
+  `parse_model`. A test that needs a name no framework package owns registers a stub with
+  the `register_stub_framework` fixture in `tests/conftest.py`. It reaches generic
+  components by loading a network through `parse_model`.
+  To build a network on a framework Composer does not support, call
+  `Framework.register_unsupported(name)` first. It warns once with
+  `UnsupportedFrameworkWarning`, and the network then holds generic `ComponentModel`s with
+  no kind checks, and any attribute may hold a series. An HTTP client has no such opt-in,
+  so the HTTP refusal does not name it.
+  A load is also lenient about a part a registered framework does not declare. A component
+  of an undeclared type, or one holding an undeclared attribute, loads as a generic
+  `ComponentModel` and warns with `UndeclaredComponentWarning`. The rest of the network
+  stays typed, and the part is kept on the next save. Building such a part is still refused.
 - **Every registry read discovers first, through a setting the composer installs.**
   `tz_ps_models` sits below every framework and does not load entry points itself
   (`tests/test_framework_discovery.py` checks it), so `Framework.set_discovery` holds a
@@ -745,8 +771,10 @@ repeated here.
   either.
 - **A series holds one value per timestep, a constant exactly one, and a parameter's
   kind must match what its framework declares.** `NetworkModel.validate_values()` checks
-  all three, called explicitly and by save and solve — not when a parameter is attached,
-  because a component cannot see the network's timesteps.
+  all three, called explicitly and by save and solve. A parameter attached to a component
+  is not checked, because a component cannot see the network's timesteps. The keyword form
+  of an add and `ComponentHandle.set` check a count at the call once the timesteps are
+  known, and a pandas `Series` must be indexed by those timesteps in order.
 - **No framework default is resolved or stored.** A component holding nothing, or a
   non-numeric value, for an attribute reads as `None`. `ParameterType.default`
   describes what the framework fills, for a client to show; nothing resolves it into

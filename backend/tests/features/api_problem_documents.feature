@@ -123,6 +123,19 @@ Feature: Every API error is an RFC 9457 problem document
     Then the failure is 409
     And the failure detail does not mention "update()"
 
+  # An HTTP client cannot call Framework.register_unsupported.
+  Scenario: The HTTP refusal of an unknown framework does not name the Python opt-in
+    Given an API to send failing requests to
+    When a network on framework "my-pypsa" is created
+    Then the failure is 422
+    And the failure type reads "/problems/unknown-framework"
+    And the failure detail does not mention "register_unsupported"
+
+  Scenario: The HTTP read of a stored network with an undeclared part answers 200
+    Given a running API against a warehouse holding a PyPSA network whose stored document holds component "dc" of type "DataCentre"
+    When the components of the network holding the undeclared part are read
+    Then the read of the stored network answers 200
+
   # These three are the responses FastAPI writes itself, which were plain
   # application/json with a bare detail before this feature existed.
   Scenario: A body that fails validation reports each field separately

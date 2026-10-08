@@ -2,15 +2,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import warnings
 from abc import abstractmethod
 from collections.abc import Callable
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from tz_ps_models.component import ComponentModel, ComponentType, StandardType
-from tz_ps_models.errors import UnknownComponentTypeError, UnknownFrameworkError
-from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueKind
+from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
+from tz_ps_models.errors import (
+    UnknownComponentTypeError,
+    UnknownFrameworkError,
+    UnsupportedFrameworkWarning,
+)
+from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.types import NamedModel
+from tz_ps_models.values import is_series_value, normalise_series
 
 if TYPE_CHECKING:
     from tz_ps_models.network import NetworkModel
@@ -66,6 +72,22 @@ class Framework(Protocol):
         return framework
 
     @classmethod
+    def register_unsupported(cls, name: str) -> Framework:
+        """Register a generic framework under ``name``, for one Composer does not support.
+
+        A registered name is answered as it stands, without a warning.
+        """
+        if cls.is_registered(name):
+            return cls.get(name)
+        warnings.warn(
+            f"framework {name!r} is not supported by Composer: its networks hold generic "
+            "components, with no kind or capability checks",
+            UnsupportedFrameworkWarning,
+            stacklevel=2,
+        )
+        return cls.register(UnsupportedFramework(name))
+
+    @classmethod
     def list_framework_names(cls) -> list[str]:
         """Gets a list of framework names currently registered"""
         _discover_if_set()
@@ -81,7 +103,10 @@ class Framework(Protocol):
         _discover_if_set()
         normalised_name = cls._find_normalised_name(framework_name)
         if normalised_name is None or normalised_name not in _frameworks:
-            raise UnknownFrameworkError(f"framework {framework_name!r} not registered")
+            registered = ", ".join(fw.name for fw in _frameworks.values()) or "none"
+            raise UnknownFrameworkError(
+                f"framework {framework_name!r} not registered; registered: {registered}"
+            )
         return _frameworks[normalised_name]
 
     @classmethod
@@ -235,9 +260,12 @@ class Framework(Protocol):
 
 
 class ComponentModelFramework(Framework):
+    def __init__(self, name: str = "ComponentModelFramework") -> None:
+        self._name = name
+
     @property
     def name(self) -> str:
-        return "ComponentModelFramework"
+        return self._name
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         name = data.get("name")
@@ -255,6 +283,33 @@ class ComponentModelFramework(Framework):
 
     def import_network(self, network: Any) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented for ComponentModelFramework")
+
+
+class _EveryAttribute(frozenset[str]):
+    # Only `in` answers "every attribute": iterating it, or taking its length, sees an
+    # empty set, so a caller must test membership and never enumerate it.
+    def __contains__(self, item: object) -> bool:
+        return True
+
+
+class UnsupportedFramework(ComponentModelFramework):
+    """A framework Composer does not support. It declares no series capability, so any
+    attribute may hold a series."""
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        # The component class refuses a series on an attribute it does not list, and a
+        # generic one lists none, so a series is attached after the build.
+        series = {k: v for k, v in data.items() if k not in NOT_ATTRIBUTES and is_series_value(v)}
+        component = super().build_component({k: v for k, v in data.items() if k not in series})
+        for attribute, values in series.items():
+            component.set_parameter(
+                Parameter(attribute=attribute, values=normalise_series(values)),
+                capable=_EVERY_ATTRIBUTE,
+            )
+        return component
+
+
+_EVERY_ATTRIBUTE = _EveryAttribute()
 
 
 def get_framework_or_fallback(framework_name: str) -> Framework:
@@ -280,6 +335,8 @@ def get_series_fields(component: ComponentModel, framework_name: str) -> frozens
     field named ``series_fields`` cannot shadow the capability declaration.
     """
     framework = get_framework_or_fallback(framework_name)
+    if isinstance(framework, UnsupportedFramework):
+        return _EVERY_ATTRIBUTE
     target = NamedModel.normalise_name(component.component_type, "component type")
     for component_type in framework.component_types:
         if NamedModel.normalise_name(component_type.name, "component type") == target:

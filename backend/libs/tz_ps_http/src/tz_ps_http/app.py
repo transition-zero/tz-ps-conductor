@@ -180,7 +180,9 @@ def _build_attribute_location(attribute: str) -> tuple[str, ...]:
 
 def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
     """The same `errors` member FastAPI's own validation handler writes."""
-    failures = cast(InvalidComponentAttributesError | ValueShapeError, exc).failures
+    failures = cast(
+        InvalidComponentAttributesError | ValueShapeError | ValueCountError, exc
+    ).failures
     errors = [
         LocatedError(
             location=_build_location(("body", *_build_attribute_location(failure.attribute))),
@@ -381,7 +383,12 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     # kind or length the framework refuses, a curve it cannot build a model from, or a
     # required reference naming nothing. Reported per value, so all share one type.
     ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
-    ValueCountError: Problem(422, "invalid-network-values", "Invalid network values"),
+    ValueCountError: Problem(
+        422,
+        "invalid-network-values",
+        "Invalid network values",
+        members=_build_failing_attributes,
+    ),
     InvalidNetworkValuesError: Problem(
         422,
         "invalid-network-values",
