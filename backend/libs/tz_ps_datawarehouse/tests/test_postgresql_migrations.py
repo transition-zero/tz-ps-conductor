@@ -8,10 +8,12 @@ import re
 from pathlib import Path
 from typing import Any
 
+import pytest
 import tz_ps_datawarehouse
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Connection, inspect, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from tz_ps_datawarehouse import PostgresqlLimits
 from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
@@ -148,3 +150,53 @@ def test_no_module_of_the_package_creates_tables_outside_a_migration() -> None:
 
     # Assert
     assert creating == []
+
+
+async def _create_network_with_snapshot(connection: Any, name: str) -> tuple[int, int]:
+    network_id = (
+        await connection.execute(
+            text(
+                "INSERT INTO network (project_id, name, created_at)"
+                " SELECT project_id, :name, now() FROM project WHERE name = ''"
+                " RETURNING network_id"
+            ),
+            {"name": name},
+        )
+    ).scalar_one()
+    snapshot_id = (
+        await connection.execute(
+            text(
+                "INSERT INTO snapshot (network_id, version_number)"
+                " VALUES (:network_id, 1) RETURNING snapshot_id"
+            ),
+            {"network_id": network_id},
+        )
+    ).scalar_one()
+    return int(network_id), int(snapshot_id)
+
+
+async def _point_north_at_the_snapshot_of(engine: AsyncEngine, owner: str) -> None:
+    await migrate(engine)
+    async with engine.begin() as connection:
+        north, north_snapshot = await _create_network_with_snapshot(connection, "north")
+        _, south_snapshot = await _create_network_with_snapshot(connection, "south")
+        snapshot_id = north_snapshot if owner == "north" else south_snapshot
+        await connection.execute(
+            text("UPDATE network SET current_snapshot_id = :snapshot WHERE network_id = :id"),
+            {"snapshot": snapshot_id, "id": north},
+        )
+
+
+def test_a_network_may_point_at_its_own_snapshot(postgresql_url: str) -> None:
+    # Act
+    _run_on_the_database(
+        postgresql_url, lambda engine: _point_north_at_the_snapshot_of(engine, "north")
+    )
+
+
+def test_a_network_may_not_point_at_another_networks_snapshot(postgresql_url: str) -> None:
+    # Act / Assert
+    with pytest.raises(IntegrityError, match="fk_network_current_snapshot_id_network_id"):
+        _run_on_the_database(
+            postgresql_url, lambda engine: _point_north_at_the_snapshot_of(engine, "south")
+        )
