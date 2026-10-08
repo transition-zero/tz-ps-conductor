@@ -11,16 +11,18 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.convertors import PathConvertor, register_url_convertor
-from tz_ps_datawarehouse import VersionConflictError, Warehouse
+from tz_ps_datawarehouse import RunFilter, VersionConflictError, Warehouse
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
     ComponentModel,
     ComponentType,
     CurveSupport,
+    FailureReason,
     FieldReference,
     Framework,
     HeldSeries,
@@ -136,6 +138,7 @@ ComponentNameSegment = Annotated[str, Path(min_length=1)]
 RunIdSegment = Annotated[str, Path(alias="id")]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]
+RunFilterQuery = Annotated[str | None, Query(min_length=1)]
 
 
 class _NamePathConvertor(PathConvertor):
@@ -1887,9 +1890,48 @@ def create_run(
     )
 
 
-@router.get("/runs", operation_id="list_runs", response_model=list[schemas.Run], tags=["runs"])
-def list_runs(runner: RunnerDep) -> list[schemas.Run]:
-    return [_build_run_resource(view.run, view.latest_attempt) for view in runner.list_runs()]
+@router.get(
+    "/runs",
+    operation_id="list_runs",
+    response_model=schemas.RunPage,
+    responses=schemas.build_problem_responses(422),
+    tags=["runs"],
+    description=(
+        "One page of the runs, newest first. `project` keeps one project's runs, and "
+        "`network` beside it one network's; `network` without `project` is refused."
+    ),
+)
+def list_runs(
+    runner: RunnerDep,
+    project: RunFilterQuery = None,
+    network: RunFilterQuery = None,
+    limit: PageLimit = 50,
+    offset: PageOffset = 0,
+) -> schemas.RunPage:
+    run_filter = _build_run_filter(project, network)
+    views = runner.list_runs(run_filter, offset=offset, limit=limit)
+    return schemas.RunPage(
+        items=[_build_run_resource(view.run, view.latest_attempt) for view in views],
+        total=runner.read_run_count(run_filter),
+        limit=limit,
+        offset=offset,
+    )
+
+
+def _build_run_filter(project: str | None, network: str | None) -> RunFilter:
+    if network is not None and project is None:
+        raise RequestValidationError(
+            [
+                {
+                    "loc": ("query", "network"),
+                    "msg": "a network is named within its project, so `project` is required",
+                    "type": "missing",
+                }
+            ]
+        )
+    return RunFilter(
+        project=None if project is None else parse_project_segment(project), network=network
+    )
 
 
 @router.get(
@@ -1933,8 +1975,14 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
+        failure_reason=_find_failure_reason(attempt),
         network=_build_run_network(run.network),
         output_version_id=run.output_version_id,
+        submitted_at=run.created_at,
+        started_at=attempt.started_at,
+        finished_at=attempt.finished_at,
+        objective=run.objective,
+        solve_seconds=run.solve_seconds,
     )
 
 
@@ -1949,6 +1997,13 @@ def _build_error_message(job: Job) -> str | None:
     if outcome is None or outcome.is_success:
         return None
     return outcome.detail or _build_failure_reason(outcome)
+
+
+def _find_failure_reason(job: Job) -> FailureReason | None:
+    outcome = job.outcome
+    if outcome is None or outcome.is_success:
+        return None
+    return outcome.failure_reason
 
 
 def _build_failure_reason(outcome: Outcome) -> str:

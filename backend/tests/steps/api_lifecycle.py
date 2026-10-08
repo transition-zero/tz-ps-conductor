@@ -98,11 +98,12 @@ class _StubSolver:
 
     framework = FRAMEWORK
 
-    def __init__(self, solved: SolvedResult) -> None:
+    def __init__(self, solved: SolvedResult, *, is_provisioned: bool = True) -> None:
         self._solved = solved
+        self._is_provisioned = is_provisioned
 
     def is_provisioned(self) -> bool:
-        return True
+        return self._is_provisioned
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         return self._solved(request.output_handover)
@@ -126,10 +127,12 @@ class _InlineExecutor:
         self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
 
 
-def _stub_runner(run_store: DurableRunStore, solved: SolvedResult) -> Runner:
+def _stub_runner(
+    run_store: DurableRunStore, solved: SolvedResult, *, is_provisioned: bool = True
+) -> Runner:
     store = _object_store()
     solvers = SolverRegistry(SolverDependencies(store))
-    solvers.add_solver(_StubSolver(solved))
+    solvers.add_solver(_StubSolver(solved, is_provisioned=is_provisioned))
     executor = _InlineExecutor()
     runner = Runner(
         run_store=run_store,
@@ -244,8 +247,10 @@ def _start_with_solver(
     context: LifecycleContext,
     run_store: DurableRunStore,
     solved: SolvedResult,
+    *,
+    is_provisioned: bool = True,
 ) -> None:
-    runner = _stub_runner(run_store, solved)
+    runner = _stub_runner(run_store, solved, is_provisioned=is_provisioned)
     context.client = build_client(context.stack, {get_runner_dependency: lambda: runner})
 
 

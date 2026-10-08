@@ -32,8 +32,16 @@ import {
 	SheetHeader,
 	SheetTitle,
 } from "#/ui/components/sheet";
-import { createComponent, type DraftRow } from "../draft/draft";
+import {
+	createComponent,
+	type DraftRow,
+	editField,
+	type IncomingField,
+	renameComponent,
+	sameValue,
+} from "../draft/draft";
 import { updateDraft } from "../draft/store";
+import { useComponentsEditor } from "../editor-context";
 import {
 	type NetworkScope,
 	ReferenceCommand,
@@ -57,6 +65,16 @@ export interface AddComponentProps {
 	gridDefaults: ReadonlySet<string>;
 	rows: readonly DraftRow[];
 	targetsOf: (field: FieldDescription) => ReferenceTarget[];
+	incoming: readonly IncomingField[];
+	source?: SheetSource;
+}
+
+// `row` is as the draft shows it; `series` names the fields it holds a series for,
+// which a component body cannot carry.
+export interface SheetSource {
+	mode: "duplicate" | "edit";
+	row: DraftRow;
+	series: readonly string[];
 }
 
 type Texts = Readonly<Record<string, string>>;
@@ -75,6 +93,25 @@ function withMessage(
 const offered = (field: FieldDescription) =>
 	field.series_support !== "required";
 
+const isCurve = (value: unknown) => typeof value === "object" && value !== null;
+
+function sourceTexts(
+	fields: readonly FieldDescription[],
+	source: SheetSource | undefined,
+): Texts {
+	if (source === undefined) {
+		return {};
+	}
+	return Object.fromEntries(
+		fields.flatMap((field) => {
+			const value = source.row.body[field.name];
+			return value === null || value === undefined || typeof value === "object"
+				? []
+				: [[field.name, String(value)]];
+		}),
+	);
+}
+
 function placeholderOf(field: FieldDescription): string | undefined {
 	return field.default === null || field.default === ""
 		? undefined
@@ -89,14 +126,19 @@ export function AddComponentSheet({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const title = `Add ${singular(props.componentType)}`;
+	const { source } = props;
+	const title =
+		source === undefined
+			? `Add ${singular(props.componentType)}`
+			: `${source.mode === "edit" ? "Edit" : "Duplicate"} ${source.row.body.name}`;
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
 			<SheetContent className="gap-0 data-[side=right]:sm:max-w-md">
 				<SheetHeader className="border-b">
 					<SheetTitle>{title}</SheetTitle>
 					<SheetDescription>
-						Added to your draft. Fields left empty take the framework default.
+						{source?.mode === "edit" ? "Changes go to" : "Added to"} your draft.
+						Fields left empty take the framework default.
 					</SheetDescription>
 				</SheetHeader>
 				{open && (
@@ -116,20 +158,55 @@ function AddComponentForm({
 	gridDefaults,
 	rows,
 	targetsOf,
+	incoming,
+	source,
 	onDone,
 }: AddComponentProps & { onDone: () => void }) {
-	const inUse = namesInUse(rows);
-	const [name, setName] = useState(() =>
-		nextFreeName(`New ${singular(componentType)}`, inUse),
+	const editing = source?.mode === "edit" ? source.row : undefined;
+	const { clearRefusal } = useComponentsEditor();
+	const inUse = namesInUse(
+		editing === undefined
+			? rows
+			: rows.filter((row) => row.key !== editing.key),
 	);
-	const [texts, setTexts] = useState<Texts>({});
-	const [showAll, setShowAll] = useState(false);
+	const [name, setName] = useState(() =>
+		editing !== undefined
+			? editing.body.name
+			: nextFreeName(
+					source?.row.body.name ?? `New ${singular(componentType)}`,
+					inUse,
+				),
+	);
+	const series = new Set(source?.series);
+	const heldSeries = fields.filter(
+		(field) => editing !== undefined && series.has(field.name),
+	);
+	const heldCurves = fields.filter(
+		(field) =>
+			editing !== undefined &&
+			!series.has(field.name) &&
+			isCurve(editing.body[field.name]),
+	);
+	const inputs = fields
+		.filter(offered)
+		.filter(
+			(field) => !heldSeries.includes(field) && !heldCurves.includes(field),
+		);
+	const [initial] = useState<Texts>(() => sourceTexts(inputs, source));
+	const [texts, setTexts] = useState<Texts>(initial);
+	const [showAll, setShowAll] = useState(() =>
+		fields.some(
+			(field) =>
+				field.required !== true &&
+				!gridDefaults.has(field.name) &&
+				field.name in texts,
+		),
+	);
 	const [attempted, setAttempted] = useState(false);
 	const [nameTouched, setNameTouched] = useState(false);
 	const [warnings, setWarnings] = useState<Messages>({});
 	const [listedErrors, setListedErrors] = useState<Messages>({});
 
-	const inputs = fields.filter(offered);
 	const required = inputs.filter((field) => field.required === true);
 	const usual = inputs.filter(
 		(field) => field.required !== true && gridDefaults.has(field.name),
@@ -154,6 +231,40 @@ function AddComponentForm({
 		);
 	};
 
+	// A field is written only when its text changed, so a value the form cannot show
+	// exactly (an explicit empty string) is left as the draft holds it.
+	const applyEdit = (
+		row: DraftRow,
+		values: readonly (readonly [string, unknown])[],
+	) => {
+		const key = { type, name: row.key };
+		const changed = values.filter(
+			([field, value]) =>
+				(texts[field] ?? "") !== (initial[field] ?? "") &&
+				!sameValue(value, row.body[field] ?? null),
+		);
+		const renamed = trimmed !== row.body.name;
+		for (const [field] of changed) {
+			clearRefusal(type, row.key, field);
+		}
+		if (renamed) {
+			clearRefusal(type, row.key, "name");
+		}
+		if (changed.length > 0 || renamed) {
+			updateDraft(scope.project, scope.network, baseVersion, (draft) => {
+				const edited = changed.reduce(
+					(next, [field, value]) =>
+						editField(next, key, field, value, row.saved),
+					draft,
+				);
+				return renamed
+					? renameComponent(edited, key, trimmed, row.saved, incoming)
+					: edited;
+			});
+		}
+		onDone();
+	};
+
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
 		setAttempted(true);
@@ -163,13 +274,19 @@ function AddComponentForm({
 		) {
 			return;
 		}
-		const body: Record<string, unknown> = {};
-		for (const field of inputs) {
+		const values = inputs.flatMap((field) => {
 			const result = parsed.get(field.name);
-			if (result !== undefined && "value" in result && result.value !== null) {
-				body[field.name] = result.value;
-			}
+			return result !== undefined && "value" in result
+				? [[field.name, result.value] as const]
+				: [];
+		});
+		if (editing !== undefined) {
+			applyEdit(editing, values);
+			return;
 		}
+		const body = Object.fromEntries(
+			values.filter(([, value]) => value !== null),
+		);
 		updateDraft(scope.project, scope.network, baseVersion, (draft) =>
 			createComponent(draft, type, { ...body, name: trimmed }),
 		);
@@ -201,6 +318,28 @@ function AddComponentForm({
 	return (
 		<form noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
 			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+				{source?.mode === "duplicate" && source.series.length > 0 && (
+					<p className="text-muted-foreground text-sm">
+						Series are not copied:{" "}
+						{fields
+							.filter((field) => series.has(field.name))
+							.map((field) => field.display_name)
+							.join(", ")}
+						.
+					</p>
+				)}
+				{heldSeries.length > 0 && (
+					<p className="text-muted-foreground text-sm">
+						Series are not edited here:{" "}
+						{heldSeries.map((field) => field.display_name).join(", ")}.
+					</p>
+				)}
+				{heldCurves.length > 0 && (
+					<p className="text-muted-foreground text-sm">
+						Curves are not edited here:{" "}
+						{heldCurves.map((field) => field.display_name).join(", ")}.
+					</p>
+				)}
 				<FieldGroup className="gap-1">
 					<Field
 						data-invalid={(attempted || nameTouched) && nameError !== undefined}
@@ -251,7 +390,9 @@ function AddComponentForm({
 				<Button type="button" variant="outline" onClick={onDone}>
 					Cancel
 				</Button>
-				<Button type="submit">Add to draft</Button>
+				<Button type="submit">
+					{editing === undefined ? "Add to draft" : "Apply to draft"}
+				</Button>
 			</SheetFooter>
 		</form>
 	);

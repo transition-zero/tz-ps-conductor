@@ -1,6 +1,7 @@
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import { portMemberNumber } from "../port-member";
 
 // attribute -> component name -> number of timesteps
 export type TypeSeries = Readonly<
@@ -10,11 +11,6 @@ export type TypeSeries = Readonly<
 export function isSet(row: ComponentBody, key: string): boolean {
 	const value = row[key];
 	return value !== undefined && value !== null;
-}
-
-function memberNumber(familyName: string, key: string): number | undefined {
-	const match = new RegExp(`^${familyName}([2-9]|[1-9]\\d+)$`).exec(key);
-	return match === null ? undefined : Number(match[1]);
 }
 
 function memberField(
@@ -42,7 +38,7 @@ export function gridFields(
 			continue;
 		}
 		const members = [...keys]
-			.map((key) => ({ key, port: memberNumber(family.name, key) }))
+			.map((key) => ({ key, port: portMemberNumber(family.name, key) }))
 			.filter(
 				(member): member is { key: string; port: number } =>
 					member.port !== undefined,

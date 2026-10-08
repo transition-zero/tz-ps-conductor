@@ -13,6 +13,7 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
     ProjectWarehouse,
+    RunFilter,
     RunRequest,
     RunStore,
     UnknownResultError,
@@ -27,6 +28,7 @@ from tz_ps_models import (
     Outcome,
     RecordResult,
     Run,
+    RunMeasurements,
     RunResult,
     RunView,
     VersionId,
@@ -121,8 +123,13 @@ class Runner:
     def get_run(self, run_id: str) -> Run:
         return self.runs.get(run_id)
 
-    def list_runs(self, network: NetworkRef | None = None) -> list[RunView]:
-        return self.runs.list(network)
+    def list_runs(
+        self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[RunView]:
+        return self.runs.list(filter, offset=offset, limit=limit)
+
+    def read_run_count(self, filter: RunFilter | None = None) -> int:
+        return self.runs.read_count(filter)
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status
@@ -192,12 +199,17 @@ class Runner:
         return self.runs.mark_running(job_id)
 
     def record_outcome(
-        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self,
+        job_id: str,
+        outcome: Outcome,
+        *,
+        output_version_id: VersionId | None = None,
+        measurements: RunMeasurements | None = None,
     ) -> RecordResult:
         """The inbound seam's completion entry point; reports the disposition
         (see RunStore.record_outcome). Idempotent on redelivery."""
         record_result = self.runs.record_outcome(
-            job_id, outcome, output_version_id=output_version_id
+            job_id, outcome, output_version_id=output_version_id, measurements=measurements
         )
         self._set_waiter_result(job_id)
         return record_result

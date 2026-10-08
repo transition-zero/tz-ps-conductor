@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from tz_ps_datawarehouse import (
     IdempotencyConflictError,
+    RunFilter,
     RunNotFoundError,
     RunRequest,
     RunStore,
@@ -23,6 +24,7 @@ from tz_ps_models import (
     NetworkRef,
     Outcome,
     RecordResult,
+    RunMeasurements,
     UnpinnedNetworkError,
     VersionId,
 )
@@ -33,6 +35,10 @@ EXPANSION = NetworkRef(project="acme", name="expansion", version_id=VersionId("v
 # A job names the run it is an attempt at; no adapter checks that the run exists,
 # because SQLite enforces a foreign key only with a per-connection pragma.
 RUN = "run-1"
+
+
+def _naming(network: NetworkRef) -> RunFilter:
+    return RunFilter(project=network.project, network=network.name, version_id=network.version_id)
 
 
 def test_a_new_run_has_not_finished(run_store: RunStore) -> None:
@@ -101,7 +107,7 @@ def test_listing_by_network_returns_only_that_network_s_runs(run_store: RunStore
     run_store.submit(RunRequest(network=EXPANSION))
     run_store.submit(RunRequest())
 
-    assert [view.run.run_id for view in run_store.list(BASELINE)] == [wanted]
+    assert [view.run.run_id for view in run_store.list(_naming(BASELINE))] == [wanted]
 
 
 def test_listing_by_network_distinguishes_versions(run_store: RunStore) -> None:
@@ -110,7 +116,7 @@ def test_listing_by_network_distinguishes_versions(run_store: RunStore) -> None:
     wanted = run_store.submit(RunRequest(network=BASELINE)).run_id
     run_store.submit(RunRequest(network=BASELINE.model_copy(update={"version_id": "v2"})))
 
-    assert [view.run.run_id for view in run_store.list(BASELINE)] == [wanted]
+    assert [view.run.run_id for view in run_store.list(_naming(BASELINE))] == [wanted]
 
 
 def test_listing_by_a_network_at_no_version_spans_every_version(run_store: RunStore) -> None:
@@ -121,9 +127,37 @@ def test_listing_by_a_network_at_no_version_spans_every_version(run_store: RunSt
         RunRequest(network=BASELINE.model_copy(update={"version_id": "v2"}))
     ).run_id
 
-    listed = run_store.list(NetworkRef(project=BASELINE.project, name=BASELINE.name))
+    listed = run_store.list(RunFilter(project=BASELINE.project, network=BASELINE.name))
 
     assert {view.run.run_id for view in listed} == {first, second}
+
+
+def test_a_page_of_runs_is_a_window_onto_the_newest_first_listing(run_store: RunStore) -> None:
+    created = [run_store.submit(RunRequest()).run_id for _ in range(5)]
+
+    listed = run_store.list(offset=1, limit=2)
+
+    assert [view.run.run_id for view in listed] == [created[3], created[2]]
+
+
+def test_a_limit_past_the_runs_left_stops_at_the_last_run(run_store: RunStore) -> None:
+    created = [run_store.submit(RunRequest()).run_id for _ in range(3)]
+
+    listed = run_store.list(offset=2, limit=5)
+
+    assert [view.run.run_id for view in listed] == [created[0]]
+
+
+def test_the_count_is_the_filtered_total_whatever_page_is_listed(run_store: RunStore) -> None:
+    for _ in range(3):
+        run_store.submit(RunRequest(network=BASELINE))
+    run_store.submit(RunRequest(network=EXPANSION))
+
+    page = run_store.list(_naming(BASELINE), offset=1, limit=1)
+
+    assert len(page) == 1
+    assert run_store.read_count(_naming(BASELINE)) == 3
+    assert run_store.read_count() == 4
 
 
 def test_a_replayed_idempotency_key_returns_the_first_run(run_store: RunStore) -> None:
@@ -224,6 +258,20 @@ def test_mark_running_advances_a_live_job(run_store: RunStore) -> None:
 
     job = run_store.get_job(job_id)
     assert job.status is JobStatus.RUNNING
+
+
+def test_a_redelivered_start_keeps_the_time_the_job_first_started(run_store: RunStore) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.mark_running(job_id)
+    started_at = run_store.get_job(job_id).started_at
+
+    # Act
+    run_store.mark_running(job_id)
+
+    # Assert
+    assert started_at is not None
+    assert run_store.get_job(job_id).started_at == started_at
 
 
 def test_get_job_raises_for_an_unknown_job(run_store: RunStore) -> None:
@@ -457,6 +505,23 @@ def test_a_failed_outcome_still_names_the_version_carrying_its_status(
     run = run_store.get(submission.run_id)
     assert run.output_version_id == VersionId("v4")
     assert run.finished_at is None
+
+
+def test_a_failed_outcome_keeps_no_measurements(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest(network=BASELINE))
+
+    # Act
+    run_store.record_outcome(
+        submission.job_id,
+        Outcome.build_failure(FailureReason.INFEASIBLE),
+        output_version_id=VersionId("v4"),
+        measurements=RunMeasurements(objective=1500.0, solve_seconds=2.5),
+    )
+
+    # Assert
+    run = run_store.get(submission.run_id)
+    assert (run.objective, run.solve_seconds) == (None, None)
 
 
 def test_a_run_that_authored_nothing_keeps_no_output_version(run_store: RunStore) -> None:

@@ -365,6 +365,29 @@ describe("editing", () => {
 		expect(cell).toHaveTextContent("300");
 	});
 
+	test("an editor stays open for as long as the person takes to type", async () => {
+		// Arrange
+		edits.length = 0;
+		renderWithQuery(
+			<DataGrid columns={EDITABLE_COLUMNS} rows={PLANTS} rowId={plantId} />,
+		);
+		// 100 ms a key: the edit outlasts ag-grid's 200 ms check that an open
+		// editor's cell is still on the page.
+		const person = userEvent.setup({ delay: 100 });
+
+		// Act
+		await person.dblClick(
+			await screen.findByTestId(gridTestId.cell("p2", "capacity")),
+		);
+		await person.type(
+			await screen.findByRole("textbox", { name: "New capacity" }),
+			"1000{Enter}",
+		);
+
+		// Assert
+		expect(edits).toEqual(["p2=1000"]);
+	});
+
 	test("a row the column does not allow editing opens no editor", async () => {
 		// Arrange
 		renderWithQuery(

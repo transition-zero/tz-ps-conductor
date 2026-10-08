@@ -227,7 +227,7 @@ def test_list_runs_returns_every_submitted_run(
     _settle(solving_runner, _submit(client))
     _settle(solving_runner, _submit(client))
 
-    runs = client.get("/api/runs").json()
+    runs = client.get("/api/runs").json()["items"]
 
     assert len(runs) == 2
     assert all(run["status"] == "succeeded" for run in runs)
@@ -243,7 +243,7 @@ def test_a_retried_run_is_listed_once(
     run_id = _settle(solving_runner, _submit(client))
     solving_runner.runs.create_job(run_id)
 
-    runs = client.get("/api/runs").json()
+    runs = client.get("/api/runs").json()["items"]
 
     assert [run["id"] for run in runs] == [run_id]
 
@@ -256,7 +256,7 @@ def test_a_listed_run_reports_its_latest_attempt(
     run_id = _settle(solving_runner, _submit(client))
     solving_runner.runs.create_job(run_id)
 
-    assert [run["status"] for run in client.get("/api/runs").json()] == ["queued"]
+    assert [run["status"] for run in client.get("/api/runs").json()["items"]] == ["queued"]
 
 
 def test_a_retried_run_reports_its_latest_attempt(
@@ -412,7 +412,7 @@ def test_a_replayed_idempotency_key_does_not_queue_a_second_run(
     _submit_with_key(client, "retry-me")
     _submit_with_key(client, "retry-me")
 
-    assert len(client.get("/api/runs").json()) == 1
+    assert len(client.get("/api/runs").json()["items"]) == 1
 
 
 def test_submissions_without_an_idempotency_key_are_never_deduplicated(
@@ -424,7 +424,7 @@ def test_submissions_without_an_idempotency_key_are_never_deduplicated(
     _submit(client)
     _submit(client)
 
-    assert len(client.get("/api/runs").json()) == 2
+    assert len(client.get("/api/runs").json()["items"]) == 2
 
 
 def test_an_idempotency_key_reused_for_another_network_is_409(
