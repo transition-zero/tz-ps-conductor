@@ -490,3 +490,60 @@ test("an entry another tab adds while re-applying stops the save", async () => {
 		CREATE_WIND,
 	]);
 });
+
+test("while re-applying the dialog shows no close button", async () => {
+	// Arrange
+	arrange({ at: "v-9" });
+	const create = {
+		op: "create",
+		type: "generators",
+		name: "ES1-ccgt",
+		body: component("Generator", "ES1-ccgt", { p_nom: 100 }),
+	};
+	let saving = false;
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		http.get(
+			"*/frameworks/:framework/component-types/:type",
+			async ({ params }) => {
+				if (params.type === "buses") {
+					return HttpResponse.json(componentTypeDescription("Bus", "buses"));
+				}
+				if (saving) {
+					await held;
+				}
+				return HttpResponse.json(GENERATORS);
+			},
+		),
+	);
+	storeDraft([create]);
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/buses",
+	});
+	await screen.findByRole("heading", { level: 1 });
+	const dialog = await openRebase();
+	await userEvent.click(dialog.getByRole("button", { name: "Use this name" }));
+	expect(dialog.getByRole("button", { name: "Close" })).toBeInTheDocument();
+	saving = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version…" }));
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Keep editing" })).toBeDisabled();
+	expect(
+		dialog.queryByRole("button", { name: "Close" }),
+	).not.toBeInTheDocument();
+	release();
+	await screen.findByRole("dialog", { name: "Save a new version" });
+});
