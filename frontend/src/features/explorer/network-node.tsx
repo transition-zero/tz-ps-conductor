@@ -8,9 +8,10 @@ import { useDraft } from "#/features/components/use-draft";
 import {
 	invalidateLanded,
 	latestRunQueryOptions,
+	recordStartedRun,
 } from "#/features/networks/latest-run";
 import { NetworkActions } from "#/features/networks/network-actions";
-import { StatusDot } from "#/features/networks/network-status";
+import { NetworkStatusDot } from "#/features/networks/network-status";
 import { RunNetworkButton } from "#/features/networks/run-network";
 import { isInFlight } from "#/features/runs/run-format";
 import { formatCount, plural } from "#/lib/format-number";
@@ -145,9 +146,8 @@ function NetworkRunState({
 	const queryClient = useQueryClient();
 	const draft = useDraft(project, network.name);
 	const [started, setStarted] = useState(false);
-	const options = latestRunQueryOptions(project, network.name);
 	const latest = useQuery({
-		...options,
+		...latestRunQueryOptions(project, network.name),
 		enabled: (query) => started || isInFlight(query.state.data?.items[0]),
 	}).data?.items[0];
 	const flying = useRef(false);
@@ -164,7 +164,7 @@ function NetworkRunState({
 		draft === undefined &&
 		!isInFlight(latest)
 	) {
-		return <StatusDot status={network.status} />;
+		return <NetworkStatusDot status={network.status} />;
 	}
 	return (
 		<RunNetworkButton
@@ -173,12 +173,7 @@ function NetworkRunState({
 			network={network}
 			latest={latest}
 			onStarted={(run) => {
-				queryClient.setQueryData(options.queryKey, (page) => ({
-					items: [run],
-					total: (page?.total ?? 0) + 1,
-					limit: page?.limit ?? 1,
-					offset: 0,
-				}));
+				recordStartedRun(queryClient, project, network.name, run);
 				setStarted(true);
 			}}
 		/>

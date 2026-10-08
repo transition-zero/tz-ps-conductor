@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { invalidateLanded } from "#/features/networks/latest-run";
+import { invalidateAll } from "#/lib/invalidate-all";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryKey,
@@ -109,12 +110,10 @@ export function RestoreVersionDialog({
 			const slug = refusal === undefined ? undefined : problemSlug(refusal);
 			if (slug === "precondition-failed" || slug === "version-conflict") {
 				setSettling(true);
-				await Promise.all(
-					[
-						getGetNetworkQueryKey(project, name),
-						getListNetworkVersionsQueryKey(project, name),
-					].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-				);
+				await invalidateAll(queryClient, [
+					getGetNetworkQueryKey(project, name),
+					getListNetworkVersionsQueryKey(project, name),
+				]);
 				setSettling(false);
 				setProblem(STALE);
 				return;
