@@ -1,18 +1,16 @@
 import { ArrowCounterClockwiseIcon, PlayIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { FieldMessage } from "#/features/forms/field-message";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { findVersion } from "#/features/versions/version-label";
-import { plural } from "#/lib/format-number";
 import {
 	editComponents,
 	getListComponentsQueryKey,
 	useEditComponents,
 } from "#/sdk/generated/components/components";
-import type { RemovedComponent } from "#/sdk/generated/model/removedComponent";
-import type { WriteWarning } from "#/sdk/generated/model/writeWarning";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSeriesIndexQueryKey,
@@ -20,6 +18,7 @@ import {
 	getListNetworkVersionsQueryKey,
 	getListNetworkVersionsQueryOptions,
 } from "#/sdk/generated/networks/networks";
+import { Alert } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -32,7 +31,8 @@ import {
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
 import { Textarea } from "#/ui/components/textarea";
-import { changeDetails, OP_BADGE } from "../change-details";
+import { changeDetails } from "../change-details";
+import { ChangeList, ChangeRow, referrersLabel } from "../change-list";
 import { type BatchRefusal, mapBatchProblem } from "../draft/batch-problem";
 import {
 	type Draft,
@@ -48,6 +48,7 @@ import { updateDraft, writeDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import { readIncomingFields } from "../incoming";
 import { type TypeNames, typeNameOf } from "../type-label";
+import { removedDifference, toastSaved } from "./saved-toast";
 import { suggestTitle } from "./suggest-title";
 
 type Outcome =
@@ -59,17 +60,6 @@ type Outcome =
 			title?: string;
 	  }
 	| { kind: "failed"; draft: Draft; message: string; title?: string };
-
-function Banner({ children }: { children: ReactNode }) {
-	return (
-		<div
-			role="alert"
-			className="flex flex-col gap-1 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
-		>
-			{children}
-		</div>
-	);
-}
 
 export function SaveVersionDialog({
 	project,
@@ -251,18 +241,20 @@ export function SaveVersionDialog({
 					</DialogDescription>
 				</DialogHeader>
 				{outcome?.kind === "failed" && (
-					<Banner>
+					<Alert variant="destructive">
 						<p>{outcome.message}</p>
-					</Banner>
+					</Alert>
 				)}
 				{outcome?.kind === "refused" && (
-					<Banner>
+					<Alert variant="destructive" className="gap-1">
 						{outcome.refusals.map((refusal) => (
-							<div key={`${refusal.location}-${refusal.message}`}>
-								<p className="font-medium text-destructive">
-									{/^operations\[\d+\]/.exec(refusal.location)?.[0] ??
-										refusal.location}{" "}
-									· {typeNameOf(typeNames, refusal.entry.type)}{" "}
+							<div
+								key={`${entryId(refusal.entry)}-${refusal.field}-${refusal.message}`}
+							>
+								<p className="font-medium">
+									{refusal.operation !== undefined &&
+										`operations[${refusal.operation}] · `}
+									{typeNameOf(typeNames, refusal.entry.type)}{" "}
 									{refusal.entry.name}
 								</p>
 								<p className="font-mono text-xs">
@@ -273,7 +265,7 @@ export function SaveVersionDialog({
 							</div>
 						))}
 						{outcome.form !== undefined && <p>{outcome.form}</p>}
-					</Banner>
+					</Alert>
 				)}
 				<div className="flex flex-col gap-1.5">
 					<Label htmlFor="version-title">Title</Label>
@@ -284,10 +276,10 @@ export function SaveVersionDialog({
 						aria-invalid={titleProblem !== undefined}
 						onChange={(event) => setTitle(event.target.value)}
 					/>
-					<p className="text-muted-foreground text-xs">
-						{titleProblem ??
-							"Suggested from your changes; overwrite it to say why."}
-					</p>
+					<FieldMessage
+						error={titleProblem}
+						description="Suggested from your changes; overwrite it to say why."
+					/>
 				</div>
 				<div className="flex flex-col gap-1.5">
 					<div className="flex items-baseline justify-between">
@@ -306,7 +298,7 @@ export function SaveVersionDialog({
 					<h3 className="text-muted-foreground text-xs uppercase tracking-wide">
 						Changes
 					</h3>
-					<ul className="max-h-64 divide-y overflow-auto rounded-md border">
+					<ChangeList>
 						{sources.map((key) => {
 							const entry = findEntry(draft, key);
 							if (entry === undefined) {
@@ -317,26 +309,13 @@ export function SaveVersionDialog({
 								sameKey(refusal.entry, key),
 							);
 							return (
-								<li
+								<ChangeRow
 									key={id}
-									className={cn(
-										"flex flex-wrap items-center gap-2 px-3 py-2 text-sm",
-										refused.length > 0 && "bg-destructive/10",
-									)}
-								>
-									<span
-										className={cn(
-											"rounded px-1.5 py-0.5 font-medium text-xs",
-											OP_BADGE[entry.op],
-										)}
-									>
-										{entry.op}
-									</span>
-									<span className="shrink-0 font-mono">
-										{typeNameOf(typeNames, key.type)} {key.name}
-									</span>
-									<span className="min-w-0 flex-1 truncate text-muted-foreground">
-										{refused.length > 0 ? (
+									entry={entry}
+									typeNames={typeNames}
+									className={cn(refused.length > 0 && "bg-destructive/10")}
+									details={
+										refused.length > 0 ? (
 											<span className="text-destructive">
 												{refused
 													.map((refusal) => refusal.field ?? "change")
@@ -352,12 +331,13 @@ export function SaveVersionDialog({
 													setExpanded(expanded === id ? undefined : id)
 												}
 											>
-												and {plural(entry.referrers.length, "referrer")}
+												{referrersLabel(entry.referrers.length)}
 											</button>
 										) : (
 											changeDetails(entry)
-										)}
-									</span>
+										)
+									}
+								>
 									{refused[0] !== undefined && (
 										<Button
 											variant="link"
@@ -392,10 +372,10 @@ export function SaveVersionDialog({
 											))}
 										</ul>
 									)}
-								</li>
+								</ChangeRow>
 							);
 						})}
-					</ul>
+					</ChangeList>
 				</section>
 				<DialogFooter>
 					<Button variant="outline" disabled={busy} onClick={onClose}>
@@ -420,74 +400,5 @@ export function SaveVersionDialog({
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
-	);
-}
-
-// What the save removed against what the draft's previews listed: a cascade the
-// draft changed after its preview can take more or fewer.
-function removedDifference(
-	draft: Draft,
-	removed: readonly RemovedComponent[],
-	typeNames: TypeNames,
-): string[] {
-	const previewed = draft.entries.flatMap((entry) =>
-		entry.op !== "delete"
-			? []
-			: [entry, ...(entry.cascade ? entry.referrers : [])],
-	);
-	const previewedIds = new Set(previewed.map(entryId));
-	const removedIds = new Set(removed.map(entryId));
-	const label = (components: readonly EntryKey[]) =>
-		components
-			.map(({ type, name }) => `${typeNameOf(typeNames, type)} ${name}`)
-			.join(", ");
-	const extra = removed.filter(
-		(component) => !previewedIds.has(entryId(component)),
-	);
-	const missing = previewed.filter(
-		(component) => !removedIds.has(entryId(component)),
-	);
-	return [
-		...(extra.length > 0 ? [`Also removed: ${label(extra)}.`] : []),
-		...(missing.length > 0 ? [`Not removed: ${label(missing)}.`] : []),
-	];
-}
-
-function toastSaved(
-	versionNumber: number | undefined,
-	warnings: readonly WriteWarning[],
-	removed: readonly string[],
-) {
-	const saved =
-		versionNumber === undefined
-			? "Saved a new version"
-			: `Saved v${versionNumber}`;
-	if (warnings.length === 0 && removed.length === 0) {
-		toast.success(`${saved}.`);
-		return;
-	}
-	toast.success(
-		warnings.length === 0
-			? `${saved}.`
-			: `${saved} · ${plural(warnings.length, "warning")}.`,
-		{
-			duration: 15_000,
-			description: (
-				<div className="flex flex-col gap-1">
-					{removed.map((line) => (
-						<p key={line}>{line}</p>
-					))}
-					{warnings.length > 0 && (
-						<ul className="list-disc ps-4">
-							{warnings.map((warning) => (
-								<li key={`${warning.location}-${warning.message}`}>
-									{warning.location}: {warning.message}
-								</li>
-							))}
-						</ul>
-					)}
-				</div>
-			),
-		},
 	);
 }

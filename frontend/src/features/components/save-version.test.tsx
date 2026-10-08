@@ -493,7 +493,7 @@ test("a refusal of the title beside refused changes shows under Title", async ()
 	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
-	await dialog.findByRole("alert");
+	await dialog.findAllByRole("alert");
 	expect(
 		dialog.getByText("String should have at most 200 characters"),
 	).toBeInTheDocument();
@@ -658,17 +658,12 @@ test("a second Save before the first is answered sends nothing more", async () =
 	).not.toBeInTheDocument();
 });
 
-test("Review changes lists each change, and its Revert takes it out of the draft", async () => {
+test("the save dialog lists each change, and its Revert takes it out of the draft", async () => {
 	// Arrange
 	arrange(() => written());
 	storeDraft([updateCcgt(3450), RENAME]);
 	await renderGrid();
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Review changes" }),
-	);
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Save a new version" }),
-	);
+	const dialog = await openSave();
 	const changes = within(dialog.getByRole("region", { name: "Changes" }));
 	expect(
 		changes.getAllByRole("listitem").map((item) => item.textContent),

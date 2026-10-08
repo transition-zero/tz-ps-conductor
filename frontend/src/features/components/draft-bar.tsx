@@ -10,9 +10,10 @@ import {
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
+import { changesLabel } from "./change-list";
 import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
-import { changesLabel, type DraftDialog, DraftDialogs } from "./draft-dialogs";
+import { type DraftDialog, DraftDialogs } from "./draft-dialogs";
 import { typeMaps, typeNameOf } from "./type-label";
 import { useDraft } from "./use-draft";
 
@@ -115,13 +116,6 @@ export function DraftBar({
 				</>
 			)}
 			<div className="ms-auto flex items-center gap-2">
-				<Button
-					variant="outline"
-					size="sm"
-					onClick={() => setOpen(stale ? "rebase" : "save")}
-				>
-					Review changes
-				</Button>
 				<Button variant="outline" size="sm" onClick={() => setOpen("discard")}>
 					Discard
 				</Button>
