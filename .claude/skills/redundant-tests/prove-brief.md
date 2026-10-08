@@ -8,8 +8,13 @@ prompt.
 - `<date>`: the date of the run, in the form `YYYY-MM-DD`.
 - `<pairs file>`: the absolute path of the `candidates.py` output for the suite.
 - `<linesets file>`: the absolute path of the line-set file of the side of the suite.
-- `<failing on main>`: the test IDs with `"failed": true` in the line-set file, one on
-  each line.
+- `<failing on main>`: the run targets of the tests that fail on `main`, one on each line.
+  Get them with this command:
+
+  ```bash
+  jq -r 'to_entries[] | select(.value.failed) | .value.run' '<linesets file>'
+  ```
+
 - `<report file>`: the absolute path of the file for the report of the sub-agent.
 
 ---
@@ -28,12 +33,16 @@ watches this run, and nobody answers a question. When you must ask, stop and rep
 - **Run target:** the argument that runs one test. A backend run target is a pytest node
   ID, relative to `backend/`. A frontend run target is `<file>:<line>`, relative to
   `frontend/`.
+- **Test file:** a file that the suite runs as tests. It is a `test_*.py` file, a
+  `.feature` file, a `*.test.ts` file or a `*.test.tsx` file.
 - **Line set:** the production lines and branches that the body of one test runs. It does
   not hold the lines that a fixture or a shared setup runs.
 - **Pair:** a deleted test A and a kept test B. The line set of A is a subset of the line
   set of B.
 - **Break:** a small change to production code. You make it, run the tests, and undo it.
 - **Tautology:** a test that no break of production code makes fail.
+- **Marked test:** a test that you decided to delete. You delete the marked tests only after
+  the last entry of `<pairs file>`.
 
 ## The input
 
@@ -71,7 +80,7 @@ Each line string has one of these forms:
 - `frontend/<path>:b<line>:<column>.<index>`: the path `<index>` of the branch that starts
   at this line and column.
 
-These tests fail on `main` with no change:
+These tests fail on `main` with no change. Each line is a run target:
 
 ```text
 <failing on main>
@@ -134,54 +143,65 @@ run it.
 
 - A test file of `<suite>`. A test file belongs to the suite with the longest path that
   holds it. The suite `frontend/src` holds only the test files directly in `frontend/src`.
-- A `conftest.py` in `<suite>`, to delete a fixture that nothing uses.
+- For a backend suite, a `conftest.py` or another helper file of `<suite>` that only tests
+  use.
 - A step module in `backend/tests/steps/`, to delete a step definition of a deleted
   scenario.
 
-Do not change other files. Do not change a kept test. Do not change a file of another
-suite. Do not delete a whole step module, because `backend/tests/test_features.py` imports
-each step module.
+For a frontend suite, change only test files. Do not change other files. Do not change a
+kept test. Do not change a file of another suite. Do not delete a whole step module, because
+`backend/tests/test_features.py` imports each step module.
+
+Production code can change only for a break. Undo each break before you make the next
+break.
 
 ## Warnings for the steps below
 
 - Undo a break with the inverse edit. Do not use `git checkout -- <file>`. It discards
-  each change in the file that you did not commit. That includes your deletions.
+  each change in the file that you did not commit.
 - Before the commit, run `git status --short`. It must list only files from "Files you can
   change". Another file in the list is a break that you did not undo.
 
 ## How
 
 Do these steps for each entry in `<pairs file>`, in the order of the file. A is the deleted
-test of the entry.
+test of the entry. Do not delete a test before the last entry is done.
 
 ### Choose the kept test
 
-1. If A is the kept test of a test that you deleted, keep A. Go to the next entry.
-2. Try the kept tests of A in the order of the `kept` list.
-3. Skip a kept test that you deleted, or decided to delete, in this suite.
-4. Run A and B with no break in place.
-5. If A fails with no break in place, keep A. Go to the next entry.
-6. If B fails with no break in place, B is not stable. Drop the pair. Go to the next kept
-   test.
+1. If A is a marked test, go to the next entry.
+2. If A is the kept test of a marked test, keep A. Go to the next entry.
+3. Take the next kept test from the `kept` list, in list order. B is this kept test.
+4. If no kept test is left, keep A. Go to the next entry.
+5. If B is a marked test, go to step 3.
+6. Run A and B with no break in place.
+7. If A fails with no break in place, keep A. Go to the next entry.
+8. If B fails with no break in place, B is not stable. Drop the pair. Go to step 3.
 
 ### Prove the pair
 
 1. Choose three to five breaks in lines of the line set of A.
-2. Prefer a break to a comparison, a guard, a return value or an argument.
+2. Prefer a break in a comparison, a guard, a return value or an argument.
 3. Put the breaks in different functions where possible.
 4. Make one break.
 5. Run A and B. Record which of the two tests fail.
 6. If A fails, and the file of A holds other tests, run all tests in the file once.
    Keep the break in place for this run.
 7. In this run, ignore each test from `<failing on main>`.
-8. If each test of the file fails, the break is in shared setup. Discard the break, and
-   do not count it.
+8. If each test of the file fails, the break is in shared setup. Do not use the break as
+   evidence. Continue to step 9.
 9. Undo the break with the inverse edit.
-10. Run A and B again. Make sure that both tests pass.
-11. Do steps 4 to 10 for each break.
+10. Run `git diff --stat`. It must list no file.
+11. If it lists a file, find the remaining change with `git diff`. Undo it with the inverse
+    edit.
+12. Run A and B again. Make sure that both tests pass.
+13. If a test fails, the undo is not complete. Find the remaining change with `git diff`.
+    Undo it with the inverse edit.
+14. Do steps 4 to 13 for each break.
+15. Choose another break in place of each break that you did not use as evidence.
 
-A break in shared setup is not evidence. Examples are a file-level `beforeEach` and a
-module fixture. Five frontend test files have file-level hooks now:
+A break in shared setup is a discarded break. Examples of shared setup are a file-level
+`beforeEach` and a module fixture. Five frontend test files have file-level hooks now:
 
 - `frontend/src/features/components/component-editing.test.tsx`
 - `frontend/src/features/components/draft/store.test.ts`
@@ -191,72 +211,114 @@ module fixture. Five frontend test files have file-level hooks now:
 
 ### Decide
 
-- A is **redundant** if these two conditions are true. Then delete A.
+If the kept entry has `"tie": true`, use "A tie" below in place of this section.
+
+- A is **redundant** if these two conditions are true:
   - At least one break makes A fail.
   - B fails on each break that makes A fail.
+- If A is redundant, mark A. Record B as the kept test of A.
 - A is **kept** against B if a break makes A fail and B pass. That break is a defect that
-  only A finds. Run the same breaks against the next kept test.
-- If no break makes A fail, make more breaks, up to ten breaks in total.
-- If none of the ten breaks makes A fail, A is a **tautology**. Delete A.
-- If no kept test makes A redundant, keep A.
+  only A finds. Record the pair and the break for the report.
+- If A is kept against B, go back to step 3 of "Choose the kept test". Then do steps 4 to
+  15 of "Prove the pair" with the same breaks.
+- If no break makes A fail, make more breaks, up to ten breaks in total. A discarded break
+  does not count.
+- A is a **tautology** if none of the ten breaks makes A fail, and no discarded break makes
+  A fail. Mark A.
+- A discarded break that makes A fail proves that A is not a tautology. If you discard each
+  break that makes A fail, keep A. Report the cause.
 
 The condition "at least one break makes A fail" is necessary. Without it, a test that no
 break reaches meets the rule "B fails on each break that makes A fail".
 
-A kept test must not be in the set of deleted tests. Do not delete a test that is the kept
-test of a test that you deleted.
+A kept test must not be in the set of deleted tests:
+
+- Do not use a marked test as a kept test.
+- Do not mark a test that is the kept test of a marked test.
 
 ### A tie
 
-A kept entry with `"tie": true` is a tie. A and B have the same line set and the same
-level.
+Use this section in place of "Decide" when the kept entry has `"tie": true`. In a tie, A
+and B have the same line set and the same level.
 
 A test finds a break when the break makes the test fail. Lines of setup are the lines
 that build the input of the test.
 
-1. Keep the test that finds more breaks.
-2. If both tests find the same breaks, keep the test with fewer lines of setup.
-
-You can swap the pair, so that you delete B and keep A. Swap only if each of these
-conditions is true:
+To mark B in place of A is a swap. Swap only if each of these conditions is true:
 
 - B is a test of `<suite>`.
 - B is the `deleted` value of an entry in `<pairs file>`. If B is not there,
   `excluded.txt` can match B, or a person rejected its deletion before.
-- B is not the kept test of a test that you deleted.
-- A fails on each break that makes B fail.
+- B is not the kept test of a marked test.
+- A fails on each break that makes B fail, in this run or in the entry of B.
 
-If you cannot swap, keep both tests.
+If you cannot swap, A is kept against B. Go back to step 3 of "Choose the kept test".
+
+Do these steps:
+
+1. If no break makes A fail, use the tautology rules of "Decide".
+2. If each test finds a break that the other test does not find, A is kept against B.
+   Record the pair and a break that only A finds. Go back to step 3 of "Choose the kept
+   test".
+3. Keep the test that finds more breaks. Mark the other test.
+4. If both tests find the same breaks, keep the test with fewer lines of setup. Mark the
+   other test.
+5. If both tests also have the same number of lines of setup, mark A.
+6. Record the kept test of the marked test.
 
 ## What to delete
 
-- A test: delete the function, with all its cases. A parametrised test or a `test.each`
-  goes as one unit.
+Delete the marked tests only after the last entry of `<pairs file>`. A deletion moves the
+lines of later tests, and a frontend run target holds a line number.
+
+- A test: delete the function. Delete all its cases together, for example each case of a
+  parametrised test or a `test.each`.
 - A BDD scenario: delete the `Scenario` block. For a `Scenario Outline`, delete its
   `Examples` too.
-- A step definition that no other scenario uses. Search `backend/tests/features/` for
-  the step text to find other uses.
+- A step definition that no other scenario uses. Search `backend/tests/features/` for the
+  step text to find other uses.
+- A step that uses `parsers.parse` holds `{placeholders}`, so its full text does not match.
+  Search for the fixed words of the step too. The check finds a step that you deleted by
+  mistake.
 - A fixture or a helper that nothing uses after the deletions.
 - A `describe` block that holds no test after the deletions.
 - A test file that holds no test after the deletions. Do not delete a `.feature` file.
 
 ## Check
 
-1. After all deletions, run the check of the side, from the root of your worktree:
-   - For a backend suite, run `make -C backend lint`, then `make -C backend test`.
-   - For a frontend suite, run `make -C frontend check`.
-2. The check must pass, or fail only on tests from `<failing on main>`.
-3. To compare a failed backend test with the list, remove its `[...]` part. Then put
-   `backend/` in front of it.
-4. If the check fails for another reason, fix the cause in a file that you can change.
-5. If you cannot fix it, do not commit. Stop and report.
+1. After all deletions, run the check of the side, from the root of your worktree.
+2. For a backend suite, run `make -C backend lint`.
+3. If `lint` fails, fix the cause before you run `test`.
+4. Then run `make -C backend test`. You must run both commands.
+5. For a frontend suite, run `make -C frontend check`.
+6. The check must pass, or fail only on tests from `<failing on main>`.
+7. If the check fails for another reason, fix the cause in a file that you can change.
+8. If you cannot fix it, do not commit. Stop and report.
+
+To compare a failed test with `<failing on main>`, find its run target:
+
+- A pytest failure line starts with `FAILED`, then a node ID. Remove the `[...]` part of
+  the node ID. The result is the run target.
+- This is also true for a scenario, for example
+  `tests/test_features.py::test_rename_a_network`.
+- A Vitest failure line has the form `FAIL  <file> > <name>`. The `<name>` holds the names
+  of the `describe` blocks and of the test, joined by ` > `.
+- For a Vitest failure, get the run target of the test ID `frontend/<file>::<name>`:
+
+  ```bash
+  export PATH="$HOME/.local/bin:$PATH"
+  jq -r --arg id 'frontend/<file>::<name>' '.[$id].run' '<linesets file>'
+  ```
+
+- If you find no run target for a failure, it is a new failure.
 
 ## Commit
 
-1. Run `git status --short`. Make sure that each file in the list is a file that you can
+1. If you marked no test, do not commit. Write the report.
+2. Run `git status --short`. Make sure that each file in the list is a file that you can
    change.
-2. Stage the changed files.
-3. Commit once, with this message:
+3. Stage the changed files.
+4. Commit once, with this message:
 
    ```text
    Remove redundant tests from <suite>
@@ -265,9 +327,8 @@ If you cannot swap, keep both tests.
    Co-Authored-By: Claude <noreply@anthropic.com>
    ```
 
-4. Make sure that the commit exists. `git status --short` must be empty, and
+5. Make sure that the commit exists. `git status --short` must be empty, and
    `git log --oneline -1` must show your commit.
-5. If you deleted no test, do not commit.
 
 Do not push the branch. Do not open a PR. The main agent does both after its review.
 
@@ -295,7 +356,7 @@ A proof section has this form:
 
 ```markdown
 ### `test_network_model.py::test_rename_keeps_id`
-Kept test: `features/network_descriptions.feature`: "Rename a network"
+Kept test: `backend/tests/features/network_descriptions.feature::Rename a network`
 | Break in production code | Deleted test | Kept test |
 | --- | --- | --- |
 | `network.py:212` `>=` changed to `>` | fails | fails |
@@ -308,7 +369,7 @@ Tautology: no break of 10 made it fail.
 
 - Write a row only for a break that makes the deleted test fail.
 - Name the deleted test by its test ID without the `<suite>/` part.
-- Name a kept test by its test ID. Name a scenario as `<feature file>`: "<scenario name>".
+- Name the kept test by its full test ID.
 - For a tautology, give the number of breaks that you made.
 
 End your final message with the path `<report file>`.
