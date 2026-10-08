@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Row, delete, func, or_, select
+from sqlalchemy import Row, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import NetworkKey, VersionId
 
@@ -35,11 +35,8 @@ async def build_delete_refusal(
 
 
 async def _count_versions(connection: AsyncConnection, version: Row[Any]) -> tuple[int, int]:
-    """Every version of the network, and those that name ``version`` as either parent."""
-    names_it = or_(
-        VERSION.c.parent_version_number == version.version_number,
-        VERSION.c.merge_parent_version_number == version.version_number,
-    )
+    """Every version of the network, and those that name ``version`` as their parent."""
+    names_it = VERSION.c.parent_version_number == version.version_number
     statement = select(func.count(), func.count().filter(names_it)).where(
         VERSION.c.network_id == version.network_id
     )
