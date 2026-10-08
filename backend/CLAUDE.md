@@ -351,6 +351,11 @@ repeated here.
   every other kind refuses it, so a misread kind cannot be ignored quietly. It starts
   `postgresql+asyncpg://` and carries no password: the driver reads `PGPASSWORD` or a
   password file, as the telemetry endpoint keeps its credentials out of the document.
+- **`storage.archive_after_days`:** how many days a `POSTGRESQL` warehouse keeps the
+  numbers of an output series after the last content read of each version that holds it,
+  30 by default. Every other kind refuses it, as `keyframe_interval` is. Below 2 is
+  refused: a content read renews the read time only once it is a day old, so a period of
+  one day could move a series that a copy out to parquet still reads.
 - **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
   CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
   config, because the module-level `app` is built at import, before
@@ -1018,6 +1023,11 @@ repeated here.
   other backend keeps the field's default, which raises `SearchNotSupportedError` from each
   method, so a caller holds one type whatever the backend. `AsyncNetworkSearch` is its
   async form, with the same default on `AsyncWarehouse`.
+- **The archive job is a port of its own, `SeriesArchive`, on `Warehouse.archive`.** Only
+  PostgreSQL serves it; every other backend keeps the default, which raises
+  `ArchiveNotSupportedError`. An operator runs it with
+  `get_warehouse().archive.archive_unread_series()` from a scheduled script; nothing in
+  the server starts it.
 
 ### Storage: versions and the current version
 
@@ -1390,6 +1400,32 @@ lost.
   through the GIN index on `ancestors`: the GIN index cannot narrow to one network, so
   every network would add to each lookup. A condition on an attribute must add
   `NOT is_unmapped`.
+- **The archive (design section 10) moves the numbers of output series, never a row.**
+  `archive_unread_series` writes the rows that no version still needs to
+  `archive/<network_id>/<batch>.parquet` in the object store, then nulls `values` and sets
+  `archived_in` in one transaction; the lineage stays, so a search still finds
+  the row. A version still needs a row when it is current, is the network's
+  most recent `succeeded` version, or had a content read within `archive_after_days`
+  (`_postgresql_archive`). The object is written first, so a stop leaves an object that
+  no row names, never a row without its numbers.
+  - **`build_warehouse` takes the object store for a `POSTGRESQL` kind** as
+    `object_store=`, and raises `TypeError` without one; the composition root passes
+    `get_object_store()`.
+  - **A content read, `get_version` or `write_handover`, records the read and restores**,
+    in the transaction that reads the version. It sets `last_accessed_at` when the stored
+    time is a day old or more, so most reads write nothing. A row it reads with
+    `is_archived` is staged from its object by DuckDB and moved back before the rows are
+    read again. A metadata read, `write_input_series` and `get_series_index` do neither;
+    the last two read input series, which the archive never moves.
+  - **The job takes the network row `FOR UPDATE` before it nulls a row**, so it waits for
+    each read of the network, and a read waits for it. A copy out to parquet runs after
+    its read's transaction; the read time that read wrote keeps the job off its rows for
+    at least a day, which is why the period is two days or more.
+  - **A restore keeps `archived_in`.** The object still holds the numbers, and a row's
+    numbers never change, so the next archive of the row writes no second object. A
+    restore whose object is gone raises `CorruptRecordError`.
+  - **No sweep removes an object yet.** A deleted version or network leaves its objects,
+    and so does a job stopped between the write and the transaction.
 - **The performance tests (design section 13) carry the `performance` marker,** which the
   default run deselects through `addopts`. `make test-performance` runs them alone, and the
   `performance` job in `backend.yml` runs that target. Each asserts a ratio between two
@@ -1830,6 +1866,8 @@ JSON key all stay until a decision moves them.
 | `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
 | `stop_` | End a process-wide resource | returns, never raises | an in-memory slot, which is `clear_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
+| `archive_` | Move stored numbers to colder storage, and keep the record that names them | moves nothing | a removal, which is `delete_` |
+| `restore` | Bring archived numbers back to where they were | raises when the archive object is absent | new numbers, which is `write_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 

@@ -11,6 +11,7 @@ import logging
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
+    ArchiveNotSupportedError,
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
     EmptyIdempotencyKeyError,
@@ -52,10 +53,12 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkSearch,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    AsyncSeriesArchive,
     AsyncWarehouse,
     NetworkSearch,
     NetworkWarehouse,
     ProjectWarehouse,
+    SeriesArchive,
     SeriesChange,
     SolveResult,
     TimestepsChange,
@@ -79,6 +82,7 @@ __all__ = [
     "AsyncNetworkWarehouse",
     "AsyncProjectWarehouse",
     "AsyncRunStore",
+    "AsyncSeriesArchive",
     "AsyncWarehouse",
     "DurableRunStore",
     "NetworkSearch",
@@ -88,11 +92,13 @@ __all__ = [
     "RunRequest",
     "RunStore",
     "RunSubmission",
+    "SeriesArchive",
     "SeriesChange",
     "TimestepsChange",
     "SolveResult",
     "Warehouse",
     # errors
+    "ArchiveNotSupportedError",
     "CorruptRecordError",
     "CurrentVersionCannotBeDeletedError",
     "EmptyIdempotencyKeyError",

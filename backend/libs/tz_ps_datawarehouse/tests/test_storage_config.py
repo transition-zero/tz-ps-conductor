@@ -130,3 +130,39 @@ def test_a_keyframe_interval_for_a_kind_that_reads_none_is_refused(kind: Warehou
     # Act / Assert
     with pytest.raises(ValidationError, match="keyframe_interval is read only"):
         StorageConfig(warehouse_kind=kind, keyframe_interval=50)
+
+
+def test_a_postgresql_kind_archives_after_thirty_days_by_default() -> None:
+    # Act
+    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=_DATABASE_URL)
+
+    # Assert
+    assert storage.archive_after_days == 30
+
+
+def test_the_postgresql_kind_reads_its_archive_period() -> None:
+    # Act
+    storage = StorageConfig.model_validate(
+        {"warehouse_kind": "POSTGRESQL", "warehouse_url": _DATABASE_URL, "archive_after_days": 90}
+    )
+
+    # Assert
+    assert storage.archive_after_days == 90
+
+
+@pytest.mark.parametrize("days", [1, 0])
+def test_an_archive_period_below_two_days_is_refused(days: int) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="archive_after_days"):
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_url=_DATABASE_URL,
+            archive_after_days=days,
+        )
+
+
+@pytest.mark.parametrize("kind", [WarehouseKind.GIT, WarehouseKind.NON_VERSIONED])
+def test_an_archive_period_for_a_kind_that_reads_none_is_refused(kind: WarehouseKind) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="archive_after_days is read only"):
+        StorageConfig(warehouse_kind=kind, archive_after_days=30)

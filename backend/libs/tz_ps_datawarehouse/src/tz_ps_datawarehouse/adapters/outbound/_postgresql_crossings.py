@@ -40,6 +40,14 @@ FROM read_parquet({_encode_sql_literal(SERIES_URL)})
 GROUP BY component_type, component_name, attribute
 """
 
+_STAGE_ARCHIVED_SERIES = f"""
+INSERT INTO {ATTACHED}.staging_value (staging_key, component_type, component_name, attribute,
+                                     "values")
+SELECT ?, component_type, component_name, attribute, "values"
+FROM read_parquet({_encode_sql_literal(SERIES_URL)})
+WHERE list_contains(?, row_id)
+"""
+
 
 @dataclass(frozen=True)
 class PostgresqlAttachment:
@@ -99,11 +107,35 @@ def copy_series(
         )
 
 
+def write_archive_object(
+    attachment: PostgresqlAttachment, target: StoredObject, row_ids: Sequence[int]
+) -> None:
+    """The value rows ``row_ids`` as one parquet object, one row each, with their row id,
+    so a restore finds each row again."""
+    held = (
+        'SELECT row_id, component_type, component_name, attribute, "values" FROM value '
+        f"WHERE {_build_row_ids_condition(row_ids)}"
+    )
+    with _open_attached(attachment, target) as connection:
+        connection.execute(
+            f"COPY (SELECT * FROM postgres_query({_encode_sql_literal(ATTACHED)}, "
+            f"{_encode_sql_literal(held)})) "
+            f"TO {_encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
+        )
+
+
+def stage_archived_series(
+    attachment: PostgresqlAttachment, source: StoredObject, staging_key: str, row_ids: list[int]
+) -> None:
+    """The rows ``row_ids`` of the archive object ``source`` into the staging table."""
+    with _open_attached(attachment, source) as connection:
+        connection.execute(_STAGE_ARCHIVED_SERIES, [staging_key, row_ids])
+
+
 def _build_series_rows_query(row_ids: Sequence[int]) -> str:
-    """Each row id is an int, so the list it makes is safe inside the literal."""
     held = (
         'SELECT component_type, component_name, attribute, "values" FROM value '
-        f"WHERE row_id = ANY('{{{','.join(str(int(row_id)) for row_id in row_ids)}}}'::bigint[])"
+        f"WHERE {_build_row_ids_condition(row_ids)}"
     )
     return (
         "SELECT component_type, component_name, attribute, "
@@ -111,6 +143,11 @@ def _build_series_rows_query(row_ids: Sequence[int]) -> str:
         'unnest("values") AS value '
         f"FROM postgres_query({_encode_sql_literal(ATTACHED)}, {_encode_sql_literal(held)})"
     )
+
+
+def _build_row_ids_condition(row_ids: Sequence[int]) -> str:
+    """Each row id is an int, so the list it makes is safe inside the literal."""
+    return f"row_id = ANY('{{{','.join(str(int(row_id)) for row_id in row_ids)}}}'::bigint[])"
 
 
 @contextmanager

@@ -28,6 +28,11 @@ OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
 POSTGRESQL_SCHEME = "postgresql+asyncpg"
 DEFAULT_KEYFRAME_INTERVAL = 50
+DEFAULT_ARCHIVE_AFTER_DAYS = 30
+SHORTEST_ARCHIVE_AFTER_DAYS = 2
+"""A content read renews a version's read time only once that time is a day old, so a
+period of one day could move a series that a copy out to parquet still reads."""
+_POSTGRESQL_SETTINGS = frozenset({"keyframe_interval", "archive_after_days"})
 
 
 class WarehouseKind(StrEnum):
@@ -52,6 +57,13 @@ class StorageConfig(Config):
     """How many changed rows a ``POSTGRESQL`` warehouse lets a version's read apply past
     its nearest keyframe. Lower, and an old version reads faster and each keyframe costs
     another copy of the network's live rows."""
+
+    archive_after_days: int = Field(
+        default=DEFAULT_ARCHIVE_AFTER_DAYS, ge=SHORTEST_ARCHIVE_AFTER_DAYS
+    )
+    """How long a ``POSTGRESQL`` warehouse keeps the numbers of an output series in the
+    database after the last content read of each version that holds it. The archive job
+    then moves them to the object store, and the next read brings them back."""
 
     root_path: str = DEFAULT_ROOT_PATH
 
@@ -79,10 +91,10 @@ class StorageConfig(Config):
         return self
 
     @model_validator(mode="after")
-    def _validate_keyframe_interval(self) -> Self:
-        is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
-        if not is_postgresql and "keyframe_interval" in self.model_fields_set:
-            raise ValueError("keyframe_interval is read only when warehouse_kind is POSTGRESQL")
+    def _validate_postgresql_settings(self) -> Self:
+        given = sorted(_POSTGRESQL_SETTINGS & self.model_fields_set)
+        if given and self.warehouse_kind is not WarehouseKind.POSTGRESQL:
+            raise ValueError(f"{given[0]} is read only when warehouse_kind is POSTGRESQL")
         return self
 
     @property

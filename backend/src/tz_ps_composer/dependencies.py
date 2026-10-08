@@ -308,7 +308,7 @@ def build_warehouse() -> Warehouse:
     logger.info(
         "opening a %s warehouse at %s", storage.warehouse_kind.value, storage.warehouse_location
     )
-    return datawarehouse.build_warehouse(storage)
+    return datawarehouse.build_warehouse(storage, object_store=get_object_store())
 
 
 def _build_warehouse_storage_config() -> StorageConfig:

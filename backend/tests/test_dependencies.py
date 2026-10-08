@@ -21,7 +21,7 @@ from tz_ps_datawarehouse import build_warehouse as build_real_warehouse
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectModel
-from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
+from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP, ObjectStore
 from tz_ps_runner import Runner
 
 from tz_ps_composer import dependencies
@@ -36,6 +36,7 @@ from tz_ps_composer.dependencies import (
     clear_dependencies,
     clear_runner,
     get_config,
+    get_object_store,
     get_runner,
     get_warehouse,
     stop_warehouse,
@@ -174,7 +175,7 @@ class TestWarehouseKind:
 def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[WarehouseKind]:
     chosen: list[WarehouseKind] = []
 
-    def _record(storage: StorageConfig) -> object:
+    def _record(storage: StorageConfig, *, object_store: ObjectStore | None = None) -> object:
         chosen.append(storage.warehouse_kind)
         return object()
 
@@ -232,6 +233,25 @@ class TestWarehouseKindFallback:
 
         info = [line for line in _read_log(tmp_path).splitlines() if " INFO " in line]
         assert any(kind.value in line for line in info)
+
+    def test_the_warehouse_gets_the_object_store_of_the_process(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        given: list[ObjectStore | None] = []
+
+        def _record(storage: StorageConfig, *, object_store: ObjectStore | None = None) -> object:
+            given.append(object_store)
+            return object()
+
+        monkeypatch.setattr(tz_ps_datawarehouse, "build_warehouse", _record)
+
+        # Act
+        build_warehouse()
+
+        # Assert
+        assert given == [get_object_store()]
 
     def test_an_explicit_git_without_git_still_raises(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -423,8 +443,8 @@ def _build_a_warehouse_that_records_its_stop(
     """Answers the warehouses each stop was called on, in order."""
     stopped: list[Warehouse] = []
 
-    def build(storage: StorageConfig) -> Warehouse:
-        built = build_real_warehouse(storage)
+    def build(storage: StorageConfig, *, object_store: ObjectStore | None = None) -> Warehouse:
+        built = build_real_warehouse(storage, object_store=object_store)
         recording = Warehouse(
             built.networks, built.projects, stop=lambda: stopped.append(recording)
         )

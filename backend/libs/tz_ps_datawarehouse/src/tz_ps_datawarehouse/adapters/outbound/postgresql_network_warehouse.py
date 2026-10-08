@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -34,6 +34,11 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._paths import get_project_name
+from tz_ps_datawarehouse.adapters.outbound._postgresql_archive import (
+    ArchiveSpace,
+    SeriesRestore,
+    update_last_accessed_at,
+)
 from tz_ps_datawarehouse.adapters.outbound._postgresql_changes import (
     Staged,
     UpdateRequest,
@@ -57,11 +62,11 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_deletes import (
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import (
     COMPONENTS,
-    VALUES,
     Lineage,
     VersionAt,
     build_component_count_query,
     build_live_rows_query,
+    build_live_values_query,
     build_live_values_without_series_query,
     find_version,
 )
@@ -90,6 +95,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_saves import (
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import NETWORK, PROJECT, VERSION
 from tz_ps_datawarehouse.adapters.outbound._postgresql_series import discard_staged_rows
+from tz_ps_datawarehouse.adapters.outbound._postgresql_settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound._postgresql_snapshots import (
     create_snapshot,
     write_first_keyframe,
@@ -102,7 +108,6 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_values import (
     build_topology,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import build_version_to_write
-from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     NetworkAlreadyExistsError,
@@ -146,12 +151,17 @@ _UNLOCK_THE_ATTEMPT = text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))
 
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     """A handover crosses through a DuckDB session of its own, in a worker thread, so the
-    event loop serves other calls meanwhile."""
+    event loop serves other calls meanwhile.
 
-    def __init__(self, engine: AsyncEngine, limits: DuckdbLimits, keyframe_interval: int) -> None:
+    A content read, ``get_version`` or ``write_handover``, records when the version was
+    read and brings back the numbers the archive moved, in the transaction that reads it.
+    The archive job takes the network row for update, so it cannot run in between."""
+
+    def __init__(self, engine: AsyncEngine, settings: PostgresqlSettings) -> None:
         self._engine = engine
-        self._attachment = PostgresqlAttachment.build(engine.url, limits)
-        self._keyframe_interval = keyframe_interval
+        self._attachment = PostgresqlAttachment.build(engine.url, settings.limits)
+        self._keyframe_interval = settings.keyframe_interval
+        self._archive = ArchiveSpace(settings.object_store)
 
     async def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
         document = network.model_dump(mode="json")
@@ -260,7 +270,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_content_without_series(key, version_id)
         document = build_topology(key, rows.found.row, rows.components, rows.values)
         topology = build_version_to_write(document, HANDOVER_INLINE_LIMIT).document
         series = [row.row_id for row in rows.values if row.value_kind == SERIES]
@@ -325,25 +335,42 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         self, key: NetworkKey, version_id: VersionId | None
     ) -> _VersionRows:
         async with self._engine.begin() as connection:
-            network = await lock_network_for_read(connection, key)
-            found = await get_version_at(connection, key, network, version_id)
-            lineage = found.lineage
-            components = await connection.execute(build_live_rows_query(COMPONENTS, lineage))
-            values = await connection.execute(build_live_values_without_series_query(lineage))
-            counts = await connection.execute(build_component_count_query(lineage))
-            counted = {row.component_type: row.count for row in counts}
-            return _VersionRows(found, list(components), list(values), counted)
+            found = await _get_version_for_read(connection, key, version_id)
+            values = await connection.execute(build_live_values_without_series_query(found.lineage))
+            return await _read_version_rows(connection, found, list(values))
+
+    async def _read_content_without_series(
+        self, key: NetworkKey, version_id: VersionId | None
+    ) -> _VersionRows:
+        restore = SeriesRestore(self._attachment, self._archive)
+        try:
+            async with self._engine.begin() as connection:
+                found = await _get_version_for_content(connection, key, version_id)
+                read = _ValueRead(build_live_values_without_series_query, found.lineage)
+                values = await _read_restored_values(connection, read, restore)
+                return await _read_version_rows(connection, found, values)
+        finally:
+            await self._discard_restored(restore)
+
+    async def _discard_restored(self, restore: SeriesRestore) -> None:
+        if restore.is_staged:
+            async with self._engine.begin() as connection:
+                await discard_staged_rows(connection, restore.staging_key)
 
     async def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkVersion:
-        async with self._engine.begin() as connection:
-            network = await lock_network_for_read(connection, key)
-            found = await get_version_at(connection, key, network, version_id)
-            components = (
-                await connection.execute(build_live_rows_query(COMPONENTS, found.lineage))
-            ).all()
-            values = (await connection.execute(build_live_rows_query(VALUES, found.lineage))).all()
+        restore = SeriesRestore(self._attachment, self._archive)
+        try:
+            async with self._engine.begin() as connection:
+                found = await _get_version_for_content(connection, key, version_id)
+                components = (
+                    await connection.execute(build_live_rows_query(COMPONENTS, found.lineage))
+                ).all()
+                read = _ValueRead(build_live_values_query, found.lineage)
+                values = await _read_restored_values(connection, read, restore)
+        finally:
+            await self._discard_restored(restore)
         try:
             model = NetworkModel.model_validate(build_document(key, found.row, components, values))
         except (KeyError, TypeError, ValueError) as unreadable:
@@ -432,6 +459,49 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.connect() as connection:
             rows = (await connection.execute(statement)).all()
         return [NetworkKey(project=row.project, name=row.name) for row in rows]
+
+
+class _ValueRead(NamedTuple):
+    build_query: Callable[[Lineage], Select[Any]]
+    lineage: Lineage
+
+    async def read(self, connection: AsyncConnection) -> list[Row[Any]]:
+        return list(await connection.execute(self.build_query(self.lineage)))
+
+
+async def _get_version_for_read(
+    connection: AsyncConnection, key: NetworkKey, version_id: VersionId | None
+) -> VersionAt:
+    network = await lock_network_for_read(connection, key)
+    return await get_version_at(connection, key, network, version_id)
+
+
+async def _get_version_for_content(
+    connection: AsyncConnection, key: NetworkKey, version_id: VersionId | None
+) -> VersionAt:
+    found = await _get_version_for_read(connection, key, version_id)
+    await update_last_accessed_at(connection, found.row)
+    return found
+
+
+async def _read_restored_values(
+    connection: AsyncConnection, read: _ValueRead, restore: SeriesRestore
+) -> list[Row[Any]]:
+    values = await read.read(connection)
+    archived = [row for row in values if row.is_archived]
+    if not archived:
+        return values
+    await restore.restore(connection, archived)
+    return await read.read(connection)
+
+
+async def _read_version_rows(
+    connection: AsyncConnection, found: VersionAt, values: list[Row[Any]]
+) -> _VersionRows:
+    components = await connection.execute(build_live_rows_query(COMPONENTS, found.lineage))
+    counts = await connection.execute(build_component_count_query(found.lineage))
+    counted = {row.component_type: row.count for row in counts}
+    return _VersionRows(found, list(components), values, counted)
 
 
 def _build_record_identity(key: NetworkKey, found: VersionAt) -> str:

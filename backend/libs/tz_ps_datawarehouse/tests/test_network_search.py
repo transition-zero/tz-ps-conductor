@@ -38,6 +38,7 @@ from tz_ps_models import (
     VersionMatch,
     VersionQuery,
 )
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 FRAMEWORK = "search_fw"
 ACME = "acme"
@@ -102,7 +103,8 @@ def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
 @pytest.fixture()
 def warehouse(postgresql_url: str) -> Iterator[Warehouse]:
     built = build_warehouse(
-        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url),
+        object_store=InMemoryObjectStore(),
     )
     try:
         built.projects.create(ProjectModel(name=ACME))
@@ -323,7 +325,8 @@ class TestAValuePredicate:
 def test_the_async_form_answers_a_search(postgresql_url: str) -> None:
     # Arrange
     warehouse = build_async_warehouse(
-        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url),
+        object_store=InMemoryObjectStore(),
     )
     network = _build_network(BASELINE, _Content())
     query = VersionQuery(conditions=(ValueCondition("p_nom", Comparison.GREATER, 50.0),))

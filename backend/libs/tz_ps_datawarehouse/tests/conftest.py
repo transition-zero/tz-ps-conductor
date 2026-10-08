@@ -206,7 +206,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         warehouse_url=request.getfixturevalue("postgresql_url"),
         root_path=str(root),
     )
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(storage, object_store=InMemoryObjectStore())
     request.addfinalizer(warehouse.stop)
     return _Warehouses(
         warehouse.networks,

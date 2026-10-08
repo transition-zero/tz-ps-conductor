@@ -31,6 +31,7 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 FRAMEWORK = "lineage_fw"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -107,7 +108,8 @@ def _open_warehouse(url: str, keyframe_interval: int) -> Iterator[Warehouse]:
             warehouse_kind=WarehouseKind.POSTGRESQL,
             warehouse_url=url,
             keyframe_interval=keyframe_interval,
-        )
+        ),
+        object_store=InMemoryObjectStore(),
     )
     try:
         built.projects.create(ProjectModel(name=KEY.project))

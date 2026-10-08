@@ -273,3 +273,10 @@ class SearchNotSupportedError(RuntimeError):
         super().__init__(
             "this warehouse cannot search across networks and versions; a POSTGRESQL warehouse can"
         )
+
+
+class ArchiveNotSupportedError(RuntimeError):
+    """Raised by the archive job on a backend that keeps no series in a database."""
+
+    def __init__(self) -> None:
+        super().__init__("this warehouse has no archive of series; a POSTGRESQL warehouse has one")

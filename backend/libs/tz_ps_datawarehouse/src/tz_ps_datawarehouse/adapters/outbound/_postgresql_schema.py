@@ -177,6 +177,9 @@ VALUE = Table(
     Column("boolean_value", Boolean, nullable=True),
     Column("curve_x", ARRAY(Double), nullable=True),
     Column("values", ARRAY(Double), nullable=True),
+    # The archive batch whose object holds a copy of ``values``; a restore keeps it, so the
+    # next archive of the row writes no second copy.
+    Column("archived_in", Text, nullable=True),
     *_added_in_a_version(),
     Index(None, "network_id", "component_type", "component_name", "attribute"),
     Index(None, "attribute", "number_value"),

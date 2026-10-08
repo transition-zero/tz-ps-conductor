@@ -126,7 +126,8 @@ def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
             warehouse_kind=WarehouseKind.POSTGRESQL,
             warehouse_url=postgresql_url,
             root_path=str(tmp_path),
-        )
+        ),
+        object_store=InMemoryObjectStore(),
     )
     try:
         built.projects.create(ProjectModel(name=KEY.project))

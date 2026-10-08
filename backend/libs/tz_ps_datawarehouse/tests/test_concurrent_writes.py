@@ -59,6 +59,7 @@ from tz_ps_models import (
     VersionInfo,
 )
 from tz_ps_models.types import NetworkStatus
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -445,7 +446,8 @@ def _postgresql_warehouses(tmp_path: Path, request: pytest.FixtureRequest) -> Wa
             warehouse_kind=WarehouseKind.POSTGRESQL,
             warehouse_url=request.getfixturevalue("postgresql_url"),
             root_path=str(tmp_path),
-        )
+        ),
+        object_store=InMemoryObjectStore(),
     )
     request.addfinalizer(warehouse.stop)
     return Warehouses(warehouse.projects, warehouse.networks)

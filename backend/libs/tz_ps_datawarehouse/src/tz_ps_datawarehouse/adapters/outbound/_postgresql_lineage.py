@@ -8,8 +8,10 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import (
     Integer,
+    Label,
     Row,
     Select,
+    Subquery,
     Table,
     and_,
     any_,
@@ -139,6 +141,11 @@ def build_live_value_keys_query(lineage: Lineage) -> Select[Any]:
     return select(*(live.c[name] for name in VALUE_KEY_COLUMNS))
 
 
+def build_live_values_query(lineage: Lineage) -> Select[Any]:
+    live = build_live_rows_query(VALUES, lineage).subquery("live")
+    return select(live, _build_is_archived(live))
+
+
 def build_live_values_without_series_query(lineage: Lineage) -> Select[Any]:
     """Every live value row, a series with its ``length`` in place of its numbers and a
     curve's numbers as ``curve_values``."""
@@ -148,7 +155,13 @@ def build_live_values_without_series_query(lineage: Lineage) -> Select[Any]:
         *(column for column in live.c if column.name != "values"),
         case((is_series, None), else_=live.c["values"]).label("curve_values"),
         case((is_series, func.cardinality(live.c["values"]))).label("length"),
+        _build_is_archived(live),
     )
+
+
+def _build_is_archived(live: Subquery) -> Label[bool]:
+    """Whether only an archive object holds the row's numbers."""
+    return and_(live.c["values"].is_(None), live.c.archived_in.is_not(None)).label("is_archived")
 
 
 def build_component_count_query(lineage: Lineage) -> Select[Any]:

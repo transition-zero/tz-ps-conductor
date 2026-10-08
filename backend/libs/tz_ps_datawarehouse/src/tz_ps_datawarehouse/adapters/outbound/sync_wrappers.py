@@ -38,6 +38,7 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkSearch,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    AsyncSeriesArchive,
     SeriesChange,
     SolveResult,
     TimestepsChange,
@@ -203,6 +204,15 @@ class SyncNetworkSearch:
 
     def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]:
         return self._loop_thread.run_until_complete(self._search.list_matching_versions(query))
+
+
+class SyncSeriesArchive:
+    def __init__(self, archive: AsyncSeriesArchive, loop_thread: EventLoopThread) -> None:
+        self._archive = archive
+        self._loop_thread = loop_thread
+
+    def archive_unread_series(self) -> int:
+        return self._loop_thread.run_until_complete(self._archive.archive_unread_series())
 
 
 class SyncDurableRunStore:

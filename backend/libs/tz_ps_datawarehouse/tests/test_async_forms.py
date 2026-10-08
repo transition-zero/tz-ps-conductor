@@ -51,6 +51,7 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedProjectWarehouse,
 )
 from tz_ps_models import NetworkKey, NetworkModel, Outcome, ProjectModel
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -88,7 +89,8 @@ class TestEachBackendAnswersThroughItsAsyncForm:
     ) -> None:
         # Arrange
         warehouse = build_async_warehouse(
-            StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+            StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url),
+            object_store=InMemoryObjectStore(),
         )
         network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
 

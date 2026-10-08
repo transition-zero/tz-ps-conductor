@@ -144,7 +144,8 @@ def _build_network(name: str = KEY.name) -> NetworkModel:
 
 def _open_warehouse(url: str) -> Warehouse:
     warehouse = build_warehouse(
-        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url),
+        object_store=InMemoryObjectStore(),
     )
     warehouse.projects.create(ProjectModel(name=PROJECT))
     return warehouse

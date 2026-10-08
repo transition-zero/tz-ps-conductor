@@ -25,6 +25,7 @@ from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNet
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 
 def _storage(root: Path, kind: WarehouseKind) -> StorageConfig:
@@ -80,7 +81,7 @@ def _postgresql_storage(url: str) -> StorageConfig:
 
 def test_the_postgresql_kind_builds_a_warehouse_on_its_database(postgresql_url: str) -> None:
     # Arrange
-    first = build_warehouse(_postgresql_storage(postgresql_url))
+    first = build_warehouse(_postgresql_storage(postgresql_url), object_store=InMemoryObjectStore())
     first.projects.create(ProjectModel(name="acme"))
     first.networks.add(
         NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"), "v1"
@@ -88,7 +89,9 @@ def test_the_postgresql_kind_builds_a_warehouse_on_its_database(postgresql_url: 
     first.stop()
 
     # Act
-    second = build_warehouse(_postgresql_storage(postgresql_url))
+    second = build_warehouse(
+        _postgresql_storage(postgresql_url), object_store=InMemoryObjectStore()
+    )
 
     # Assert
     try:
@@ -116,7 +119,9 @@ _OTHER_CONNECTIONS = (
 
 def test_stopping_a_postgresql_warehouse_closes_its_connections(postgresql_url: str) -> None:
     # Arrange
-    warehouse = build_warehouse(_postgresql_storage(postgresql_url))
+    warehouse = build_warehouse(
+        _postgresql_storage(postgresql_url), object_store=InMemoryObjectStore()
+    )
     warehouse.projects.create(ProjectModel(name="acme"))
     held = asyncio.run(_count_other_connections(postgresql_url))
 
@@ -130,7 +135,9 @@ def test_stopping_a_postgresql_warehouse_closes_its_connections(postgresql_url: 
 
 def test_stopping_the_async_postgresql_form_closes_its_connections(postgresql_url: str) -> None:
     # Arrange
-    warehouse = build_async_warehouse(_postgresql_storage(postgresql_url))
+    warehouse = build_async_warehouse(
+        _postgresql_storage(postgresql_url), object_store=InMemoryObjectStore()
+    )
 
     async def create_then_count() -> int:
         await warehouse.projects.create(ProjectModel(name="acme"))
@@ -182,3 +189,12 @@ def test_the_package_root_publishes_no_backend(name: str) -> None:
     # Assert
     assert name not in tz_ps_datawarehouse.__all__
     assert not hasattr(tz_ps_datawarehouse, name)
+
+
+@pytest.mark.parametrize("build", [build_warehouse, build_async_warehouse])
+def test_the_postgresql_kind_needs_an_object_store_for_its_archive(
+    postgresql_url: str, build: Callable[..., object]
+) -> None:
+    # Act / Assert
+    with pytest.raises(TypeError, match="object store"):
+        build(_postgresql_storage(postgresql_url))

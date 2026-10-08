@@ -47,7 +47,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
-from tz_ps_datawarehouse.errors import SearchNotSupportedError
+from tz_ps_datawarehouse.errors import ArchiveNotSupportedError, SearchNotSupportedError
 
 
 def _stop_nothing() -> None:
@@ -68,6 +68,16 @@ class _AsyncUnsupportedSearch:
         raise SearchNotSupportedError()
 
 
+class _UnsupportedArchive:
+    def archive_unread_series(self) -> int:
+        raise ArchiveNotSupportedError()
+
+
+class _AsyncUnsupportedArchive:
+    async def archive_unread_series(self) -> int:
+        raise ArchiveNotSupportedError()
+
+
 @dataclass(frozen=True)
 class Warehouse:
     networks: NetworkWarehouse
@@ -76,6 +86,7 @@ class Warehouse:
     """Ends what the backend started for this warehouse, such as a connection pool. Never
     raises; no call to any part may follow it."""
     search: NetworkSearch = field(default_factory=_UnsupportedSearch)
+    archive: SeriesArchive = field(default_factory=_UnsupportedArchive)
 
 
 @dataclass(frozen=True)
@@ -85,6 +96,7 @@ class AsyncWarehouse:
     stop: Callable[[], Awaitable[None]] = _stop_nothing_async
     """As ``Warehouse.stop``, on the event loop the warehouse was used on."""
     search: AsyncNetworkSearch = field(default_factory=_AsyncUnsupportedSearch)
+    archive: AsyncSeriesArchive = field(default_factory=_AsyncUnsupportedArchive)
 
 
 @dataclass(frozen=True)
@@ -723,3 +735,26 @@ class AsyncNetworkSearch(Protocol):
     namesake there documents."""
 
     async def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]: ...
+
+
+class SeriesArchive(Protocol):
+    """Moves the numbers of output series that nobody reads to parquet in the object
+    store, which only a backend with SQL does. Every other backend raises
+    ArchiveNotSupportedError."""
+
+    def archive_unread_series(self) -> int:
+        """Moves each output series that no version still needs: every version that holds
+        it is not current, is not the most recent successful solve of its network, and
+        had no content read for ``StorageConfig.archive_after_days``. Answers how many
+        series moved.
+
+        A moved series keeps its row, so its lineage still answers a search. A content
+        read of a version that holds it brings the numbers back first.
+        """
+        ...
+
+
+class AsyncSeriesArchive(Protocol):
+    """The async form of ``SeriesArchive``, with the contract that it documents."""
+
+    async def archive_unread_series(self) -> int: ...
