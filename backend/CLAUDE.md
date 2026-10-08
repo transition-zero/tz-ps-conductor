@@ -699,8 +699,9 @@ repeated here.
   outputs with `document_without_results`, so neither version's model is built and no
   partition is read; `tests/test_version_comparison.py` refuses both. Components match by
   url token (a stored casing folded through `ComponentTypeSpellings`) and name, so a
-  rename is one removed and one added; a type the framework does not declare is left out,
-  as the series index leaves it. A changed field takes the union of both bodies' keys and
+  rename is one removed and one added. Each version is read through its own framework,
+  since a save may change it, and a type that framework does not declare is left out, as
+  the series index leaves it. A changed field takes the union of both bodies' keys and
   compares JSON text, never `==` (`1` is not `true`), with an unset field `null`. A
   constant or curve held as a parameter is a field value, a curve as `{x: y}` as a read
   shows it. Series compare by identity and length only. An id the network does not hold
