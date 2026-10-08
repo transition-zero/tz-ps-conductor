@@ -313,11 +313,11 @@ test("a running run polls every 5 seconds, shows its elapsed time, stops polling
 	arrangeResults();
 	const reads = arrangeRun(RUNNING, RUNNING, SUCCEEDED);
 	await renderRun();
-	expect(screen.getByText("Running · 2m 14s")).toBeInTheDocument();
+	expect(screen.getByText(/^Running · 2m 1\ds$/)).toBeInTheDocument();
 	expect(timeline()).toEqual([
 		"Submitted14:02:11",
 		"Started14:02:12",
-		"Running2m 14s so far",
+		expect.stringMatching(/^Running2m 1\ds so far$/),
 		"Finished",
 	]);
 

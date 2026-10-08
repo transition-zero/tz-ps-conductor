@@ -31,7 +31,9 @@ export function formatObjective(value: ExtendedFloat): string {
 		const [mantissa = "", exponent = "0"] = value.toExponential(3).split("e");
 		return `${String(Number(mantissa)).replace("-", "−")} × 10${superscript(Number(exponent))}`;
 	}
-	return value.toLocaleString("en-GB", { maximumSignificantDigits: 6 });
+	return value
+		.toLocaleString("en-GB", { maximumSignificantDigits: 6 })
+		.replace("-", "−");
 }
 
 export function fullObjective(value: ExtendedFloat): string {
@@ -53,6 +55,12 @@ export function formatElapsed(seconds: number): string {
 		return `${h}h ${m}m`;
 	}
 	return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+export function formatSolveTime(seconds: number): string {
+	return seconds < 10
+		? `${Math.max(0, seconds).toFixed(1)}s`
+		: formatElapsed(seconds);
 }
 
 const CLOCK = new Intl.DateTimeFormat("en-GB", {

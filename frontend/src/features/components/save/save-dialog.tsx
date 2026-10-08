@@ -88,7 +88,8 @@ export function SaveVersionDialog({
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;
 	onStale: () => void;
-	// Offers Save and run beside Save only, called once the version is saved.
+	// Offers Save and run beside Save only, called once the version is saved. It must
+	// not reject: a rejection would leave the saved version's draft showing.
 	run?: () => Promise<void>;
 }) {
 	const queryClient = useQueryClient();

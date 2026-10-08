@@ -1,7 +1,7 @@
 import { PlayIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
 	type DraftDialog,
@@ -51,6 +51,11 @@ export function RunNetworkButton({
 	const versions = useQuery(
 		getListNetworkVersionsQueryOptions(project, network.name),
 	);
+	useEffect(() => {
+		if (draft === undefined) {
+			setOpen((dialog) => (dialog === "confirm" ? dialog : undefined));
+		}
+	}, [draft]);
 	const create = useCreateRun({
 		mutation: {
 			mutationFn: ({ project, name }) =>

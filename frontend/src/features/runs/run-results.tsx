@@ -36,7 +36,7 @@ import {
 import { Button } from "#/ui/components/button";
 import { Card, CardContent, CardHeader } from "#/ui/components/card";
 import { Skeleton } from "#/ui/components/skeleton";
-import { formatElapsed, formatObjective, fullObjective } from "./run-format";
+import { formatObjective, formatSolveTime, fullObjective } from "./run-format";
 
 // The network version a succeeded run wrote its results onto.
 export interface Solved {
@@ -344,7 +344,9 @@ export function RunResults({
 				</ResultCard>
 				<ResultCard label="Solve time">
 					<span className="font-medium text-3xl tabular-nums">
-						{run.solve_seconds == null ? "—" : formatElapsed(run.solve_seconds)}
+						{run.solve_seconds == null
+							? "—"
+							: formatSolveTime(run.solve_seconds)}
 					</span>
 				</ResultCard>
 				<ResultCard label="Output version">

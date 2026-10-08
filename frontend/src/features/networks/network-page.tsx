@@ -37,6 +37,7 @@ import {
 	announceLanding,
 	LatestRunPill,
 	latestRunQueryOptions,
+	RunStatusUnavailablePill,
 } from "./latest-run";
 import { NetworkActions } from "./network-actions";
 import { NetworkTimeAxis } from "./network-time-axis";
@@ -173,7 +174,9 @@ export function NetworkPage({
 						<NetworkVersion network={network} />
 						{latestRuns.isPending ? (
 							<Skeleton className="h-6 w-24 rounded-full" />
-						) : latestRuns.isError ? null : (
+						) : latestRuns.isError ? (
+							<RunStatusUnavailablePill />
+						) : (
 							<LatestRunPill run={latest} />
 						)}
 					</PageHeaderSubtitle>

@@ -53,7 +53,8 @@ function besideItsInput(
 }
 
 // The input fields a row may carry, in declared order, each port-family member a
-// row sets placed after its family's base, and with `outputs` the output fields too.
+// row sets placed after its family's base, and with `outputs` the output fields too,
+// except that an `_opt` output follows its input.
 export function gridFields(
 	description: ComponentTypeDescription,
 	rows: readonly ComponentBody[],

@@ -88,6 +88,15 @@ export function RunPill({ run }: { run: Run }) {
 	);
 }
 
+export function RunStatusUnavailablePill() {
+	return (
+		<span className={PILL}>
+			<span className="size-2 rounded-full bg-muted-foreground/50" />
+			Run status unavailable
+		</span>
+	);
+}
+
 export function LatestRunPill({ run }: { run: Run | undefined }) {
 	if (run === undefined) {
 		return (

@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
+import { writeDraft } from "#/features/components/draft/store";
 import type { Run } from "#/sdk/generated/model/run";
 import {
 	getGetNetworkMockHandler,
@@ -10,8 +11,12 @@ import {
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
 import {
+	component,
+	componentPage,
+	componentTypeDescription,
 	componentTypeSummary,
 	componentTypeSummaryPage,
+	field,
 	network,
 	networkPage,
 	run,
@@ -260,6 +265,131 @@ test("Save and run… saves the draft, then posts the run of the new version", a
 	expect(posted[0]?.idempotencyKey).toMatch(/.+/);
 	expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+const EDIT = {
+	op: "update",
+	type: "generators",
+	name: "ES1-ccgt",
+	patch: { p_nom: 3600 },
+	before: { p_nom: 3300 },
+} as const;
+
+function arrangeGenerators() {
+	server.use(
+		http.get("*/frameworks/:framework/component-types/:type", () =>
+			HttpResponse.json(
+				componentTypeDescription("Generator", "generators", {
+					fields: [field("p_nom", { display_name: "P Nom", default: 0 })],
+				}),
+			),
+		),
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			HttpResponse.json(
+				componentPage([component("Generator", "ES1-ccgt", { p_nom: 3300 })], {
+					versionId: "v-8",
+				}),
+			),
+		),
+	);
+}
+
+test.each([
+	[
+		"a stale save opens the rebase dialog",
+		problemResponse(412, "precondition-failed", "The network has moved on."),
+		/^Re-apply your changes on/,
+	],
+	[
+		"a failed save shows the error",
+		problemResponse(500, "internal", "The store is unavailable."),
+		"The store is unavailable.",
+	],
+])("Save and run… posts no run when %s", async (_, answer, shown) => {
+	// Arrange
+	arrangeNetwork();
+	arrangeGenerators();
+	const log: string[] = [];
+	arrangeCreate(log);
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/components\\:batch", () => {
+			log.push("batch");
+			return answer;
+		}),
+	);
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({ baseVersion: "v-8", entries: [EDIT] }),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and run" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and run" }));
+
+	// Assert
+	expect(await screen.findByText(shown)).toBeInTheDocument();
+	expect(log).toEqual(["batch"]);
+	expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+});
+
+test("a draft discarded from its dialogs does not reopen them when the next draft arrives", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeGenerators();
+	arrangeRuns([]);
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({ baseVersion: "v-7", entries: [EDIT] }),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard draft" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+	expect(
+		await screen.findByRole("button", { name: "Run…" }),
+	).toBeInTheDocument();
+
+	// Act
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-8",
+			entries: [EDIT],
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a failed read of the latest run says the run status is unavailable", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		http.get("*/runs", () => problemResponse(500, "internal", "Boom.")),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await screen.findByText("Run status unavailable")).toBeInTheDocument();
 });
 
 test("Save only saves the draft without running it", async () => {
