@@ -69,7 +69,7 @@ from tz_ps_models.references import (
     list_referrers,
     list_unresolved_references,
 )
-from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunView
+from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunMeasurements, RunView
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
@@ -159,6 +159,7 @@ __all__ = [
     "Job",
     "Run",
     "RunAttempt",
+    "RunMeasurements",
     "RunView",
     "NetworkRef",
     "is_writable_outside_a_solve",

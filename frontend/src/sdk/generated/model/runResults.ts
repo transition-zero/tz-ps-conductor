@@ -57,7 +57,9 @@ import type { RunResultsOutputs } from './runResultsOutputs.ts';
  * Results of a completed run: the objective value plus output
  * series addressable as
  * `outputs.{url_token}.{field}.{component_name}`. Every
- * series is aligned to the `snapshots` array.
+ * series is aligned to the `snapshots` array. A run whose objective
+ * is not finite answers 409 `objective-unreportable` here, while the
+ * run itself reports the objective as its `ExtendedFloat` sentinel.
  */
 export interface RunResults {
   run_id: string;

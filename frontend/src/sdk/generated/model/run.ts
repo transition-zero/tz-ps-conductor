@@ -51,6 +51,8 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ExtendedFloat } from './extendedFloat.ts';
+import type { FailureReason } from './failureReason.ts';
 import type { RunNetwork } from './runNetwork.ts';
 import type { RunStatus } from './runStatus.ts';
 
@@ -62,6 +64,27 @@ export interface Run {
      * @nullable
      */
   error?: string | null;
+  /** Why the run failed, as a category a client can match on; `error` says it in words. Null unless `status` is `failed`. */
+  failure_reason?: FailureReason | null;
+  /** When the run was submitted. */
+  submitted_at: string;
+  /**
+     * When the solve began. Null until it does, for a run that failed before a solver took it, and for a run recorded before runs kept this time.
+     * @nullable
+     */
+  started_at?: string | null;
+  /**
+     * When the run reached its outcome, a failure as much as a success. Null until it does, and for a run that failed before runs kept this time.
+     * @nullable
+     */
+  finished_at?: string | null;
+  /** The objective the solve reached. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none; for a solve of a model that was never saved; and when the solved version's record could not be read. A null objective therefore does not mean an old run. */
+  objective?: ExtendedFloat | null;
+  /**
+     * How long the solver took, in seconds. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none or a time no number can hold; for a solve of a model that was never saved; and when the solved version's record could not be read.
+     * @nullable
+     */
+  solve_seconds?: number | null;
   /** Null for a run submitted from a network that was never saved. */
   network?: RunNetwork | null;
   /**

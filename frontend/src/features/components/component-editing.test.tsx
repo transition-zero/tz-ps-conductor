@@ -99,6 +99,19 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 					also_catalogue: true,
 				}),
 			}),
+			field("carrier", {
+				display_name: "Carrier",
+				value_type: "string",
+				default: "",
+				references: {
+					kind: "attribute",
+					component_types: [],
+					type_from_field: null,
+					component_type: "Carrier",
+					strength: null,
+					also_catalogue: false,
+				},
+			}),
 		],
 	}),
 };
@@ -121,13 +134,16 @@ const ROWS: Record<string, ComponentBody[]> = {
 		component("Bus", "ES2", { v_nom: 380 }),
 		component("Bus", "ES3", { v_nom: 220 }),
 	],
-	lines: [component("Line", "L1", { bus0: "ES1", type: "my-type" })],
+	lines: [
+		component("Line", "L1", { bus0: "ES1", type: "my-type", carrier: "AC" }),
+		component("Line", "L2", { bus0: "ES2" }),
+	],
 	line_types: [component("LineType", "my-type")],
 };
 
 const IBERIA = network("Iberia 2035", "iberia-base", {
 	version_id: "v-8",
-	component_counts: { generators: 2, buses: 3, lines: 1, line_types: 1 },
+	component_counts: { generators: 2, buses: 3, lines: 2, line_types: 1 },
 });
 
 function arrange() {
@@ -551,6 +567,242 @@ test("the tree marks a network with a draft and each type it changes", async () 
 	expect(
 		tree().getByRole("link", { name: "iberia-base, unsaved changes" }),
 	).toBeInTheDocument();
+});
+
+test("an editable reference cell's dropdown opens its picker, and the pick joins the draft", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+
+	// Act
+	await userEvent.click(
+		within(await cell("ES1-ccgt", "bus")).getByRole("button", {
+			name: "Choose Bus for ES1-ccgt",
+		}),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("group", { name: "Bus (3)" })).getByRole(
+			"option",
+			{ name: "ES3" },
+		),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell("ES1-ccgt", "bus")).toHaveTextContent("ES3"),
+	);
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { bus: "ES3" },
+			before: { bus: "ES1" },
+		},
+	]);
+});
+
+test("a reference cell with no value still has its dropdown", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid("lines");
+
+	// Assert
+	expect(
+		within(await cell("L2", "type")).getByRole("button", {
+			name: "Choose Type for L2",
+		}),
+	).toBeInTheDocument();
+});
+
+test("clicking a reference's name goes to its type, not the picker", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+
+	// Act
+	await userEvent.click(
+		within(await cell("ES1-ccgt", "bus")).getByRole("link", { name: "ES1" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: /^Bus/ }),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("group", { name: "Bus (3)" })).toBeNull();
+});
+
+test("a reference that cannot be picked has no dropdown", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "delete",
+			type: "generators",
+			name: "ES1-solar",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	expect(
+		within(await cell("ES1-solar", "bus")).queryByRole("button"),
+	).toBeNull();
+	expect(
+		within(await cell("ES1-ccgt", "bus")).getByRole("button", {
+			name: "Choose Bus for ES1-ccgt",
+		}),
+	).toBeInTheDocument();
+});
+
+test("an attribute reference has no dropdown", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderGrid("lines");
+
+	// Assert
+	expect(await cell("L1", "carrier")).toHaveTextContent("AC");
+	expect(within(await cell("L1", "carrier")).queryByRole("button")).toBeNull();
+});
+
+test("Reset returns every changed cell of a row and takes it out of the draft", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 1, marginal_cost: 2 },
+			before: { p_nom: 3300, marginal_cost: 61 },
+		},
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: 4000 },
+			before: { p_nom: 4200 },
+		},
+	]);
+	await renderGrid();
+	expect(
+		within(await screen.findByRole("region", { name: "Draft" })).getByText(
+			"2 unsaved changes",
+		),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		within(await cell("ES1-ccgt", "actions")).getByRole("button", {
+			name: "Reset ES1-ccgt",
+		}),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,300"),
+	);
+	expect(await cell("ES1-ccgt", "marginal_cost")).toHaveTextContent("61");
+	expect(
+		within(screen.getByRole("region", { name: "Draft" })).getByText(
+			"1 unsaved change",
+		),
+	).toBeInTheDocument();
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: 4000 },
+			before: { p_nom: 4200 },
+		},
+	]);
+});
+
+test("only a changed row has Reset: not an unchanged, created or deleted one", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{ op: "create", type: "buses", name: "ES9", body: {} },
+		{ op: "delete", type: "buses", name: "ES2", cascade: false, referrers: [] },
+		{
+			op: "update",
+			type: "buses",
+			name: "ES3",
+			patch: { v_nom: 110 },
+			before: { v_nom: 220 },
+		},
+	]);
+
+	// Act
+	await renderGrid("buses");
+
+	// Assert
+	expect(
+		within(await cell("ES3", "actions")).getByRole("button", {
+			name: "Reset ES3",
+		}),
+	).toBeInTheDocument();
+	for (const row of ["ES1", "ES2", "ES9"]) {
+		expect(
+			within(await cell(row, "actions")).queryByRole("button", {
+				name: `Reset ${row}`,
+			}),
+		).toBeNull();
+	}
+});
+
+test("a renamed row's Reset restores its old name and the references to it", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "ES3",
+			patch: { name: "ES3-north", v_nom: 110 },
+			before: { name: "ES3", v_nom: 220 },
+		},
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { bus: "ES3-north" },
+			before: { bus: "ES1" },
+		},
+	]);
+	await renderGrid("buses");
+	expect(await cell("ES3", "name")).toHaveTextContent("ES3-north");
+
+	// Act
+	await userEvent.click(
+		within(await cell("ES3", "actions")).getByRole("button", {
+			name: "Reset ES3",
+		}),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell("ES3", "name")).toHaveTextContent(/^ES3$/),
+	);
+	expect(await cell("ES3", "v_nom")).toHaveTextContent("220");
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { bus: "ES3" },
+			before: { bus: "ES1" },
+		},
+	]);
 });
 
 test("storage that throws does not stop an edit joining the draft", async () => {

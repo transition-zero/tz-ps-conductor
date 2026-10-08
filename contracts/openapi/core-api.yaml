@@ -1181,7 +1181,7 @@ components:
 
     Run:
       type: object
-      required: [id, status]
+      required: [id, status, submitted_at]
       properties:
         id: {type: string}
         status:
@@ -1190,6 +1190,45 @@ components:
         error:
           type: [string, 'null']
           description: Failure detail (set when status is `failed`).
+        failure_reason:
+          oneOf:
+            - $ref: '#/components/schemas/FailureReason'
+            - type: 'null'
+          description: >-
+            Why the run failed, as a category a client can match on; `error` says
+            it in words. Null unless `status` is `failed`.
+        submitted_at:
+          type: string
+          format: date-time
+          description: When the run was submitted.
+        started_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the solve began. Null until it does, for a run that failed before
+            a solver took it, and for a run recorded before runs kept this time.
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the run reached its outcome, a failure as much as a success. Null
+            until it does, and for a run that failed before runs kept this time.
+        objective:
+          oneOf:
+            - $ref: '#/components/schemas/ExtendedFloat'
+            - type: 'null'
+          description: >-
+            The objective the solve reached. Null until the run succeeds; for a run
+            that succeeded before runs kept it; for a solver that reported none; for a
+            solve of a model that was never saved; and when the solved version's record
+            could not be read. A null objective therefore does not mean an old run.
+        solve_seconds:
+          type: [number, 'null']
+          description: >-
+            How long the solver took, in seconds. Null until the run succeeds; for a
+            run that succeeded before runs kept it; for a solver that reported none or
+            a time no number can hold; for a solve of a model that was never saved; and
+            when the solved version's record could not be read.
         network:
           oneOf:
             - $ref: '#/components/schemas/RunNetwork'
@@ -1202,13 +1241,43 @@ components:
             the solved model. Null until the run reaches an outcome, and for a solve
             of a model that was never saved.
 
+    FailureReason:
+      type: string
+      description: Why a run failed.
+      enum:
+        - infeasible
+        - timed_out
+        - solver_not_provisioned
+        - transport_not_configured
+        - no_solver_found
+        - dispatch_error
+        - storage_error
+        - solver_error
+        - retries_exhausted
+        - unknown
+
+    RunPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Run'}
+        total:
+          type: integer
+          description: How many runs the filters keep, across every page.
+        limit: {type: integer}
+        offset: {type: integer}
+
     RunResults:
       type: object
       description: |
         Results of a completed run: the objective value plus output
         series addressable as
         `outputs.{url_token}.{field}.{component_name}`. Every
-        series is aligned to the `snapshots` array.
+        series is aligned to the `snapshots` array. A run whose objective
+        is not finite answers 409 `objective-unreportable` here, while the
+        run itself reports the objective as its `ExtendedFloat` sentinel.
       required: [run_id, objective, snapshots, outputs]
       properties:
         run_id: {type: string}
@@ -3223,15 +3292,42 @@ paths:
     get:
       tags: [runs]
       operationId: list_runs
-      summary: List every run this deployment is tracking.
+      summary: List the runs this deployment is tracking.
+      description: |
+        One page of the runs, newest first. `project` keeps one project's runs, and
+        `network` beside it one network's. A run is listed under the names its network
+        had when it was submitted, and a run whose network has since been deleted is
+        still listed.
+      parameters:
+        - name: project
+          in: query
+          required: false
+          schema: {type: string, minLength: 1}
+          description: >-
+            Keep only the runs of this project's networks. `_unassigned` names the
+            reserved project that holds networks filed under no project.
+        - name: network
+          in: query
+          required: false
+          schema: {type: string, minLength: 1}
+          description: >-
+            Keep only the runs of this network. A network is named within its project,
+            so `network` without `project` is a 422.
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageOffset'
       responses:
         '200':
-          description: The runs.
+          description: One page of runs, newest first.
           content:
             application/json:
-              schema:
-                type: array
-                items: {$ref: '#/components/schemas/Run'}
+              schema: {$ref: '#/components/schemas/RunPage'}
+        '422':
+          description: >-
+            A paging query outside its bounds, a blank filter, or `network` without
+            `project`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /runs/{id}:
     parameters:
