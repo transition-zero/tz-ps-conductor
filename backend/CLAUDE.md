@@ -408,10 +408,15 @@ repeated here.
   `_PROBLEM_BY_ERROR`, never `ValueError` itself:** `ComposerError`, `ModelsError` and
   pydantic's `ValidationError` all descend from it.
 - **A body the models accept whose network the framework cannot build is 422
-  `invalid-network-values`.** `validate_values` runs at save, so a well-formed component
-  can still be refused: `ValueKindError`, `ValueCountError`, or a piecewise curve the
-  framework cannot build. All map to the one problem type; the cause is named per value
-  in `detail`.
+  `invalid-network-values`, and it lists every problem.** `validate_values` runs at save,
+  so a well-formed component can still be refused: a wrong value count, a kind the
+  framework contradicts, a curve the framework cannot build, or a required reference that
+  names nothing. Its `detail` gives the count, and its `errors` member holds one entry per
+  problem, located as the problem is. The log line gives every message, through
+  `Problem.log_detail`, because `detail` does not. A batch moves each problem of a
+  component one of its operations wrote to `operations[n].<attribute>`, the last operation
+  that wrote it, and leaves every other problem at its own location. A count refused at
+  the add is `ValueCountError`, located as `body.<attribute>`, such as `body.p_max_pu`.
 - **A route documents its errors with `build_problem_responses(...)`,** which emits a
   `$ref` into `components/schemas`. FastAPI files a schema there only when a route names
   it as `model`, under the route's own media type, so `build_app` wraps `app.openapi()`
@@ -527,17 +532,14 @@ repeated here.
   `component-not-found`, an undeclared type 422 `unknown-component-type`, a network whose
   framework is not registered 422 `unknown-framework`, and a missing
   `type` or `name` 422 `validation-failed` at `query.<param>`.
-- **Every save checks the references of the whole network, in Python as over HTTP.**
-  `NetworkModel.validate_values`, which save and solve call, raises
-  `InvalidNetworkValuesError` for each `required` reference that names no component held,
-  422 `invalid-network-values` with one `errors` entry per reference located as
-  `Generator.g.bus`. An unrelated edit to a network already holding one is refused too.
-  An `advisory` one is saved: `Network.list_unresolved_references` answers it, and every
-  component write lists the network's in `ComponentWrite.warnings` as
-  `unresolved-advisory-reference`. Not checked: a reference with no `strength` and an empty
-  value. An `also_catalogue` field (Line and Transformer `type`) is satisfied by a component
-  of its target type or by a name in `Framework.list_standard_types` for that type. Adding
-  a component never checks, so a network may be built in any order.
+- **A required reference that names nothing is refused at save, in Python as over HTTP.**
+  An unrelated edit to a network already holding one is refused too. An `advisory` one is
+  saved: `Network.list_unresolved_references` answers it, and every component write lists
+  the network's in `ComponentWrite.warnings` as `unresolved-advisory-reference`. Not
+  checked: a reference with no `strength` and an empty value. An `also_catalogue` field
+  (Line and Transformer `type`) is satisfied by a component of its target type or by a name
+  in `Framework.list_standard_types` for that type. Adding a component never checks, so a
+  network may be built in any order.
 - **Several component edits land as one version through `POST …/components:batch`.**
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
   token and `body` the item route's body (a create's attributes, an update's merge
@@ -769,12 +771,24 @@ repeated here.
   no way to unset an attribute at all. `_build_document_without_dropped` drops the
   component's own field as well as the parameter, so the stored document cannot carry both
   either.
-- **A series holds one value per timestep, a constant exactly one, and a parameter's
-  kind must match what its framework declares.** `NetworkModel.validate_values()` checks
-  all three, called explicitly and by save and solve. A parameter attached to a component
-  is not checked, because a component cannot see the network's timesteps. The keyword form
-  of an add and `ComponentHandle.set` check a count at the call once the timesteps are
-  known, and a pandas `Series` must be indexed by those timesteps in order.
+- **A network check finds every problem, then raises once.**
+  `NetworkModel.validate_values()`, which `Network.validate()`, `save` and `solve` call,
+  checks each value's kind and count, each curve's rules and each required reference. It
+  raises one `InvalidNetworkValuesError` holding every problem in `problems`. A reference
+  that names nothing is an `UnresolvedReference`; every other problem is an
+  `Inconsistency`. Every problem carries `component_type`, `name` and `attribute` as
+  fields, and `location` (`Generator.wind.bus`) and `message`. Read the three fields and
+  do not split `location`: a component name may hold a `.`. The problems are sorted by
+  component type, name and attribute, and problems at one location keep the order the
+  checks ran, so a network gives the same list in memory and after a load. A check that
+  others depend on reports alone: a curve on an attribute that takes none runs no other
+  curve rule, and a kind the framework contradicts is not counted. The error refuses an
+  empty list, and `__reduce__` rebuilds it from the list, because `Exception` rebuilds
+  itself from its message. A constant or series that carries x values is a
+  `MalformedParameterError`. An advisory reference is not a problem. A parameter attached
+  to a component is not checked, because a component cannot see the network's timesteps.
+  The keyword form of an add and `ComponentHandle.set` check a count at the call once the
+  timesteps are known, and a pandas `Series` must be indexed by those timesteps in order.
 - **No framework default is resolved or stored.** A component holding nothing, or a
   non-numeric value, for an attribute reads as `None`. `ParameterType.default`
   describes what the framework fills, for a client to show; nothing resolves it into
@@ -815,7 +829,7 @@ repeated here.
   takes a curve while typed `float`), read through `curve_fields` / `can_hold_curve`,
   which a multi-port model overrides. `ParameterType.curve` describes the same capability
   for a client, with the axis `x` its breakpoints measure; no write path reads it.
-  `validate_values` skips a curve: `SeriesSupport.NONE`
+  `validate_values` checks a curve by its own rules, not by kind: `SeriesSupport.NONE`
   resolves to `CONSTANT`, which would refuse every curve. See
   `docs/specs/2026-09-11-piecewise-curves-design.md`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**

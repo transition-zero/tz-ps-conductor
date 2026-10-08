@@ -7,6 +7,7 @@ are not imported by anything.
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 import nbformat
@@ -50,3 +51,84 @@ def test_an_example_notebook_runs_end_to_end(notebook: Path, tmp_path: Path) -> 
         if output.get("output_type") == "error"
     ]
     assert not failures, "\n".join(failures)
+
+
+_DATA_CENTRE = _EXAMPLES / "pypsa" / "example-3" / "build_the_data_centre_network.ipynb"
+_PRE_COMMIT_CONFIG = _ROOT / ".pre-commit-config.yaml"
+_FRAMEWORK_IMPORTS = ("import pypsa", "from pypsa")
+
+
+def _code_cells() -> list[str]:
+    return [
+        "".join(cell.source)
+        for cell in nbformat.read(_DATA_CENTRE, as_version=4).cells
+        if cell.cell_type == "code"
+    ]
+
+
+def _reads_objective(cells: list[str]) -> int | None:
+    return next((i for i, source in enumerate(cells) if "results.objective" in source), None)
+
+
+def _composer_alone_problems(cells: list[str]) -> list[str]:
+    reads_objective = _reads_objective(cells)
+    if reads_objective is None:
+        return ["no cell reads results.objective"]
+
+    problems = [
+        f"cell {index} contains {name!r} before the comparison"
+        for index, source in enumerate(cells[: reads_objective + 1])
+        for name in _FRAMEWORK_IMPORTS
+        if name in source
+    ]
+    problems += [
+        f"cell {index} contains {name!r}"
+        for index, source in enumerate(cells)
+        for name in ("tz_ps_pypsa", "Parameter", "# type: ignore")
+        if name in source
+    ]
+    after = cells[reads_objective + 1 :]
+    if not any("np.allclose(" in source and "reference.objective" in source for source in after):
+        problems.append("no cell after the one that reads results.objective compares with PyPSA")
+    return problems
+
+
+def _assert_without_message(source: str) -> list[int]:
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assert) and node.msg is None
+    ]
+
+
+def test_the_data_centre_example_builds_with_the_composer_alone() -> None:
+    assert _composer_alone_problems(_code_cells()) == []
+    assert _DATA_CENTRE.name in _PRE_COMMIT_CONFIG.read_text()
+
+
+def test_the_composer_alone_check_flags_a_notebook_that_drifts() -> None:
+    cells = _code_cells()
+    comparison = next(
+        i
+        for i, source in enumerate(cells)
+        if "reference.objective" in source and "np.allclose(" in source
+    )
+    without_comparison = [source for i, source in enumerate(cells) if i != comparison]
+    with_import = [*cells[:2], "import pypsa", *cells[2:]]
+
+    assert _composer_alone_problems(without_comparison)
+    assert _composer_alone_problems(with_import)
+    assert _composer_alone_problems(["print(1)"]) == ["no cell reads results.objective"]
+
+
+def test_every_assertion_after_the_solve_says_what_differs() -> None:
+    cells = _code_cells()
+    start = _reads_objective(cells)
+    assert start is not None, "no cell reads results.objective"
+
+    unexplained = {
+        i: lines
+        for i, source in enumerate(cells[start:], start)
+        if (lines := _assert_without_message(source))
+    }
+    assert unexplained == {}, f"assertions with no message, by cell index and line: {unexplained}"

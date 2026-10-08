@@ -78,6 +78,21 @@ def _(generator: str, project: str, network: str, bus: str) -> None:
     holder.save_network(held, title="import")
 
 
+@given(
+    parsers.parse(
+        'generator "{generator}" of "{project}"/"{network}" holds a marginal_cost curve '
+        "that does not reach 1"
+    )
+)
+def _(generator: str, project: str, network: str) -> None:
+    """Written below HTTP, as an import would write it: every save over HTTP refuses it."""
+    holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(project)
+    held = holder.get_network(network)
+    held.add_component("Bus", "b").add_component("Generator", generator, bus="b", p_nom=100)
+    held.get_component_handle("Generator", generator).set_curve(marginal_cost={0.0: 0.0, 0.5: 50.0})
+    holder.save_network(held, title="import")
+
+
 @when(
     parsers.re(r'(?P<body>\{.*\}) is sent as a batch to "(?P<project>[^"]+)"/"(?P<network>[^"]+)"$')
 )

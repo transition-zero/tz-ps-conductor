@@ -214,10 +214,11 @@ components:
           type: array
           description: |
             Located failures, present on `/problems/validation-failed`,
-            `/problems/invalid-component-attributes` and
-            `/problems/invalid-uploaded-series`. The location is a dotted body
+            `/problems/invalid-component-attributes`,
+            `/problems/invalid-uploaded-series` and
+            `/problems/invalid-network-values`. The location is a dotted body
             field path, or the `ComponentType.name.attribute` identifier of a
-            refused series.
+            refused series or of a value that makes the network invalid.
           items:
             type: object
             required: [location, message]
@@ -2644,7 +2645,10 @@ paths:
             clears a required attribute (`invalid-component-attributes`). The
             network the batch leaves holds a value the framework cannot build a
             model from, or a required reference that names no component
-            (`/problems/invalid-network-values`).
+            (`/problems/invalid-network-values`). A problem of a component
+            an operation wrote is located at `operations[n].<attribute>`, for
+            the last operation that wrote it; every other problem keeps its
+            own `<component_type>.<name>.<attribute>` location.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2812,9 +2816,11 @@ paths:
             A well-formed body whose values the framework cannot build
             a model from is refused here too
             (`/problems/invalid-network-values`), as is a network left with a
-            required reference that names no component, with one `errors`
-            entry per reference, located as
-            `<component_type>.<name>.<attribute>`. An `If-Match` that is not
+            required reference that names no component. The `errors` member
+            holds one entry per problem, located as
+            `<component_type>.<name>.<attribute>`, and `detail` gives the number
+            of problems. A value kind the framework contradicts, a wrong value
+            count and a curve the framework cannot solve are problems as well. An `If-Match` that is not
             one strong entity-tag is refused here too. A piecewise curve must
             not start above 0; one along a fraction of a capacity must
             also reach 1, and that capacity must be a fixed positive

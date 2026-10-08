@@ -200,6 +200,47 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure lists "body.bus" as the field that failed
     And the network still has its earlier number of versions
 
+  # A reference that resolves late is legal in the Python API, so the check runs at the
+  # save. A client therefore adds a bus before the components on it.
+  Scenario: A reference to a component that does not exist is refused
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "wind" on bus "ghost" is created
+    Then the failure is 422
+    And the failure is served as application/problem+json
+    And the failure type reads "/problems/invalid-network-values"
+    And the failure lists "Generator.wind.bus" as the field that failed
+    And the failure message for "Generator.wind.bus" names "ghost"
+    And the failure detail gives 1 problem
+    And the network still has its earlier number of versions
+
+  # The response's detail gives only the count, so the log is where an operator reads
+  # which value failed.
+  Scenario: The server log names each problem of an invalid network
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    And the server log is captured at INFO
+    When a generator "wind" on bus "ghost" is created
+    Then the failure is 422
+    And the server log names "ghost"
+
+  Scenario: Every problem of one HTTP body is listed
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a link "l" on buses "ghost0" and "ghost1" is created
+    Then the failure is 422
+    And the failure lists "Link.l.bus0", "Link.l.bus1" in that order
+    And the failure detail gives 2 problems
+
+  Scenario: A curve the framework cannot solve is located
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with a p_nom of 100 and a marginal_cost curve of {"0": 0.0, "0.5": 50.0} is created
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-network-values"
+    And the failure lists "Generator.gas.marginal_cost" as the field that failed
+    And the network still has its earlier number of versions
+
   Scenario Outline: A create with <case> in a numeric attribute is refused
     Given an API to send failing requests to
     And a stored network holding bus "zone_1"

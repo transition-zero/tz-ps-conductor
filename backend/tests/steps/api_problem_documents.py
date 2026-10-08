@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import errno
 import json
+import logging
 from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -660,3 +661,74 @@ def _(problem_context: ProblemContext, body: str) -> None:
 @then("the network still has its earlier number of versions")
 def _(problem_context: ProblemContext) -> None:
     assert _count_versions(_client(problem_context)) == problem_context.versions_before
+
+
+@when(parsers.parse('a generator "{name}" on bus "{bus}" is created'))
+def _(problem_context: ProblemContext, name: str, bus: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("generators"),
+        {"component_type": "Generator", "name": name, "bus": bus},
+    )
+
+
+@when(parsers.parse('a link "{name}" on buses "{bus0}" and "{bus1}" is created'))
+def _(problem_context: ProblemContext, name: str, bus0: str, bus1: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("links"),
+        {"component_type": "Link", "name": name, "bus0": bus0, "bus1": bus1},
+    )
+
+
+@when(
+    parsers.re(
+        r'a generator "(?P<name>[^"]+)" on bus "(?P<bus>[^"]+)" with a p_nom of (?P<p_nom>\d+) '
+        r"and a marginal_cost curve of (?P<curve>\{.+\}) is created$"
+    )
+)
+def _(problem_context: ProblemContext, name: str, bus: str, p_nom: str, curve: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("generators"),
+        {
+            "component_type": "Generator",
+            "name": name,
+            "bus": bus,
+            "p_nom": int(p_nom),
+            "marginal_cost": json.loads(curve),
+        },
+    )
+
+
+@given("the server log is captured at INFO")
+def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
+    # configure_logging stops its packages' records reaching the root logger, where
+    # caplog listens, so the handler goes on the logger that writes the line.
+    logger = logging.getLogger("tz_ps_http.app")
+    level = logger.level
+    logger.addHandler(caplog.handler)
+    logger.setLevel(logging.INFO)
+
+    def restore() -> None:
+        logger.removeHandler(caplog.handler)
+        logger.setLevel(level)
+
+    request.addfinalizer(restore)
+
+
+@then(parsers.parse('the server log names "{text}"'))
+def _(caplog: pytest.LogCaptureFixture, text: str) -> None:
+    assert any(text in record.getMessage() for record in caplog.records)
+
+
+@then(parsers.parse('the failure message for "{location}" names "{text}"'))
+def _(problem_context: ProblemContext, location: str, text: str) -> None:
+    (error,) = [e for e in _body(problem_context)["errors"] if e["location"] == location]
+    assert text in error["message"]
+
+
+@then(parsers.re(r"the failure detail gives (?P<count>\d+) problems?$"))
+def _(problem_context: ProblemContext, count: str) -> None:
+    noun = "problem" if count == "1" else "problems"
+    assert _body(problem_context)["detail"] == f"the network holds {count} {noun}"
