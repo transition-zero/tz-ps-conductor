@@ -78,8 +78,9 @@ read at run time with `gh api user --jq .login`. The process is
      each test is the only way to get a line set for each test. A run by line, not by name
      with `-t`, also finds a test inside a `describe` block. It writes one line set for each
      test.
-   - `candidates.py` reads the line sets and prints the candidate pairs. A suite with no
-     pairs is done.
+   - `candidates.py` reads the line sets and prints up to 10 candidate pairs, in the order
+     of "Candidate pairs". A suite with no pairs is done. A suite with more than 10 pairs is
+     not examined, so the next run chooses it again for the pairs that remain.
 4. **Prove and delete.** For each suite with pairs, start one sub-agent with the Agent tool,
    `model: sonnet`, `isolation: worktree`, and the brief `prove-brief.md`. "The proof"
    below gives the rules.
@@ -90,8 +91,20 @@ read at run time with `gh api user --jq .login`. The process is
    "The PR" below gives its body.
 7. **Report.** Edit the status comment on the tracker issue.
 
-Do not schedule the routine more often than daily. A run can take one to three hours, and
-the routine has no lock against a second run.
+Do not schedule the routine more often than daily. A run can take up to five hours, and the
+routine has no lock against a second run.
+
+The time of a run is an estimate from the dry run of 2026-10-08:
+
+- The backend line sets take about 17 minutes.
+- One break takes three test runs: the two tests, the file of the deleted test, and the run
+  after the undo. A run that collects `backend/tests/test_features.py` takes about 10
+  seconds, so a break against a scenario takes about 25 seconds of tests.
+- With the time of the agent, one pair takes about 5 minutes, and up to about 30 minutes
+  when the deleted test is kept against each of its five kept tests.
+- `make -C backend lint` takes about 1 minute, and `make -C backend test` about 9 minutes.
+- So a suite of 10 pairs takes about one to two hours, and three suites take up to about
+  five hours.
 
 ## Candidate pairs
 
@@ -102,8 +115,8 @@ for it. It prints pairs in this order of rules:
    for example `backend/tests/test_generate_registry.py`. An empty set is a subset of each
    other set, so without this rule each of these tests is a candidate.
 2. Drop each test whose file matches a pattern in `excluded.txt`.
-3. Drop each test ID that a closed, unmerged PR from this routine lists. "Memory between
-   runs" below says how.
+3. Drop each test ID that a closed, unmerged PR from this routine lists, and each test ID
+   that an earlier run proved and kept. "Memory between runs" below says how.
 4. Drop each test that fails on `main`. It is not a deleted test and not a kept test.
 5. Make a pair when the line set of test A is a subset of the line set of test B. The kept
    test can be in any suite.
@@ -111,6 +124,13 @@ for it. It prints pairs in this order of rules:
 7. For each deleted test, list up to five kept tests: the highest level first, then the
    smallest line set. If test A and test B have the same line set and the same level, the
    pair is a tie, and the sub-agent decides which test to keep.
+8. Order the pairs by the level of the first kept test, the highest level first. Then order
+   them by the ID of the deleted test. A pair whose first kept test is a scenario comes
+   first, because a scenario has the highest level.
+9. Keep the first 10 pairs: the cap is 10 pairs for each suite in one run. The pairs over
+   the cap wait for a later run. The suite is not examined, so the next run chooses it
+   again. Without a cap, one suite can give 250 pairs, which one sub-agent cannot prove in
+   one run.
 
 **One test is one function.** The cases of a parametrised test, the examples of a scenario
 outline, and the cases of a `test.each` share one line set and one test ID. A case often
@@ -196,12 +216,12 @@ The branch is `redundant-tests/<suite>-<YYYYMMDD>`, with each `/` of the suite r
 **Proof**: each break below makes the deleted test fail. The kept test fails on the same break.
 
 ### `test_network_model.py::test_rename_keeps_id`
-Kept test: `features/network_descriptions.feature`: "Rename a network"
+Kept test: `backend/tests/features/network_descriptions.feature::Rename a network`
 | Break in production code | Deleted test | Kept test |
 | --- | --- | --- |
-| `network.py:212` `>=` changed to `>` | fails | fails |
-| `network.py:230` guard removed | fails | fails |
-| `network.py:241` returns `None` | fails | fails |
+| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:212` `>=` changed to `>` | fails | fails |
+| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:230` guard removed | fails | fails |
+| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:241` returns `None` | fails | fails |
 
 ### `test_component.py::test_default_carrier`
 Tautology: no break of 10 made it fail.
@@ -231,7 +251,16 @@ The cloud workspace is new each run, so GitHub keeps all state.
 - An **open** PR with that label locks the suite of its `redundant-tests:suite` line.
 - The status comment holds a hidden block with the time that each suite was last
   examined, in UTC with `Z`. Step 2 reads it, and step 7 writes it. A suite is examined
-  when step 3 or step 4 finishes for it, with or without a PR.
+  when step 3 or step 4 finishes for it, with or without a PR. A suite with more pairs than
+  the cap is not examined.
+- The status comment also holds the hidden block `redundant-tests:kept`. Each line is the
+  ID of a test that a sub-agent did not delete: it was kept against each of its kept
+  tests, it was not stable, or its proof stopped. Step 2 reads the block, and the IDs join
+  the rejected test IDs, so a later run does not propose these tests again. Step 7 adds
+  the kept tests of the run at the end of the block.
+- When the status comment is longer than 60,000 characters, step 7 deletes the oldest lines
+  of the kept block first. GitHub refuses a comment longer than 65,536 characters. A test
+  whose line goes can be a candidate again.
 
 ## Rules that do not bend
 
@@ -295,12 +324,15 @@ The status comment, edited in place each run:
 **Not removed**: `<deleted test>` against `<kept test>`: <the break that only the deleted test finds>
 **Skipped**: tz_ps_http (open PR #598), 11 suites with no change since their last run
 **Left by the cap**: tz_ps_runner, tz_ps_solver_pypsa
+**Pairs left by the cap**: tz_ps_models (240 pairs wait for a later run)
 **Failing on main**: `backend/tests/test_container_image.py::test_the_image_keeps_every_version_under_data`
 **Problems**: <a step that failed, and the error>
 
 <!-- redundant-tests:examined
-backend/libs/tz_ps_models/tests 2026-10-08T06:12:40Z
 frontend/src/features/projects 2026-10-08T06:12:40Z
+-->
+<!-- redundant-tests:kept
+backend/libs/tz_ps_models/tests/test_component.py::test_metadata_accepts_int_values
 -->
 ```
 
@@ -329,7 +361,10 @@ labels, because a label write from the shell is refused in the cloud.
   - an excluded file gives no pair;
   - the same line set at the same level gives one pair, marked as a tie;
   - a test that fails on `main` gives no pair;
-  - the cases of a parametrised test make one test.
+  - the cases of a parametrised test make one test;
+  - a pair whose first kept test is a scenario comes before a pair whose first kept test
+    is a unit test;
+  - `--limit` keeps the first pairs, and with no `--limit` each pair prints.
 - Before the first schedule, run `/redundant-tests dry-run` in a local session and read the
   proof tables.
 

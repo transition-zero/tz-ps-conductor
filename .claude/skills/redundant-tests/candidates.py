@@ -26,6 +26,12 @@ class Test:
 
 
 @dataclass(frozen=True)
+class Pair:
+    deleted: Test
+    kept: list[Test]
+
+
+@dataclass(frozen=True)
 class Context:
     suite: str
     suites: list[str]
@@ -42,7 +48,8 @@ def main() -> None:
         rejected=set(read_entries(arguments.rejected)),
         patterns=read_entries(arguments.excluded),
     )
-    print(json.dumps(find_pairs(build_tests(linesets, context))))
+    pairs = find_pairs(build_tests(linesets, context))
+    print(json.dumps(pairs[: arguments.limit]))
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -52,7 +59,15 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--rejected", type=Path)
     parser.add_argument("--excluded", type=Path)
     parser.add_argument("--repo", type=Path, default=DEFAULT_REPO_ROOT)
+    parser.add_argument("--limit", type=parse_limit)
     return parser.parse_args()
+
+
+def parse_limit(text: str) -> int:
+    limit = int(text)
+    if limit < 0:
+        raise argparse.ArgumentTypeError(f"{text} is negative")
+    return limit
 
 
 def read_entries(path: Path | None) -> list[str]:
@@ -87,23 +102,28 @@ def is_excluded(test_file: str, patterns: list[str]) -> bool:
 
 
 def find_pairs(tests: list[Test]) -> list[dict]:
-    pairs = []
-    for deleted in tests:
-        if not deleted.is_deletable:
-            continue
-        kept = list_kept_tests(deleted, tests)
-        if kept:
-            pairs.append({"deleted": deleted.id, "run": deleted.run, "kept": kept})
-    return sorted(pairs, key=lambda pair: pair["deleted"])
+    pairs = [
+        Pair(deleted, list_kept_tests(deleted, tests))
+        for deleted in tests
+        if deleted.is_deletable
+    ]
+    found = [pair for pair in pairs if pair.kept]
+    found.sort(key=lambda pair: (pair.kept[0].level, pair.deleted.id))
+    return [describe_pair(pair) for pair in found]
 
 
-def list_kept_tests(deleted: Test, tests: list[Test]) -> list[dict]:
+def list_kept_tests(deleted: Test, tests: list[Test]) -> list[Test]:
     fits = [test for test in tests if can_keep(test, deleted)]
     fits.sort(key=lambda test: (test.level, len(test.lines), test.id))
-    return [
-        {"id": test.id, "run": test.run, "tie": is_tie(test, deleted)}
-        for test in fits[:MAXIMUM_KEPT_TESTS]
+    return fits[:MAXIMUM_KEPT_TESTS]
+
+
+def describe_pair(pair: Pair) -> dict:
+    kept = [
+        {"id": test.id, "run": test.run, "tie": is_tie(test, pair.deleted)}
+        for test in pair.kept
     ]
+    return {"deleted": pair.deleted.id, "run": pair.deleted.run, "kept": kept}
 
 
 def can_keep(kept: Test, deleted: Test) -> bool:

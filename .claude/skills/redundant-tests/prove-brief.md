@@ -105,7 +105,9 @@ You are in your own worktree. Start every shell command with
    git switch -c '<branch>' origin/main
    ```
 
-3. For a suite under `backend/`, run `make -C backend install`.
+3. For a suite under `backend/`, run `(cd backend && uv sync --all-packages --all-extras)`.
+   Do not run `make -C backend install`. It runs `pre-commit install`, which points the git
+   hook of each worktree at the Python of your worktree.
 4. For a suite under `frontend/`, run `make -C frontend install`.
 5. If the install fails, stop and report.
 
@@ -186,10 +188,13 @@ test of the entry. Do not delete a test before the last entry is done.
 4. Make one break.
 5. Run A and B. Record which of the two tests fail.
    - A collection error stops the run before a test runs. The run then gives no result
-     for A and no result for B.
+     for any test, including A when it is in the same run as the module that failed.
    - pytest shows a collection error as a line `ERROR <file>` with no `::`. Vitest shows it
      as a `FAIL` line that names a file and no test, with no ` > `.
-   - If the run shows a collection error, the break is a discarded break. Go to step 9.
+   - If the run shows a collection error, run A alone once, with the break in place.
+     Record if A fails. The tautology rule in "Decide" uses this result.
+   - If this run of A also shows a collection error, A has no result for the break.
+   - After a collection error, the break is a discarded break. Go to step 9.
 6. If A fails, and the file of A holds other tests, run all tests in the file once.
    Keep the break in place for this run.
 7. In this run, ignore each test in the list of failing tests under "The input".
@@ -284,7 +289,8 @@ To mark B in place of A is a swap.
 3. Swap only if each of these conditions is true:
    - B is a test of `<suite>`.
    - B is the `deleted` value of an entry in `<pairs file>`. If B is not there,
-     `excluded.txt` can match B, or a person rejected its deletion before.
+     `excluded.txt` can match B, a person rejected its deletion before, an earlier run
+     kept B, or the cap of the pairs file left B out.
    - B is not the kept test of a marked test.
    - A fails on each break that makes B fail, in this run or in the entry of B.
 4. If you cannot swap, mark neither test. Record the pair and the cause for the report.
@@ -370,7 +376,8 @@ Stop and report, and do not guess, when one of these occurs:
 
 ## Report
 
-Write the report to `<report file>`. Put these parts in this order:
+Write the report to `<report file>`. Put these parts in this order. Write each heading of
+a part as a line `## <heading>`, for example `## Deleted tests`.
 
 1. The proof sections, in the form of the PR body. Write one `###` section for each deleted
    test.
@@ -378,7 +385,10 @@ Write the report to `<report file>`. Put these parts in this order:
 3. The heading `Not deleted`, then one line for each pair that you did not delete. Give A,
    B and the break that only A finds. For another cause, such as a B that is not stable,
    give the cause.
-4. The heading `Check`. Under it, write these lines for each check command:
+4. The heading `Kept tests`, then the test ID of each A that you kept, one on each line,
+   with no other text. Each "keep A" of "How" puts A here, except step 2 of "Choose the
+   kept test". A later run does not propose a test of this list again.
+5. The heading `Check`. Under it, write these lines for each check command:
    - the command and its exit status;
    - its last output line that does not start with `make`;
    - each line that names a failed test.

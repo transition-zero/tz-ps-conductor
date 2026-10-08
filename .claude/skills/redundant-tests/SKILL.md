@@ -154,8 +154,9 @@ End the run with the failure as the final message. The run log shows it.
 
    If an install failed in step 1, remove the suites of that side from `suites.txt`.
 
-4. Read the examined times from the status comment. If there is no tracker issue, write `{}`
-   to `$RUN/examined.json`. If there is no status comment, the command writes `{}`:
+4. Read the examined times and the kept test IDs from the status comment. If there is no
+   tracker issue, write `{}` to `$RUN/examined.json` and an empty `$RUN/kept.txt`. If there
+   is no status comment, the commands write `{}` and an empty file:
 
    ```bash
    gh api --paginate "$R/issues/<tracker number>/comments?per_page=100" |
@@ -165,6 +166,9 @@ End the run with the failure as the final message. The run log shows it.
      awk '{sub(/\r$/, "")} /^-->$/ {inside = 0} inside; /^<!-- redundant-tests:examined$/ {inside = 1}' |
      jq -R -n '[inputs | select(. != "") | split(" ") | {key: .[0], value: .[1]}] | from_entries' \
      > "$RUN/examined.json"
+   jq -r '.body // ""' "$RUN/status.json" |
+     awk '{sub(/\r$/, "")} /^-->$/ {inside = 0} inside && NF; /^<!-- redundant-tests:kept$/ {inside = 1}' \
+     > "$RUN/kept.txt"
    ```
 
 5. Find the locked suites. Each line of `locked.txt` is a PR number and the suite from its
@@ -201,13 +205,14 @@ End the run with the failure as the final message. The run log shows it.
 ### 3. Find candidates
 
 1. Make the list of rejected test IDs. It holds each line of each `redundant-tests:deleted`
-   block of a closed, unmerged PR with the label:
+   block of a closed, unmerged PR with the label, and each line of `$RUN/kept.txt`:
 
    ```bash
    gh api --paginate "$R/issues?state=closed&labels=redundant-tests:generated&per_page=100" \
      --jq '.[] | select(.pull_request != null and .pull_request.merged_at == null) | .body // ""' |
      awk '{sub(/\r$/, "")} /^-->$/ {inside = 0} inside; /^<!-- redundant-tests:deleted$/ {inside = 1}' \
      > "$RUN/rejected.txt"
+   cat "$RUN/kept.txt" >> "$RUN/rejected.txt"
    ```
 
 2. If a chosen suite is on the backend side, run the backend coverage script once:
@@ -233,18 +238,27 @@ End the run with the failure as the final message. The run log shows it.
    jq -r 'to_entries[] | select(.value.failed) | .key' "$RUN/<side>/<side>.json"
    ```
 
-8. Run `candidates.py` once for each chosen suite:
+8. Run `candidates.py` once for each chosen suite. `--limit 10` is the cap of 10 pairs for
+   each suite in one run. The output starts with the pairs whose first kept test has the
+   highest level:
 
    ```bash
    uv run --project backend python .claude/skills/redundant-tests/candidates.py \
      --linesets "$RUN/<side>/<side>.json" --suite '<suite>' \
      --rejected "$RUN/rejected.txt" \
      --excluded .claude/skills/redundant-tests/excluded.txt \
+     --limit 10 \
      > "$RUN/pairs-<slug>.json"
    ```
 
 9. If `jq length "$RUN/pairs-<slug>.json"` prints `0`, the suite has no pairs. The suite is
    examined, and the status comment lists it under "Nothing found".
+10. Run the command of step 3.8 again without `--limit 10`, and write the output to
+    `$RUN/all-pairs-<slug>.json`.
+11. If `jq length "$RUN/all-pairs-<slug>.json"` prints a number larger than 10, the pairs
+    over the cap wait for a later run. The suite is then not examined, whatever a later step
+    says, so the next run chooses it again. The status comment lists it under "Pairs left by
+    the cap".
 
 ### 4. Prove and delete
 
@@ -368,9 +382,22 @@ Put the failure under "Problems". The PR number goes there too, if the PR exists
 
 ### 7. Report
 
-1. Write the status comment in the form of "The status comment".
-2. If there is a status comment, edit it with `update_issue_comment`.
-3. If there is no status comment, post it with `add_issue_comment` on the tracker issue.
+1. Make the new kept block. It holds the lines of `$RUN/kept.txt`, then the test IDs of the
+   `Kept tests` part of each report, with no ID twice:
+
+   ```bash
+   for report in "$RUN"/report-*.md; do
+     [ -e "$report" ] && awk '/^## / {inside = ($0 == "## Kept tests"); next} inside && NF' "$report"
+   done | cat "$RUN/kept.txt" - | awk '!seen[$0]++' > "$RUN/kept-new.txt"
+   ```
+
+2. Write the status comment in the form of "The status comment". Its kept block holds the
+   lines of `$RUN/kept-new.txt`, in the same order.
+3. If the body of the status comment is longer than 60,000 characters, delete the first
+   line of the kept block. Do this again until the body is 60,000 characters or shorter.
+   The first lines are the oldest. GitHub refuses a comment longer than 65,536 characters.
+4. If there is a status comment, edit it with `update_issue_comment`.
+5. If there is no status comment, post it with `add_issue_comment` on the tracker issue.
 
 ## The PR
 
@@ -419,7 +446,13 @@ The cloud workspace is new for each run, so GitHub keeps all state.
 - The status comment holds the hidden block `redundant-tests:examined`. Each line is a
   suite and the time of the `main` that the run examined, in UTC with `Z`.
 - Step 2 reads the block, and step 7 writes it.
+- The status comment holds the hidden block `redundant-tests:kept`. Each line is the ID of
+  a test that a sub-agent proved and kept. Step 2 reads the block, and step 3 adds its lines
+  to the rejected test IDs, so a later run does not propose the test again. Step 7 adds the
+  kept tests of this run and deletes the oldest lines when the comment is too long.
 - A suite is examined when step 3 or step 4 finishes for it, with a PR or with no PR.
+- A suite with more pairs than the cap of step 3.8 is not examined. The next run chooses it
+  again, and works on the pairs that remain.
 - A suite whose PR step failed is not examined. A failed PR step is a refused push, a
   refused PR write or a refused label write. The next run tries the suite again.
 - Step 7 writes the time of step 2.2 for each suite that this run examined. It keeps the
@@ -451,15 +484,22 @@ Edit it in place each run:
 **Not removed**: `<deleted test>` against `<kept test>`: <the break that only the deleted test finds>
 **Skipped**: <suite> (open PR #<n>), ..., <k> suites with no change since their last run
 **Left by the cap**: <suite>, ...
+**Pairs left by the cap**: <suite> (<k> pairs wait for a later run), ...
 **Failing on main**: `<test ID>`, ...
 **Problems**: <a step that failed, and the error>
 
 <!-- redundant-tests:examined
 <suite> <YYYY-MM-DDTHH:MM:SSZ>
 -->
+<!-- redundant-tests:kept
+<test ID>
+-->
 ```
 
-- Leave out a line that has nothing in it. Keep the heading line and the examined block.
+- Leave out a line that has nothing in it. Keep the heading line, the examined block and
+  the kept block.
+- `**Pairs left by the cap**` gives `jq length "$RUN/all-pairs-<slug>.json"` minus 10 for
+  each suite of step 3.11.
 - Write one `**Not removed**` line for each pair that a sub-agent did not delete. For a
   cause other than a break, such as a kept test that is not stable, give the cause.
 - `**Skipped**` names each suite of `locked` with its PR, and gives the count of
@@ -510,5 +550,5 @@ Put each failure in the status comment. Then continue with the next suite.
   - Do not create the tracker issue, and do not add the `Scheduled by` line (step 1).
   - Write "Would open" in place of "Opened" in the status comment text.
 
-Do not schedule the routine more often than daily. A run can take one to three hours, and
-the routine has no lock against a second run.
+Do not schedule the routine more often than daily. A run can take up to five hours, and the
+routine has no lock against a second run.

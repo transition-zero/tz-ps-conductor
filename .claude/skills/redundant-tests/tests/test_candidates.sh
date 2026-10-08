@@ -149,4 +149,14 @@ assert_eq '[]' "$(candidates | summarise)" "candidates: a test outside the suite
 } | write_linesets
 assert_eq '[{"id":"B","run":"run-B","tie":false}]' "$(candidates | jq -c '.[0].kept')" "candidates: a kept test carries its run target"
 
+{
+	entry A "$cand_in" 3 '["x"]'
+	entry B "$cand_in" 3 '["x","y"]'
+	entry C "$cand_in" 3 '["z"]'
+	entry S "$cand_scenario" 1 '["z","w"]'
+} | write_linesets
+assert_eq '[["C",["S"]],["A",["B"]]]' "$(candidates | summarise)" "candidates: a pair whose first kept test is a scenario comes first"
+assert_eq '[["C",["S"]]]' "$(candidates --limit 1 | summarise)" "candidates: the limit keeps the first pairs"
+assert_eq '2' "$(candidates | jq length)" "candidates: no limit prints each pair"
+
 rm -rf "$cand_tree" "$cand_work"
