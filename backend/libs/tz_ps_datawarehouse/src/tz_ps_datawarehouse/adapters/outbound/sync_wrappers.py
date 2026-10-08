@@ -12,7 +12,6 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
-    NetworkRef,
     NetworkStatus,
     NetworkVersion,
     Outcome,
@@ -20,6 +19,7 @@ from tz_ps_models import (
     ProjectRecord,
     RecordResult,
     Run,
+    RunMeasurements,
     RunView,
     SeriesIndex,
     SeriesSelection,
@@ -29,7 +29,12 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
-from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, RunRequest, RunSubmission
+from tz_ps_datawarehouse.run_store import (
+    AsyncDurableRunStore,
+    RunFilter,
+    RunRequest,
+    RunSubmission,
+)
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
@@ -223,10 +228,17 @@ class SyncDurableRunStore:
         return self._loop_thread.run_until_complete(self._store.mark_running(job_id))
 
     def record_outcome(
-        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self,
+        job_id: str,
+        outcome: Outcome,
+        *,
+        output_version_id: VersionId | None = None,
+        measurements: RunMeasurements | None = None,
     ) -> RecordResult:
         return self._loop_thread.run_until_complete(
-            self._store.record_outcome(job_id, outcome, output_version_id=output_version_id)
+            self._store.record_outcome(
+                job_id, outcome, output_version_id=output_version_id, measurements=measurements
+            )
         )
 
     def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
@@ -240,5 +252,12 @@ class SyncDurableRunStore:
     def list_jobs(self, run_id: str | None = None) -> list[Job]:
         return self._loop_thread.run_until_complete(self._store.list_jobs(run_id))
 
-    def list(self, network: NetworkRef | None = None) -> list[RunView]:
-        return self._loop_thread.run_until_complete(self._store.list(network))
+    def list(
+        self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[RunView]:
+        return self._loop_thread.run_until_complete(
+            self._store.list(filter, offset=offset, limit=limit)
+        )
+
+    def read_count(self, filter: RunFilter | None = None) -> int:
+        return self._loop_thread.run_until_complete(self._store.read_count(filter))
