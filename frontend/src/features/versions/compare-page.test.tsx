@@ -147,7 +147,7 @@ function serve(
 		getGetNetworkMockHandler(
 			network("Iberia 2035", "iberia-base", { version_id: V4.version_id }),
 		),
-		getListNetworkVersionsMockHandler({ items: versions }),
+		getListNetworkVersionsMockHandler({ items: versions, keeps_history: true }),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
 				componentTypeSummary("Generator", "generators"),
@@ -237,6 +237,14 @@ test("the comparison shows the summary, then each type's added, removed and chan
 		"href",
 		`${GRID}/generators`,
 	);
+	expect(
+		within(rowOf(generators, "ES1-battery-gen")).getByRole("link", {
+			name: "ES1-battery-gen",
+		}),
+	).toHaveAttribute("href", `${GRID}/generators`);
+	const coal = rowOf(generators, "ES1-coal");
+	expect(within(coal).getByText("ES1-coal")).toBeVisible();
+	expect(within(coal).queryByRole("link")).toBeNull();
 	const links = section("Link");
 	expect(rowOf(links, "ES3-FR1-dc")).toHaveTextContent(
 		"bus0 ES3 · efficiency curve · 2 points",

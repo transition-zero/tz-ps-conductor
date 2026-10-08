@@ -8,7 +8,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, useState } from "react";
-import { displayValue } from "#/features/components/grid/columns";
+import { displayValue } from "#/features/components/grid/values";
 import { problemSlug, readProblem } from "#/features/projects/problem";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
@@ -431,6 +431,8 @@ function ValueChange({
 	);
 }
 
+const COMPONENT_NAME = "w-56 shrink-0 truncate font-mono";
+
 function TypeSection({
 	project,
 	name,
@@ -450,7 +452,7 @@ function TypeSection({
 		<Link
 			to="/projects/$project/networks/$name/components/$type"
 			params={{ project, name, type: token }}
-			className="w-56 shrink-0 truncate font-mono hover:underline"
+			className={cn(COMPONENT_NAME, "hover:underline")}
 		>
 			{component}
 		</Link>
@@ -481,7 +483,7 @@ function TypeSection({
 			{changes.removed.map((component) => (
 				<li key={`removed-${component.name}`} className={ROW}>
 					<ChangeBadge kind="removed" />
-					{componentLink(component.name)}
+					<span className={COMPONENT_NAME}>{component.name}</span>
 				</li>
 			))}
 			{changes.changed.map((component) => (
