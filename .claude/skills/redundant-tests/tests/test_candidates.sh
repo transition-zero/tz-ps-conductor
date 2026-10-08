@@ -1,11 +1,15 @@
 # shellcheck shell=bash
 cand_tree=$(mktemp -d)
-mkdir -p "$cand_tree/backend/libs/a/tests" "$cand_tree/backend/libs/b/tests" "$cand_tree/backend/tests/features"
+mkdir -p "$cand_tree/backend/libs/a/tests" "$cand_tree/backend/libs/b/tests" "$cand_tree/backend/tests/features" \
+	"$cand_tree/frontend/src/features/x"
 cand_work=$(mktemp -d)
 cand_suite=backend/libs/a/tests
 cand_in=backend/libs/a/tests/test_a.py
 cand_out=backend/libs/b/tests/test_b.py
 cand_scenario=backend/tests/features/n.feature
+cand_in_other=backend/libs/a/tests/test_other.py
+cand_front=frontend/src/features/x/a.test.tsx
+cand_front_other=frontend/src/features/x/b.test.tsx
 
 # entry <id> <file> <level> <lines json> [failed]
 entry() {
@@ -89,7 +93,23 @@ assert_eq '[["B",["A*"]]]' "$(candidates | summarise)" "candidates: a tie gives 
 	entry A "$cand_in" 3 '["x"]'
 	entry B "$cand_out" 3 '["x"]'
 } | write_linesets
-assert_eq '[["A",["B*"]]]' "$(candidates | summarise)" "candidates: a tie with a test outside the suite deletes the one inside"
+assert_eq '[]' "$(candidates | summarise)" "candidates: a tie with the larger ID in another suite gives no pair"
+
+{
+	entry A "$cand_out" 3 '["x"]'
+	entry B "$cand_in" 3 '["x"]'
+} | write_linesets
+assert_eq '[["B",["A*"]]]' "$(candidates | summarise)" "candidates: a tie with the larger ID in the suite gives one pair"
+
+{
+	entry A "$cand_in" 3 '["x"]'
+	entry B "$cand_in_other" 3 '["x"]'
+} | write_linesets
+printf 'backend/libs/a/tests/test_other.py\n' >"$cand_work/excluded.txt"
+assert_eq '[["A",["B*"]]]' "$(candidates --excluded "$cand_work/excluded.txt" | summarise)" "candidates: a tie with the larger ID excluded deletes the smaller"
+
+printf 'B\n' >"$cand_work/rejected.txt"
+assert_eq '[["A",["B*"]]]' "$(candidates --rejected "$cand_work/rejected.txt" | summarise)" "candidates: a tie with the larger ID rejected deletes the smaller"
 
 {
 	entry A "$cand_in" 3 '["x"]'
@@ -99,10 +119,10 @@ printf 'backend/libs/a/tests/test_a.py\n' >"$cand_work/excluded.txt"
 assert_eq '[]' "$(candidates --excluded "$cand_work/excluded.txt" | summarise)" "candidates: a tie between two excluded tests gives no pair"
 
 {
-	entry A "$cand_in" 3 '["x"]'
-	entry S "$cand_scenario" 1 '["x"]'
+	entry A "$cand_front" 2 '["x"]'
+	entry S "$cand_front_other" 1 '["x"]'
 } | write_linesets
-assert_eq '[["A",["S"]]]' "$(candidates | summarise)" "candidates: equal sets at different levels delete the lower level"
+assert_eq '[["A",["S"]]]' "$(candidates --suite frontend/src/features/x | summarise)" "candidates: equal sets at different levels delete the lower level"
 
 {
 	entry A "$cand_in" 3 '["x"]'

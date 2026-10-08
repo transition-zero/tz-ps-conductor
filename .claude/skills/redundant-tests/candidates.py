@@ -1,6 +1,7 @@
 import argparse
 import fnmatch
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,22 +14,35 @@ DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[3]
 @dataclass(frozen=True)
 class Test:
     id: str
-    file: str
     run: str
     level: int
     lines: frozenset[str]
     is_in_suite: bool
-    is_deletable: bool
+    is_blocked: bool
+
+    @property
+    def is_deletable(self) -> bool:
+        return self.is_in_suite and not self.is_blocked
+
+
+@dataclass(frozen=True)
+class Context:
+    suite: str
+    suites: list[str]
+    rejected: set[str]
+    patterns: list[str]
 
 
 def main() -> None:
     arguments = parse_arguments()
-    suites = list_suites(arguments.repo)
     linesets = json.loads(arguments.linesets.read_text())
-    rejected = read_entries(arguments.rejected)
-    patterns = read_entries(arguments.excluded)
-    tests = build_tests(linesets, arguments.suite, suites, rejected, patterns)
-    print(json.dumps(find_pairs(tests)))
+    context = Context(
+        suite=arguments.suite,
+        suites=list_suites(arguments.repo),
+        rejected=set(read_entries(arguments.rejected)),
+        patterns=read_entries(arguments.excluded),
+    )
+    print(json.dumps(find_pairs(build_tests(linesets, context))))
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -48,31 +62,24 @@ def read_entries(path: Path | None) -> list[str]:
     return [line for line in lines if line and not line.startswith("#")]
 
 
-def build_tests(
-    linesets: dict[str, dict],
-    suite: str,
-    suites: list[str],
-    rejected: list[str],
-    patterns: list[str],
-) -> list[Test]:
-    tests = []
-    for test_id, entry in sorted(linesets.items()):
-        if entry["failed"] or not entry["lines"]:
-            continue
-        is_in_suite = suite_of(entry["file"], suites) == suite
-        is_blocked = test_id in rejected or is_excluded(entry["file"], patterns)
-        tests.append(
-            Test(
-                id=test_id,
-                file=entry["file"],
-                run=entry["run"],
-                level=entry["level"],
-                lines=frozenset(entry["lines"]),
-                is_in_suite=is_in_suite,
-                is_deletable=is_in_suite and not is_blocked,
-            )
-        )
-    return tests
+def build_tests(linesets: dict[str, dict], context: Context) -> list[Test]:
+    return [
+        build_test(test_id, entry, context)
+        for test_id, entry in sorted(linesets.items())
+        if entry["lines"] and not entry["failed"]
+    ]
+
+
+def build_test(test_id: str, entry: dict, context: Context) -> Test:
+    return Test(
+        id=test_id,
+        run=entry["run"],
+        level=entry["level"],
+        lines=frozenset(map(sys.intern, entry["lines"])),
+        is_in_suite=suite_of(entry["file"], context.suites) == context.suite,
+        is_blocked=test_id in context.rejected
+        or is_excluded(entry["file"], context.patterns),
+    )
 
 
 def is_excluded(test_file: str, patterns: list[str]) -> bool:
@@ -104,15 +111,17 @@ def can_keep(kept: Test, deleted: Test) -> bool:
         return False
     if not deleted.lines <= kept.lines:
         return False
-    return not (is_tie(kept, deleted) and is_deleted_instead(kept, deleted))
+    return not is_tie(kept, deleted) or is_deleted_in_tie(deleted, kept)
 
 
-def is_tie(kept: Test, deleted: Test) -> bool:
-    return kept.lines == deleted.lines and kept.level == deleted.level
+def is_tie(first: Test, second: Test) -> bool:
+    return first.lines == second.lines and first.level == second.level
 
 
-def is_deleted_instead(kept: Test, deleted: Test) -> bool:
-    return kept.is_deletable and kept.id > deleted.id
+def is_deleted_in_tie(test: Test, peer: Test) -> bool:
+    if test.is_blocked:
+        return False
+    return test.id > peer.id or peer.is_blocked
 
 
 if __name__ == "__main__":
