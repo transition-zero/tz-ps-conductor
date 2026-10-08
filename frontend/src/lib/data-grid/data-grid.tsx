@@ -259,6 +259,7 @@ export function DataGrid<TRow>({
 					getRowId={getRowId}
 					rowClassRules={rowClassRules}
 					postSortRows={postSortRows}
+					stopEditingWhenCellsLoseFocus
 					onFirstDataRendered={({ api }) => {
 						focusOn(api, focusCell);
 						if (selected !== undefined) {
