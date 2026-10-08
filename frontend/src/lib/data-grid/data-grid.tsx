@@ -3,6 +3,7 @@ import type {
 	GetRowIdParams,
 	GridApi,
 	IRowNode,
+	PostSortRowsParams,
 	ProcessCellForExportParams,
 	RowClassParams,
 	RowSelectionOptions,
@@ -39,6 +40,8 @@ export interface DataGridProps<TRow> {
 	focusCell?: { rowId: string; colId: string };
 	// Adds a checkbox column. The grid's checks follow `selected`, by row id.
 	selection?: DataGridSelection;
+	// Rows it holds for stay above the rest under any sort, in the sort's order.
+	first?: (row: TRow) => boolean;
 }
 
 export interface DataGridSelection {
@@ -123,6 +126,7 @@ export function DataGrid<TRow>({
 	exportFileName,
 	fitRows = false,
 	rowClasses,
+	first,
 	focusCell,
 	selection,
 }: DataGridProps<TRow>) {
@@ -138,6 +142,19 @@ export function DataGrid<TRow>({
 		[rowId],
 	);
 	// Not getRowClass: the grid never removes a class that callback stops returning.
+	const postSortRows = useMemo(
+		() =>
+			first === undefined
+				? undefined
+				: ({ nodes }: PostSortRowsParams<TRow>) => {
+						const sorted = [
+							...nodes.filter((node) => node.data && first(node.data)),
+							...nodes.filter((node) => !(node.data && first(node.data))),
+						];
+						nodes.splice(0, nodes.length, ...sorted);
+					},
+		[first],
+	);
 	const rowClassRules = useMemo(
 		() =>
 			rowClasses === undefined
@@ -241,6 +258,7 @@ export function DataGrid<TRow>({
 					rowData={rows}
 					getRowId={getRowId}
 					rowClassRules={rowClassRules}
+					postSortRows={postSortRows}
 					onFirstDataRendered={({ api }) => {
 						focusOn(api, focusCell);
 						if (selected !== undefined) {
