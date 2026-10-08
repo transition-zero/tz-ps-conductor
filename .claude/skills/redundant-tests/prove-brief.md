@@ -199,9 +199,12 @@ test of the entry. Do not delete a test before the last entry is done.
     Undo it with the inverse edit.
 14. If `git diff` lists no change and a test still fails, run the test once more.
 15. If the test fails again, stop and report.
-16. Do steps 4 to 15 for each break.
-17. Choose another break in place of each discarded break.
-18. If five breaks in a row are discarded breaks, keep A. Report the cause. Go to the next
+16. If the test passes on the rerun, the test is not stable.
+17. If B is not stable, drop the pair. Go to step 3 of "Choose the kept test".
+18. If A is not stable, keep A. Go to the next entry.
+19. Do steps 4 to 18 for each break.
+20. Choose another break in place of each discarded break.
+21. If five breaks in a row are discarded breaks, keep A. Report the cause. Go to the next
     entry.
 
 A discarded break is a break in shared setup. Examples of shared setup are a file-level
@@ -224,13 +227,16 @@ If the kept entry has `"tie": true`, use "A tie" below in place of this section.
 - A is **kept** against B if a break makes A fail and B pass. That break is a defect that
   only A finds. Record the pair and the break for the report.
 - If A is kept against B, go back to step 3 of "Choose the kept test". Then do steps 4 to
-  18 of "Prove the pair" with the same breaks.
+  21 of "Prove the pair" with the same breaks.
 - If no break makes A fail, make more breaks, up to ten breaks in total. A discarded break
   does not count.
+- Make each extra break with steps 4 to 21 of "Prove the pair". This includes the limit of
+  five discarded breaks in a row.
 - A is a **tautology** if none of the ten breaks makes A fail, and no discarded break makes
-  A fail. Mark A.
+  A fail. Mark A. Go to the next entry.
 - A discarded break that makes A fail proves that A is not a tautology.
-- If each break that makes A fail is a discarded break, keep A. Report the cause.
+- If each break that makes A fail is a discarded break, keep A. Report the cause. Go to the
+  next entry.
 
 The condition "at least one break makes A fail" is necessary. Without it, a test that no
 break reaches meets the rule "B fails on each break that makes A fail".
@@ -255,12 +261,12 @@ Do these steps:
 2. If each test finds a break that the other test does not find, A is kept against B.
    Record the pair and a break that only A finds. Go back to step 3 of "Choose the kept
    test".
-3. Before step 4 or step 5 marks B, do "The swap check" below.
-4. If one test finds more breaks, keep that test. Mark the other test.
-5. If both tests find the same breaks, keep the test with fewer lines of setup. Mark the
-   other test.
-6. If both tests also have the same number of lines of setup, mark A.
-7. Record the kept test of the marked test. Go to the next entry.
+3. If one test finds more breaks, keep that test. Mark the other test. If this marks B,
+   first do "The swap check" below.
+4. If both tests find the same breaks, keep the test with fewer lines of setup. Mark the
+   other test. If this marks B, first do "The swap check" below.
+5. If both tests also have the same number of lines of setup, mark A.
+6. Record the kept test of the marked test. Go to the next entry.
 
 #### The swap check
 
@@ -276,7 +282,7 @@ To mark B in place of A is a swap.
    - A fails on each break that makes B fail, in this run or in the entry of B.
 4. If you cannot swap, mark neither test. Record the pair and the cause for the report.
 5. If you cannot swap, go back to step 3 of "Choose the kept test".
-6. If you can swap, mark B. Continue to step 7 of "A tie".
+6. If you can swap, mark B. Continue to step 6 of "A tie".
 
 ## What to delete
 
