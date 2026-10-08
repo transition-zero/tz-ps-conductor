@@ -52,3 +52,19 @@ export function nameInUse(
 	const wanted = name.trim().toLowerCase();
 	return names.find((held) => held.toLowerCase() === wanted);
 }
+
+export function nameRefusal(
+	name: string,
+	names: readonly string[],
+	noun: string,
+	check: (name: string) => string | undefined = nameProblem,
+): string | undefined {
+	const problem = check(name);
+	if (problem !== undefined) {
+		return problem;
+	}
+	const held = nameInUse(name, names);
+	return held === undefined
+		? undefined
+		: `A ${noun} named ${held} already exists.`;
+}

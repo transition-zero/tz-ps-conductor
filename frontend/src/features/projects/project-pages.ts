@@ -1,6 +1,12 @@
-import type { UseSuspenseQueryResult } from "@tanstack/react-query";
+import type {
+	UseQueryResult,
+	UseSuspenseQueryResult,
+} from "@tanstack/react-query";
 import type { ProjectPage } from "#/sdk/generated/model/projectPage";
-import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
+import {
+	getListProjectsQueryOptions,
+	getListProjectsSuspenseQueryOptions,
+} from "#/sdk/generated/projects/projects";
 
 // The API's maximum page size; step by this, not the echoed `limit`.
 const PAGE_SIZE = 200;
@@ -27,5 +33,17 @@ export function laterProjectPages(first: ProjectPage) {
 			];
 			return [...new Map(items.map((p) => [p.name, p])).values()];
 		},
+	};
+}
+
+export function allProjectNames(first: ProjectPage | undefined) {
+	return {
+		queries: laterProjectPageParams(first?.total ?? 0).map((params) =>
+			getListProjectsQueryOptions(params),
+		),
+		combine: (pages: UseQueryResult<ProjectPage>[]) =>
+			[first, ...pages.map((page) => page.data)].flatMap(
+				(page) => page?.items.map((project) => project.name) ?? [],
+			),
 	};
 }
