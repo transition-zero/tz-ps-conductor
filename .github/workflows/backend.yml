@@ -55,9 +55,10 @@ jobs:
     needs: versions
     runs-on: ${{ matrix.os }}
     # timeout-minutes is job-level, so a per-leg limit needs an expression:
-    # `A && B || C` is the Actions ternary. 60 leaves each Windows shard room to
-    # slow down, while a hung run is still cancelled before it holds a PR long.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 30 }}
+    # `A && B || C` is the Actions ternary. 60 leaves each Windows shard, and 45 the
+    # Linux coverage leg, room to slow down, while a hung run is still cancelled
+    # before it holds a PR long.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}
     permissions:
       contents: read
     strategy:
