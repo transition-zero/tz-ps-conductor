@@ -91,3 +91,13 @@ Feature: A framework nothing registers is refused when a network is built, and t
     When the document is read through parse_model
     Then reading the document raises no error
     And generator "g" holds p_max_pu [0.5, 0.6, 0.7]
+
+  Scenario: A stored PyPSA network holding a component type PyPSA does not declare is refused at load
+    Given a PyPSA document holding bus "a" and a component of type "DataCentre" named "dc"
+    When the document is read through parse_model
+    Then the call raises ValidationError naming "DataCentre"
+
+  Scenario: A stored PyPSA network holding an attribute PyPSA does not declare is refused at load
+    Given a PyPSA document holding bus "a" and generator "g" on bus "a" with an attribute "my_field" of 1.0
+    When the document is read through parse_model
+    Then the call raises ValidationError naming "my_field"

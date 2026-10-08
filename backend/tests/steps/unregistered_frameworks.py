@@ -9,6 +9,7 @@ import pypsa
 import pytest
 import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
+from pydantic import ValidationError
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, Framework
 from tz_ps_models.errors import (
@@ -498,3 +499,54 @@ def unregistered_then_document_series(
     found = unregistered_context.saved.find_component("Generator", generator)
     assert found is not None
     assert found.find_value("p_max_pu") == tuple(ast.literal_eval(values))
+
+
+def _pypsa_document_with(
+    context: UnregisteredFrameworksContext, extra_component: dict[str, object]
+) -> None:
+    network = Network(name="doc", framework="pypsa")
+    network.add_component("Bus", "a")
+    document = network.model_dump()
+    components = document["components"]
+    assert isinstance(components, list)
+    components.append(extra_component)
+    context.document = document
+
+
+@given(
+    parsers.parse(
+        'a PyPSA document holding bus "a" and a component of type "{component_type}" named "{name}"'
+    )
+)
+def unregistered_given_pypsa_document_with_type(
+    unregistered_context: UnregisteredFrameworksContext, component_type: str, name: str
+) -> None:
+    _pypsa_document_with(
+        unregistered_context, {"component_type": component_type, "name": name, "bus": "a"}
+    )
+
+
+@given(
+    parsers.parse(
+        'a PyPSA document holding bus "a" and generator "{generator}" on bus "a" '
+        'with an attribute "{attribute}" of {value:f}'
+    )
+)
+def unregistered_given_pypsa_document_with_attribute(
+    unregistered_context: UnregisteredFrameworksContext,
+    generator: str,
+    attribute: str,
+    value: float,
+) -> None:
+    _pypsa_document_with(
+        unregistered_context,
+        {"component_type": "Generator", "name": generator, "bus": "a", attribute: value},
+    )
+
+
+@then(parsers.parse('the call raises ValidationError naming "{text}"'))
+def unregistered_then_validation_error(
+    unregistered_context: UnregisteredFrameworksContext, text: str
+) -> None:
+    assert isinstance(unregistered_context.error, ValidationError), repr(unregistered_context.error)
+    assert text in str(unregistered_context.error)
