@@ -9,8 +9,17 @@ import {
 	getListFrameworksMockHandler,
 	getRegistryMock,
 } from "#/sdk/generated/registry/registry.msw";
-import { getRunsMock } from "#/sdk/generated/runs/runs.msw";
-import { framework, frameworkPage, project, projectPage } from "./fixtures";
+import {
+	getListRunsMockHandler,
+	getRunsMock,
+} from "#/sdk/generated/runs/runs.msw";
+import {
+	framework,
+	frameworkPage,
+	project,
+	projectPage,
+	runPage,
+} from "./fixtures";
 
 export const server = setupServer(
 	// The generated listing answers a random `total`, and the explorer reads pages
@@ -19,6 +28,9 @@ export const server = setupServer(
 	// The generated names are random and can repeat, and the framework picker
 	// shows only for more than one; this is the one framework the API installs.
 	getListFrameworksMockHandler(frameworkPage([framework("PyPSA")])),
+	// The generated runs have random statuses, and a network page polls while its
+	// latest run is in progress; the API starts with none.
+	getListRunsMockHandler(runPage([])),
 	...getProjectsMock(),
 	...getNetworksMock(),
 	...getComponentsMock(),
