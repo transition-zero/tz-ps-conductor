@@ -24,7 +24,7 @@ import {
 	AlertDialogTitle,
 } from "#/ui/components/alert-dialog";
 
-export interface DeleteNetworkDialogProps {
+interface DeleteNetworkDialogProps {
 	project: string;
 	name: string;
 	open: boolean;

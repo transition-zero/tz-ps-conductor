@@ -33,7 +33,7 @@ export type DataGridCellProps<TRow, TValue = unknown> = CustomCellRendererProps<
 	TValue
 >;
 
-export type DataGridFilter = "text" | "number" | "date" | "set";
+type DataGridFilter = "text" | "number" | "date" | "set";
 
 export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	filter?: DataGridFilter | false;

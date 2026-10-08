@@ -8,7 +8,6 @@ import {
 	editField,
 	emptyDraft,
 	type IncomingField,
-	isEmpty,
 	overlayRows,
 	renameComponent,
 	restoreComponent,
@@ -85,7 +84,6 @@ describe("an edit", () => {
 			before: { marginal_cost: 58.4 },
 		});
 		expect(draft.entries).toEqual([]);
-		expect(isEmpty(draft)).toBe(true);
 	});
 
 	test("reset to default is null in the patch, and its before-value is null for a field the component left out", () => {

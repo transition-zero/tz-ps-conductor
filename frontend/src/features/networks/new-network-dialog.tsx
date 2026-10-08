@@ -86,7 +86,7 @@ function frameworkProblem(framework: string): string | undefined {
 	return framework === "" ? "Choose a framework" : undefined;
 }
 
-export interface NewNetworkDialogProps {
+interface NewNetworkDialogProps {
 	project: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;

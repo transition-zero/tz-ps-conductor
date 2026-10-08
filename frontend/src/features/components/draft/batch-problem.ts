@@ -8,7 +8,7 @@ export interface BatchRefusal {
 	message: string;
 }
 
-export interface MappedBatchProblem {
+interface MappedBatchProblem {
 	refusals: BatchRefusal[];
 	title?: string;
 	form?: string;

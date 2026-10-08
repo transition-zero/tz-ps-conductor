@@ -24,7 +24,7 @@ import { type DataGridColumn, toColDef } from "./columns";
 import { gridEdition } from "./register";
 import { gridTheme } from "./theme";
 
-export interface DataGridProps<TRow> {
+interface DataGridProps<TRow> {
 	columns: DataGridColumn<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
@@ -44,7 +44,7 @@ export interface DataGridProps<TRow> {
 	first?: (row: TRow) => boolean;
 }
 
-export interface DataGridSelection {
+interface DataGridSelection {
 	selected: readonly string[];
 	onChange: (rowIds: string[]) => void;
 }
@@ -141,7 +141,6 @@ export function DataGrid<TRow>({
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
 		[rowId],
 	);
-	// Not getRowClass: the grid never removes a class that callback stops returning.
 	const postSortRows = useMemo(
 		() =>
 			first === undefined
@@ -155,6 +154,7 @@ export function DataGrid<TRow>({
 					},
 		[first],
 	);
+	// Not getRowClass: the grid never removes a class that callback stops returning.
 	const rowClassRules = useMemo(
 		() =>
 			rowClasses === undefined

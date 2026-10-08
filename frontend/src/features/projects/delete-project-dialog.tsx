@@ -25,7 +25,7 @@ import { Input } from "#/ui/components/input";
 import { plural } from "./plural";
 import { toastProblem } from "./problem";
 
-export interface DeleteProjectDialogProps {
+interface DeleteProjectDialogProps {
 	project: string;
 	networkCount?: number;
 	open: boolean;
