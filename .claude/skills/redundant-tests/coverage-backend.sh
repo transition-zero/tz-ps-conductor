@@ -13,8 +13,13 @@ REDUNDANT_TESTS_BDD_MAP="$out/bdd-map.json" PYTHONPATH="$skill" \
 }
 
 rm -f .coverage .coverage.*
-# A failed test is not an error here: the line-set file marks it as failed.
-uv run pytest -n auto -q -rfE --cov --cov-context=test --cov-report= >"$out/pytest.log" 2>&1 || true
+pytest_status=0
+uv run pytest -n auto -q -rfE --cov --cov-context=test --cov-report= >"$out/pytest.log" 2>&1 || pytest_status=$?
+# Status 1 means only that tests failed, and the line-set file marks them.
+if [ "$pytest_status" -gt 1 ]; then
+	tail -n 40 "$out/pytest.log" >&2
+	exit "$pytest_status"
+fi
 grep -E '^(FAILED|ERROR) ' "$out/pytest.log" >"$out/failures.txt" || true
 
 uv run python "$skill/linesets_backend.py" --coverage .coverage --bdd-map "$out/bdd-map.json" \

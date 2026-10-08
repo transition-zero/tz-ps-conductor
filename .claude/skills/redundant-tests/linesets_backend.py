@@ -2,23 +2,24 @@ import argparse
 import json
 import re
 import sqlite3
-from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
 BACKEND = "backend"
-RECORDED_PHASES = {"setup", "run"}
 APP_TESTS = "tests/"
 SCENARIO_LEVEL = 1
 APP_LEVEL = 2
 LIB_LEVEL = 3
 FAILURE_LINE = re.compile(r"^(?:FAILED|ERROR) (\S*?::[^\[\s]*)")
+CONTEXTS_QUERY = "SELECT context FROM context WHERE context != ''"
+# Only the test body counts: an autouse fixture runs the same setup lines for each test.
 ARCS_QUERY = """
     SELECT context.context, file.id, file.path, arc.fromno, arc.tono
     FROM arc
     JOIN context ON context.id = arc.context_id
     JOIN file ON file.id = arc.file_id
+    WHERE context.context LIKE '%|run'
 """
 
 Arc = tuple[int, int, int]
@@ -53,22 +54,18 @@ def parse_arguments() -> argparse.Namespace:
 
 
 def read_coverage(database: Path) -> Coverage:
-    coverage = Coverage(arcs=defaultdict(set), paths={})
     uri = f"{database.resolve().as_uri()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as connection:
+        nodes = {parse_node_id(row[0]) for row in connection.execute(CONTEXTS_QUERY)}
+        coverage = Coverage(arcs={node_id: set() for node_id in nodes}, paths={})
         for context, file_id, path, start, end in connection.execute(ARCS_QUERY):
-            node_id = parse_node_id(context)
-            if node_id is not None:
-                coverage.arcs[node_id].add((file_id, start, end))
-                coverage.paths[file_id] = path
+            coverage.arcs[parse_node_id(context)].add((file_id, start, end))
+            coverage.paths[file_id] = path
     return coverage
 
 
-def parse_node_id(context: str) -> str | None:
-    node_id, _, phase = context.rpartition("|")
-    if phase not in RECORDED_PHASES:
-        return None
-    return strip_parameters(node_id)
+def parse_node_id(context: str) -> str:
+    return strip_parameters(context.rpartition("|")[0])
 
 
 def strip_parameters(node_id: str) -> str:

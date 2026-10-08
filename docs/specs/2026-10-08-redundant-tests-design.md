@@ -25,7 +25,9 @@ read at run time with `gh api user --jq .login`. The process is
   - the test files directly in `frontend/src`, such as `router.test.tsx`.
 - **Deleted test** and **kept test:** the PR removes the deleted test. The kept test still
   finds each break that the deleted test finds.
-- **Line set:** the production lines and branches that one test runs.
+- **Line set:** the production lines and branches that the body of one test runs. Lines
+  that a fixture runs do not count, because an autouse fixture runs the same lines for
+  every test.
 - **Candidate pair:** a deleted test and a kept test, where the line set of the deleted
   test is a subset of the line set of the kept test.
 - **Break:** a small change to production code, such as a flipped comparison or a removed
