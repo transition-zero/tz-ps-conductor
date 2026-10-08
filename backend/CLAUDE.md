@@ -1325,7 +1325,9 @@ lost.
   connection of its own, so a solve's or a person's parquet goes to `staging_value` first,
   and the save's transaction moves the rows beside the version row. The save's `finally`
   deletes what a failed save left. A solve stages under its network and attempt, so a
-  replay clears what a killed process left; a person's change stages under a fresh key, and
+  replay clears what a killed process left, and calls that publish one attempt hold an
+  advisory lock on that key for the whole call, so they never replace or delete each other's
+  rows. A person's change stages under a fresh key, and
   a killed process leaves its rows until a sweep exists. `write_handover` and
   `write_input_series` copy rows out by row id through `postgres_query`.
 - **DuckDB downloads the `postgres` extension the first time a machine runs `INSTALL`,**

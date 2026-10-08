@@ -98,8 +98,12 @@ def _stage_solve(
     process left there."""
     topology = read_topology(handover)
     _validate_status(topology)
-    staging_key = json.dumps(["attempt", key.project, key.name, attempt_id])
+    staging_key = build_attempt_staging_key(key, attempt_id)
     return Staged(staging_key, stage_series(attachment, handover.series, staging_key), topology)
+
+
+def build_attempt_staging_key(key: NetworkKey, attempt_id: str) -> str:
+    return json.dumps(["attempt", key.project, key.name, attempt_id])
 
 
 def _validate_status(topology: dict[str, Any]) -> None:

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, NamedTuple
 
-from sqlalchemy import Row, Select, delete, insert, select
+from sqlalchemy import Row, Select, delete, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
@@ -35,6 +37,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._postgresql_changes import (
     Staged,
     UpdateRequest,
+    build_attempt_staging_key,
     build_change_without_outputs,
     build_fields,
     build_model_change,
@@ -123,6 +126,10 @@ class _VersionRows(NamedTuple):
         return [row for row in self.values if row.value_kind == SERIES and not row.is_output]
 
 
+_LOCK_THE_ATTEMPT = text("SELECT pg_advisory_lock(hashtextextended(:key, 0))")
+_UNLOCK_THE_ATTEMPT = text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))")
+
+
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     """A handover crosses through a DuckDB session of its own, in a worker thread, so the
     event loop serves other calls meanwhile."""
@@ -162,15 +169,12 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> VersionInfo:
         validate_update_arguments(content, status, parent_version_id, expected_version_id)
         request = UpdateRequest(key, content, title, status, description, expected_version_id)
-        if isinstance(content, SolveResult):
-            replayed = await self._find_replayed_version(key, content.authored_by.attempt_id)
-            if replayed is not None:
-                return build_version_info(replayed)
-        staged = await asyncio.to_thread(stage_content, self._attachment, key, content)
-        try:
-            written = await self._write_version(request, parent_version_id, staged)
-        finally:
-            await self._discard_staged(staged)
+        async with self._hold_the_attempt(request):
+            if isinstance(content, SolveResult):
+                replayed = await self._find_replayed_version(key, content.authored_by.attempt_id)
+                if replayed is not None:
+                    return build_version_info(replayed)
+            written = await self._stage_and_write(request, parent_version_id)
         logger.info(
             "saved version %d of network %r (project %r)",
             written.version_number,
@@ -178,6 +182,33 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key.project,
         )
         return build_version_info(written)
+
+    @asynccontextmanager
+    async def _hold_the_attempt(self, request: UpdateRequest) -> AsyncIterator[None]:
+        """Calls that publish one attempt run one at a time, because they stage, move and
+        discard rows under one staging key."""
+        content = request.content
+        if not isinstance(content, SolveResult):
+            yield
+            return
+        attempt = {"key": build_attempt_staging_key(request.key, content.authored_by.attempt_id)}
+        async with self._engine.connect() as connection:
+            await connection.execute(_LOCK_THE_ATTEMPT, attempt)
+            try:
+                yield
+            finally:
+                await connection.execute(_UNLOCK_THE_ATTEMPT, attempt)
+
+    async def _stage_and_write(
+        self, request: UpdateRequest, parent_version_id: VersionId
+    ) -> Row[Any]:
+        staged = await asyncio.to_thread(
+            stage_content, self._attachment, request.key, request.content
+        )
+        try:
+            return await self._write_version(request, parent_version_id, staged)
+        finally:
+            await self._discard_staged(staged)
 
     async def _find_replayed_version(self, key: NetworkKey, attempt_id: str) -> Row[Any] | None:
         """Before the handover is read, which a replay need not find again."""
