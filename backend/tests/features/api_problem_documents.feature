@@ -229,7 +229,7 @@ Feature: Every API error is an RFC 9457 problem document
     And a stored network holding bus "zone_1"
     When a link "l" on buses "ghost0" and "ghost1" is created
     Then the failure is 422
-    And the failure lists "Link.l.bus0", "Link.l.bus1" as the fields that failed, in that order
+    And the failure lists "Link.l.bus0", "Link.l.bus1" in that order
     And the failure detail gives 2 problems
 
   Scenario: A curve the framework cannot solve is located

@@ -728,12 +728,6 @@ def _(problem_context: ProblemContext, location: str, text: str) -> None:
     assert text in error["message"]
 
 
-@then(parsers.parse("the failure lists {locations} as the fields that failed, in that order"))
-def _(problem_context: ProblemContext, locations: str) -> None:
-    expected = [location.strip().strip('"') for location in locations.split(",")]
-    assert [error["location"] for error in _body(problem_context)["errors"]] == expected
-
-
 @then(parsers.re(r"the failure detail gives (?P<count>\d+) problems?$"))
 def _(problem_context: ProblemContext, count: str) -> None:
     noun = "problem" if count == "1" else "problems"
