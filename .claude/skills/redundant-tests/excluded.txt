@@ -1,0 +1,5 @@
+backend/tests/test_*_memory.py
+backend/tests/test_*_typing.py
+backend/tests/test_import_*.py
+backend/tests/test_*e2e*.py
+backend/tests/test_container_image.py
