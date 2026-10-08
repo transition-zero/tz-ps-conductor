@@ -89,8 +89,9 @@ read at run time with `gh api user --jq .login`. The process is
      A newer `main` can move the lines of a test, and a frontend run target holds a line
      number.
    - Before each sub-agent after the first, the run adds the kept tests of the earlier
-     reports to the rejected test IDs. It then finds the candidates of the suite again. A
-     kept test of one suite must not be a deleted test of another suite.
+     reports to the rejected test IDs. It adds their deleted tests to the tests that are
+     never a kept test. It then finds the candidates of the suite again. A kept test of one
+     suite must not be a deleted test of another suite.
 5. **Review.** The main agent reads each branch's diff and proof table against the brief,
    and runs the path check in "Rules that do not bend". The same sub-agent can do one round
    of fixes.
@@ -126,7 +127,8 @@ for it. It prints pairs in this order of rules:
    that an earlier run proved and kept. "Memory between runs" below says how.
 4. Drop each test that fails on `main`. It is not a deleted test and not a kept test.
 5. Make a pair when the line set of test A is a subset of the line set of test B. The kept
-   test can be in any suite.
+   test can be in any suite. The kept test is never a test that an open PR from this
+   routine deletes, or that an earlier suite of this run deletes.
 6. Order the pair by level. A is the deleted test only if B is at the same level or higher.
 7. For each deleted test, list up to five kept tests: the highest level first, then the
    smallest line set. If test A and test B have the same line set and the same level, the
@@ -218,7 +220,7 @@ The branch is `redundant-tests/<suite>-<YYYYMMDD>`, with each `/` of the suite r
 `-`. The title is `Remove redundant tests from <suite>`. The body:
 
 ```markdown
-**Description**: Delete 3 tests in `backend/libs/tz_ps_models/tests/` that other tests make redundant.
+**Description**: Delete 2 tests in `backend/libs/tz_ps_models/tests/` that other tests make redundant.
 
 **Proof**: each row is one break in production code. Each break that makes the deleted test fail also makes the kept test fail. No break makes a tautology fail.
 
@@ -263,8 +265,10 @@ GitHub does not show the two HTML comment blocks. The `redundant-tests:suite` li
 suite. The `redundant-tests:deleted` block is the memory of the deleted tests.
 
 Each proof table has one row for each break that counts. A row can say `passes` for the
-deleted test, so a reviewer sees how many breaks the deleted test failed on. A tautology
-table has one row for each of its 10 breaks, and no kept-test column.
+deleted test, so a reviewer sees how many breaks the deleted test failed on. A section with
+a `Kept test:` line has at least one row that says `fails` for the deleted test. A
+tautology section has a `Tautology:` line in place of it. Its table has one row for each of
+its 10 breaks, each row says `passes`, and it has no kept-test column.
 
 ## Memory between runs
 
@@ -275,6 +279,10 @@ The cloud workspace is new each run, so GitHub keeps all state.
 - An **open** PR with that label locks the suite of its `redundant-tests:suite` line. The
   kept tests of its proof sections join the rejected test IDs, so another suite does not
   delete them.
+- An **open** PR with that label also deletes the tests of its `redundant-tests:deleted`
+  block. Such a test is never a kept test, because the open PR can merge. Before each
+  sub-agent after the first, the deleted tests of the earlier reports of the run join
+  these tests.
 - The status comment holds a hidden block with the time that each suite was last
   examined, in UTC with `Z`. Step 2 reads it, and step 7 writes it. A suite is examined
   when step 3 or step 4 finishes for it, with or without a PR. A suite with more pairs than
@@ -384,6 +392,7 @@ labels, because a label write from the shell is refused in the cloud.
   - an empty set gives no pair;
   - a scenario is the kept test against a unit test;
   - a rejected test ID gives no pair;
+  - a test that another PR deletes is never a kept test;
   - an excluded file gives no pair;
   - the same line set at the same level gives one pair, marked as a tie;
   - a test that fails on `main` gives no pair;

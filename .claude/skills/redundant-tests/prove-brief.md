@@ -416,8 +416,12 @@ Tautology: no break of 10 made it fail.
 - Write one row for each break that counts. This includes a break that the deleted test
   passes. Do not write a row for a discarded break.
 - In the column of a test, write `fails` or `passes`.
-- A tautology section holds one row for each of its 10 breaks. It has no kept test, so its
-  table has no `Kept test` column. The example above shows only 2 of the 10 rows.
+- A section of a redundant test has a `Kept test:` line. At least one of its rows says
+  `fails` for the deleted test.
+- A tautology section has a `Tautology:` line in place of the `Kept test:` line. It holds
+  one row for each of its 10 breaks, and each row says `passes`.
+- A tautology section has no kept test, so its table has no `Kept test` column. The example
+  above shows only 2 of the 10 rows.
 - Name the file of a break by its path from the root of the repo. Do this in a proof
   section and in a `Not deleted` line. A file name alone, such as `network.py`, can match
   two files.

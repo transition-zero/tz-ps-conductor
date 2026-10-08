@@ -19,6 +19,7 @@ class Test:
     lines: frozenset[str]
     is_in_suite: bool
     is_blocked: bool
+    is_deleted_elsewhere: bool
 
     @property
     def is_deletable(self) -> bool:
@@ -36,6 +37,7 @@ class Context:
     suite: str
     suites: list[str]
     rejected: set[str]
+    deleted: set[str]
     patterns: list[str]
 
 
@@ -46,6 +48,7 @@ def main() -> None:
         suite=arguments.suite,
         suites=list_suites(arguments.repo),
         rejected=set(read_entries(arguments.rejected)),
+        deleted=set(read_entries(arguments.deleted)),
         patterns=read_entries(arguments.excluded),
     )
     pairs = find_pairs(build_tests(linesets, context))
@@ -57,6 +60,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--linesets", type=Path, required=True)
     parser.add_argument("--suite", required=True)
     parser.add_argument("--rejected", type=Path)
+    parser.add_argument("--deleted", type=Path)
     parser.add_argument("--excluded", type=Path)
     parser.add_argument("--repo", type=Path, default=DEFAULT_REPO_ROOT)
     parser.add_argument("--limit", type=parse_limit)
@@ -94,6 +98,7 @@ def build_test(test_id: str, entry: dict, context: Context) -> Test:
         is_in_suite=suite_of(entry["file"], context.suites) == context.suite,
         is_blocked=test_id in context.rejected
         or is_excluded(entry["file"], context.patterns),
+        is_deleted_elsewhere=test_id in context.deleted,
     )
 
 
@@ -127,7 +132,9 @@ def describe_pair(pair: Pair) -> dict:
 
 
 def can_keep(kept: Test, deleted: Test) -> bool:
-    if kept.id == deleted.id or kept.level > deleted.level:
+    if kept.id == deleted.id or kept.is_deleted_elsewhere:
+        return False
+    if kept.level > deleted.level:
         return False
     if not deleted.lines <= kept.lines:
         return False

@@ -214,6 +214,10 @@ message.
    - each `Kept test:` ID in the body of an open PR with the label. That PR needs its kept
      tests.
 
+   Also write `$RUN/deleted-elsewhere.txt`. It holds each line of each
+   `redundant-tests:deleted` block of an open PR with the label. A test in this file is
+   never a kept test, because that PR can merge and delete it.
+
    ```bash
    gh api --paginate "$R/issues?state=closed&labels=redundant-tests:generated&per_page=100" \
      --jq '.[] | select(.pull_request != null and .pull_request.merged_at == null) | .body // ""' |
@@ -221,8 +225,11 @@ message.
      > "$RUN/rejected.txt"
    cat "$RUN/kept.txt" >> "$RUN/rejected.txt"
    gh api --paginate "$R/issues?state=open&labels=redundant-tests:generated&per_page=100" \
-     --jq '.[] | select(.pull_request != null) | .body // ""' |
-     grep -oE 'Kept test: `[^`]+`' | sed -E 's/^Kept test: `(.*)`$/\1/' >> "$RUN/rejected.txt"
+     --jq '.[] | select(.pull_request != null) | .body // ""' > "$RUN/open-bodies.txt"
+   grep -oE 'Kept test: `[^`]+`' "$RUN/open-bodies.txt" |
+     sed -E 's/^Kept test: `(.*)`$/\1/' >> "$RUN/rejected.txt"
+   awk '{sub(/\r$/, "")} /^-->$/ {inside = 0} inside; /^<!-- redundant-tests:deleted$/ {inside = 1}' \
+     "$RUN/open-bodies.txt" > "$RUN/deleted-elsewhere.txt"
    ```
 
 2. If a chosen suite is on the backend side, run the backend coverage script once:
@@ -255,7 +262,7 @@ message.
    ```bash
    uv run --project backend python .claude/skills/redundant-tests/candidates.py \
      --linesets "$RUN/<side>/<side>.json" --suite '<suite>' \
-     --rejected "$RUN/rejected.txt" \
+     --rejected "$RUN/rejected.txt" --deleted "$RUN/deleted-elsewhere.txt" \
      --excluded .claude/skills/redundant-tests/excluded.txt \
      > "$RUN/all-pairs-<slug>.json"
    jq '.[:10]' "$RUN/all-pairs-<slug>.json" > "$RUN/pairs-<slug>.json"
@@ -273,16 +280,22 @@ message.
 Do these steps for each suite with pairs, one suite at a time.
 
 1. If an earlier sub-agent of this run wrote a report, find the candidates of this suite
-   again. A kept test of an earlier report must stay, so this suite must not delete it.
-   - Add the `Kept test:` IDs of the earlier reports to the rejected test IDs:
+   again. A kept test of an earlier report must stay, so this suite must not delete it. A
+   deleted test of an earlier report goes, so this suite must not keep it.
+   - Add the `Kept test:` IDs of the earlier reports to the rejected test IDs.
+   - Add the `Deleted tests` part of the earlier reports to `$RUN/deleted-elsewhere.txt`.
 
      ```bash
      for report in "$RUN"/report-*.md; do
        [ -e "$report" ] && grep -oE '^Kept test: `[^`]+`' "$report" | sed -E 's/^Kept test: `(.*)`$/\1/'
      done >> "$RUN/rejected.txt"
+     for report in "$RUN"/report-*.md; do
+       [ -e "$report" ] && awk '/^## / {inside = ($0 == "## Deleted tests"); next} inside && NF' "$report"
+     done >> "$RUN/deleted-elsewhere.txt"
      ```
 
-   - Do steps 3.8 to 3.10 again for this suite. Their new results replace the old results.
+   - After you add to both files, do steps 3.8 to 3.10 again for this suite. Their new
+     results replace the old results.
    - If the suite now has no pairs, start no sub-agent for it. Go to the next suite.
 2. Copy the text of `.claude/skills/redundant-tests/prove-brief.md` below its first line
    that holds only `---`.
@@ -367,15 +380,19 @@ Do these steps for each branch that has a commit.
    these:
    - Each test that the diff deletes is in the `Deleted tests` part of the report.
    - Each test ID in `Deleted tests` has a proof section.
-   - Each proof section names a kept test.
-   - In each proof section, at least one row says `fails` for the deleted test.
-   - In each proof section, each row that says `fails` for the deleted test says `fails` for
-     the kept test.
-   - Each tautology section has a table of 10 rows, and each row says `passes`.
+   - Each proof section has a `Kept test:` line or a `Tautology:` line.
+   - In each proof section with a `Kept test:` line, at least one row says `fails` for the
+     deleted test.
+   - In each proof section with a `Kept test:` line, each row that says `fails` for the
+     deleted test says `fails` for the kept test.
+   - Each proof section with no `Kept test:` line is a tautology section. It has a table of
+     10 rows, and each row says `passes`.
    - No kept test of a proof section is in `Deleted tests`.
    - No test ID in `Deleted tests` is in `$RUN/rejected.txt`.
    - No test ID in `Deleted tests` is the kept test of a proof section in an earlier report
      of this run.
+   - No kept test of a proof section is in `$RUN/deleted-elsewhere.txt`. That file holds the
+     deleted tests of the open PRs with the label and of the earlier reports of this run.
    - The diff deletes only tests, their step definitions, and the fixtures and helpers that
      nothing uses after the deletions.
    - The `Check` part shows a pass, or failures only of tests from `<failing on main>`.
@@ -482,6 +499,10 @@ The cloud workspace is new for each run, so GitHub keeps all state.
   `redundant-tests:suite` line.
 - An **open** PR with `redundant-tests:generated` also keeps the kept tests of its proof
   sections. Step 3 adds them to the rejected test IDs, so no other suite deletes them.
+- An **open** PR with `redundant-tests:generated` also deletes the tests of its
+  `redundant-tests:deleted` block. Step 3 writes them to `$RUN/deleted-elsewhere.txt`, so
+  no other PR names one as its kept test. Step 4 adds the deleted tests of each earlier
+  suite of the run.
 - The status comment holds the hidden block `redundant-tests:examined`. Each line is a
   suite and the time of the `main` that the run examined, in UTC with `Z`.
 - Step 2 reads the block, and step 7 writes it.

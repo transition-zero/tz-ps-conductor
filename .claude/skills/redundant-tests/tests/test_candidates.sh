@@ -71,6 +71,16 @@ assert_eq '[]' "$(candidates --excluded "$cand_work/excluded.txt" | summarise)" 
 printf 'backend/libs/b/tests/test_*.py\n' >"$cand_work/excluded.txt"
 assert_eq '[["A",["B"]]]' "$(candidates --excluded "$cand_work/excluded.txt" | summarise)" "candidates: an excluded file can be a kept test"
 
+printf '# comment\n\nB\n' >"$cand_work/deleted.txt"
+assert_eq '[]' "$(candidates --deleted "$cand_work/deleted.txt" | summarise)" "candidates: a test that another PR deletes is never a kept test"
+
+{
+	entry A "$cand_in" 3 '["x"]'
+	entry B "$cand_out" 3 '["x","y"]'
+	entry C "$cand_out" 3 '["x","y","z"]'
+} | write_linesets
+assert_eq '[["A",["C"]]]' "$(candidates --deleted "$cand_work/deleted.txt" | summarise)" "candidates: a deleted first kept test leaves the second as the kept test"
+
 {
 	entry A "$cand_in" 3 '["x"]' true
 	entry B "$cand_in" 3 '["x","y"]'
