@@ -5,7 +5,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, notFound } from "@tanstack/react-router";
+import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { readProblem } from "#/features/projects/problem";
@@ -67,6 +67,17 @@ import {
 import { singular } from "./type-label";
 import { useDraft } from "./use-draft";
 
+// `add` opens the Add sheet once the page shows, as a link from elsewhere asks.
+export interface ComponentTypeSearch {
+	add?: true;
+}
+
+export function readComponentTypeSearch(
+	search: Record<string, unknown>,
+): ComponentTypeSearch {
+	return search.add === true ? { add: true } : {};
+}
+
 export async function loadComponentTypeGridPage(
 	queryClient: QueryClient,
 	project: string,
@@ -125,11 +136,14 @@ export function ComponentTypeGridPage({
 	project,
 	network,
 	type,
+	add = false,
 }: {
 	project: string;
 	network: string;
 	type: string;
+	add?: boolean;
 }) {
+	const navigate = useNavigate();
 	const {
 		data: { framework, version_id: versionId },
 	} = useSuspenseQuery(getGetNetworkSuspenseQueryOptions(project, network));
@@ -175,7 +189,7 @@ export function ComponentTypeGridPage({
 			new Map(types.items.map((item) => [item.component_type, item.url_token])),
 		[types],
 	);
-	const [adding, setAdding] = useState(false);
+	const [adding, setAdding] = useState(add);
 	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
 	const queryClient = useQueryClient();
 	const [selection, setSelection] = useState<{ type: string; ids: string[] }>({
@@ -454,6 +468,14 @@ export function ComponentTypeGridPage({
 					setAdding(open);
 					if (!open) {
 						setSourced(undefined);
+						if (add) {
+							void navigate({
+								to: "/projects/$project/networks/$name/components/$type",
+								params: { project, name: network, type },
+								search: {},
+								replace: true,
+							});
+						}
 					}
 				}}
 				source={
