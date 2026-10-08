@@ -1,3 +1,4 @@
+import { shortId } from "#/lib/short-id";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 
 export interface HistoryRow {
@@ -97,6 +98,6 @@ function describeRestoredFrom(
 	}
 	const listed = byId.get(restoredFrom);
 	return listed === undefined
-		? restoredFrom.slice(0, 8)
+		? shortId(restoredFrom)
 		: `v${listed.version_number}`;
 }

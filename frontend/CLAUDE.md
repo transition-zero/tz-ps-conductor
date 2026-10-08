@@ -81,7 +81,8 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       sdk/         client.ts + generated/
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
-      lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts
+      lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
+                   format-number.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, menu
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
@@ -184,20 +185,20 @@ hooks.
 ## Forms
 
 - A form's refusal goes through `mapProblem` in
-  `src/features/projects/problem.ts`: to the field its `location` names, else to the
+  `src/features/forms/problem.ts`: to the field its `location` names, else to the
   field its slug from `type` concerns, else to the top of the form. A mutation with
   no form, such as an edit in place or a confirmed delete, toasts the problem
   document's `detail` from `readProblem`.
 - Server refusals live in component state beside the TanStack Form, not in its error
   map, and a field's refusal clears when that field is edited.
 - **Every field's message goes through `FieldMessage`** in
-  `src/features/projects/field-message.tsx`. Its line keeps its height whether it
+  `src/features/forms/field-message.tsx`. Its line keeps its height whether it
   shows an error, a warning, a description or nothing, so a message appearing does not
   resize the form. Do not render `FieldError` or `FieldDescription` under a field
   directly.
 - **Names are trimmed, not refused.** Spaces at either end show a warning, with a
   tooltip giving the saved name, and the trimmed value is sent. `nameProblem` and
-  `projectNameProblem` in `src/features/projects/names.ts` check the trimmed name.
+  `projectNameProblem` in `src/features/forms/names.ts` check the trimmed name.
 - **A name already in use is refused in any case.** `nameInUse` compares the trimmed
   name, ignoring case, with the names already listed for that scope (all projects, or
   the project's networks), and the message names the spelling held. The API compares

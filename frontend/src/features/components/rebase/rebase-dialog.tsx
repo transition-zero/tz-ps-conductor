@@ -2,7 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { readProblem } from "#/features/projects/problem";
+import { readProblem } from "#/features/forms/problem";
+import { plural } from "#/lib/format-number";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Button } from "#/ui/components/button";
@@ -29,10 +30,6 @@ import { readDraft, writeDraft } from "../draft/store";
 import { readIncomingFields } from "../incoming";
 import { readRebase } from "./read-rebase";
 
-function plural(count: number, one: string, many: string): string {
-	return `${count} ${count === 1 ? one : many}`;
-}
-
 function summary(rebase: Rebase): string {
 	const count = (outcome: RebaseItem["outcome"]) =>
 		rebase.items.filter((item) => item.outcome === outcome).length;
@@ -40,9 +37,8 @@ function summary(rebase: Rebase): string {
 		count("carried") > 0 &&
 			`${plural(count("carried"), "change carries", "changes carry")} over`,
 		count("dropped") > 0 &&
-			`${count("dropped")} ${count("dropped") === 1 ? "is" : "are"} no longer needed`,
-		count("flagged") > 0 &&
-			`${count("flagged")} ${count("flagged") === 1 ? "needs" : "need"} you`,
+			`${plural(count("dropped"), "is", "are")} no longer needed`,
+		count("flagged") > 0 && `${plural(count("flagged"), "needs", "need")} you`,
 	].filter((part): part is string => part !== false);
 	const last = parts.pop();
 	return parts.length === 0 ? `${last}.` : `${parts.join(", ")}, and ${last}.`;
@@ -217,7 +213,7 @@ function note(item: RebaseItem, version: string): string {
 		return `already so in ${version}`;
 	}
 	if (item.entry.op === "delete" && item.entry.cascade) {
-		return `and ${plural(item.entry.referrers.length, "referrer", "referrers")}`;
+		return `and ${plural(item.entry.referrers.length, "referrer")}`;
 	}
 	return changeDetails(item.entry);
 }

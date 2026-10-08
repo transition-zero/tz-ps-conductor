@@ -4,9 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { FieldMessage } from "#/features/projects/field-message";
-import { nameInUse, nameProblem, nextNewName } from "#/features/projects/names";
-import { mapProblem, type ProblemMapping } from "#/features/projects/problem";
+import { FieldMessage } from "#/features/forms/field-message";
+import { nameInUse, nameProblem, nextNewName } from "#/features/forms/names";
+import { mapProblem, type ProblemMapping } from "#/features/forms/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import type { Network } from "#/sdk/generated/model/network";
 import {

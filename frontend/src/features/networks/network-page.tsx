@@ -8,7 +8,11 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
-import { problemSlug, readProblem } from "#/features/projects/problem";
+import {
+	problemSlug,
+	readProblem,
+	toastProblem,
+} from "#/features/forms/problem";
 import { isInFlight } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import type { Run } from "#/sdk/generated/model/run";
@@ -156,7 +160,7 @@ export function NetworkPage({
 					},
 				});
 			} else {
-				toast.error(problem?.detail ?? "Could not save the description.");
+				toastProblem(error, "Could not save the description.");
 			}
 			throw error;
 		}

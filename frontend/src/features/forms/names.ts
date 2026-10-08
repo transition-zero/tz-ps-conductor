@@ -1,4 +1,4 @@
-import { isReservedProject } from "./reserved-project";
+import { isReservedProject } from "#/features/projects/reserved-project";
 
 // The API enforces these on every addressable name but does not publish them in
 // the contract, so they are restated here for feedback as the name is typed.

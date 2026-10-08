@@ -1,12 +1,5 @@
+import { formatNumber } from "#/lib/format-number";
 import type { DraftEntry } from "./draft/draft";
-
-const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
-
-// A solver's -0, or a tiny negative rounded away, would otherwise read "-0".
-export function formatNumber(value: number): string {
-	const shown = NUMBER.format(value);
-	return shown === "-0" ? "0" : shown;
-}
 
 export function shownValue(value: unknown): string {
 	if (value === null || value === undefined) {

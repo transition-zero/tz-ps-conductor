@@ -2,7 +2,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { toastProblem } from "#/features/forms/problem";
 import { removeNetworkQueries } from "#/features/networks/delete-network-dialog";
+import { plural } from "#/lib/format-number";
 import type { NetworkPage } from "#/sdk/generated/model/networkPage";
 import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 import {
@@ -22,8 +24,6 @@ import {
 } from "#/ui/components/alert-dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
-import { plural } from "./plural";
-import { toastProblem } from "./problem";
 
 interface DeleteProjectDialogProps {
 	project: string;

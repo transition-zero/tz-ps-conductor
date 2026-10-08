@@ -1,11 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { plural } from "#/features/projects/plural";
 import {
 	DataGrid,
 	type DataGridCellProps,
 	type DataGridColumn,
 } from "#/lib/data-grid";
+import { plural } from "#/lib/format-number";
 import type { Framework } from "#/sdk/generated/model/framework";
 import { getListFrameworksSuspenseQueryOptions } from "#/sdk/generated/registry/registry";
 import {

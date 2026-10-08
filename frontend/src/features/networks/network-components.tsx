@@ -2,6 +2,7 @@ import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId } from "react";
+import { formatCount } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
@@ -12,8 +13,6 @@ import {
 	DropdownMenuTrigger,
 } from "#/ui/components/dropdown-menu";
 import { Skeleton } from "#/ui/components/skeleton";
-
-const COUNT = new Intl.NumberFormat("en-GB");
 
 export function NetworkComponents({ network }: { network: Network }) {
 	const heading = useId();
@@ -85,7 +84,7 @@ export function NetworkComponents({ network }: { network: Network }) {
 							>
 								<span>{type.component_type}</span>
 								<span className="text-end text-muted-foreground tabular-nums">
-									{COUNT.format(counts[type.url_token] ?? 0)}
+									{formatCount(counts[type.url_token] ?? 0)}
 								</span>
 							</Link>
 						</li>

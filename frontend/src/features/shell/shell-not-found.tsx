@@ -3,8 +3,8 @@ import {
 	type NotFoundRouteProps,
 	notFound,
 } from "@tanstack/react-router";
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import { NewProjectButton } from "#/features/projects/new-project-dialog";
-import { problemSlug, readProblem } from "#/features/projects/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { buttonVariants } from "#/ui/components/button";
 import {

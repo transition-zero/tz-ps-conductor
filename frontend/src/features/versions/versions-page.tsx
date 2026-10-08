@@ -5,6 +5,8 @@ import { useState } from "react";
 import { NetworkStatus } from "#/features/networks/network-status";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { plural } from "#/lib/format-number";
+import { shortId } from "#/lib/short-id";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkSuspenseQueryOptions,
@@ -98,10 +100,7 @@ export function VersionsPage({
 							{name}
 						</Link>
 						<span aria-hidden>·</span>
-						<span>
-							{versions.items.length}{" "}
-							{versions.items.length === 1 ? "version" : "versions"}
-						</span>
+						<span>{plural(versions.items.length, "version")}</span>
 						{current !== undefined && (
 							<>
 								<span aria-hidden>·</span>
@@ -210,7 +209,7 @@ function VersionRow({
 								params={{ id: runId }}
 								className="hover:underline"
 							>
-								run {runId.slice(0, 8)}
+								run {shortId(runId)}
 							</Link>
 							{row.parentNumber !== undefined && ` · from v${row.parentNumber}`}
 							{row.overtaken && " · overtaken"}

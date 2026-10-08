@@ -6,10 +6,11 @@ import {
 } from "@tanstack/react-query";
 import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import { readProblem } from "#/features/forms/problem";
 import { invalidateLanded, RunPill } from "#/features/networks/latest-run";
-import { readProblem } from "#/features/projects/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import type { MissingRecord } from "#/features/shell/shell-not-found";
+import { shortId } from "#/lib/short-id";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunNetwork } from "#/sdk/generated/model/runNetwork";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
@@ -142,7 +143,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 					<PageHeaderTitle>
 						Run{" "}
 						<span className="select-all font-mono" title={run.id}>
-							{run.id.slice(0, 8)}
+							{shortId(run.id)}
 						</span>
 					</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">

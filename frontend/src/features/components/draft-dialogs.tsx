@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { plural } from "#/lib/format-number";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -19,7 +20,7 @@ import { SaveVersionDialog } from "./save/save-dialog";
 export type DraftDialog = "save" | "rebase" | "discard";
 
 export function changesLabel(count: number): string {
-	return `${count} unsaved ${count === 1 ? "change" : "changes"}`;
+	return plural(count, "unsaved change");
 }
 
 export function DraftDialogs({
@@ -111,7 +112,7 @@ export function DraftDialogs({
 								</span>
 								<span className="min-w-0 flex-1 break-words text-muted-foreground">
 									{entry.op === "delete" && entry.referrers.length > 0
-										? `and ${entry.referrers.length} ${entry.referrers.length === 1 ? "referrer" : "referrers"}`
+										? `and ${plural(entry.referrers.length, "referrer")}`
 										: changeDetails(entry)}
 								</span>
 							</li>
