@@ -34,7 +34,9 @@ import { DeleteComponentsDialog } from "./delete/delete-dialog";
 import {
 	applyDeletePlan,
 	type DeleteReading,
+	type DraftReferences,
 	planDeletes,
+	readDraftReferences,
 	readReferrers,
 } from "./delete/plan";
 import {
@@ -189,6 +191,7 @@ export function ComponentTypeGridPage({
 	const [pending, setPending] = useState<{
 		readings: DeleteReading[];
 		created: EntryKey[];
+		references: DraftReferences;
 	}>();
 	const draft = useDraft(project, network);
 	const plan = useMemo(
@@ -198,6 +201,7 @@ export function ComponentTypeGridPage({
 				draft ?? emptyDraft(versionId ?? ""),
 				pending.readings,
 				pending.created,
+				pending.references,
 			),
 		[draft, pending, versionId],
 	);
@@ -239,19 +243,20 @@ export function ComponentTypeGridPage({
 			}
 			setReading(true);
 			try {
-				const readings = await readReferrers(
-					queryClient,
-					{
-						project,
-						network,
-						version:
-							readDraft(project, network)?.baseVersion ??
-							versionId ??
-							undefined,
-					},
-					saved,
-				);
-				setPending({ readings, created });
+				const current = readDraft(project, network);
+				const [readings, references] = await Promise.all([
+					readReferrers(
+						queryClient,
+						{
+							project,
+							network,
+							version: current?.baseVersion ?? versionId ?? undefined,
+						},
+						saved,
+					),
+					readDraftReferences(queryClient, framework, current, typeNames),
+				]);
+				setPending({ readings, created, references });
 			} catch (error) {
 				toast.error(
 					readProblem(error)?.detail ??
@@ -261,14 +266,29 @@ export function ComponentTypeGridPage({
 				setReading(false);
 			}
 		},
-		[queryClient, project, network, versionId, type, incoming, select],
+		[
+			queryClient,
+			project,
+			network,
+			framework,
+			versionId,
+			type,
+			typeNames,
+			incoming,
+			select,
+		],
 	);
 	const confirmDelete = () => {
 		if (pending !== undefined) {
 			updateDraft(project, network, versionId ?? "", (current) =>
 				applyDeletePlan(
 					current,
-					planDeletes(current, pending.readings, pending.created),
+					planDeletes(
+						current,
+						pending.readings,
+						pending.created,
+						pending.references,
+					),
 					incoming,
 				),
 			);

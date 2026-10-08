@@ -760,6 +760,63 @@ test("port-family members follow their base in port order", async () => {
 	expect(order).toEqual([...order].sort((a, b) => a - b));
 });
 
+function portLink(family: string) {
+	return componentTypeDescription("Link", "links", {
+		fields: [
+			field(`${family}1`, {
+				display_name: "Port1",
+				value_type: "string",
+				references: componentReference("Bus"),
+			}),
+		],
+		port_families: [
+			{
+				name: family,
+				base: `${family}1`,
+				input: true,
+				references: componentReference("Bus"),
+			},
+		],
+	});
+}
+
+test("a port family's name is matched literally, not as a pattern", async () => {
+	// Arrange
+	arrange({
+		description: portLink("port."),
+		rows: [component("Link", "chp", { "port.2": "heat", portx2: "co2" })],
+		series: {},
+	});
+
+	// Act
+	await renderGrid("links");
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.headerCell("port.2")),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("portx2")),
+	).not.toBeInTheDocument();
+});
+
+test("a port family whose name holds a bracket still gives its members columns", async () => {
+	// Arrange
+	arrange({
+		description: portLink("port("),
+		rows: [component("Link", "chp", { "port(2": "heat" })],
+		series: {},
+	});
+
+	// Act
+	await renderGrid("links");
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.headerCell("port(2")),
+	).toBeInTheDocument();
+});
+
 test("a type of many pages is read a few pages at a time", async () => {
 	// Arrange
 	arrange();

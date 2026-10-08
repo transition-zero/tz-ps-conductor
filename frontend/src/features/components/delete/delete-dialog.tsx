@@ -80,6 +80,11 @@ export function DeleteComponentsDialog({
 									{row.attributes.join(", ")}
 								</span>
 							)}
+							{row.unsaved && (
+								<span className="rounded border border-dashed px-1.5 py-0.5 text-muted-foreground text-xs">
+									unsaved
+								</span>
+							)}
 							{row.edited && (
 								<span className="text-muted-foreground text-xs italic">
 									· its draft edits are dropped
@@ -90,9 +95,9 @@ export function DeleteComponentsDialog({
 				</ul>
 				{cascade && (
 					<p className={NOTE}>
-						Read from the saved version, less any your draft already moved off{" "}
-						{them}. Or keep them: point them at another{" "}
-						{singular(componentType)} first.
+						Read from the saved version and your draft's new components, less
+						any your draft already moved off {them}. Or keep them: point them at
+						another {singular(componentType)} first.
 					</p>
 				)}
 				{plan.advisory.length > 0 && (

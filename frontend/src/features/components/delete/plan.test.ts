@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { ComponentReferrers } from "#/sdk/generated/model/componentReferrers";
-import { component } from "#/test/fixtures";
-import { editField, emptyDraft } from "../draft/draft";
-import { type DeleteReading, planDeletes } from "./plan";
+import type { FieldReference } from "#/sdk/generated/model/fieldReference";
+import { component, componentTypeDescription, field } from "#/test/fixtures";
+import { createComponent, editField, emptyDraft } from "../draft/draft";
+import { type DeleteReading, type DraftReferences, planDeletes } from "./plan";
 
 const es3 = { type: "buses", name: "ES3" };
 const ccgt = { type: "generators", name: "ES3-ccgt" };
@@ -77,6 +78,7 @@ describe("a draft that already moved a referrer", () => {
 			target: false,
 			attributes: ["bus1"],
 			edited: true,
+			unsaved: false,
 		});
 	});
 
@@ -99,5 +101,178 @@ describe("a draft that already moved a referrer", () => {
 		// Assert
 		expect(plan.deletes).toEqual([{ key: es3, cascade: false, referrers: [] }]);
 		expect(plan.rows.map((row) => row.name)).toEqual(["ES3"]);
+	});
+});
+
+describe("the draft's own creates", () => {
+	function reference(overrides: Partial<FieldReference>): FieldReference {
+		return {
+			kind: "component",
+			component_types: ["Bus"],
+			type_from_field: null,
+			component_type: null,
+			strength: "required",
+			also_catalogue: false,
+			...overrides,
+		};
+	}
+
+	const REFERENCES: DraftReferences = {
+		typeNames: new Map([
+			["buses", "Bus"],
+			["carriers", "Carrier"],
+			["generators", "Generator"],
+			["links", "Link"],
+			["shapes", "Shape"],
+		]),
+		descriptions: new Map([
+			[
+				"generators",
+				componentTypeDescription("Generator", "generators", {
+					fields: [
+						field("bus", { references: reference({}) }),
+						field("carrier", {
+							references: reference({
+								component_types: ["Carrier"],
+								strength: "advisory",
+							}),
+						}),
+					],
+				}),
+			],
+			[
+				"links",
+				componentTypeDescription("Link", "links", {
+					fields: [
+						field("bus0", { references: reference({}) }),
+						field("bus1", { references: reference({}) }),
+					],
+					port_families: [
+						{
+							name: "bus",
+							base: "bus1",
+							input: true,
+							references: reference({}),
+						},
+					],
+				}),
+			],
+			[
+				"shapes",
+				componentTypeDescription("Shape", "shapes", {
+					fields: [
+						field("component", { value_type: "string" }),
+						field("idx", {
+							references: reference({
+								component_types: [],
+								type_from_field: "component",
+							}),
+						}),
+					],
+				}),
+			],
+		]),
+	};
+
+	const unreferenced = (key: {
+		type: string;
+		name: string;
+	}): DeleteReading => ({
+		key,
+		referrers: referrers({}),
+	});
+
+	test("a create naming the target through a port-family member is removed, without a cascade", () => {
+		// Arrange
+		const draft = createComponent(emptyDraft("v-8"), "links", {
+			name: "L-new",
+			bus0: "gas",
+			bus2: "ES3",
+		});
+
+		// Act
+		const plan = planDeletes(draft, [unreferenced(es3)], [], REFERENCES);
+
+		// Assert
+		expect(plan.rows).toContainEqual({
+			type: "links",
+			name: "L-new",
+			target: false,
+			attributes: ["bus2"],
+			edited: false,
+			unsaved: true,
+		});
+		expect(plan.created).toEqual([{ type: "links", name: "L-new" }]);
+		expect(plan.deletes).toEqual([{ key: es3, cascade: false, referrers: [] }]);
+	});
+
+	test("a field whose type another field chooses names the target only when that field holds the target's type", () => {
+		// Arrange
+		let draft = createComponent(emptyDraft("v-8"), "shapes", {
+			name: "on-bus",
+			component: "Bus",
+			idx: "ES3",
+		});
+		draft = createComponent(draft, "shapes", {
+			name: "on-generator",
+			component: "Generator",
+			idx: "ES3",
+		});
+
+		// Act
+		const plan = planDeletes(draft, [unreferenced(es3)], [], REFERENCES);
+
+		// Assert
+		expect(plan.created).toEqual([{ type: "shapes", name: "on-bus" }]);
+	});
+
+	test("an advisory reference leaves the create in the draft", () => {
+		// Arrange
+		const draft = createComponent(emptyDraft("v-8"), "generators", {
+			name: "G-new",
+			bus: "ES1",
+			carrier: "solar",
+		});
+
+		// Act
+		const plan = planDeletes(
+			draft,
+			[unreferenced({ type: "carriers", name: "solar" })],
+			[],
+			REFERENCES,
+		);
+
+		// Assert
+		expect(plan.created).toEqual([]);
+		expect(plan.rows.map((row) => row.name)).toEqual(["solar"]);
+	});
+
+	test("a create that requires another removed create goes with it, binding no attribute to the target", () => {
+		// Arrange
+		let draft = createComponent(emptyDraft("v-8"), "generators", {
+			name: "G-new",
+			bus: "ES3",
+		});
+		draft = createComponent(draft, "shapes", {
+			name: "G-new-shape",
+			component: "Generator",
+			idx: "G-new",
+		});
+
+		// Act
+		const plan = planDeletes(draft, [unreferenced(es3)], [], REFERENCES);
+
+		// Assert
+		expect(
+			plan.rows.map(({ name, attributes, unsaved }) => ({
+				name,
+				attributes,
+				unsaved,
+			})),
+		).toEqual([
+			{ name: "ES3", attributes: [], unsaved: false },
+			{ name: "G-new", attributes: ["bus"], unsaved: true },
+			{ name: "G-new-shape", attributes: [], unsaved: true },
+		]);
 	});
 });

@@ -123,3 +123,37 @@ test("an unknown path renders the not-found state inside the shell", async () =>
 		}),
 	).toBeInTheDocument();
 });
+
+test("the shell renders and its rail still toggles when localStorage throws", async () => {
+	// Arrange
+	const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+	Object.defineProperty(globalThis, "localStorage", {
+		get() {
+			throw new DOMException("denied", "SecurityError");
+		},
+		configurable: true,
+	});
+	try {
+		await renderWithRouter({ initialLocation: "/projects" });
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Hide sidebar" }),
+		);
+
+		// Assert
+		expect(
+			screen.getByRole("heading", { name: "Projects" }),
+		).toBeInTheDocument();
+		expect(screen.getByRole("complementary")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Show sidebar" }),
+		).toBeInTheDocument();
+	} finally {
+		if (original) {
+			Object.defineProperty(globalThis, "localStorage", original);
+		} else {
+			Reflect.deleteProperty(globalThis, "localStorage");
+		}
+	}
+});
