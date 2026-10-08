@@ -81,7 +81,7 @@ def normalise_curve(
 
 
 BREAKPOINT_PATTERN = r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?"
-"""The spellings a curve's x coordinate may be written in, as a JSON object key.
+r"""The spellings a curve's x coordinate may be written in, as a JSON object key.
 
 Unanchored, because the published schema states this same grammar and each
 dialect anchors it its own way: JSON Schema wraps it in ``^``/``$``, and this
