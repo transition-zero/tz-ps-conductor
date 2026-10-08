@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { readProblem } from "#/features/forms/problem";
+import { findVersion } from "#/features/versions/version-label";
 import { plural } from "#/lib/format-number";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
@@ -16,18 +17,19 @@ import {
 	DialogTitle,
 } from "#/ui/components/dialog";
 import { Input } from "#/ui/components/input";
-import { changeDetails, OP_BADGE, shownValue } from "../change-details";
-import type { Draft, IncomingField } from "../draft/draft";
+import { changeDetails, OP_BADGE } from "../change-details";
+import { type Draft, entryId, type IncomingField } from "../draft/draft";
 import {
 	applyRebase,
 	type Choice,
-	entryId,
 	type Rebase,
 	type RebaseItem,
 	unresolved,
 } from "../draft/rebase";
 import { readDraft, writeDraft } from "../draft/store";
+import { shownValue } from "../format-value";
 import { readIncomingFields } from "../incoming";
+import { type TypeNames, typeNameOf } from "../type-label";
 import { readRebase } from "./read-rebase";
 
 function summary(rebase: Rebase): string {
@@ -70,13 +72,13 @@ function Flags({
 	item,
 	choice,
 	version,
-	typeName,
+	typeNames,
 	onChoose,
 }: {
 	item: RebaseItem;
 	choice: Choice;
 	version: string;
-	typeName: (type: string) => string;
+	typeNames: TypeNames;
 	onChoose: (choice: Choice) => void;
 }) {
 	const [name, setName] = useState(item.taken?.suggestion ?? "");
@@ -141,7 +143,8 @@ function Flags({
 			{item.taken !== undefined && (
 				<div className="flex flex-col gap-1.5">
 					<p className="text-muted-foreground">
-						{version} already has a {typeName(item.entry.type)} named{" "}
+						{version} already has a {typeNameOf(typeNames, item.entry.type)}{" "}
+						named{" "}
 						<span className="font-mono text-foreground">{item.taken.name}</span>
 						.
 					</p>
@@ -175,7 +178,7 @@ function Flags({
 						In {version} the cascade also takes{" "}
 						<span className="font-mono text-foreground">
 							{item.grew.added
-								.map((key) => `${typeName(key.type)} ${key.name}`)
+								.map((key) => `${typeNameOf(typeNames, key.type)} ${key.name}`)
 								.join(", ")}
 						</span>
 						.
@@ -224,6 +227,7 @@ export function RebaseDialog({
 	framework,
 	draft,
 	typeNames,
+	tokens,
 	onClose,
 	onRebased,
 	onDiscard,
@@ -232,8 +236,8 @@ export function RebaseDialog({
 	network: string;
 	framework: string;
 	draft: Draft;
-	// url token -> type name
-	typeNames: ReadonlyMap<string, string>;
+	typeNames: TypeNames;
+	tokens: ReadonlyMap<string, string>;
 	onClose: () => void;
 	onRebased: () => void;
 	onDiscard: () => void;
@@ -250,7 +254,6 @@ export function RebaseDialog({
 		new Map(),
 	);
 	const [applying, setApplying] = useState(false);
-	const typeName = (type: string) => typeNames.get(type) ?? type;
 
 	useEffect(() => {
 		let cancelled = false;
@@ -271,9 +274,7 @@ export function RebaseDialog({
 					setRead({
 						draft,
 						rebase,
-						version: versions?.items.find(
-							(version) => version.version_id === rebase.target,
-						),
+						version: findVersion(versions?.items, rebase.target),
 					});
 				}
 			} catch (error) {
@@ -306,9 +307,6 @@ export function RebaseDialog({
 			return;
 		}
 		setApplying(true);
-		const tokens = new Map(
-			[...typeNames].map(([token, componentType]) => [componentType, token]),
-		);
 		const renamed = rebase.items
 			.filter(
 				(item) =>
@@ -393,7 +391,7 @@ export function RebaseDialog({
 							return (
 								<li
 									key={id}
-									aria-label={`${item.entry.op} ${typeName(item.entry.type)} ${item.entry.name}`}
+									aria-label={`${item.entry.op} ${typeNameOf(typeNames, item.entry.type)} ${item.entry.name}`}
 									className={cn(
 										"flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2 text-sm",
 										item.outcome === "flagged" && "bg-warning/10",
@@ -410,7 +408,7 @@ export function RebaseDialog({
 										{item.entry.op}
 									</span>
 									<span className="shrink-0 font-mono">
-										{typeName(item.entry.type)} {item.entry.name}
+										{typeNameOf(typeNames, item.entry.type)} {item.entry.name}
 									</span>
 									<span className="min-w-0 flex-1 truncate text-muted-foreground">
 										{note(item, version)}
@@ -421,7 +419,7 @@ export function RebaseDialog({
 											item={item}
 											choice={choice}
 											version={version}
-											typeName={typeName}
+											typeNames={typeNames}
 											onChoose={(next) =>
 												setChoices(new Map(choices).set(id, next))
 											}

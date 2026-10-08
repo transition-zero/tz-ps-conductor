@@ -8,7 +8,8 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, useState } from "react";
-import { displayValue } from "#/features/components/grid/values";
+import { displayValue } from "#/features/components/format-value";
+import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
@@ -164,9 +165,8 @@ function Comparison({
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
-	const typeName = (token: string) =>
-		types.data?.items.find((item) => item.url_token === token)
-			?.component_type ?? token;
+	const { names } = typeMaps(types.data?.items ?? []);
+	const typeName = (token: string) => typeNameOf(names, token);
 	const tokens = Object.keys(comparison.components);
 	const descriptions = useQueries({
 		queries: tokens.map((token) =>

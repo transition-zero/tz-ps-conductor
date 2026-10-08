@@ -16,6 +16,7 @@ import {
 } from "#/features/forms/problem";
 import { isInFlight } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { VersionName } from "#/features/versions/version-name";
 import type { Run } from "#/sdk/generated/model/run";
 import {
 	getGetNetworkQueryKey,
@@ -51,7 +52,6 @@ import { NetworkActions } from "./network-actions";
 import { NetworkComponents } from "./network-components";
 import { NetworkLineage } from "./network-lineage";
 import { NetworkTimeAxis } from "./network-time-axis";
-import { NetworkVersion } from "./network-version";
 import { RunNetworkButton } from "./run-network";
 
 export async function loadNetworkPage(
@@ -200,7 +200,7 @@ export function NetworkPage({
 							>
 								{network.framework}
 							</Badge>
-							<NetworkVersion network={network} />
+							<VersionName network={network} link />
 							{latestRuns.isPending ? (
 								<Skeleton className="h-6 w-24 rounded-full" />
 							) : latestRuns.isError ? (

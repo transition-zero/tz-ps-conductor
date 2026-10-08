@@ -26,6 +26,7 @@ import {
 import { buildHistory, type HistoryRow } from "./history";
 import { HistoryGutter } from "./history-gutter";
 import { RestoreVersionDialog } from "./restore-dialog";
+import { versionLabel } from "./version-label";
 
 export async function loadVersionsPage(
 	queryClient: QueryClient,
@@ -176,7 +177,7 @@ function VersionRow({
 }) {
 	const { version } = row;
 	const runId = version.authoring_run_id;
-	const label = `v${version.version_number} ${version.title}`;
+	const label = versionLabel(version);
 	return (
 		<li
 			data-version-id={version.version_id}

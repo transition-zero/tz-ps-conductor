@@ -7,6 +7,7 @@ import {
 	type DraftEntry,
 	deleteComponent,
 	type EntryKey,
+	entryId,
 	type IncomingField,
 	renameComponent,
 	sameValue,
@@ -54,8 +55,6 @@ export interface Choice {
 
 // By `entryId` of the item's entry.
 export type Choices = ReadonlyMap<string, Choice>;
-
-export const entryId = ({ type, name }: EntryKey) => `${type}/${name}`;
 
 function carried(entry: DraftEntry): RebaseItem {
 	return { entry, outcome: "carried", conflicts: [] };

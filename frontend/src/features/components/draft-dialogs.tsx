@@ -12,10 +12,11 @@ import {
 } from "#/ui/components/alert-dialog";
 import { changeDetails, OP_BADGE } from "./change-details";
 import type { BatchRefusal } from "./draft/batch-problem";
-import type { Draft } from "./draft/draft";
+import { type Draft, entryId } from "./draft/draft";
 import { writeDraft } from "./draft/store";
 import { RebaseDialog } from "./rebase/rebase-dialog";
 import { SaveVersionDialog } from "./save/save-dialog";
+import { type TypeNames, typeNameOf } from "./type-label";
 
 export type DraftDialog = "save" | "rebase" | "discard";
 
@@ -29,6 +30,7 @@ export function DraftDialogs({
 	framework,
 	draft,
 	typeNames,
+	tokens,
 	open,
 	onOpenChange,
 	onRefused,
@@ -39,8 +41,8 @@ export function DraftDialogs({
 	network: string;
 	framework: string;
 	draft: Draft;
-	// url token -> the type's singular name
-	typeNames: ReadonlyMap<string, string>;
+	typeNames: TypeNames;
+	tokens: ReadonlyMap<string, string>;
 	open: DraftDialog | undefined;
 	onOpenChange: (open: DraftDialog | undefined) => void;
 	onRefused: (refusals: BatchRefusal[]) => void;
@@ -55,7 +57,8 @@ export function DraftDialogs({
 					network={network}
 					framework={framework}
 					draft={draft}
-					componentTypes={typeNames}
+					typeNames={typeNames}
+					tokens={tokens}
 					onClose={() => onOpenChange(undefined)}
 					onRefused={onRefused}
 					onGoTo={(refusal) => {
@@ -73,6 +76,7 @@ export function DraftDialogs({
 					framework={framework}
 					draft={draft}
 					typeNames={typeNames}
+					tokens={tokens}
 					onClose={() => onOpenChange(undefined)}
 					onRebased={() => onOpenChange("save")}
 					onDiscard={() => onOpenChange("discard")}
@@ -96,7 +100,7 @@ export function DraftDialogs({
 					>
 						{draft.entries.map((entry) => (
 							<li
-								key={`${entry.type}/${entry.name}`}
+								key={entryId(entry)}
 								className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
 							>
 								<span
@@ -108,7 +112,7 @@ export function DraftDialogs({
 									{entry.op}
 								</span>
 								<span className="shrink-0 font-mono">
-									{typeNames.get(entry.type) ?? entry.type} {entry.name}
+									{typeNameOf(typeNames, entry.type)} {entry.name}
 								</span>
 								<span className="min-w-0 flex-1 break-words text-muted-foreground">
 									{entry.op === "delete" && entry.referrers.length > 0
