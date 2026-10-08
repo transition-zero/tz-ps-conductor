@@ -35,6 +35,7 @@ from tz_ps_datawarehouse.errors import (
 from tz_ps_datawarehouse.factories import build_run_store, build_warehouse
 from tz_ps_datawarehouse.run_store import (
     DurableRunStore,
+    RunFilter,
     RunRequest,
     RunStore,
     RunSubmission,
@@ -63,6 +64,7 @@ __all__ = [
     "DurableRunStore",
     "NetworkWarehouse",
     "ProjectWarehouse",
+    "RunFilter",
     "RunRequest",
     "RunStore",
     "RunSubmission",

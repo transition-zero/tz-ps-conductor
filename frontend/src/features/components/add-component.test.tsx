@@ -456,3 +456,389 @@ test("a type with no components offers Add in its empty state", async () => {
 		"New generator 1",
 	);
 });
+
+async function duplicate(row: string) {
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell(row, "actions")),
+		).getByRole("button", { name: `Duplicate ${row}` }),
+	);
+	return within(
+		await screen.findByRole("dialog", { name: `Duplicate ${row}` }),
+	);
+}
+
+test("Duplicate opens the sheet with the row's values as the draft shows them, and a free name", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: 4300 },
+			before: { p_nom: 4200 },
+		},
+	]);
+	await renderGrid();
+
+	// Act
+	const sheet = await duplicate("ES1-solar");
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"ES1-solar 2",
+	);
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent("ES1");
+	expect(sheet.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
+		"solar",
+	);
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("4300");
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue("");
+	expect(sheet.queryByText(/Series are not copied/)).toBeNull();
+});
+
+test("Add from a duplicate puts a create with exactly the row's set fields", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await duplicate("ES1-solar");
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(
+		await screen.findByTestId(gridTestId.rowNode("ES1-solar 2")),
+	).toHaveClass("[&_.ag-cell]:bg-success/10");
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "ES1-solar 2",
+			body: { bus: "ES1", carrier: "solar", p_nom: 4200 },
+		},
+	]);
+});
+
+test("a deleted row has no Duplicate", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "delete",
+			type: "generators",
+			name: "ES1-solar",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	expect(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).queryByRole("button", { name: "Duplicate ES1-solar" }),
+	).toBeNull();
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell("New generator 1", "actions")),
+		).getByRole("button", { name: "Duplicate New generator 1" }),
+	).toBeInTheDocument();
+});
+
+test("the sheet says a duplicated row's series are not copied", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v-8",
+			series: { generators: { p_max_pu: { "ES1-solar": 8760 } } },
+		}),
+	);
+	await renderGrid();
+
+	// Act
+	const sheet = await duplicate("ES1-solar");
+
+	// Assert
+	expect(
+		sheet.getByText("Series are not copied: P Max Pu."),
+	).toBeInTheDocument();
+});
+
+async function edit(row: string) {
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell(row, "actions")),
+		).getByRole("button", { name: `Edit ${row}` }),
+	);
+	return within(await screen.findByRole("dialog", { name: `Edit ${row}` }));
+}
+
+test("Edit opens the sheet with the row's values as the draft shows them", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: 4300 },
+			before: { p_nom: 4200 },
+		},
+	]);
+	await renderGrid();
+
+	// Act
+	const sheet = await edit("ES1-solar");
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue("ES1-solar");
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent("ES1");
+	expect(sheet.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
+		"solar",
+	);
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("4300");
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue("");
+	expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveAttribute(
+		"placeholder",
+		"default 0",
+	);
+	expect(
+		sheet.getByRole("button", { name: "Apply to draft" }),
+	).toBeInTheDocument();
+});
+
+test("applying an edit with nothing changed writes nothing, even for a value the form shows empty", async () => {
+	// Arrange
+	arrange({
+		...SAVED,
+		generators: [
+			component("Generator", "ES1-solar", { bus: "ES1", carrier: "" }),
+		],
+	});
+	await renderGrid();
+	const sheet = await edit("ES1-solar");
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft()).toBeNull();
+});
+
+test("applying an edit puts exactly the changed fields in the draft, and saving sends only them", async () => {
+	// Arrange
+	const sent = arrange();
+	await renderGrid();
+	const sheet = await edit("ES1-solar");
+	await typeInto(sheet, "P Nom", "5000");
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	await typeInto(sheet, "Marginal Cost", "12");
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: 5000, marginal_cost: 12 },
+			before: { p_nom: 4200, marginal_cost: null },
+		},
+	]);
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
+		).toHaveClass("bg-warning/25"),
+	);
+	expect(
+		screen.getByTestId(gridTestId.cell("ES1-solar", "carrier")),
+	).not.toHaveClass("bg-warning/25");
+	const bar = screen.getByRole("region", { name: "Draft" });
+	expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
+	await userEvent.click(
+		within(bar).getByRole("button", { name: "Save version…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect((sent[0] as { operations: unknown }).operations).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			body: { p_nom: 5000, marginal_cost: 12 },
+		},
+	]);
+});
+
+test("clearing a field in an edit resets it to its default", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await edit("ES1-solar");
+
+	// Act
+	await userEvent.clear(sheet.getByRole("textbox", { name: "P Nom" }));
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: null },
+			before: { p_nom: 4200 },
+		},
+	]);
+});
+
+test("renaming in an edit renames the row and a draft reference follows it", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{ op: "create", type: "generators", name: "G-new", body: { bus: "ES1" } },
+	]);
+	await renderGrid("buses");
+	const sheet = await edit("ES1");
+
+	// Act
+	await typeInto(sheet, "Name", "ES1-north");
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(screen.getByTestId(gridTestId.cell("ES1", "name"))).toHaveTextContent(
+		"ES1-north",
+	);
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "G-new",
+			body: { bus: "ES1-north" },
+		},
+		{
+			op: "update",
+			type: "buses",
+			name: "ES1",
+			patch: { name: "ES1-north" },
+			before: { name: "ES1" },
+		},
+	]);
+});
+
+test("the edit sheet refuses a name another component holds, not the row's own", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	const sheet = await edit("ES1-solar");
+
+	// Act
+	await typeInto(sheet, "Name", "New generator 1");
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	expect(
+		await sheet.findByText("New generator 1 is already in use."),
+	).toBeVisible();
+	expect(storedDraft()).toBeNull();
+});
+
+test("editing a row the draft creates updates the create", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "create",
+			type: "generators",
+			name: "ES1-battery-gen",
+			body: { bus: "ES2", p_nom: 500 },
+		},
+	]);
+	await renderGrid();
+	const sheet = await edit("ES1-battery-gen");
+
+	// Act
+	await typeInto(sheet, "P Nom", "600");
+	await typeInto(sheet, "Name", "ES1-battery");
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "ES1-battery",
+			body: { bus: "ES2", p_nom: 600 },
+		},
+	]);
+});
+
+test("the edit sheet names the row's series, which it does not edit", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v-8",
+			series: { generators: { marginal_cost: { "ES1-solar": 8760 } } },
+		}),
+	);
+	await renderGrid();
+
+	// Act
+	const sheet = await edit("ES1-solar");
+
+	// Assert
+	expect(
+		sheet.getByText("Series are not edited here: Marginal Cost."),
+	).toBeInTheDocument();
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	expect(sheet.queryByRole("textbox", { name: "Marginal Cost" })).toBeNull();
+});
+
+test("a deleted row has no Edit", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "delete",
+			type: "generators",
+			name: "ES1-solar",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	expect(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).queryByRole("button", { name: "Edit ES1-solar" }),
+	).toBeNull();
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell("New generator 1", "actions")),
+		).getByRole("button", { name: "Edit New generator 1" }),
+	).toBeInTheDocument();
+});

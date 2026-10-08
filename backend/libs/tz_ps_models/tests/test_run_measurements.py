@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+import pytest
+from tz_ps_models import OBJECTIVE, SOLVE_TIME, RunMeasurements
+from tz_ps_models.values import MetadataValue
+
+
+@pytest.mark.parametrize(
+    ("objective", "expected"),
+    [
+        (1500.0, 1500.0),
+        (1500, 1500.0),
+        ("Infinity", "Infinity"),
+        ("-Infinity", "-Infinity"),
+        ("NaN", "NaN"),
+        (float("nan"), "NaN"),
+        ("1500", None),
+        ("inf", "Infinity"),
+        (True, None),
+        (None, None),
+    ],
+)
+def test_an_objective_is_kept_as_a_number_or_its_sentinel(
+    objective: MetadataValue, expected: float | str | None
+) -> None:
+    # Act
+    measurements = RunMeasurements.build_from_metadata({OBJECTIVE: objective})
+
+    # Assert
+    assert measurements.objective == expected
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [
+        (2.5, 2.5),
+        (3, 3.0),
+        (float("nan"), None),
+        (float("inf"), None),
+        ("2.5", None),
+        (True, None),
+        (None, None),
+    ],
+)
+def test_a_solve_time_is_kept_only_as_a_finite_number(
+    seconds: MetadataValue, expected: float | None
+) -> None:
+    # Act
+    measurements = RunMeasurements.build_from_metadata({SOLVE_TIME: seconds})
+
+    # Assert
+    assert measurements.solve_seconds == expected

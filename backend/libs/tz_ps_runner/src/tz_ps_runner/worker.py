@@ -29,6 +29,7 @@ from tz_ps_models import (
     RecordResult,
     Run,
     RunAttempt,
+    RunMeasurements,
     VersionId,
     VersionInfo,
 )
@@ -136,7 +137,12 @@ class JobLifecycle(Protocol):
     def mark_running(self, job_id: str) -> JobStatus: ...
 
     def record_outcome(
-        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self,
+        job_id: str,
+        outcome: Outcome,
+        *,
+        output_version_id: VersionId | None = None,
+        measurements: RunMeasurements | None = None,
     ) -> RecordResult: ...
 
 
@@ -288,11 +294,31 @@ class LocalSolveWorker:
     def record_outcome(self, job_id: str, published: Published) -> None:
         try:
             self._lifecycle.record_outcome(
-                job_id, published.outcome, output_version_id=published.output_version_id
+                job_id,
+                published.outcome,
+                output_version_id=published.output_version_id,
+                measurements=self._find_measurements(job_id, published),
             )
         except Exception:
             logger.exception("could not record the outcome for job %r", job_id)
         self._handover.discard_handovers(job_id)
+
+    def _find_measurements(self, job_id: str, published: Published) -> RunMeasurements | None:
+        """Read off the version's record, never its model, so no output number becomes a
+        Python float. A failed read or conversion costs the measurements, not the outcome."""
+        version_id = published.output_version_id
+        if not published.outcome.is_success or version_id is None:
+            return None
+        try:
+            run = self._lifecycle.get_run_of_job(job_id)
+            if run.network is None:
+                return None
+            key = read_current_key(self._projects, run, run.network)
+            record = self._networks.get_record(key, version_id=version_id)
+            return RunMeasurements.build_from_metadata(record.metadata)
+        except Exception:
+            logger.exception("could not read what job %r measured", job_id)
+            return None
 
     def _get_solver(self, framework: str) -> Solver:
         # Translate every resolution failure into the one SolveError channel.

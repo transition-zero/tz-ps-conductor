@@ -1,6 +1,7 @@
 import type { ComponentBatch } from "#/sdk/generated/model/componentBatch";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentOperation } from "#/sdk/generated/model/componentOperation";
+import { portMemberNumber } from "../port-member";
 
 // `type` is the url token; `name` is the component's name in the saved version, or a
 // create's own name, whatever the draft renames it to.
@@ -175,10 +176,7 @@ function namesTheType(attribute: string, incoming: IncomingField): boolean {
 	if (!incoming.portFamily) {
 		return attribute === incoming.field;
 	}
-	return (
-		attribute.startsWith(incoming.field) &&
-		/^([2-9]|[1-9]\d+)$/.test(attribute.slice(incoming.field.length))
-	);
+	return portMemberNumber(incoming.field, attribute) !== undefined;
 }
 
 function rewrite(

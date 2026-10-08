@@ -76,7 +76,9 @@ import type {
 
 import type {
   Error,
+  ListRunsParams,
   Run,
+  RunPage,
   RunResults
 } from '../model';
 
@@ -191,20 +193,31 @@ export const useCreateRun = <TError = ErrorType<Error>,
       > => {
       return useMutation(getCreateRunMutationOptions(options), queryClient);
     }
-    export const getListRunsUrl = () => {
+    export const getListRunsUrl = (params?: ListRunsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/runs`
+  return stringifiedParams.length > 0 ? `/runs?${stringifiedParams}` : `/runs`
 }
 
 /**
- * @summary List every run this deployment is tracking.
+ * One page of the runs, newest first. `project` keeps one project's runs, and
+ * `network` beside it one network's. A run is listed under the names its network
+ * had when it was submitted, and a run whose network has since been deleted is
+ * still listed.
+ * @summary List the runs this deployment is tracking.
  */
-export const listRuns = async ( options?: Parameters<typeof customFetch>[1]): Promise<Run[]> => {
+export const listRuns = async (params?: ListRunsParams, options?: Parameters<typeof customFetch>[1]): Promise<RunPage> => {
 
-  return customFetch<Run[]>(getListRunsUrl(),
+  return customFetch<RunPage>(getListRunsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -217,23 +230,23 @@ export const listRuns = async ( options?: Parameters<typeof customFetch>[1]): Pr
 
 
 
-export const getListRunsQueryKey = () => {
+export const getListRunsQueryKey = (params?: ListRunsParams,) => {
     return [
-    `/runs`
+    `/runs`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListRunsQueryOptions = <TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getListRunsQueryOptions = <TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(params?: ListRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListRunsQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListRunsQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listRuns>>> = ({ signal }) => listRuns({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listRuns>>> = ({ signal }) => listRuns(params, { signal, ...requestOptions });
 
 
 
@@ -243,11 +256,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListRunsQueryResult = NonNullable<Awaited<ReturnType<typeof listRuns>>>
-export type ListRunsQueryError = ErrorType<unknown>
+export type ListRunsQueryError = ErrorType<Error>
 
 
-export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<unknown>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>> & Pick<
+export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
+ params: undefined |  ListRunsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listRuns>>,
           TError,
@@ -256,8 +269,8 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>> & Pick<
+export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
+ params?: ListRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listRuns>>,
           TError,
@@ -266,20 +279,20 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
+ params?: ListRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary List every run this deployment is tracking.
+ * @summary List the runs this deployment is tracking.
  */
 
-export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
+ params?: ListRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getListRunsQueryOptions(options)
+  const queryOptions = getListRunsQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -291,16 +304,16 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
 
 
 
-export const getListRunsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getListRunsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(params?: ListRunsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListRunsQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListRunsQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listRuns>>> = ({ signal }) => listRuns({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listRuns>>> = ({ signal }) => listRuns(params, { signal, ...requestOptions });
 
 
 
@@ -310,31 +323,31 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListRunsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listRuns>>>
-export type ListRunsSuspenseQueryError = ErrorType<unknown>
+export type ListRunsSuspenseQueryError = ErrorType<Error>
 
 
-export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<unknown>>(
-  options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
+ params: undefined |  ListRunsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
+ params?: ListRunsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
+ params?: ListRunsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary List every run this deployment is tracking.
+ * @summary List the runs this deployment is tracking.
  */
 
-export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<unknown>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>, TError = ErrorType<Error>>(
+ params?: ListRunsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getListRunsSuspenseQueryOptions(options)
+  const queryOptions = getListRunsSuspenseQueryOptions(params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

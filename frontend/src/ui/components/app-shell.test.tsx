@@ -101,3 +101,22 @@ test("expanding after a reload in the collapsed state restores the open width", 
 	// Assert
 	expect(railWidth()).toBe(300);
 });
+
+test("a collapsed rail survives a reload when localStorage refuses writes", async () => {
+	// Arrange
+	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+		throw new DOMException("full", "QuotaExceededError");
+	});
+	const first = renderShell();
+	await userEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
+	settle();
+	first.unmount();
+
+	// Act
+	renderShell();
+
+	// Assert
+	expect(
+		screen.getByRole("button", { name: "Show sidebar" }),
+	).toBeInTheDocument();
+});
