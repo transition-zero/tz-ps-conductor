@@ -346,6 +346,44 @@ class TestAddAuthoredVersion:
             _published(networks, build_solved_handover().handover, VersionId("whatever"))
 
 
+class TestARestoredVersion:
+    def test_names_the_version_it_restored_on_every_read(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        first = stored.get_record(KEY).version.version_id
+        stored.update(KEY, _network(), "add wind")
+
+        # Act
+        written = stored.update(KEY, _network(), "restore", restored_from=first)
+
+        # Assert
+        expected = first if keeps_every_version else None
+        assert written.restored_from == expected
+        assert stored.get_record(KEY).version.restored_from == expected
+        assert stored.get_version(KEY).version.restored_from == expected
+        assert stored.list_versions(KEY)[-1].restored_from == expected
+
+    def test_a_version_saved_otherwise_restored_nothing(self, stored: NetworkWarehouse) -> None:
+        assert stored.update(KEY, _network(), "add wind").restored_from is None
+
+    def test_the_mark_does_not_displace_the_title(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        first = stored.get_record(KEY).version.version_id
+
+        written = stored.update(KEY, _network(), "restore", description="why", restored_from=first)
+
+        expected = ("restore", "why") if keeps_every_version else ("", "")
+        assert (written.title, written.description) == expected
+
+
+def test_the_warehouse_says_whether_it_keeps_history(
+    stored: NetworkWarehouse, keeps_every_version: bool
+) -> None:
+    assert stored.keeps_history is keeps_every_version
+
+
 class TestASolveAdvancingTheCurrentVersion:
     """A version becomes the current version when the current version is still the one
     its writer built on. That is the whole rule: the outcome of the solve does not enter

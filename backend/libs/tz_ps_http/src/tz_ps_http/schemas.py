@@ -221,11 +221,13 @@ class NetworkVersion(BaseModel):
     created_at: datetime
     parent_version_id: str | None = None
     authoring_run_id: str | None = None
+    restored_from: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
 
 
 class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
+    keeps_history: bool
 
 
 ComponentsByType = dict[str, list[ComponentBody]]

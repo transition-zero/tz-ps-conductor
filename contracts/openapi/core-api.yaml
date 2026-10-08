@@ -348,6 +348,11 @@ components:
           description: >-
             The run that wrote this version, or null where a person saved it. A
             run's results are the version it authored.
+        restored_from:
+          type: [string, 'null']
+          description: >-
+            The version a restore copied this one's content from, or null where
+            nothing was restored. A file-backed warehouse records none.
         status:
           type: string
           enum: [not_run, succeeded, failed, invalid, infeasible]
@@ -355,11 +360,16 @@ components:
 
     NetworkVersionPage:
       type: object
-      required: [items]
+      required: [items, keeps_history]
       properties:
         items:
           type: array
           items: {$ref: '#/components/schemas/NetworkVersion'}
+        keeps_history:
+          type: boolean
+          description: >-
+            Whether the storage keeps a version a write replaces. False on a
+            file-backed warehouse, which lists one version with no parent.
 
     NetworkVersionComparison:
       type: object
@@ -2700,10 +2710,13 @@ paths:
       description: |
         Saves the version's content as a new version whose parent is the current
         version, whichever branch the restored version is on, so history is kept.
-        The new version holds no results and reports `not_run`; `GET …/results`
-        with no `version` answers what it did before, the most recent successful
-        solve. Every number is written again, so a large network takes as long as
-        a save of it.
+        The new version names the restored one in `restored_from`, holds no
+        results and reports `not_run`; `GET …/results` with no `version` answers
+        409 `network-not-solved` until a later solve succeeds. Every number is
+        written again, so a large network takes as long as a save of it.
+
+        Restoring the current version writes nothing and answers 200 with it,
+        whatever `If-Match` says, as a patch that changes nothing does.
 
         The body may be left out. A file-backed warehouse keeps one version, so
         only the current version's id resolves on it.
@@ -2716,7 +2729,7 @@ paths:
             schema: {$ref: '#/components/schemas/VersionRestore'}
       responses:
         '200':
-          description: The new version.
+          description: The new version, or the current one when that was restored.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
           content:
@@ -2999,7 +3012,8 @@ paths:
           description: |
             The version carries no results (`/problems/network-not-solved`). With no
             `version`, the most recent solve does not count once the time axis has
-            changed since it, as a slice changes it, so a sliced network answers this
+            changed since it, as a slice changes it, or once a restore lies between it
+            and the current version, so a sliced or restored network answers this
             until it is solved again.
           content:
             application/problem+json:
