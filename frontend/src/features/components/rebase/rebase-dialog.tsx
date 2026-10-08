@@ -363,7 +363,7 @@ export function RebaseDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-2xl">
+			<DialogContent className="sm:max-w-2xl" showCloseButton={!applying}>
 				<DialogHeader>
 					<DialogTitle>Re-apply your changes on {version}</DialogTitle>
 					<DialogDescription>
