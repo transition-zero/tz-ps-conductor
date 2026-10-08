@@ -39,6 +39,14 @@ Feature: Listing runs, by network and a page at a time
     Then the API answers 200
     And the run listing reads "second", "first"
 
+  Scenario: The unassigned project's runs are listed as _unassigned
+    Given network "baseline" of the unassigned project holds the dispatch components
+    And a run of "_unassigned"/"baseline" is submitted as "unassigned"
+    And a run of "acme"/"baseline" is submitted as "assigned"
+    When the runs are listed with "project=_unassigned"
+    Then the API answers 200
+    And the run listing reads "unassigned"
+
   Scenario: With no filter every run is listed, a page at a time
     Given a run of "acme"/"baseline" is submitted as "first"
     And a run of "beta"/"baseline" is submitted as "second"

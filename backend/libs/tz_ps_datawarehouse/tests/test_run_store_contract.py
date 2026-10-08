@@ -131,6 +131,34 @@ def test_listing_by_a_network_at_no_version_spans_every_version(run_store: RunSt
     assert {view.run.run_id for view in listed} == {first, second}
 
 
+def test_a_page_of_runs_is_a_window_onto_the_newest_first_listing(run_store: RunStore) -> None:
+    created = [run_store.submit(RunRequest()).run_id for _ in range(5)]
+
+    listed = run_store.list(offset=1, limit=2)
+
+    assert [view.run.run_id for view in listed] == [created[3], created[2]]
+
+
+def test_a_limit_past_the_runs_left_stops_at_the_last_run(run_store: RunStore) -> None:
+    created = [run_store.submit(RunRequest()).run_id for _ in range(3)]
+
+    listed = run_store.list(offset=2, limit=5)
+
+    assert [view.run.run_id for view in listed] == [created[0]]
+
+
+def test_the_count_is_the_filtered_total_whatever_page_is_listed(run_store: RunStore) -> None:
+    for _ in range(3):
+        run_store.submit(RunRequest(network=BASELINE))
+    run_store.submit(RunRequest(network=EXPANSION))
+
+    page = run_store.list(_naming(BASELINE), offset=1, limit=1)
+
+    assert len(page) == 1
+    assert run_store.read_count(_naming(BASELINE)) == 3
+    assert run_store.read_count() == 4
+
+
 def test_a_replayed_idempotency_key_returns_the_first_run(run_store: RunStore) -> None:
     request = RunRequest(network=BASELINE)
 

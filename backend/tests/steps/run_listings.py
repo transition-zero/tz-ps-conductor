@@ -38,6 +38,14 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     assert all(response.status_code == 201 for response in responses), responses
 
 
+@given(parsers.parse('network "{network}" of the unassigned project holds the dispatch components'))
+def _(lifecycle_context: LifecycleContext, network: str) -> None:
+    client = _client(lifecycle_context)
+    assert create_network(client, "_unassigned", network).status_code == 201
+    responses = add_dispatch_components(client, "_unassigned", network)
+    assert all(response.status_code == 201 for response in responses), responses
+
+
 @given(parsers.parse('a run of "{project}"/"{network}" is submitted as "{label}"'))
 def _(
     lifecycle_context: LifecycleContext,
