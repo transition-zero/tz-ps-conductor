@@ -542,6 +542,48 @@ test("created rows come first and deleted rows are struck through", async () => 
 	);
 });
 
+test("Discard lists the changes it will revert, as Save does", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 1 },
+			before: { p_nom: 3300 },
+		},
+		{
+			op: "create",
+			type: "generators",
+			name: "ES1-wind",
+			body: { bus: "ES1" },
+		},
+	]);
+	await renderGrid();
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
+			"button",
+			{ name: "Discard" },
+		),
+	);
+
+	// Assert
+	const changes = within(
+		within(await screen.findByRole("alertdialog")).getByRole("list", {
+			name: "Changes to discard",
+		}),
+	);
+	expect(
+		changes.getAllByRole("listitem").map((item) => item.textContent),
+	).toEqual([
+		"updateGenerator ES1-ccgtp_nom 3,300 → 1",
+		"createGenerator ES1-wind1 fields set",
+	]);
+});
+
 test("Discard asks first, then empties the draft", async () => {
 	// Arrange
 	arrange();
