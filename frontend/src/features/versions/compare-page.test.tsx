@@ -374,6 +374,19 @@ test("an unknown version says so and leads back to the versions", async () => {
 	);
 });
 
+test("a compare with no versions chosen asks for two, not a missing one", async () => {
+	// Arrange
+	serve(() => NOTHING);
+
+	// Act
+	await renderWithRouter({ initialLocation: COMPARE_PAGE });
+
+	// Assert
+	expect(await screen.findByText("Choose two versions")).toBeVisible();
+	expect(screen.getByText("Choose two versions to compare.")).toBeVisible();
+	expect(screen.queryByText("Version not found")).toBeNull();
+});
+
 test("an all-digit version id typed into the address is read as an id", async () => {
 	// Arrange
 	const digits = version(2, "Solar profiles refreshed", {
