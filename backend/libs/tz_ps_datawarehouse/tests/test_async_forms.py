@@ -23,6 +23,10 @@ from tz_ps_datawarehouse import (
     build_async_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound import event_loop_thread as event_loop_thread_module
+from tz_ps_datawarehouse.adapters.outbound import (
+    postgresql_warehouse as postgresql_warehouse_module,
+)
+from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql_network_warehouse import (
     PostgresqlNetworkWarehouse,
@@ -268,6 +272,38 @@ class TestTheSyncWrapper:
         )
         caller.start()
         stopping = threading.Thread(target=event_loop_thread.stop, daemon=True)
+
+        # Act
+        stopping.start()
+        stopping.join(timeout=5)
+
+        # Assert
+        has_returned = not stopping.is_alive()
+        release.set()
+        assert has_returned
+
+    def test_the_postgresql_warehouse_stops_while_a_call_blocks_the_loop(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(event_loop_thread_module, "STOP_SECONDS", 0.1)
+        monkeypatch.setattr(postgresql_warehouse_module, "STOP_SECONDS", 0.1)
+        event_loop_thread = EventLoopThread()
+        event_loop_thread.start()
+        blocking, release = threading.Event(), threading.Event()
+
+        async def block_the_loop() -> None:
+            blocking.set()
+            release.wait(timeout=10)
+
+        caller = threading.Thread(
+            target=event_loop_thread.run_until_complete, args=(block_the_loop(),), daemon=True
+        )
+        caller.start()
+        assert blocking.wait(timeout=5)
+        engine = build_engine("postgresql+asyncpg://localhost/never-opened")
+        stop = postgresql_warehouse_module._stop_on_the_loop_thread
+        stopping = threading.Thread(target=stop, args=(engine, event_loop_thread), daemon=True)
 
         # Act
         stopping.start()
