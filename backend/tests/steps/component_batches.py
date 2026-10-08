@@ -122,3 +122,8 @@ def _(batch_context: BatchContext, count: int) -> None:
 def _(lifecycle_context: LifecycleContext, text: str) -> None:
     detail: str = _body(lifecycle_context)["detail"]
     assert detail.startswith(text), detail
+
+
+@then(parsers.parse('the problem detail reads "{text}"'))
+def _(lifecycle_context: LifecycleContext, text: str) -> None:
+    assert _body(lifecycle_context)["detail"] == text, _body(lifecycle_context)["detail"]

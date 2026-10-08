@@ -90,6 +90,13 @@ def _(lifecycle_context: LifecycleContext, location: str) -> None:
     assert [error["location"] for error in errors] == [location], errors
 
 
+@then(parsers.parse("the refusal locates {locations} in that order"))
+def _(lifecycle_context: LifecycleContext, locations: str) -> None:
+    expected = [location.strip().strip('"') for location in locations.split(",")]
+    errors = _body(lifecycle_context)["errors"]
+    assert [error["location"] for error in errors] == expected, errors
+
+
 @then("the listing is empty")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["items"] == []
