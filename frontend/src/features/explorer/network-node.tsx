@@ -80,7 +80,7 @@ export function NetworkNode({
 						/>
 					}
 				>
-					<span>{name}</span>
+					<span className="truncate">{name}</span>
 					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
 				<span className="shrink-0 ps-1 text-muted-foreground text-xs tabular-nums">
@@ -144,6 +144,7 @@ function NetworkRunState({
 	network: Network;
 }) {
 	const queryClient = useQueryClient();
+	const draft = useDraft(project, network.name);
 	const [started, setStarted] = useState(false);
 	const options = latestRunQueryOptions(project, network.name);
 	const latest = useQuery({ ...options, enabled: started }).data?.items[0];
@@ -156,7 +157,11 @@ function NetworkRunState({
 		}
 	}, [latest, queryClient, project, network.name]);
 
-	if (network.status !== "not_run" && !isInFlight(latest)) {
+	if (
+		network.status !== "not_run" &&
+		draft === undefined &&
+		!isInFlight(latest)
+	) {
 		return <StatusDot status={network.status} />;
 	}
 	return (
