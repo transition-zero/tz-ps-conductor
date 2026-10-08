@@ -2,13 +2,12 @@ import { PlayIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import {
 	type DraftDialog,
 	DraftDialogs,
 } from "#/features/components/draft-dialogs";
 import { useDraft } from "#/features/components/use-draft";
-import { readProblem } from "#/features/projects/problem";
+import { readProblem, toastProblem } from "#/features/forms/problem";
 import { isInFlight } from "#/features/runs/run-format";
 import type { Network } from "#/sdk/generated/model/network";
 import type { Run } from "#/sdk/generated/model/run";
@@ -89,7 +88,7 @@ export function RunNetworkButton({
 			void queryClient.invalidateQueries({
 				queryKey: latestRunQueryOptions(project, network.name).queryKey,
 			});
-			toast.error(problem?.detail ?? "Could not start the run.");
+			toastProblem(error, "Could not start the run.");
 		}
 	};
 

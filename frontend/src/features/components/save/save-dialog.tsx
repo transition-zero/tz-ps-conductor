@@ -3,7 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
-import { problemSlug, readProblem } from "#/features/projects/problem";
+import { problemSlug, readProblem } from "#/features/forms/problem";
+import { plural } from "#/lib/format-number";
 import {
 	editComponents,
 	getListComponentsQueryKey,
@@ -353,10 +354,7 @@ export function SaveVersionDialog({
 													setExpanded(expanded === id ? undefined : id)
 												}
 											>
-												and {entry.referrers.length}{" "}
-												{entry.referrers.length === 1
-													? "referrer"
-													: "referrers"}
+												and {plural(entry.referrers.length, "referrer")}
 											</button>
 										) : (
 											changeDetails(entry)
@@ -470,7 +468,7 @@ function toastSaved(
 	toast.success(
 		warnings.length === 0
 			? `${saved}.`
-			: `${saved} · ${warnings.length} ${warnings.length === 1 ? "warning" : "warnings"}.`,
+			: `${saved} · ${plural(warnings.length, "warning")}.`,
 		{
 			duration: 15_000,
 			description: (

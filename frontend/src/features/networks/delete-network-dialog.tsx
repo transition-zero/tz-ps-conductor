@@ -1,7 +1,11 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { problemSlug, readProblem } from "#/features/projects/problem";
+import {
+	problemSlug,
+	readProblem,
+	toastProblem,
+} from "#/features/forms/problem";
 import {
 	getDeleteNetworkMutationKey,
 	getListNetworksQueryKey,
@@ -73,7 +77,7 @@ export function DeleteNetworkDialog({
 				problem === undefined ||
 				problemSlug(problem) !== "network-not-found"
 			) {
-				toast.error(problem?.detail ?? `Could not delete ${name}.`);
+				toastProblem(error, `Could not delete ${name}.`);
 				return;
 			}
 			done = `${name} was already deleted.`;

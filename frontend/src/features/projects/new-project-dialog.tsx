@@ -4,6 +4,13 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { FieldMessage } from "#/features/forms/field-message";
+import {
+	nameInUse,
+	nextNewName,
+	projectNameProblem,
+} from "#/features/forms/names";
+import { mapProblem, type ProblemMapping } from "#/features/forms/problem";
 import type { Project } from "#/sdk/generated/model/project";
 import {
 	getListProjectsQueryKey,
@@ -27,9 +34,6 @@ import {
 } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
 import { Textarea } from "#/ui/components/textarea";
-import { FieldMessage } from "./field-message";
-import { nameInUse, nextNewName, projectNameProblem } from "./names";
-import { mapProblem, type ProblemMapping } from "./problem";
 import { FIRST_PROJECTS_PAGE, laterProjectPageParams } from "./project-pages";
 
 type ProjectField = "name" | "description";

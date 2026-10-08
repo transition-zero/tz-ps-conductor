@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Problem } from "#/features/projects/problem";
+import type { Problem } from "#/features/forms/problem";
 import { component } from "#/test/fixtures";
 import { mapBatchProblem } from "./batch-problem";
 import { editField, emptyDraft, renameComponent } from "./draft";

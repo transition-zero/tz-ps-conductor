@@ -2,8 +2,8 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import { invalidateLanded } from "#/features/networks/latest-run";
-import { problemSlug, readProblem } from "#/features/projects/problem";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryKey,

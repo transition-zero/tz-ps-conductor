@@ -6,7 +6,8 @@ import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { ComponentVersionGrid } from "#/features/components/component-version-grid";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
-import { readProblem } from "#/features/projects/problem";
+import { readProblem } from "#/features/forms/problem";
+import { formatCount } from "#/lib/format-number";
 import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
@@ -59,8 +60,6 @@ export function solvedFrom(run: Run): Solved | undefined {
 
 // Above this many values (timesteps × components) the download asks first.
 const LARGE_DOWNLOAD = 5_000_000;
-
-const COUNT = new Intl.NumberFormat("en-GB");
 
 function solvedNetworkQueryOptions(solved: Solved) {
 	return getGetNetworkQueryOptions(solved.project, solved.network, {
@@ -191,7 +190,7 @@ export function DownloadResults({ run, solved }: { run: Run; solved: Solved }) {
 					<AlertDialogHeader>
 						<AlertDialogTitle>Download the results?</AlertDialogTitle>
 						<AlertDialogDescription>
-							This download holds about {COUNT.format(values ?? 0)} values and
+							This download holds about {formatCount(values ?? 0)} values and
 							may take a while.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
@@ -283,7 +282,7 @@ function TypeRail({
 					>
 						<span>{item.component_type}</span>
 						<span className="text-muted-foreground text-xs tabular-nums">
-							{COUNT.format(counts[item.url_token] ?? 0)}
+							{formatCount(counts[item.url_token] ?? 0)}
 						</span>
 					</Link>
 				))}

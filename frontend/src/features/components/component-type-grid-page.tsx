@@ -8,7 +8,7 @@ import {
 import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { readProblem } from "#/features/projects/problem";
+import { readProblem } from "#/features/forms/problem";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
 import {

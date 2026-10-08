@@ -1,4 +1,4 @@
-import type { Problem } from "#/features/projects/problem";
+import type { Problem } from "#/features/forms/problem";
 import { currentName, type Draft, type EntryKey } from "./draft";
 
 export interface BatchRefusal {

@@ -1,5 +1,5 @@
+import { formatNumber } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import { formatNumber } from "../change-details";
 import type { DraftRow } from "../draft/draft";
 
 const NON_FINITE = ["Infinity", "-Infinity", "NaN"];

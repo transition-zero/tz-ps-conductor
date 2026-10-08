@@ -7,6 +7,8 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
+import { nameInUse, projectNameProblem } from "#/features/forms/names";
+import { toastProblem } from "#/features/forms/problem";
 import { NetworksGrid } from "#/features/networks/networks-grid";
 import { NewNetworkButton } from "#/features/networks/new-network-dialog";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
@@ -31,8 +33,6 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
-import { nameInUse, projectNameProblem } from "./names";
-import { toastProblem } from "./problem";
 import { ProjectActions } from "./project-actions";
 import { FIRST_PROJECTS_PAGE, laterProjectPageParams } from "./project-pages";
 import { removeQueriesUnder } from "./remove-queries-under";

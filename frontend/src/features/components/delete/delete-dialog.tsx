@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -117,7 +118,7 @@ export function DeleteComponentsDialog({
 						Cancel
 					</Button>
 					<Button variant="destructive" onClick={onConfirm}>
-						Delete {count} {count === 1 ? "component" : "components"}
+						Delete {plural(count, "component")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

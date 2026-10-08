@@ -9,9 +9,10 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, useState } from "react";
 import { displayValue } from "#/features/components/grid/values";
-import { problemSlug, readProblem } from "#/features/projects/problem";
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { shortId } from "#/lib/short-id";
 import type { ComponentTypeComparison } from "#/sdk/generated/model/componentTypeComparison";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { NetworkVersionComparison } from "#/sdk/generated/model/networkVersionComparison";
@@ -313,7 +314,7 @@ function VersionCard({
 			<p className="text-muted-foreground text-xs tabular-nums">
 				{formatMoment(version.created_at)} ·{" "}
 				<span className="font-mono" title={version.version_id}>
-					{version.version_id.slice(0, 8)}
+					{shortId(version.version_id)}
 				</span>
 			</p>
 		</article>
