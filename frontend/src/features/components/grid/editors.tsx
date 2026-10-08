@@ -1,4 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
 import {
 	type ReactNode,
 	useEffect,
@@ -94,6 +95,7 @@ function TextEditor({
 	label,
 	initial,
 	placeholder,
+	numeric = false,
 	cell,
 	check,
 	onCommit,
@@ -102,6 +104,7 @@ function TextEditor({
 	label: string;
 	initial: string;
 	placeholder?: string;
+	numeric?: boolean;
 	cell: EditorProps["cell"];
 	check: (text: string) => { value: unknown } | { error: string };
 	onCommit: (value: unknown) => void;
@@ -170,7 +173,10 @@ function TextEditor({
 					}
 				}}
 				style={{ height: Math.max(cell.height, 32) }}
-				className="rounded-none bg-background shadow-none"
+				className={cn(
+					"rounded-none bg-background shadow-none dark:bg-background",
+					numeric && "text-end tabular-nums",
+				)}
 			/>
 			{error !== undefined && (
 				<p
@@ -231,6 +237,7 @@ export function valueEditor(field: FieldDescription, context: EditContext) {
 				label={field.display_name}
 				initial={asText(row.body[field.name])}
 				placeholder={defaultPlaceholder(field)}
+				numeric={field.value_type === "int" || field.value_type === "float"}
 				cell={cell}
 				check={(text) => parseValue(field, text)}
 				onCommit={(value) => context.edit(row, field.name, value)}
