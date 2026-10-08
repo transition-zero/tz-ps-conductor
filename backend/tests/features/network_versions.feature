@@ -19,6 +19,18 @@ Feature: Addressing and deleting a network's versions
       | git-backed  |
       | file-backed |
 
+  Scenario Outline: The version listing says whether a <backend> warehouse keeps history
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When every version of network "baseline" of "acme" is listed
+    Then the API answers 200
+    And the version listing says history is kept: <kept>
+
+    Examples:
+      | backend     | kept |
+      | git-backed  | yes  |
+      | file-backed | no   |
+
   Scenario: An earlier version is read by its id
     Given a running API against an empty git-backed warehouse
     And project "acme" holds network "baseline" with the dispatch components

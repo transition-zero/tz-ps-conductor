@@ -662,11 +662,15 @@ repeated here.
   `version-conflict` rather than a cut at the wrong positions.
   A network holding no series goes the same way. `Network.slice_timesteps` is the
   in-memory twin, and makes a Python float per number.
-- **Results stop at an axis change.** `Project.get_results(name)` with neither `run_id`
-  nor `parent_version_id` raises `NetworkNotSolvedError` when the latest succeeded version
-  holds other timesteps than the current version, so `GET …/results` answers 409 after a
-  slice until the network is solved again, however it was edited since; `?version=` still
-  reads the earlier results.
+- **Results stop at an axis change and at a restore.** `Project.get_results(name)` and
+  `has_results(name)` with neither `run_id` nor `parent_version_id` raise
+  `NetworkNotSolvedError` when the latest succeeded version holds other timesteps than the
+  current version, or when a version marked `restored_from` lies between them, so
+  `GET …/results` answers 409 after a slice or a restore until the network is solved
+  again, however it was edited since; `?version=` still reads the earlier results. "Between"
+  is the walk from current back to the nearest version the solve derives from (the solve
+  itself, or where their branches meet), so a restore a later solve built on does not
+  count, even once that solve is overtaken. A narrowed read is unchanged.
 - **`GET …/series` reads a network's input series in the shape `PATCH` takes,** with
   `timesteps` and `version_id` beside them and the version as the `ETag`. No component body
   carries one. `?type=&attribute=&component=` narrow it, each repeatable, ANDed; a `type`
@@ -712,9 +716,11 @@ repeated here.
   new version is a child of the current one whichever branch the old one is on. **Never
   save the loaded `Network` instead:** it carries the old version as its own, so the save
   would branch off it, numbered beside the versions that followed. The new version reports
-  `not_run`; an unversioned `GET …/results` still answers the most recent successful solve,
-  as after any edit. It takes `If-Match` as every write does, and answers 200
-  `NetworkVersion` with the ETag. The optional body's `title` follows the batch's rules
+  `not_run` and carries `restored_from`, passed to `NetworkWarehouse.update`, so an
+  unversioned `GET …/results` answers 409 until a later solve succeeds (above). It takes
+  `If-Match` as every write does, and answers 200 `NetworkVersion` with the ETag.
+  Restoring the current version writes nothing and answers it, whatever `If-Match` says,
+  as a no-op patch does. The optional body's `title` follows the batch's rules
   (`VersionTitle`); left out it is `Restore v<number>: <title>`, built in the composer, and
   a description left out or blank is the request note. Every number is read and written
   again, so a restore costs what a save of the network costs. An id the network does not
@@ -1043,13 +1049,18 @@ repeated here.
   The git adapter claims a ref for the attempt and writes an `Authoring-Attempt` commit
   trailer; the trailer keeps two attempts that fail the same way in the same second as
   two commits.
+- **A restore is marked on the version it writes.** `VersionInfo.restored_from` (git: a
+  `Restored-From` trailer, absent for any other write) names the version copied;
+  `update(restored_from=...)` is how a writer passes it, and the JSON adapter stores none.
 - **The run-to-version edge is held on both sides.** `VersionInfo.authoring_run_id`
   (git: an `Authoring-Run` trailer, absent for a person's save) and
   `Run.output_version_id`, written in the same statement as `finished_at` and recorded
   for a failed run too. Without the second, naming a run's results is a history scan.
-- **A `NON_VERSIONED` backend keeps one version and no genealogy.** It accepts
-  a `SolveResult`, `parent_version_id`, `title` and `description` because the Protocol
-  requires them, and stores none; its answer names no run and no parent, a replay
+- **A `NON_VERSIONED` backend keeps one version and no genealogy,** and
+  `NetworkWarehouse.keeps_history` says so (git True, JSON False), which the versions
+  listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
+  `title`, `description` and `restored_from` because the Protocol requires them, and
+  stores none; its answer names no run and no parent, a replay
   rewrites the one version, and `update()` is last-write-wins: a solve that raced an
   edit overwrites it. A person's save that names an `expected_version_id` is checked
   against the record's `version_id` under the record lock, and refused when another

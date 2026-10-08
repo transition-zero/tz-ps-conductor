@@ -52,6 +52,7 @@ test("the network page shows its name, framework and version", async () => {
 		),
 		getListNetworkVersionsMockHandler({
 			items: [version(7, "Battery cost -18%")],
+			keeps_history: true,
 		}),
 	);
 
@@ -130,6 +131,7 @@ test("a version listing without the network's version says the version is unknow
 		),
 		getListNetworkVersionsMockHandler({
 			items: [version(6, "Baseline")],
+			keeps_history: true,
 		}),
 	);
 
@@ -182,7 +184,7 @@ function describedBase(description: string) {
 		}),
 		getListNetworkVersionsMockHandler(() => {
 			state.versionListings += 1;
-			return { items: [] };
+			return { items: [], keeps_history: true };
 		}),
 		http.get("*/projects/:project/networks/:name", () =>
 			Response.json(state.stored),
@@ -422,7 +424,7 @@ function iberiaWithBase() {
 		getListNetworksMockHandler(() =>
 			networkPage(state.deleted ? [other] : [base, other]),
 		),
-		getListNetworkVersionsMockHandler({ items: [] }),
+		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
 		http.get("*/projects/:project/networks/:name", () => {
 			if (!state.deleted) {
 				return Response.json(base);

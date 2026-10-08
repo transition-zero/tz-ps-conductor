@@ -162,6 +162,8 @@ class _Save:
     attempt_id: str | None = None
     """The attempt that produced this version, which is what the replay ref names."""
 
+    restored_from: str | None = None
+
     reader: SeriesReader | None = None
     """The parquet a solve or a person's change wrote, which this version copies into its
     own layout."""
@@ -196,6 +198,7 @@ class _WriteRequest:
     status: NetworkStatus | None
     title: str
     description: str
+    restored_from: VersionId | None = None
 
     @property
     def authored_by(self) -> RunAttempt | None:
@@ -258,11 +261,16 @@ def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetada
         created_at=metadata.created_at,
         parent_version_id=VersionId(metadata.parent_sha) if metadata.parent_sha else None,
         authoring_run_id=metadata.authoring_run_id if metadata.authoring_run_id else None,
+        restored_from=VersionId(metadata.restored_from) if metadata.restored_from else None,
         status=NetworkStatus(metadata.status),
     )
 
 
 class GitJsonNetworkWarehouse(NetworkWarehouse):
+    @property
+    def keeps_history(self) -> bool:
+        return True
+
     def __init__(
         self,
         root: Path,
@@ -533,6 +541,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             authoring_run_id=save.authoring_run_id,
             status=save.status,
             authoring_attempt_id=save.attempt_id,
+            restored_from=save.restored_from,
         )
 
     def _write_tree(self, name_segment: str, save: _Save) -> str:
@@ -619,9 +628,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
     ) -> VersionInfo:
         validate_update_arguments(content, status, parent_version_id, expected_version_id)
-        write_request = _WriteRequest(key, content, status, title, description)
+        write_request = _WriteRequest(key, content, status, title, description, restored_from)
         if not isinstance(content, SolveResult):
             return self._write_after_any_pending_rename(
                 lambda: self._write_version_appended_by_a_person(
@@ -718,6 +728,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 current=current,
                 authoring_run_id=write_request.run_id,
                 attempt_id=write_request.attempt_id,
+                restored_from=write_request.restored_from,
                 reader=self._build_incoming_series_reader(write_request, document),
                 carried_from=self._build_carried_series(
                     write_request, document, parent_sha, Path(scratch)
