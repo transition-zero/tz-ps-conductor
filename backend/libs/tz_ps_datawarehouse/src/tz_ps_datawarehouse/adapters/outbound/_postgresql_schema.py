@@ -30,6 +30,18 @@ METADATA = MetaData(
     }
 )
 
+
+def _point_at_own_snapshot(column: str, *, use_alter: bool = False) -> ForeignKeyConstraint:
+    # Checked at commit: a network delete drops a snapshot and its pointer together.
+    return ForeignKeyConstraint(
+        [column, "network_id"],
+        ["snapshot.snapshot_id", "snapshot.network_id"],
+        use_alter=use_alter,
+        deferrable=True,
+        initially="DEFERRED",
+    )
+
+
 PROJECT = Table(
     "project",
     METADATA,
@@ -58,13 +70,9 @@ NETWORK = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("current_version_number", Integer, nullable=True),
     # Null only inside the transaction that adds the network.
-    Column(
-        "current_snapshot_id",
-        BigInteger,
-        ForeignKey("snapshot.snapshot_id", use_alter=True),
-        nullable=True,
-    ),
+    Column("current_snapshot_id", BigInteger, nullable=True),
     UniqueConstraint("project_id", "name"),
+    _point_at_own_snapshot("current_snapshot_id", use_alter=True),
 )
 
 VERSION = Table(
@@ -94,13 +102,14 @@ VERSION = Table(
     Column("network_description", Text, nullable=False),
     Column("metadata", JSONB, nullable=False),
     Column("timesteps", ARRAY(Text), nullable=False),
-    Column("keyframe_snapshot_id", BigInteger, ForeignKey("snapshot.snapshot_id"), nullable=False),
+    Column("keyframe_snapshot_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(
         ["network_id", "parent_version_number"],
         ["version.network_id", "version.version_number"],
         ondelete="RESTRICT",
     ),
+    _point_at_own_snapshot("keyframe_snapshot_id"),
     Index(None, "ancestors", postgresql_using="gin"),
 )
 
@@ -191,6 +200,7 @@ SNAPSHOT = Table(
     ),
     # No foreign key: the current snapshot's number moves with every save.
     Column("version_number", Integer, nullable=False),
+    UniqueConstraint("snapshot_id", "network_id"),
 )
 
 
