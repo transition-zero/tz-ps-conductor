@@ -69,7 +69,6 @@ VERSION = Table(
     ),
     Column("version_number", Integer, primary_key=True),
     Column("parent_version_number", Integer, nullable=True),
-    Column("merge_parent_version_number", Integer, nullable=True),
     Column("ancestors", ARRAY(Integer), nullable=False),
     Column("title", Text, nullable=False),
     Column("description", Text, nullable=False, server_default=""),
@@ -84,11 +83,6 @@ VERSION = Table(
     Column("timesteps", ARRAY(Text), nullable=False),
     ForeignKeyConstraint(
         ["network_id", "parent_version_number"],
-        ["version.network_id", "version.version_number"],
-        ondelete="RESTRICT",
-    ),
-    ForeignKeyConstraint(
-        ["network_id", "merge_parent_version_number"],
         ["version.network_id", "version.version_number"],
         ondelete="RESTRICT",
     ),
