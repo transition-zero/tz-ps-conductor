@@ -33,9 +33,9 @@ export function isUntrimmed(text: string): boolean {
 	return text.trim() !== text && text.trim() !== "";
 }
 
-// `base` is matched as a regular expression, so it must hold no metacharacters.
 export function nextNewName(base: string, names: readonly string[]): string {
-	const pattern = new RegExp(`^${base}(?: (\\d+))?$`, "i");
+	const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const pattern = new RegExp(`^${escaped}(?: (\\d+))?$`, "i");
 	const numbers = names.flatMap((name) => {
 		const match = pattern.exec(name.trim());
 		return match ? [Number(match[1] ?? 1)] : [];

@@ -77,12 +77,14 @@ export function ProjectPicker({ current }: { current: string }) {
 
 interface ProjectPickerListProps {
 	current: string;
+	currentNote?: string;
 	onPick: (project: string) => void;
-	onCreate: () => void;
+	onCreate?: () => void;
 }
 
-function ProjectPickerList({
+export function ProjectPickerList({
 	current,
+	currentNote = "current",
 	onPick,
 	onCreate,
 }: ProjectPickerListProps) {
@@ -115,23 +117,27 @@ function ProjectPickerList({
 							{name === current && (
 								<>
 									{" "}
-									<span className="sr-only">(current)</span>
+									<span className="sr-only">({currentNote})</span>
 								</>
 							)}
 						</CommandItem>
 					))}
 				</CommandGroup>
-				<CommandSeparator />
-				<CommandGroup>
-					<CommandItem
-						value="/new"
-						keywords={["New project"]}
-						onSelect={onCreate}
-					>
-						<PlusIcon />
-						New project
-					</CommandItem>
-				</CommandGroup>
+				{onCreate !== undefined && (
+					<>
+						<CommandSeparator />
+						<CommandGroup>
+							<CommandItem
+								value="/new"
+								keywords={["New project"]}
+								onSelect={onCreate}
+							>
+								<PlusIcon />
+								New project
+							</CommandItem>
+						</CommandGroup>
+					</>
+				)}
 			</CommandList>
 		</Command>
 	);
