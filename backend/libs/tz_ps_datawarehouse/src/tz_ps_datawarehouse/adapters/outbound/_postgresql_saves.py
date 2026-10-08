@@ -56,7 +56,6 @@ class VersionFields:
     network_description: str
     metadata: Mapping[str, Any]
     timesteps: tuple[str, ...]
-    bus_set_hash: bytes
     authoring_run_id: str | None = None
     authoring_attempt_id: str | None = None
     restored_from: VersionId | None = None
@@ -213,7 +212,6 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "network_description": fields.network_description,
         "metadata": dict(fields.metadata),
         "timesteps": list(fields.timesteps),
-        "bus_set_hash": fields.bus_set_hash,
         "authoring_run_id": fields.authoring_run_id,
         "authoring_attempt_id": fields.authoring_attempt_id,
         "restored_from": fields.restored_from,

@@ -18,8 +18,6 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     CopiedFrom,
-    Edge,
-    EdgeQuery,
     NetworkKey,
     NetworkRecord,
     NetworkStatus,
@@ -239,15 +237,6 @@ class Project:
             expected_version_id=expected_version_id,
             restored_from=restored.version.version_id,
         )
-
-    def list_edges(
-        self, name: str, bus_names: Iterable[str], *, version_id: VersionId | None = None
-    ) -> list[Edge]:
-        """The components of one version whose ``bus0`` and ``bus1`` are both in
-        ``bus_names``. Raises SearchNotSupportedError unless the warehouse is a POSTGRESQL
-        one."""
-        key = NetworkKey(project=self.name, name=name)
-        return self._warehouse.search.list_edges(EdgeQuery(key, frozenset(bus_names), version_id))
 
     def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)

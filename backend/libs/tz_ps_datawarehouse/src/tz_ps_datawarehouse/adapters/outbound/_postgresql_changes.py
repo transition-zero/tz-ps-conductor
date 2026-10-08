@@ -17,7 +17,6 @@ from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, SeriesIdentity
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
-from tz_ps_datawarehouse.adapters.outbound._postgresql_buses import hash_document_bus_set
 from tz_ps_datawarehouse.adapters.outbound._postgresql_crossings import (
     PostgresqlAttachment,
     stage_series,
@@ -134,7 +133,6 @@ def build_fields(document: dict[str, Any], title: str, description: str) -> Vers
         network_description=document["description"],
         metadata=document["metadata"],
         timesteps=tuple(document["timesteps"]),
-        bus_set_hash=hash_document_bus_set(document),
     )
 
 
@@ -167,7 +165,6 @@ def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionF
         network_description=parent.row.network_description,
         metadata={},
         timesteps=tuple(parent.row.timesteps),
-        bus_set_hash=parent.row.bus_set_hash,
     )
 
 
