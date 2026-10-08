@@ -356,14 +356,11 @@ test("editing a refused cell clears its mark", async () => {
 	await userEvent.type(input, "900{Enter}");
 
 	// Assert
-	await waitFor(
-		() => {
-			const edited = screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
-			expect(edited).toHaveTextContent(/^900/);
-			expect(edited).not.toHaveTextContent("Refused:");
-		},
-		{ timeout: 4000 },
-	);
+	await waitFor(() => {
+		const edited = screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
+		expect(edited).toHaveTextContent(/^900/);
+		expect(edited).not.toHaveTextContent("Refused:");
+	});
 });
 
 const P_NOM_REFUSED = (operation: number) => () =>

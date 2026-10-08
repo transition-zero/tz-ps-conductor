@@ -1,12 +1,27 @@
-import { ArrowCounterClockwiseIcon, TrashIcon } from "@phosphor-icons/react";
+import {
+	ArrowCounterClockwiseIcon,
+	CaretDownIcon,
+	CopyIcon,
+	PencilSimpleIcon,
+	TrashIcon,
+} from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import type { ReactNode } from "react";
-import type { DataGridCellProps, DataGridColumn } from "#/lib/data-grid";
+import {
+	type DataGridCellProps,
+	type DataGridColumn,
+	startEditing,
+} from "#/lib/data-grid";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/ui/components/tooltip";
 import type { DraftRow } from "../draft/draft";
 import { refusalAt, useComponentsEditor } from "../editor-context";
 import {
@@ -25,6 +40,9 @@ export interface GridContext extends EditContext {
 	revert: (row: DraftRow, field: string) => void;
 	remove: (row: DraftRow) => void;
 	restore: (row: DraftRow) => void;
+	reset: (row: DraftRow) => void;
+	duplicate: (row: DraftRow) => void;
+	editRow: (row: DraftRow) => void;
 }
 
 const CHANGED = "bg-warning/25";
@@ -159,12 +177,16 @@ function Refusal({
 
 function fieldCell(field: FieldDescription, context: GridContext) {
 	const target = targetToken(field.references, context.tokens);
+	const pickable =
+		referenceTargets(field.references, context.tokens).length > 0;
+	const editable = editableIn(field, context);
 
-	return function FieldCell({ data: row }: DataGridCellProps<DraftRow>) {
+	return function FieldCell(props: DataGridCellProps<DraftRow>) {
+		const row = props.data;
 		if (row === undefined) {
 			return null;
 		}
-		return (
+		const value = (
 			<Refusal type={context.type} row={row} field={field.name}>
 				<Revertible
 					row={row}
@@ -176,6 +198,26 @@ function fieldCell(field: FieldDescription, context: GridContext) {
 					<FieldValue row={row} />
 				</Revertible>
 			</Refusal>
+		);
+		if (!pickable || !editable(row)) {
+			return value;
+		}
+		return (
+			<span className="flex w-full items-center gap-1">
+				<span className="min-w-0 flex-1">{value}</span>
+				<button
+					type="button"
+					aria-label={`Choose ${field.display_name} for ${row.key}`}
+					title={`Choose ${field.display_name}`}
+					onClick={(event) => {
+						event.stopPropagation();
+						startEditing(props);
+					}}
+					className="shrink-0 rounded-sm text-muted-foreground/70 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					<CaretDownIcon className="size-3.5" />
+				</button>
+			</span>
 		);
 	};
 
@@ -315,7 +357,7 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 		colId: "actions",
 		headerName: "",
 		pinned: "right",
-		width: 104,
+		width: 128,
 		sortable: false,
 		filter: false,
 		cellClass: "flex items-center",
@@ -323,26 +365,78 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 			if (row === undefined) {
 				return null;
 			}
-			return row.status === "deleted" ? (
-				<Button
-					variant="ghost"
-					size="xs"
-					aria-label={`Restore ${row.key}`}
-					onClick={() => context.restore(row)}
-				>
-					<ArrowCounterClockwiseIcon data-icon="inline-start" />
-					Restore
-				</Button>
-			) : (
-				<Button
-					variant="ghost"
-					size="icon-xs"
-					aria-label={`Delete ${row.key}`}
-					title="Delete"
-					onClick={() => context.remove(row)}
-				>
-					<TrashIcon />
-				</Button>
+			if (row.status === "deleted") {
+				return (
+					<Button
+						variant="ghost"
+						size="xs"
+						aria-label={`Restore ${row.key}`}
+						onClick={() => context.restore(row)}
+					>
+						<ArrowCounterClockwiseIcon data-icon="inline-start" />
+						Restore
+					</Button>
+				);
+			}
+			return (
+				<>
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									aria-label={`Edit ${row.key}`}
+									onClick={() => context.editRow(row)}
+								/>
+							}
+						>
+							<PencilSimpleIcon />
+						</TooltipTrigger>
+						<TooltipContent>Edit this component</TooltipContent>
+					</Tooltip>
+					{row.status === "updated" && (
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<Button
+										variant="ghost"
+										size="icon-xs"
+										aria-label={`Reset ${row.key}`}
+										onClick={() => context.reset(row)}
+									/>
+								}
+							>
+								<ArrowCounterClockwiseIcon />
+							</TooltipTrigger>
+							<TooltipContent>Undo every change to this row</TooltipContent>
+						</Tooltip>
+					)}
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									aria-label={`Duplicate ${row.key}`}
+									onClick={() => context.duplicate(row)}
+								/>
+							}
+						>
+							<CopyIcon />
+						</TooltipTrigger>
+						<TooltipContent>Duplicate this component</TooltipContent>
+					</Tooltip>
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={`Delete ${row.key}`}
+						title="Delete"
+						onClick={() => context.remove(row)}
+					>
+						<TrashIcon />
+					</Button>
+				</>
 			);
 		},
 	};
