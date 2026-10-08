@@ -952,6 +952,25 @@ test("a slow page does not hold back the pages after it", async () => {
 	expect(mostInFlight).toBeLessThanOrEqual(8);
 });
 
+test("a value that rounds to zero shows no sign, and a negative one keeps it", async () => {
+	// Arrange
+	arrange({
+		rows: [
+			component("Generator", "ES1-solar", { bus: "ES1", p_nom: -1e-9 }),
+			component("Generator", "ES1-ccgt", { bus: "ES1", p_nom: -5 }),
+		],
+	});
+
+	// Act
+	await renderGrid();
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1-solar", "p_nom")),
+	).toHaveTextContent(/^0$/);
+	expect(cell("ES1-ccgt", "p_nom")).toHaveTextContent(/^-5$/);
+});
+
 test("a type with no components says so", async () => {
 	// Arrange
 	arrange({ rows: [] });
