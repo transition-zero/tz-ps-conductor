@@ -1,10 +1,15 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import type { DataGridEditorProps } from "#/lib/data-grid";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
-import { Button } from "#/ui/components/button";
 import {
 	Command,
 	CommandEmpty,
@@ -71,75 +76,111 @@ function editorTitle(field: FieldDescription): string {
 		: `${field.display_name} · ${field.unit}`;
 }
 
+function defaultPlaceholder(field: FieldDescription): string | undefined {
+	return field.default === null || field.default === ""
+		? undefined
+		: `default ${String(field.default)}`;
+}
+
 export function defaultLabel(field: FieldDescription): string {
 	return field.default === null || field.default === ""
 		? "Reset to default"
 		: `Reset to default (${String(field.default)})`;
 }
 
+// Enter or a click elsewhere keeps a valid edit; Escape, or an edit that does not
+// parse when focus leaves, leaves the cell as it was.
 function TextEditor({
 	label,
 	initial,
-	suffix,
+	placeholder,
+	cell,
 	check,
 	onCommit,
+	close,
 }: {
 	label: string;
 	initial: string;
-	suffix?: string | null;
+	placeholder?: string;
+	cell: EditorProps["cell"];
 	check: (text: string) => { value: unknown } | { error: string };
 	onCommit: (value: unknown) => void;
+	close: () => void;
 }) {
 	const [text, setText] = useState(initial);
 	const [error, setError] = useState<string>();
 	const input = useRef<HTMLInputElement>(null);
+	// Read on unmount, which a click elsewhere causes without a blur.
+	const pending = useRef({ text: initial, settled: false });
+	const latest = useRef({ check, onCommit });
+	latest.current = { check, onCommit };
 
 	useLayoutEffect(() => {
 		input.current?.focus();
 		input.current?.select();
 	}, []);
 
+	useEffect(
+		() => () => {
+			const { text, settled } = pending.current;
+			if (settled || text === initial) {
+				return;
+			}
+			const checked = latest.current.check(text);
+			if ("value" in checked) {
+				latest.current.onCommit(checked.value);
+			}
+		},
+		[initial],
+	);
+
 	const submit = () => {
 		const checked = check(text);
 		if ("error" in checked) {
 			setError(checked.error);
-		} else {
-			onCommit(checked.value);
+			return;
 		}
+		pending.current.settled = true;
+		onCommit(checked.value);
+		close();
 	};
 
 	return (
-		<>
-			<div className="flex items-center gap-2">
-				<Input
-					ref={input}
-					value={text}
-					aria-label={label}
-					aria-invalid={error !== undefined}
-					onChange={(event) => {
-						setText(event.target.value);
-						setError(undefined);
-					}}
-					onKeyDown={(event) => {
-						if (event.key === "Enter") {
-							event.preventDefault();
-							submit();
-						}
-					}}
-					className="h-8"
-				/>
-				{suffix && (
-					<span className="shrink-0 text-muted-foreground text-xs">
-						{suffix}
-					</span>
-				)}
-			</div>
+		<div style={{ width: cell.width }}>
+			<Input
+				ref={input}
+				value={text}
+				placeholder={placeholder}
+				aria-label={label}
+				aria-invalid={error !== undefined}
+				onChange={(event) => {
+					setText(event.target.value);
+					pending.current.text = event.target.value;
+					setError(undefined);
+				}}
+				onKeyDownCapture={(event) => {
+					if (event.key === "Escape") {
+						pending.current.settled = true;
+					}
+				}}
+				onKeyDown={(event) => {
+					if (event.key === "Enter") {
+						event.preventDefault();
+						submit();
+					}
+				}}
+				style={{ height: Math.max(cell.height, 32) }}
+				className="rounded-none bg-background shadow-none"
+			/>
 			{error !== undefined && (
-				<p role="alert" className="px-1 text-destructive text-xs">
+				<p
+					role="alert"
+					className="mt-1 w-max max-w-64 rounded-md border bg-popover px-2 py-1 text-destructive text-xs shadow-md"
+				>
 					{error}
 				</p>
 			)}
-		</>
+		</div>
 	);
 }
 
@@ -148,12 +189,12 @@ function asText(value: unknown): string {
 }
 
 export function valueEditor(field: FieldDescription, context: EditContext) {
-	return function ValueEditor({ row, close }: EditorProps) {
-		const commit = (value: unknown) => {
-			context.edit(row, field.name, value);
-			close();
-		};
+	return function ValueEditor({ row, close, cell }: EditorProps) {
 		if (field.value_type === "bool") {
+			const commit = (value: boolean | null) => {
+				context.edit(row, field.name, value);
+				close();
+			};
 			return (
 				<EditorPanel title={editorTitle(field)}>
 					<Command className="rounded-md! p-0">
@@ -170,52 +211,33 @@ export function valueEditor(field: FieldDescription, context: EditContext) {
 									</CommandItem>
 								))}
 							</CommandGroup>
+							{field.required !== true && (
+								<>
+									<CommandSeparator />
+									<CommandGroup>
+										<CommandItem value="reset" onSelect={() => commit(null)}>
+											{defaultLabel(field)}
+										</CommandItem>
+									</CommandGroup>
+								</>
+							)}
 						</CommandList>
 					</Command>
-					<ResetButton field={field} onReset={() => commit(null)} />
 				</EditorPanel>
 			);
 		}
 		return (
-			<EditorPanel title={editorTitle(field)}>
-				<TextEditor
-					label={field.display_name}
-					initial={asText(row.body[field.name])}
-					suffix={field.unit}
-					check={(text) => parseValue(field, text)}
-					onCommit={commit}
-				/>
-				<ResetButton field={field} onReset={() => commit(null)} />
-			</EditorPanel>
+			<TextEditor
+				label={field.display_name}
+				initial={asText(row.body[field.name])}
+				placeholder={defaultPlaceholder(field)}
+				cell={cell}
+				check={(text) => parseValue(field, text)}
+				onCommit={(value) => context.edit(row, field.name, value)}
+				close={close}
+			/>
 		);
 	};
-}
-
-function ResetButton({
-	field,
-	onReset,
-}: {
-	field: FieldDescription;
-	onReset: () => void;
-}) {
-	if (field.required === true) {
-		return null;
-	}
-	return (
-		<>
-			<Button
-				variant="ghost"
-				size="sm"
-				className="justify-start"
-				onClick={onReset}
-			>
-				{defaultLabel(field)}
-			</Button>
-			<p className="px-1 text-muted-foreground text-xs">
-				Delete the value, or type to set one.
-			</p>
-		</>
-	);
 }
 
 function listedNames(
@@ -450,7 +472,7 @@ export function referenceEditor(
 }
 
 export function nameEditor(context: EditContext) {
-	return function NameEditor({ row, close }: EditorProps) {
+	return function NameEditor({ row, close, cell }: EditorProps) {
 		const rows = useComponentRows(
 			context.project,
 			context.network,
@@ -459,21 +481,18 @@ export function nameEditor(context: EditContext) {
 		);
 		const inUse = namesInUse(rows.filter((other) => other.key !== row.key));
 		return (
-			<EditorPanel title="Name">
-				<TextEditor
-					label="Name"
-					initial={row.body.name}
-					check={(text) => {
-						const name = text.trim();
-						const problem = nameProblem(name, row.body.name, inUse);
-						return problem === undefined ? { value: name } : { error: problem };
-					}}
-					onCommit={(name) => {
-						context.rename(row, name as string);
-						close();
-					}}
-				/>
-			</EditorPanel>
+			<TextEditor
+				label="Name"
+				initial={row.body.name}
+				cell={cell}
+				check={(text) => {
+					const name = text.trim();
+					const problem = nameProblem(name, row.body.name, inUse);
+					return problem === undefined ? { value: name } : { error: problem };
+				}}
+				onCommit={(name) => context.rename(row, name as string)}
+				close={close}
+			/>
 		);
 	};
 }
