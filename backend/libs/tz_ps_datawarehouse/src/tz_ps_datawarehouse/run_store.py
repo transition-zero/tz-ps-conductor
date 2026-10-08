@@ -208,8 +208,7 @@ class DurableRunStore(RunStore, Protocol):
 
 
 class AsyncRunStore(Protocol):
-    """The async form of ``RunStore``. Each method keeps the contract that its namesake
-    there documents."""
+    """Each method keeps the contract that ``RunStore`` documents for its namesake."""
 
     async def submit(
         self, request: RunRequest, *, idempotency_key: str | None = None
@@ -248,7 +247,7 @@ class AsyncRunStore(Protocol):
 
 
 class AsyncDurableRunStore(AsyncRunStore, Protocol):
-    """The async form of ``DurableRunStore``, on the same terms."""
+    """Each method keeps the contract that ``DurableRunStore`` documents for its namesake."""
 
     async def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult: ...
 

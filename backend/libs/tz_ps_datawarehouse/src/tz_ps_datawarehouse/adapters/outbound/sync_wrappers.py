@@ -1,6 +1,3 @@
-"""The sync form of each port over its async form: every call blocks its caller until the
-coroutine finishes on the one event loop the wrapper is given."""
-
 from __future__ import annotations
 
 from datetime import datetime

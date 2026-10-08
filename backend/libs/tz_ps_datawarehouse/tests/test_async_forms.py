@@ -1,10 +1,3 @@
-"""The async form of each port, the sync wrapper that runs it, and the async wrapper over
-the sync adapters.
-
-The contract suites run through both wrappers from `conftest.py`; this module holds what
-those suites cannot see: the event loop, the threads and the factories.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -118,7 +111,6 @@ class TestTheSyncWrapper:
     def test_every_call_of_one_warehouse_runs_on_one_event_loop(
         self, event_loop_thread: EventLoopThread
     ) -> None:
-        """A driver's connection pool binds to the loop that opened it."""
         # Arrange
         recording = _LoopRecordingProjects()
         projects = _sync_projects(recording, event_loop_thread)
@@ -151,7 +143,6 @@ class TestTheSyncWrapper:
         assert answer is True
 
     def test_the_callers_context_reaches_the_call(self, event_loop_thread: EventLoopThread) -> None:
-        """A trace span and a correlation id travel in a context variable."""
         # Arrange
         correlation = contextvars.ContextVar[str]("correlation")
         seen: list[str] = []
@@ -202,7 +193,6 @@ class TestTheSyncWrapper:
 
 class TestTheThreadedWrapper:
     def test_two_calls_run_at_once_off_the_event_loop(self) -> None:
-        """A blocking git call must not stop every other call on the loop."""
         # Arrange
         both_inside = threading.Barrier(2, timeout=10)
 
