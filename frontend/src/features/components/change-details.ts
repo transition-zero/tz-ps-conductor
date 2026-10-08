@@ -22,9 +22,3 @@ export function changeDetails(entry: DraftEntry): string {
 		}
 	}
 }
-
-export const OP_BADGE = {
-	create: "bg-success/15 text-success",
-	update: "bg-warning/20 text-warning",
-	delete: "bg-destructive/15 text-destructive",
-} as const;

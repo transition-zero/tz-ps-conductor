@@ -1,28 +1,11 @@
-import { cn } from "cn";
-import { plural } from "#/lib/format-number";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "#/ui/components/alert-dialog";
-import { changeDetails, OP_BADGE } from "./change-details";
+import { DiscardDraftDialog } from "./discard-draft-dialog";
 import type { BatchRefusal } from "./draft/batch-problem";
-import { type Draft, entryId } from "./draft/draft";
-import { writeDraft } from "./draft/store";
+import type { Draft } from "./draft/draft";
 import { RebaseDialog } from "./rebase/rebase-dialog";
 import { SaveVersionDialog } from "./save/save-dialog";
-import { type TypeNames, typeNameOf } from "./type-label";
+import type { TypeNames } from "./type-label";
 
 export type DraftDialog = "save" | "rebase" | "discard";
-
-export function changesLabel(count: number): string {
-	return plural(count, "unsaved change");
-}
 
 export function DraftDialogs({
 	project,
@@ -82,57 +65,14 @@ export function DraftDialogs({
 					onDiscard={() => onOpenChange("discard")}
 				/>
 			)}
-			<AlertDialog
+			<DiscardDraftDialog
+				project={project}
+				network={network}
+				draft={draft}
+				typeNames={typeNames}
 				open={open === "discard"}
 				onOpenChange={(next) => onOpenChange(next ? "discard" : undefined)}
-			>
-				<AlertDialogContent className="data-[size=default]:sm:max-w-xl">
-					<AlertDialogHeader>
-						<AlertDialogTitle>Discard the draft?</AlertDialogTitle>
-						<AlertDialogDescription>
-							Your {changesLabel(draft.entries.length)} to {network} are lost.
-							The saved version stays as it is.
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<ul
-						aria-label="Changes to discard"
-						className="max-h-64 divide-y overflow-auto rounded-md border"
-					>
-						{draft.entries.map((entry) => (
-							<li
-								key={entryId(entry)}
-								className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
-							>
-								<span
-									className={cn(
-										"rounded px-1.5 py-0.5 font-medium text-xs",
-										OP_BADGE[entry.op],
-									)}
-								>
-									{entry.op}
-								</span>
-								<span className="shrink-0 font-mono">
-									{typeNameOf(typeNames, entry.type)} {entry.name}
-								</span>
-								<span className="min-w-0 flex-1 break-words text-muted-foreground">
-									{entry.op === "delete" && entry.referrers.length > 0
-										? `and ${plural(entry.referrers.length, "referrer")}`
-										: changeDetails(entry)}
-								</span>
-							</li>
-						))}
-					</ul>
-					<AlertDialogFooter>
-						<AlertDialogCancel>Keep editing</AlertDialogCancel>
-						<AlertDialogAction
-							variant="destructive"
-							onClick={() => writeDraft(project, network, undefined)}
-						>
-							Discard changes
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+			/>
 		</>
 	);
 }

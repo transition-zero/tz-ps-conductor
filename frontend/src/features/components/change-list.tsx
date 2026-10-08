@@ -1,0 +1,98 @@
+import { cn } from "cn";
+import type { ReactNode } from "react";
+import { plural } from "#/lib/format-number";
+import type { DraftEntry } from "./draft/draft";
+import { type TypeNames, typeNameOf } from "./type-label";
+
+const OP_BADGE = {
+	create: "bg-success/15 text-success",
+	update: "bg-warning/20 text-warning",
+	delete: "bg-destructive/15 text-destructive",
+} as const;
+
+export function changesLabel(count: number): string {
+	return plural(count, "unsaved change");
+}
+
+export function referrersLabel(count: number): string {
+	return `and ${plural(count, "referrer")}`;
+}
+
+export function OpBadge({
+	op,
+	className,
+}: {
+	op: DraftEntry["op"];
+	className?: string;
+}) {
+	return (
+		<span
+			className={cn(
+				"rounded px-1.5 py-0.5 font-medium text-xs",
+				OP_BADGE[op],
+				className,
+			)}
+		>
+			{op}
+		</span>
+	);
+}
+
+export function ChangeList({
+	className,
+	children,
+	...props
+}: {
+	"aria-label"?: string;
+	className?: string;
+	children: ReactNode;
+}) {
+	return (
+		<ul
+			className={cn(
+				"max-h-64 divide-y overflow-auto rounded-md border",
+				className,
+			)}
+			{...props}
+		>
+			{children}
+		</ul>
+	);
+}
+
+export function ChangeRow({
+	entry,
+	typeNames,
+	details,
+	className,
+	badgeClassName,
+	children,
+	...props
+}: {
+	entry: DraftEntry;
+	typeNames: TypeNames;
+	details: ReactNode;
+	"aria-label"?: string;
+	className?: string;
+	badgeClassName?: string;
+	children?: ReactNode;
+}) {
+	return (
+		<li
+			className={cn(
+				"flex flex-wrap items-center gap-2 px-3 py-2 text-sm",
+				className,
+			)}
+			{...props}
+		>
+			<OpBadge op={entry.op} className={badgeClassName} />
+			<span className="shrink-0 font-mono">
+				{typeNameOf(typeNames, entry.type)} {entry.name}
+			</span>
+			<span className="min-w-0 flex-1 break-words text-muted-foreground">
+				{details}
+			</span>
+			{children}
+		</li>
+	);
+}

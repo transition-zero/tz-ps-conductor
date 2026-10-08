@@ -14,6 +14,7 @@ import {
 	useRestoreNetworkVersion,
 } from "#/sdk/generated/networks/networks";
 import { getListRunsQueryKey } from "#/sdk/generated/runs/runs";
+import { Alert } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -158,12 +159,9 @@ export function RestoreVersionDialog({
 					</DialogDescription>
 				</DialogHeader>
 				{problem !== undefined && (
-					<p
-						role="alert"
-						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
-					>
-						{problem}
-					</p>
+					<Alert variant="destructive">
+						<p>{problem}</p>
+					</Alert>
 				)}
 				<div className="flex flex-col gap-1.5">
 					<Label htmlFor="restore-title">Title</Label>

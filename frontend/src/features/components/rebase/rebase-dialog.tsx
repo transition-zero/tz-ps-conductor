@@ -7,6 +7,7 @@ import { findVersion } from "#/features/versions/version-label";
 import { plural } from "#/lib/format-number";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
+import { Alert } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -16,8 +17,8 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
-import { Input } from "#/ui/components/input";
-import { changeDetails, OP_BADGE } from "../change-details";
+import { changeDetails } from "../change-details";
+import { ChangeList, ChangeRow, referrersLabel } from "../change-list";
 import { type Draft, entryId, type IncomingField } from "../draft/draft";
 import {
 	applyRebase,
@@ -27,10 +28,10 @@ import {
 	unresolved,
 } from "../draft/rebase";
 import { readDraft, writeDraft } from "../draft/store";
-import { shownValue } from "../format-value";
 import { readIncomingFields } from "../incoming";
 import { type TypeNames, typeNameOf } from "../type-label";
 import { readRebase } from "./read-rebase";
+import { RebaseFlags } from "./rebase-flags";
 
 function summary(rebase: Rebase): string {
 	const count = (outcome: RebaseItem["outcome"]) =>
@@ -44,158 +45,6 @@ function summary(rebase: Rebase): string {
 	].filter((part): part is string => part !== false);
 	const last = parts.pop();
 	return parts.length === 0 ? `${last}.` : `${parts.join(", ")}, and ${last}.`;
-}
-
-function Toggle({
-	pressed,
-	onClick,
-	children,
-}: {
-	pressed: boolean;
-	onClick: () => void;
-	children: string;
-}) {
-	return (
-		<Button
-			variant={pressed ? "secondary" : "outline"}
-			size="sm"
-			aria-pressed={pressed}
-			className={cn(pressed && "ring-2 ring-ring")}
-			onClick={onClick}
-		>
-			{children}
-		</Button>
-	);
-}
-
-function Flags({
-	item,
-	choice,
-	version,
-	typeNames,
-	onChoose,
-}: {
-	item: RebaseItem;
-	choice: Choice;
-	version: string;
-	typeNames: TypeNames;
-	onChoose: (choice: Choice) => void;
-}) {
-	const [name, setName] = useState(item.taken?.suggestion ?? "");
-	const drop = (
-		<Toggle
-			pressed={choice.drop === true}
-			onClick={() => onChoose({ drop: true })}
-		>
-			Drop
-		</Toggle>
-	);
-	return (
-		<div className="flex basis-full flex-col gap-2 ps-16">
-			{item.conflicts.map((conflict) => {
-				const chosen = choice.drop
-					? undefined
-					: choice.fields?.[conflict.field];
-				const pick = (side: "mine" | "theirs") =>
-					onChoose({
-						...choice,
-						drop: undefined,
-						fields: { ...choice.fields, [conflict.field]: side },
-					});
-				return (
-					<div key={conflict.field} className="flex flex-col gap-1.5">
-						<p className="text-muted-foreground">
-							<span className="font-mono text-foreground">
-								{conflict.field}
-							</span>
-							: {version} has{" "}
-							<strong className="text-foreground">
-								{shownValue(conflict.theirs)}
-							</strong>{" "}
-							· you set{" "}
-							<strong className="text-foreground">
-								{shownValue(conflict.mine)}
-							</strong>{" "}
-							from {shownValue(conflict.before)}
-						</p>
-						<div className="flex gap-2">
-							<Toggle pressed={chosen === "mine"} onClick={() => pick("mine")}>
-								{`Keep mine (${shownValue(conflict.mine)})`}
-							</Toggle>
-							<Toggle
-								pressed={chosen === "theirs"}
-								onClick={() => pick("theirs")}
-							>
-								{`Take theirs (${shownValue(conflict.theirs)})`}
-							</Toggle>
-						</div>
-					</div>
-				);
-			})}
-			{item.gone && (
-				<div className="flex items-center gap-2">
-					<p className="flex-1 text-muted-foreground">
-						Deleted or renamed since you started.
-					</p>
-					{drop}
-				</div>
-			)}
-			{item.taken !== undefined && (
-				<div className="flex flex-col gap-1.5">
-					<p className="text-muted-foreground">
-						{version} already has a {typeNameOf(typeNames, item.entry.type)}{" "}
-						named{" "}
-						<span className="font-mono text-foreground">{item.taken.name}</span>
-						.
-					</p>
-					<div className="flex items-center gap-2">
-						<Input
-							aria-label={`New name for ${item.taken.name}`}
-							className="h-8 max-w-56 font-mono"
-							value={name}
-							onChange={(event) => {
-								setName(event.target.value);
-								if (choice.rename !== undefined) {
-									onChoose({ ...choice, rename: event.target.value.trim() });
-								}
-							}}
-						/>
-						<Toggle
-							pressed={choice.rename !== undefined && !choice.drop}
-							onClick={() =>
-								onChoose({ ...choice, drop: undefined, rename: name.trim() })
-							}
-						>
-							Use this name
-						</Toggle>
-						{drop}
-					</div>
-				</div>
-			)}
-			{item.grew !== undefined && (
-				<div className="flex flex-col gap-1.5">
-					<p className="text-muted-foreground">
-						In {version} the cascade also takes{" "}
-						<span className="font-mono text-foreground">
-							{item.grew.added
-								.map((key) => `${typeNameOf(typeNames, key.type)} ${key.name}`)
-								.join(", ")}
-						</span>
-						.
-					</p>
-					<div className="flex gap-2">
-						<Toggle
-							pressed={choice.keep === true && !choice.drop}
-							onClick={() => onChoose({ keep: true })}
-						>
-							Delete them too
-						</Toggle>
-						{drop}
-					</div>
-				</div>
-			)}
-		</div>
-	);
 }
 
 function Outcome({ item }: { item: RebaseItem }) {
@@ -216,7 +65,7 @@ function note(item: RebaseItem, version: string): string {
 		return `already so in ${version}`;
 	}
 	if (item.entry.op === "delete" && item.entry.cascade) {
-		return `and ${plural(item.entry.referrers.length, "referrer")}`;
+		return referrersLabel(item.entry.referrers.length);
 	}
 	return changeDetails(item.entry);
 }
@@ -293,21 +142,21 @@ export function RebaseDialog({
 		};
 	}, [queryClient, project, network, draft]);
 
-	const rebase =
-		read !== undefined && "rebase" in read ? read.rebase : undefined;
+	const ready = read !== undefined && "rebase" in read ? read : undefined;
+	const rebase = ready?.rebase;
 	const version =
-		read !== undefined && "rebase" in read && read.version !== undefined
-			? `v${read.version.version_number}`
-			: "the current version";
+		ready?.version === undefined
+			? "the current version"
+			: `v${ready.version.version_number}`;
 	const planned = read?.draft === draft;
 	const left = rebase === undefined ? 0 : unresolved(rebase, choices);
 
 	const save = async () => {
-		if (read === undefined || rebase === undefined) {
+		if (ready === undefined) {
 			return;
 		}
 		setApplying(true);
-		const renamed = rebase.items
+		const renamed = ready.rebase.items
 			.filter(
 				(item) =>
 					item.taken !== undefined &&
@@ -334,11 +183,11 @@ export function RebaseDialog({
 		} finally {
 			setApplying(false);
 		}
-		if (readDraft(project, network) !== read.draft) {
+		if (readDraft(project, network) !== ready.draft) {
 			toast.error("Your draft changed in another tab, so check it again.");
 			return;
 		}
-		const next = applyRebase(read.draft, rebase, choices, incoming);
+		const next = applyRebase(ready.draft, ready.rebase, choices, incoming);
 		writeDraft(project, network, next);
 		if (next.entries.length === 0) {
 			toast.success("Nothing is left to save.");
@@ -366,56 +215,41 @@ export function RebaseDialog({
 								? `Reading ${network} as it is now…`
 								: ""
 							: `${
-									read !== undefined && "rebase" in read && read.version
-										? `${version} “${read.version.title}”`
-										: "A newer version"
+									ready?.version === undefined
+										? "A newer version"
+										: `${version} “${ready.version.title}”`
 								} was saved after you started. ${summary(rebase)}`}
 					</DialogDescription>
 				</DialogHeader>
 				{read !== undefined && "error" in read && (
-					<p
-						role="alert"
-						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
-					>
-						{read.error}
-					</p>
+					<Alert variant="destructive">
+						<p>{read.error}</p>
+					</Alert>
 				)}
 				{rebase !== undefined && (
-					<ul
-						aria-label="Changes"
-						className="max-h-96 divide-y overflow-auto rounded-md border"
-					>
+					<ChangeList aria-label="Changes" className="max-h-96">
 						{rebase.items.map((item) => {
 							const id = entryId(item.entry);
 							const choice = choices.get(id) ?? {};
 							return (
-								<li
+								<ChangeRow
 									key={id}
+									entry={item.entry}
+									typeNames={typeNames}
 									aria-label={`${item.entry.op} ${typeNameOf(typeNames, item.entry.type)} ${item.entry.name}`}
 									className={cn(
-										"flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2 text-sm",
 										item.outcome === "flagged" && "bg-warning/10",
 										item.outcome === "dropped" && "text-muted-foreground",
 									)}
+									badgeClassName={cn(
+										"w-14 shrink-0 text-center",
+										item.outcome === "dropped" && "opacity-60",
+									)}
+									details={note(item, version)}
 								>
-									<span
-										className={cn(
-											"w-14 shrink-0 rounded px-1.5 py-0.5 text-center font-medium text-xs",
-											OP_BADGE[item.entry.op],
-											item.outcome === "dropped" && "opacity-60",
-										)}
-									>
-										{item.entry.op}
-									</span>
-									<span className="shrink-0 font-mono">
-										{typeNameOf(typeNames, item.entry.type)} {item.entry.name}
-									</span>
-									<span className="min-w-0 flex-1 truncate text-muted-foreground">
-										{note(item, version)}
-									</span>
 									<Outcome item={item} />
 									{item.outcome === "flagged" && (
-										<Flags
+										<RebaseFlags
 											item={item}
 											choice={choice}
 											version={version}
@@ -425,10 +259,10 @@ export function RebaseDialog({
 											}
 										/>
 									)}
-								</li>
+								</ChangeRow>
 							);
 						})}
-					</ul>
+					</ChangeList>
 				)}
 				<DialogFooter>
 					<Button variant="outline" disabled={applying} onClick={onDiscard}>

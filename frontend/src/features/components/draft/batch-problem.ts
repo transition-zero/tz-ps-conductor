@@ -2,7 +2,7 @@ import type { Problem } from "#/features/forms/problem";
 import { currentName, type Draft, type EntryKey } from "./draft";
 
 export interface BatchRefusal {
-	location: string;
+	operation: number | undefined;
 	entry: EntryKey;
 	field: string | undefined;
 	message: string;
@@ -45,13 +45,17 @@ function locate(
 	sources: readonly EntryKey[],
 	draft: Draft,
 	tokens: ReadonlyMap<string, string>,
-): { entry: EntryKey; field: string | undefined } | undefined {
-	const operation = OPERATION.exec(location) ?? BODY_OPERATION.exec(location);
-	if (operation !== null) {
-		const entry = sources[Number(operation[1])];
-		return entry === undefined ? undefined : { entry, field: operation[2] };
+): Omit<BatchRefusal, "message"> | undefined {
+	const match = OPERATION.exec(location) ?? BODY_OPERATION.exec(location);
+	if (match === null) {
+		const found = byTypeAndName(location, draft, tokens);
+		return found === undefined ? undefined : { operation: undefined, ...found };
 	}
-	return byTypeAndName(location, draft, tokens);
+	const operation = Number(match[1]);
+	const entry = sources[operation];
+	return entry === undefined
+		? undefined
+		: { operation, entry, field: match[2] };
 }
 
 // `sources[n]` is the entry operation n came from, as `toBatch` returns them; `tokens`
@@ -76,11 +80,7 @@ export function mapBatchProblem(
 			mapped.form ??= message;
 			continue;
 		}
-		mapped.refusals.push({
-			location: OPERATION.exec(location)?.[0] ?? location,
-			...found,
-			message,
-		});
+		mapped.refusals.push({ ...found, message });
 	}
 	return mapped;
 }
