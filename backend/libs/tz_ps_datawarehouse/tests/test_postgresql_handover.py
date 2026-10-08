@@ -5,6 +5,7 @@ between parquet and the tables, and no number becomes a Python object on the way
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -719,3 +720,36 @@ def test_no_number_becomes_a_python_object(
 
     # Assert
     assert answered_numbers == []
+
+
+CONCURRENT_PUBLISHES = 6
+
+
+def test_concurrent_publishes_of_one_attempt_all_answer_its_one_version(
+    warehouse: Warehouse,
+) -> None:
+    """They stage under one key, so unserialized they replaced and deleted each other's rows."""
+    # Arrange
+    handover = _solved_handover({GAS_P: (5.0, 6.0)})
+    parent = _current(warehouse)
+    together = threading.Barrier(CONCURRENT_PUBLISHES, timeout=10)
+    answers: list[VersionId | Exception] = []
+
+    def publish() -> None:
+        together.wait()
+        try:
+            answers.append(_publish(warehouse, handover, parent=parent).version_id)
+        except Exception as error:
+            answers.append(error)
+
+    publishers = [threading.Thread(target=publish) for _ in range(CONCURRENT_PUBLISHES)]
+
+    # Act
+    for publisher in publishers:
+        publisher.start()
+    for publisher in publishers:
+        publisher.join(timeout=60)
+
+    # Assert
+    assert len(answers) == CONCURRENT_PUBLISHES
+    assert set(answers) == {VersionId("2")}
