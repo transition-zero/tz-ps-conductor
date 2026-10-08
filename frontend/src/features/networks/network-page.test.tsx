@@ -3,6 +3,7 @@ import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import {
+	getGetComponentReferrersQueryKey,
 	getListAllComponentsQueryKey,
 	getListComponentsQueryKey,
 } from "#/sdk/generated/components/components";
@@ -12,6 +13,7 @@ import {
 	getGetNetworkSeriesIndexQueryKey,
 	getGetNetworkSeriesItemQueryKey,
 	getGetNetworkSeriesQueryKey,
+	getGetNetworkVersionQueryKey,
 } from "#/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
@@ -788,4 +790,57 @@ test("deleting a network drops its cached series and results reads, and only its
 	expect(
 		cachedReadsOf(queryClient, "Iberia 2035", "iberia-highvre"),
 	).toHaveLength(5);
+});
+
+function cacheReferrersAndVersion(
+	queryClient: QueryClient,
+	project: string,
+	names: string[],
+) {
+	for (const name of names) {
+		queryClient.setQueryData(
+			getGetComponentReferrersQueryKey(project, name, {
+				type: "buses",
+				name: "ES1",
+			}),
+			{},
+		);
+		queryClient.setQueryData(
+			getGetNetworkVersionQueryKey(project, name, "v1"),
+			{},
+		);
+	}
+}
+
+function cachedUnder(queryClient: QueryClient, project: string, name: string) {
+	const network = getGetNetworkQueryKey(project, name)[0];
+	return queryClient
+		.getQueryCache()
+		.findAll()
+		.map(({ queryKey }) => String(queryKey[0]))
+		.filter((key) => key === network || key.startsWith(`${network}/`));
+}
+
+test("deleting a network drops every cached read under it, and only its own", async () => {
+	// Arrange
+	iberiaWithBase();
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await screen.findByRole("heading", { name: "Time axis" });
+	cacheReferrersAndVersion(queryClient, "Iberia 2035", [
+		"iberia-base",
+		"iberia-base-2050",
+	]);
+
+	// Act
+	await deleteFromHeader();
+	await screen.findByText("Deleted iberia-base.");
+
+	// Assert
+	expect(cachedUnder(queryClient, "Iberia 2035", "iberia-base")).toEqual([]);
+	expect(cachedUnder(queryClient, "Iberia 2035", "iberia-base-2050")).toEqual([
+		"/projects/Iberia 2035/networks/iberia-base-2050/components:referrers",
+		"/projects/Iberia 2035/networks/iberia-base-2050/versions/v1",
+	]);
 });
