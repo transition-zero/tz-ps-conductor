@@ -32,6 +32,7 @@ from tz_ps_models import (
     ProjectModel,
     SeriesSupport,
     ValueCondition,
+    ValueKind,
     ValueType,
     VersionId,
     VersionMatch,
@@ -120,6 +121,8 @@ class _Content:
     """Set, the version is a solved one holding this output."""
     unmapped_carrier: str | None = None
     """Set, a coal generator holds this carrier in its ``unmapped``, not as an attribute."""
+    city_p_set_constant: float | None = None
+    """Set, the load holds this constant in place of its series."""
 
 
 def _build_network(key: NetworkKey, content: _Content) -> NetworkModel:
@@ -133,10 +136,15 @@ def _build_network(key: NetworkKey, content: _Content) -> NetworkModel:
         network.add_or_replace(ComponentModel.model_validate(body))
     city = network.find_component(ComponentKey(name="city", component_type="Load"))
     assert city is not None
-    city.set_parameter(
-        Parameter(attribute="p_set", values=(1.0, 10.0, 2.0)), capable=frozenset({"p_set"})
-    )
+    city.set_parameter(_build_city_p_set(content), capable=frozenset({"p_set"}))
     return _solve(network, content.gas_optimum)
+
+
+def _build_city_p_set(content: _Content) -> Parameter:
+    if content.city_p_set_constant is None:
+        return Parameter(attribute="p_set", values=(1.0, 10.0, 2.0))
+    constant = (content.city_p_set_constant,)
+    return Parameter(attribute="p_set", values=constant, value_kind=ValueKind.CONSTANT)
 
 
 def _list_bodies(content: _Content) -> list[dict[str, Any]]:
@@ -256,6 +264,26 @@ class TestAValuePredicate:
 
         # Assert
         assert found == [("other", 1)]
+
+    @pytest.mark.parametrize(
+        ("comparison", "number"),
+        [(Comparison.GREATER, 500.0), (Comparison.EQUAL, float("nan"))],
+        ids=["above-a-number", "equal-to-nan"],
+    )
+    def test_a_nan_which_means_unset_never_matches(
+        self, warehouse: Warehouse, comparison: Comparison, number: float
+    ) -> None:
+        """PostgreSQL ranks NaN above every number and equal to itself."""
+        # Arrange
+        _save(warehouse, BASELINE, _Content(city_p_set_constant=float("nan")))
+        _save(warehouse, OTHER, _Content(city_p_set_constant=600.0))
+        query = VersionQuery(conditions=(ValueCondition("p_set", comparison, number),))
+
+        # Act
+        found = _search(warehouse, query)
+
+        # Assert
+        assert found == ([("other", 1)] if comparison is Comparison.GREATER else [])
 
     def test_an_output_matches_only_in_the_versions_that_hold_the_results(
         self, warehouse: Warehouse
