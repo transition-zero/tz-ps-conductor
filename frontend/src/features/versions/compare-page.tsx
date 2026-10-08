@@ -64,7 +64,7 @@ export function readCompareSearch(
 }
 
 export interface CompareLoad {
-	missing?: string;
+	missing?: { title: string; detail: string };
 }
 
 function comparisonOptions(
@@ -95,7 +95,12 @@ export async function loadComparePage(
 		throw notFoundFrom(error, { project, network: name });
 	}
 	if (search.from === "" || search.to === "") {
-		return { missing: "Choose two versions to compare." };
+		return {
+			missing: {
+				title: "Choose two versions",
+				detail: "Choose two versions to compare.",
+			},
+		};
 	}
 	try {
 		await queryClient.ensureQueryData(comparisonOptions(project, name, search));
@@ -103,7 +108,9 @@ export async function loadComparePage(
 	} catch (error) {
 		const problem = readProblem(error);
 		if (problem !== undefined && problemSlug(problem) === "version-not-found") {
-			return { missing: problem.detail };
+			return {
+				missing: { title: "Version not found", detail: problem.detail },
+			};
 		}
 		throw notFoundFrom(error, { project, network: name });
 	}
@@ -124,8 +131,8 @@ export function ComparePage({
 		return (
 			<Empty className="absolute inset-0">
 				<EmptyHeader>
-					<EmptyTitle>Version not found</EmptyTitle>
-					<EmptyDescription>{load.missing}</EmptyDescription>
+					<EmptyTitle>{load.missing.title}</EmptyTitle>
+					<EmptyDescription>{load.missing.detail}</EmptyDescription>
 				</EmptyHeader>
 				<EmptyContent>
 					<Link
