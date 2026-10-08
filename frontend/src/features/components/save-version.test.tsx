@@ -207,7 +207,7 @@ test("save posts the operations in order with If-Match and the title, then clear
 		{
 			ifMatch: '"v-8"',
 			body: {
-				title: "Edit 2 generators, 1 bus",
+				title: "Edit 1 generator, 1 bus; delete 1 generator",
 				operations: [
 					{
 						op: "update",
