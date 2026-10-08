@@ -187,7 +187,7 @@ test of the entry. Do not delete a test before the last entry is done.
 5. Run A and B. Record which of the two tests fail.
 6. If A fails, and the file of A holds other tests, run all tests in the file once.
    Keep the break in place for this run.
-7. In this run, ignore each test from `<failing on main>`.
+7. In this run, ignore each test in the list of failing tests under "The input".
 8. If each test of the file fails, the break is a discarded break. Do not use a discarded
    break as evidence. Continue to step 9.
 9. Undo the break with the inverse edit.
@@ -309,11 +309,13 @@ lines of later tests, and a frontend run target holds a line number.
 3. If `lint` fails, fix the cause before you run `test`.
 4. Then run `make -C backend test`. You must run both commands.
 5. For a frontend suite, run `make -C frontend check`.
-6. The check must pass, or fail only on tests from `<failing on main>`.
+6. The check must pass, or fail only on tests in the list of failing tests under "The
+   input".
 7. If the check fails for another reason, fix the cause in a file that you can change.
 8. If you cannot fix it, do not commit. Stop and report.
 
-To compare a failed test with `<failing on main>`, find its run target:
+To compare a failed test with the list of failing tests under "The input", find its run
+target:
 
 - A pytest failure line starts with `FAILED` or `ERROR`, then a node ID. Remove the
   `[...]` part of the node ID. The result is the run target.
