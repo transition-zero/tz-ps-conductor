@@ -22,6 +22,9 @@ class EventLoopThread:
         if threading.current_thread() is self._thread:
             coroutine.close()
             raise RuntimeError("a warehouse call from its own event loop would never finish")
+        if not self._thread.is_alive():
+            coroutine.close()
+            raise RuntimeError("a warehouse call before start() or after stop() would never finish")
         return asyncio.run_coroutine_threadsafe(coroutine, self._loop).result()
 
     def start(self) -> None:
