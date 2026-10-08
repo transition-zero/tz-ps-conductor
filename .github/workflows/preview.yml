@@ -1,0 +1,309 @@
+name: Preview
+
+# Deploys a pull request that carries the `preview` label to its own Cloud Run service,
+# `tz-ps-composer-pr-<number>`, and tears it down when the label is removed or the PR
+# closes. A PR without the label runs no job.
+#
+# A preview is private: the service takes no unauthenticated requests, and IAP in front
+# of it lets in only Google accounts of the domain in PREVIEW_ACCESS_DOMAIN. A reviewer
+# opens the URL in the PR's comment and signs in. IAP uses a Google-managed OAuth client,
+# which serves accounts inside the project's organisation, so the project must be in it.
+#
+# Dormant until set up: while any of GCP_PROJECT_ID, GCP_REGION,
+# GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT or PREVIEW_ACCESS_DOMAIN is unset,
+# the plan job names the missing variables in its summary and nothing reaches Google
+# Cloud.
+#
+# One-off setup. PROJECT is the project id, PROJECT_NUMBER its number, REGION the
+# region (e.g. europe-west2), and DOMAIN the Google Workspace domain whose accounts may
+# open previews (transitionzero.org).
+#
+#   gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
+#     iamcredentials.googleapis.com sts.googleapis.com iap.googleapis.com --project PROJECT
+#   gcloud beta services identity create --service iap.googleapis.com --project PROJECT
+#   gcloud artifacts repositories create tz-ps-composer --repository-format docker \
+#     --location REGION --project PROJECT
+#   gcloud artifacts repositories set-cleanup-policies tz-ps-composer \
+#     --location REGION --project PROJECT --policy cleanup.json --no-dry-run
+#   gcloud iam workload-identity-pools create github --location global --project PROJECT
+#   gcloud iam workload-identity-pools providers create-oidc tz-ps-composer \
+#     --workload-identity-pool github --location global --project PROJECT \
+#     --issuer-uri https://token.actions.githubusercontent.com \
+#     --attribute-mapping google.subject=assertion.sub,attribute.repository=assertion.repository \
+#     --attribute-condition "assertion.repository == 'transition-zero/tz-ps-composer'"
+#   gcloud iam service-accounts create tz-ps-composer-deployer --project PROJECT
+#   gcloud iam service-accounts create tz-ps-composer-preview --project PROJECT
+#   gcloud iam service-accounts add-iam-policy-binding \
+#     tz-ps-composer-deployer@PROJECT.iam.gserviceaccount.com --project PROJECT \
+#     --role roles/iam.workloadIdentityUser \
+#     --member principalSet://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/transition-zero/tz-ps-composer
+#   gcloud projects add-iam-policy-binding PROJECT --role roles/run.admin \
+#     --member serviceAccount:tz-ps-composer-deployer@PROJECT.iam.gserviceaccount.com
+#   gcloud projects add-iam-policy-binding PROJECT --role roles/iap.admin \
+#     --member serviceAccount:tz-ps-composer-deployer@PROJECT.iam.gserviceaccount.com
+#   gcloud artifacts repositories add-iam-policy-binding tz-ps-composer \
+#     --location REGION --project PROJECT --role roles/artifactregistry.repoAdmin \
+#     --member serviceAccount:tz-ps-composer-deployer@PROJECT.iam.gserviceaccount.com
+#   gcloud iam service-accounts add-iam-policy-binding \
+#     tz-ps-composer-preview@PROJECT.iam.gserviceaccount.com --project PROJECT \
+#     --role roles/iam.serviceAccountUser \
+#     --member serviceAccount:tz-ps-composer-deployer@PROJECT.iam.gserviceaccount.com
+#
+#   gh variable set GCP_PROJECT_ID --body PROJECT
+#   gh variable set GCP_REGION --body REGION
+#   gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER \
+#     --body projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/tz-ps-composer
+#   gh variable set GCP_SERVICE_ACCOUNT \
+#     --body tz-ps-composer-deployer@PROJECT.iam.gserviceaccount.com
+#   gh variable set PREVIEW_ACCESS_DOMAIN --body DOMAIN
+#
+# cleanup.json keeps each PR's newest image, which its service starts from, and deletes
+# the rest after 7 days; a teardown deletes a closed PR's images at once:
+#
+#   [{"name": "keep-newest", "action": {"type": "Keep"},
+#     "mostRecentVersions": {"packageNamePrefixes": ["tz-ps-composer-pr-"], "keepCount": 1}},
+#    {"name": "delete-old", "action": {"type": "Delete"},
+#     "condition": {"packageNamePrefixes": ["tz-ps-composer-pr-"], "olderThan": "7d"}}]
+#
+# The runtime account, tz-ps-composer-preview, holds no role. The deployer needs
+# repoAdmin, not writer, because a teardown deletes the PR's images, and iap.admin on the
+# project because each deploy sets the IAP policy of a service that did not exist before
+# it, so no narrower resource exists to grant it on. run.admin lets it grant the IAP
+# service agent run.invoker on each service. The `preview` label comes from
+# .claude/skills/nightly/labels.tsv (`labels.sh ensure`).
+on:
+  pull_request:
+    types: [labeled, synchronize, ready_for_review, unlabeled, closed]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    if: >-
+      ${{ github.event.label.name == 'preview'
+      || (github.event.action != 'labeled' && github.event.action != 'unlabeled'
+      && contains(github.event.pull_request.labels.*.name, 'preview')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      configured: ${{ steps.plan.outputs.configured }}
+      service: ${{ steps.plan.outputs.service }}
+      repository: ${{ steps.plan.outputs.repository }}
+      package: ${{ steps.plan.outputs.package }}
+      image: ${{ steps.plan.outputs.image }}
+      pr_tag: ${{ steps.plan.outputs.pr_tag }}
+      sha_tag: ${{ steps.plan.outputs.sha_tag }}
+      version: ${{ steps.plan.outputs.version }}
+      runtime_service_account: ${{ steps.plan.outputs.runtime_service_account }}
+      iap_service_agent: ${{ steps.plan.outputs.iap_service_agent }}
+      access_member: ${{ steps.plan.outputs.access_member }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Plan the preview
+        id: plan
+        env:
+          EVENT: ${{ github.event.action }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          PREVIEW_ACCESS_DOMAIN: ${{ vars.PREVIEW_ACCESS_DOMAIN }}
+        run: |
+          python3 backend/ci_scripts/preview_plan.py --event "$EVENT" --pr "$PR" --sha "$SHA" \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
+            --workload-identity-provider "$GCP_WORKLOAD_IDENTITY_PROVIDER" \
+            --service-account "$GCP_SERVICE_ACCOUNT" --access-domain "$PREVIEW_ACCESS_DOMAIN" \
+            | tee -a "$GITHUB_OUTPUT"
+
+      - name: Say why no preview was deployed or deleted
+        if: ${{ steps.plan.outputs.configured != 'true' }}
+        env:
+          MISSING: ${{ steps.plan.outputs.missing }}
+        run: |
+          {
+            echo "### Preview not set up"
+            echo
+            echo "These repository variables are not set: \`$MISSING\`. Nothing was"
+            echo "deployed or deleted. See the header of \`preview.yml\` for the setup."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: plan
+    if: >-
+      needs.plan.outputs.action == 'deploy'
+      && needs.plan.outputs.configured == 'true'
+      && github.event.pull_request.state == 'open'
+      && (github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      # Built before authenticating, so no credentials file sits in the build context.
+      - name: Build the image
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          IMAGE: ${{ needs.plan.outputs.image }}
+          PR_TAG: ${{ needs.plan.outputs.pr_tag }}
+          SHA_TAG: ${{ needs.plan.outputs.sha_tag }}
+        run: |
+          docker build --build-arg VERSION="$VERSION" \
+            -t "$IMAGE:$PR_TAG" -t "$IMAGE:$SHA_TAG" .
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Push the image
+        env:
+          IMAGE: ${{ needs.plan.outputs.image }}
+          REGION: ${{ vars.GCP_REGION }}
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker push --all-tags "$IMAGE"
+
+      - name: Deploy the service
+        id: deploy
+        env:
+          SERVICE: ${{ needs.plan.outputs.service }}
+          IMAGE: ${{ needs.plan.outputs.image }}
+          SHA_TAG: ${{ needs.plan.outputs.sha_tag }}
+          RUNTIME_SERVICE_ACCOUNT: ${{ needs.plan.outputs.runtime_service_account }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+        run: |
+          gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" \
+            --image "$IMAGE:$SHA_TAG" --service-account "$RUNTIME_SERVICE_ACCOUNT" \
+            --max-instances 1 --min-instances 0 --memory 4Gi --cpu 1 --no-cpu-throttling \
+            --set-env-vars TZ_PS_COMPOSER_SEED=1 --no-allow-unauthenticated --iap --quiet
+          url=$(gcloud run services describe "$SERVICE" --project "$PROJECT" \
+            --region "$REGION" --format 'value(status.url)')
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Let IAP invoke the service
+        env:
+          SERVICE: ${{ needs.plan.outputs.service }}
+          IAP_SERVICE_AGENT: ${{ needs.plan.outputs.iap_service_agent }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+        run: |
+          gcloud run services add-iam-policy-binding "$SERVICE" --project "$PROJECT" \
+            --region "$REGION" --member "serviceAccount:$IAP_SERVICE_AGENT" \
+            --role roles/run.invoker --quiet
+
+      - name: Let the access domain through IAP
+        env:
+          SERVICE: ${{ needs.plan.outputs.service }}
+          ACCESS_MEMBER: ${{ needs.plan.outputs.access_member }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+        run: |
+          gcloud iap web add-iam-policy-binding --project "$PROJECT" --region "$REGION" \
+            --member "$ACCESS_MEMBER" --role roles/iap.httpsResourceAccessor \
+            --resource-type cloud-run --service "$SERVICE" --quiet
+
+      - name: Post the preview on the PR
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
+        with:
+          header: preview
+          message: |
+            ### Preview
+
+            `${{ github.event.pull_request.head.sha }}` is deployed to ${{ steps.deploy.outputs.url }}.
+
+            Sign in with your `${{ vars.PREVIEW_ACCESS_DOMAIN }}` Google account.
+
+            The sample project is seeded each time the instance starts. Nothing is kept: the instance shuts down after up to 15 minutes without requests, which loses its data and ends any solve still running.
+
+  teardown:
+    needs: plan
+    if: >-
+      needs.plan.outputs.action == 'teardown'
+      && needs.plan.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      pull-requests: write
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      # A label removed before any deploy finished leaves nothing to delete.
+      - name: Delete the service
+        env:
+          SERVICE: ${{ needs.plan.outputs.service }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+        run: |
+          if out=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" \
+            --format 'value(metadata.name)' 2>&1); then
+            gcloud run services delete "$SERVICE" --project "$PROJECT" --region "$REGION" --quiet
+          elif grep -qiE 'NOT_FOUND|cannot find|not found' <<< "$out"; then
+            echo "No service $SERVICE to delete."
+          else
+            echo "$out" >&2
+            exit 1
+          fi
+
+      - name: Delete the PR's images
+        env:
+          PACKAGE: ${{ needs.plan.outputs.package }}
+          REPOSITORY: ${{ needs.plan.outputs.repository }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+        run: |
+          if out=$(gcloud artifacts packages describe "$PACKAGE" --project "$PROJECT" \
+            --location "$REGION" --repository "$REPOSITORY" 2>&1); then
+            gcloud artifacts packages delete "$PACKAGE" --project "$PROJECT" \
+              --location "$REGION" --repository "$REPOSITORY" --quiet
+          elif grep -qiE 'NOT_FOUND|cannot find|not found' <<< "$out"; then
+            echo "No images of $PACKAGE to delete."
+          else
+            echo "$out" >&2
+            exit 1
+          fi
+
+      - name: Delete the preview comment
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
+        with:
+          header: preview
+          delete: true
