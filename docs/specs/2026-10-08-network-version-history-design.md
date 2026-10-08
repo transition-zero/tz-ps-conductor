@@ -2,7 +2,7 @@ Owner: @jdunkerley
 
 The design was settled on epic #633.
 
-> **How this was decided.** On 2026-10-07 the owner asked, before going to bed, for "a design and initial implementation for viewing the version history of networks and allowing comparison between 2 points in the version tree… [and] copy an old version to latest… keeping a log of all decisions taken". The owner answered five questions (Decisions 1–5). Every other decision is **Decided (delegated)**: Claude took it under that instruction, and it is recorded here for the owner to confirm or overturn. Sub-issues are not created until the owner adds `epic:approved`. The work proceeds as stacked draft PRs titled `ISSUE <this>: … (part n)`, on top of the run epic's stack (#619, top PR #632).
+> **How this was decided.** On 2026-10-07 the owner asked, before going to bed, for "a design and initial implementation for viewing the version history of networks and allowing comparison between 2 points in the version tree… [and] copy an old version to latest… keeping a log of all decisions taken". The owner answered five questions (Decisions 1–5). Claude took Decisions 6–13 under that instruction; the owner confirmed all eight on 2026-10-08, and decided Decision 14 the same day. Sub-issues are not created until the owner adds `epic:approved`. The work proceeds as stacked draft PRs titled `ISSUE <this>: … (part n)`, on top of the run epic's stack (#619, top PR #632).
 
 ## Goal and scope
 
@@ -48,7 +48,7 @@ A modeller can:
 ### 5. Base and process — **Decided**
 **Decided:** a new epic with a decision log; stacked draft PRs on top of #632. By @jdunkerley (2026-10-07).
 
-### 6. How the comparison is computed — **Decided (delegated)**
+### 6. How the comparison is computed — **Decided**
 - **Option A: from the two stored documents.** Read each with a record-level read, strip outputs (`document_without_results`), and diff:
   - `components` by (folded type, name), with field-level old → new over the union of body keys;
   - series entries by identity and length;
@@ -58,9 +58,9 @@ A modeller can:
   No parquet is read.
 - **Option B: load both models and extend `build_network_diff`.** Reads every number twice, so it is slow on a national model.
 
-**Decided (delegated):** A. It lives in the composer (`Project.compare_versions`), using a new warehouse method that returns a version's stored document, or document-level pieces, without building a model. Renames show as removed + added; there is no rename detection.
+**Decided:** A, confirmed by @jdunkerley (2026-10-08). It lives in the composer (`Project.compare_versions`), using a new warehouse method that returns a version's stored document, or document-level pieces, without building a model. Renames show as removed + added; there is no rename detection.
 
-### 7. The comparison's response shape — **Decided (delegated)**
+### 7. The comparison's response shape — **Decided**
 
 ```json
 {
@@ -89,34 +89,45 @@ A modeller can:
 - An unknown id is 404 `version-not-found`.
 - On a file-backed warehouse only the current id resolves.
 
-### 8. How restore writes — **Decided (delegated)**
+### 8. How restore writes — **Decided**
 - **Option A, for this first cut:** load the old version's model, clear its results, and save it with the parent set to the current version (`VersionId.LATEST`) and `expected_version_id` taken from `If-Match`, through a new `Project.restore_version`. This is correct for every network, but it reads and rewrites every number, so it is slow on a national model.
 - **Option B:** a warehouse "copy from version" write that reuses the old commit's document and parquet partitions without loading values. Fast, but it is new warehouse code in both adapters.
 
-**Decided (delegated):** A now, with B recorded as a follow-up for large networks. Route: `POST …/networks/{name}/versions/{version_id}:restore`, with `If-Match` (412 when stale), and an optional body `{title?, description?}`. The default title is `Restore v<number>: <title>`, kept to a single line and to the batch title rules. It answers the new `NetworkVersion`. On a file-backed warehouse an older id is 404.
+**Decided:** A now, confirmed by @jdunkerley (2026-10-08), with B recorded as a follow-up for large networks. Route: `POST …/networks/{name}/versions/{version_id}:restore`, with `If-Match` (412 when stale), and an optional body `{title?, description?}`. The default title is `Restore v<number>: <title>`, kept to a single line and to the batch title rules. It answers the new `NetworkVersion`. On a file-backed warehouse an older id is 404.
 
-### 9. Marking the current version — **Decided (delegated)**
+### 9. Marking the current version — **Decided**
 The client compares each version's id with `Network.version_id`, as today. No `is_current` field.
 
-### 10. The tree view — **Decided (delegated)**
+### 10. The tree view — **Decided**
 - The client builds the tree from `parent_version_id`, newest first, with a branch gutter. The current version is highlighted and tagged "current".
 - A run's version shows "run <id> · from v<n>" and links to `/runs/<id>`. A run version off the current line is labelled "overtaken".
 - Each row shows the status pill (reusing the network status), the time, and Compare with current / Restore… (not on the current version).
 - Checkboxes pick any two versions for **Compare 2 selected**.
 - On a file-backed warehouse (one version, no genealogy), the page shows the single version and says history isn't kept by this storage.
 
-### 11. The compare view — **Decided (delegated)**
+### 11. The compare view — **Decided**
 - Route `/projects/$p/networks/$n/versions/compare?from=&to=`, using search params as #632's run page does.
 - Header: From and To version cards, Swap, and Restore <from>… when `from` is not current.
 - A summary chip row; then per-type sections (added shows the set fields; changed shows old → new per field, using the grid's value formatting for units); then the time axis and input series sections.
 - Component names link to the type's grid at the current version.
 
-### 12. Restore from the UI — **Decided (delegated)**
+### 12. Restore from the UI — **Decided**
 - Restore… on a row or in the compare header opens a dialog: an editable title (the default as in Decision 8), an optional description, and a warning that results are cleared and an open draft will need re-applying. It offers "Compare with current first".
 - On success: toast "Restored v5 as v11.", navigate to the network page, and invalidate the network, versions, components, series index, runs and results.
 
-### 13. Where the link lives — **Decided (delegated)**
+### 13. Where the link lives — **Decided**
 The network page's `v<n> <title>` becomes a link to the Versions page, followed by "· <n> versions". No new section in the explorer tree.
+
+### 14. What the first cut leaves settled — **Decided**
+Decided by @jdunkerley (2026-10-08), from the questions the parts raised:
+- **Results stop at a restore.** An unversioned results read (`Project.get_results(name)` or `has_results(name)` with neither `run_id` nor `parent_version_id`; `GET …/results` with no `version` or `run`) answers `NetworkNotSolvedError`, 409 `network-not-solved`, after a restore until a later solve succeeds, beside the rule that results stop at an axis change. A read narrowed by version or run is unchanged. A restore marks the version it writes with `VersionInfo.restored_from`, the id it restored, which the git warehouse keeps and the file-backed one does not.
+- **Restoring the current version is a no-op.** It writes nothing and answers 200 with the current `NetworkVersion` and its ETag, whatever `If-Match` says, as a patch that changes nothing does.
+- **The versions listing says whether the storage keeps history.** `NetworkVersionPage.keeps_history` is true on the git warehouse and false on the file-backed one; the Versions page reads it for the single-version note, rather than guessing from the shape of an id.
+- **The Versions page labels a restored version** "restored from v<n>", the number of the listed version with that id, or a short id when it is not listed.
+- **Removed components in the compare view are not linked,** since the current version does not hold them. Added and changed components stay linked.
+- **`displayValue` lives in `frontend/src/features/components/grid/values.ts`,** beside the other value helpers, and the grid and the compare view import it from there.
+
+Follow-ups filed: #654 (a fast copy-from-version restore, Decision 8 B), #655 (paging the versions list), #656 (search params kept as strings).
 
 ## Changes by package
 
@@ -155,4 +166,4 @@ The tree, the link from the network page, Compare with current / Compare 2 selec
 ### Part 4. The compare view and restore (frontend)
 The compare route and view, the restore dialog from rows and from the compare header, and invalidation.
 
-Follow-ups, once built: a fast copy-from-version restore (Decision 8, B) for large networks; paging the versions list.
+Follow-ups: a fast copy-from-version restore (Decision 8, B) for large networks, #654; paging the versions list, #655; search params kept as strings, #656.
