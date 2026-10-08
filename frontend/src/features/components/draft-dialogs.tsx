@@ -109,7 +109,7 @@ export function DraftDialogs({
 								<span className="shrink-0 font-mono">
 									{typeNames.get(entry.type) ?? entry.type} {entry.name}
 								</span>
-								<span className="min-w-0 flex-1 truncate text-muted-foreground">
+								<span className="min-w-0 flex-1 break-words text-muted-foreground">
 									{entry.op === "delete" && entry.referrers.length > 0
 										? `and ${entry.referrers.length} ${entry.referrers.length === 1 ? "referrer" : "referrers"}`
 										: changeDetails(entry)}

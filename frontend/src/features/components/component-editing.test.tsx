@@ -28,6 +28,7 @@ import {
 	projectPage,
 } from "#/test/fixtures";
 import {
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -305,6 +306,23 @@ test("a value that does not parse as its field's type stays in the editor with t
 	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
 	expect(screen.getByLabelText("P Nom")).toHaveValue("lots");
 	expect(draftBar()).not.toBeInTheDocument();
+	expect(storedDraft()).toBeNull();
+});
+
+test("an Enter that confirms a composed character keeps the editor open", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P Nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "500");
+
+	// Act
+	fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+
+	// Assert
+	expect(screen.getByLabelText("P Nom")).toHaveValue("500");
 	expect(storedDraft()).toBeNull();
 });
 
