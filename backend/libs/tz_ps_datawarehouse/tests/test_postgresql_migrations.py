@@ -157,8 +157,8 @@ async def _create_network_with_keyframe(connection: Any, name: str) -> tuple[int
     network_id = (
         await connection.execute(
             text(
-                "INSERT INTO network (project_id, name, created_at)"
-                " SELECT project_id, :name, now() FROM project WHERE name = ''"
+                "INSERT INTO network (project_id, name, created_at, last_version_number)"
+                " SELECT project_id, :name, now(), 1 FROM project WHERE name = ''"
                 " RETURNING network_id"
             ),
             {"name": name},

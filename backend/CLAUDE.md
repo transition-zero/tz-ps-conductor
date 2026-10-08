@@ -1402,7 +1402,7 @@ lost.
   version that either parent column names. Deleting the version row removes, through the
   foreign keys, the rows it added and the removals it made; the code then deletes the
   keyframe that is exact for it. **A version number is never given twice:** a save takes
-  `network.last_version_number` plus one (revision 0005), so a run that stored a deleted
+  `network.last_version_number` plus one (revision 0004), so a run that stored a deleted
   version's id never reads another version through it.
 - **A copy out to parquet checks that its version is still there after the copy**
   (`_confirm_still_held`). `write_handover` and `write_input_series` read the row ids in
