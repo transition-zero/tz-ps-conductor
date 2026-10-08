@@ -205,11 +205,12 @@ hooks.
 - A create dialog suggests the next free `"New <thing> N"` with `nextNewName`, over
   the same listed names, ignoring case.
 - **A variant of a create reuses its form, not a copy of it.** Duplicating a component
-  opens the Add sheet with a `source`, which sets its title, prefills the source's set
-  values and suggests the next free variant of the source's name; saving makes an
-  ordinary create. Editing a row opens the same sheet with an `edit` source, and
-  applying writes each changed field through the draft as a cell edit would. Split it
-  into a form of its own only when its behaviour diverges.
+  opens the Add sheet with a `source` whose `mode` is `"duplicate"`, which sets its
+  title, prefills the source's set values and suggests the next free variant of the
+  source's name; saving makes an ordinary create. Editing a row opens the same sheet
+  with a `source` whose `mode` is `"edit"`, and applying writes each changed field
+  through the draft as a cell edit would. Split it into a form of its own only when its
+  behaviour diverges.
 - A form dialog stays open while it submits: Cancel is disabled and the dialog ignores
   Escape, outside clicks and its close button until the submission settles, including
   the invalidation after it. Otherwise a request finishing after a cancel closes a
