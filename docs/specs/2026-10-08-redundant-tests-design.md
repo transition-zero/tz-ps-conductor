@@ -95,6 +95,10 @@ read at run time with `gh api user --jq .login`. The process is
 5. **Review.** The main agent reads each branch's diff and proof table against the brief,
    and runs the path check in "Rules that do not bend". The same sub-agent can do one round
    of fixes.
+   - No kept test of a report is a deleted test of an open PR, or of another report of the
+     run. The main agent compares each report with the current text of the other reports.
+   - A fix round can change a report. After the last fix round, the main agent checks each
+     report again, before it opens a PR.
 6. **Open the PR** as a draft, with the labels `redundant-tests:generated` and `PR Ready`.
    "The PR" below gives its body.
 7. **Report.** Edit the status comment on the tracker issue.

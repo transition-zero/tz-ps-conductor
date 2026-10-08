@@ -214,9 +214,10 @@ message.
    - each `Kept test:` ID in the body of an open PR with the label. That PR needs its kept
      tests.
 
-   Also write `$RUN/deleted-elsewhere.txt`. It holds each line of each
-   `redundant-tests:deleted` block of an open PR with the label. A test in this file is
-   never a kept test, because that PR can merge and delete it.
+   Also write `$RUN/deleted-open.txt`. It holds each line of each `redundant-tests:deleted`
+   block of an open PR with the label. A test in this file is never a kept test, because
+   that PR can merge and delete it. Copy it to `$RUN/deleted-elsewhere.txt`, which step 4.1
+   adds to.
 
    ```bash
    gh api --paginate "$R/issues?state=closed&labels=redundant-tests:generated&per_page=100" \
@@ -229,7 +230,8 @@ message.
    grep -oE 'Kept test: `[^`]+`' "$RUN/open-bodies.txt" |
      sed -E 's/^Kept test: `(.*)`$/\1/' >> "$RUN/rejected.txt"
    awk '{sub(/\r$/, "")} /^-->$/ {inside = 0} inside; /^<!-- redundant-tests:deleted$/ {inside = 1}' \
-     "$RUN/open-bodies.txt" > "$RUN/deleted-elsewhere.txt"
+     "$RUN/open-bodies.txt" > "$RUN/deleted-open.txt"
+   cp "$RUN/deleted-open.txt" "$RUN/deleted-elsewhere.txt"
    ```
 
 2. If a chosen suite is on the backend side, run the backend coverage script once:
@@ -339,7 +341,7 @@ Do these steps for each suite with pairs, one suite at a time.
 
 ### 5. Review
 
-Do these steps for each branch that has a commit.
+Do steps 1 to 10 for each branch that has a commit. Then do steps 11 and 12 one time.
 
 1. Find the worktree of the branch. Use its path as `WT`.
    - Use the worktree path that the result of the Agent tool gives.
@@ -391,8 +393,18 @@ Do these steps for each branch that has a commit.
    - No test ID in `Deleted tests` is in `$RUN/rejected.txt`.
    - No test ID in `Deleted tests` is the kept test of a proof section in an earlier report
      of this run.
-   - No kept test of a proof section is in `$RUN/deleted-elsewhere.txt`. That file holds the
-     deleted tests of the open PRs with the label and of the earlier reports of this run.
+   - No kept test of a proof section is a deleted test of an open PR with the label, or of
+     another report of this run. This command must print nothing:
+
+     ```bash
+     for report in "$RUN"/report-*.md; do
+       [ "$report" != "$RUN/report-<slug>.md" ] &&
+         awk '/^## / {inside = ($0 == "## Deleted tests"); next} inside && NF' "$report"
+     done | cat "$RUN/deleted-open.txt" - > "$RUN/deleted-other-<slug>.txt"
+     grep -oE '^Kept test: `[^`]+`' "$RUN/report-<slug>.md" |
+       sed -E 's/^Kept test: `(.*)`$/\1/' | grep -Fxf "$RUN/deleted-other-<slug>.txt"
+     ```
+
    - The diff deletes only tests, their step definitions, and the fixtures and helpers that
      nothing uses after the deletions.
    - The `Check` part shows a pass, or failures only of tests from `<failing on main>`.
@@ -405,6 +417,11 @@ Do these steps for each branch that has a commit.
 9. After the fix round, do steps 2 to 6 again.
 10. If a fault stays, open no PR for the suite. Put the fault under "Problems". The suite is
     examined.
+11. If a fix round occurred in this run, do step 5.6 again for each branch that passed
+    steps 1 to 10. Do this before step 6 opens a PR. A fix round can change a report, so an
+    earlier check can be out of date.
+12. If step 5.11 finds a fault, do not start another fix round. Open no PR for that suite.
+    Put the fault under "Problems". The suite is examined.
 
 ### 6. Open the PR
 
@@ -500,9 +517,9 @@ The cloud workspace is new for each run, so GitHub keeps all state.
 - An **open** PR with `redundant-tests:generated` also keeps the kept tests of its proof
   sections. Step 3 adds them to the rejected test IDs, so no other suite deletes them.
 - An **open** PR with `redundant-tests:generated` also deletes the tests of its
-  `redundant-tests:deleted` block. Step 3 writes them to `$RUN/deleted-elsewhere.txt`, so
-  no other PR names one as its kept test. Step 4 adds the deleted tests of each earlier
-  suite of the run.
+  `redundant-tests:deleted` block. Step 3 writes them to `$RUN/deleted-open.txt` and
+  `$RUN/deleted-elsewhere.txt`, so no other PR names one as its kept test. Step 4 adds the
+  deleted tests of each earlier suite of the run, and step 5 checks each report again.
 - The status comment holds the hidden block `redundant-tests:examined`. Each line is a
   suite and the time of the `main` that the run examined, in UTC with `Z`.
 - Step 2 reads the block, and step 7 writes it.
