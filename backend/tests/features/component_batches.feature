@@ -146,7 +146,28 @@ Feature: Several component edits in one version
       | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "p_max_pu": [0.5, 0.6]}}      | 422    | invalid-component-attributes | operations[1].p_max_pu     |
       | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "capital_cost": {"0": 0.0, "0.0": 1.0}}} | 422 | invalid-component-attributes | operations[1].capital_cost |
       | {"op": "update", "type": "generators", "name": "gas", "body": {"bus": null}}                           | 422    | invalid-component-attributes | operations[1].bus          |
-      | {"op": "delete", "type": "buses", "name": "b", "body": {}}                                             | 422    | validation-failed            | body.operations.1          |
+      | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "marginal_cost": true}}     | 422    | invalid-component-attributes | operations[1].marginal_cost |
+      | {"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": NaN}}                          | 422    | invalid-component-attributes | operations[1].p_nom        |
+      | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "capital_cost": {"0": true, "1": 2.0}}} | 422 | invalid-component-attributes | operations[1].capital_cost |
+      | {"op": "update", "type": "generators", "name": "gas", "body": {"capital_cost": {"0": true, "1": 2.0}}}  | 422    | invalid-component-attributes | operations[1].capital_cost |
+      | {"op": "delete", "type": "buses", "name": "b", "body": {}}                                          | 422    | validation-failed            | body.operations.1          |
+
+  Scenario Outline: A batch <op> reports a refused number together with the model's refusals
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "create", "type": "buses", "name": "b"}, <operation>]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates <locations> in that order
+    And the problem detail reads "<detail>"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+    Examples:
+      | op     | operation                                                                                                     | locations                                                         | detail                                                                                                                                                            |
+      | create | {"op": "create", "type": "generators", "name": "g", "body": {"foo": 1, "capital_cost": {"0": true, "1": 2.0}}} | "operations[1].bus", "operations[1].foo", "operations[1].capital_cost" | operations[1]: invalid attributes for Generator 'g': bus - Field required, foo - Extra inputs are not permitted, capital_cost - breakpoint 0: a boolean is not a number |
+      | update | {"op": "update", "type": "generators", "name": "gas", "body": {"foo": 1, "capital_cost": true}}               | "operations[1].foo", "operations[1].capital_cost"                   | operations[1]: invalid attributes for Generator 'gas': foo - Extra inputs are not permitted, capital_cost - a boolean is not a number                                |
 
   Scenario: An empty batch is refused
     Given a running API against an empty warehouse
