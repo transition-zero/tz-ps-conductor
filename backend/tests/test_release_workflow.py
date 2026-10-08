@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -559,3 +560,117 @@ def test_a_label_added_to_a_closed_pr_deploys_nothing() -> None:
     deploy = _job_running(jobs, "gcloud run deploy")
 
     assert "github.event.pull_request.state=='open'" in _compact(jobs[deploy]["if"])
+
+
+_OUTPUT_CHECK = "Refuse a plan that names another PR's preview"
+# Every plan output a job acts on once it holds Google credentials, each with a value an
+# edited plan script could print to aim that job at something other than PR 354's preview,
+# or to take the opposite action to the one its event asks for.
+_TAMPERED_OUTPUTS = {
+    "action": "teardown",
+    "service": "tz-ps-composer-pr-355",
+    "repository": "other-repository",
+    "package": "tz-ps-composer-pr-355",
+    "image": "europe-west4-docker.pkg.dev/model-builder-dev/tz-ps-composer/tz-ps-composer-pr-355",
+    "pr_tag": "pr-355",
+    "sha_tag": "b" * 40,
+    "runtime_service_account": "other@model-builder-dev.iam.gserviceaccount.com",
+    "iap_service_agent": "service-987654321@gcp-sa-iap.iam.gserviceaccount.com",
+    "access_member": "allUsers",
+}
+_CHECKED_OUTPUTS = list(_TAMPERED_OUTPUTS)
+_POSIX_ONLY = pytest.mark.skipif(
+    sys.platform == "win32", reason="the check is a bash step that only runs on ubuntu-latest"
+)
+
+
+def _output_check_steps() -> dict[str, dict[str, Any]]:
+    jobs = _preview_jobs()
+    steps: dict[str, dict[str, Any]] = {}
+    for command in ["gcloud run deploy", "gcloud run services delete"]:
+        name = _job_running(jobs, command)
+        named = [step for step in jobs[name]["steps"] if step.get("name") == _OUTPUT_CHECK]
+        assert len(named) == 1, f"expected one step named {_OUTPUT_CHECK!r} in {name}"
+        steps[name] = named[0]
+    return steps
+
+
+def _planned_outputs() -> dict[str, str]:
+    script = Path(__file__).parents[1] / "ci_scripts" / "preview_plan.py"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            *("--event", "labeled", "--pr", "354", "--sha", "a" * 40),
+            *("--project", "model-builder-dev", "--region", "europe-west4"),
+            "--workload-identity-provider",
+            "projects/123456789/locations/global/workloadIdentityPools/github/providers/tz",
+            *("--service-account", "deployer@model-builder-dev.iam.gserviceaccount.com"),
+            *("--access-domain", "transitionzero.org"),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return dict(line.split("=", 1) for line in completed.stdout.splitlines())
+
+
+def _run_output_check(
+    step: dict[str, Any], outputs: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    environment = {
+        "PATH": os.environ["PATH"],
+        "EVENT": "labeled",
+        "PR": "354",
+        "SHA": "a" * 40,
+        "GCP_PROJECT_ID": "model-builder-dev",
+        "GCP_REGION": "europe-west4",
+        "GCP_WORKLOAD_IDENTITY_PROVIDER": (
+            "projects/123456789/locations/global/workloadIdentityPools/github/providers/tz"
+        ),
+        "PREVIEW_ACCESS_DOMAIN": "transitionzero.org",
+        **{output.upper(): outputs[output] for output in _CHECKED_OUTPUTS},
+    }
+    return subprocess.run(
+        ["bash", "-c", step["run"]],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_output_check_is_the_first_step_of_each_job_that_holds_credentials() -> None:
+    jobs = _preview_jobs()
+    steps = _output_check_steps()
+
+    assert len({step["run"] for step in steps.values()}) == 1
+    for name, step in steps.items():
+        assert jobs[name]["steps"][0]["name"] == _OUTPUT_CHECK
+        assert step["env"]["EVENT"] == "${{ github.event.action }}"
+        assert step["env"]["PR"] == "${{ github.event.pull_request.number }}"
+        assert step["env"]["SHA"] == "${{ github.event.pull_request.head.sha }}"
+        for output in _CHECKED_OUTPUTS:
+            assert step["env"][output.upper()] == f"${{{{ needs.plan.outputs.{output} }}}}"
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize("job", ["deploy", "teardown"])
+def test_the_output_check_accepts_the_outputs_the_plan_script_builds(job: str) -> None:
+    completed = _run_output_check(_output_check_steps()[job], _planned_outputs())
+
+    assert completed.returncode == 0, completed.stderr
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize("job", ["deploy", "teardown"])
+@pytest.mark.parametrize("output", _CHECKED_OUTPUTS)
+def test_the_output_check_refuses_an_output_not_built_from_the_pr_number(
+    job: str, output: str
+) -> None:
+    outputs = {**_planned_outputs(), output: _TAMPERED_OUTPUTS[output]}
+
+    completed = _run_output_check(_output_check_steps()[job], outputs)
+
+    assert completed.returncode != 0
+    assert f"{output}=" in completed.stderr

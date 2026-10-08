@@ -338,8 +338,13 @@ that does not.
 project-level `roles/run.admin` and `roles/iap.admin` also reach every other Cloud Run
 service and IAP setting in `model-builder-dev`. A `pull_request` run uses the PR's own copy
 of `preview.yml`, so until #648 anyone who can push a branch to this repository can edit
-it and act with those roles. The setup commands in the workflow's header keep their
-placeholders, so the move repeats them with the new project.
+it and act with those roles. A PR that edits only `preview_plan.py` cannot: the first step of
+`deploy` and of `teardown`, before any PR code runs in that job, rebuilds the action and
+every name the job acts on from the event, the PR number, the head commit and the
+repository variables, and fails when a plan output differs. A later step of `plan` could
+not do this, because the plan script can switch off the steps after it in its own job.
+The setup commands in the workflow's header keep their placeholders, so the move repeats
+them with the new project.
 
 **Dormant until set up.** The workflow reads five repository variables:
 `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`,

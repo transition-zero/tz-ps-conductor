@@ -21,7 +21,7 @@ name: Preview
 # Cloud.
 #
 # One-off setup. PROJECT is the project id, PROJECT_NUMBER its number, REGION the
-# region (e.g. europe-west2), and DOMAIN the Google Workspace domain whose accounts may
+# region (e.g. europe-west4), and DOMAIN the Google Workspace domain whose accounts may
 # open previews (transitionzero.org).
 #
 #   gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
@@ -164,6 +164,62 @@ jobs:
       id-token: write
       pull-requests: write
     steps:
+      # preview_plan.py runs from the PR head, so a PR can edit it to aim this job at
+      # another service in the project, or to switch off any later step of the plan job.
+      # Keep this check as the first step of each job that authenticates, before any PR
+      # code runs here: it rebuilds each name from the event and the repository variables.
+      - name: Refuse a plan that names another PR's preview
+        env:
+          EVENT: ${{ github.event.action }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          PREVIEW_ACCESS_DOMAIN: ${{ vars.PREVIEW_ACCESS_DOMAIN }}
+          ACTION: ${{ needs.plan.outputs.action }}
+          SERVICE: ${{ needs.plan.outputs.service }}
+          REPOSITORY: ${{ needs.plan.outputs.repository }}
+          PACKAGE: ${{ needs.plan.outputs.package }}
+          IMAGE: ${{ needs.plan.outputs.image }}
+          PR_TAG: ${{ needs.plan.outputs.pr_tag }}
+          SHA_TAG: ${{ needs.plan.outputs.sha_tag }}
+          RUNTIME_SERVICE_ACCOUNT: ${{ needs.plan.outputs.runtime_service_account }}
+          IAP_SERVICE_AGENT: ${{ needs.plan.outputs.iap_service_agent }}
+          ACCESS_MEMBER: ${{ needs.plan.outputs.access_member }}
+        run: |
+          if [[ ! "$GCP_WORKLOAD_IDENTITY_PROVIDER" =~ ^projects/([0-9]+)/ ]]; then
+            echo "GCP_WORKLOAD_IDENTITY_PROVIDER names no project number." >&2
+            exit 1
+          fi
+          project_number="${BASH_REMATCH[1]}"
+          case "$EVENT" in
+            labeled | synchronize | ready_for_review) action=deploy ;;
+            unlabeled | closed) action=teardown ;;
+            *) echo "No preview action for the event $EVENT." >&2; exit 1 ;;
+          esac
+          name="tz-ps-composer-pr-$PR"
+          refused=0
+          expect() {
+            if [ "$2" != "$3" ]; then
+              echo "Refusing plan output $1=$2: PR $PR's preview needs $3." >&2
+              refused=1
+            fi
+          }
+          expect action "$ACTION" "$action"
+          expect service "$SERVICE" "$name"
+          expect repository "$REPOSITORY" "tz-ps-composer"
+          expect package "$PACKAGE" "$name"
+          expect image "$IMAGE" "$GCP_REGION-docker.pkg.dev/$GCP_PROJECT_ID/tz-ps-composer/$name"
+          expect pr_tag "$PR_TAG" "pr-$PR"
+          expect sha_tag "$SHA_TAG" "$SHA"
+          expect runtime_service_account "$RUNTIME_SERVICE_ACCOUNT" \
+            "tz-ps-composer-preview@$GCP_PROJECT_ID.iam.gserviceaccount.com"
+          expect iap_service_agent "$IAP_SERVICE_AGENT" \
+            "service-$project_number@gcp-sa-iap.iam.gserviceaccount.com"
+          expect access_member "$ACCESS_MEMBER" "domain:$PREVIEW_ACCESS_DOMAIN"
+          exit "$refused"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -264,6 +320,62 @@ jobs:
       id-token: write
       pull-requests: write
     steps:
+      # preview_plan.py runs from the PR head, so a PR can edit it to aim this job at
+      # another service in the project, or to switch off any later step of the plan job.
+      # Keep this check as the first step of each job that authenticates, before any PR
+      # code runs here: it rebuilds each name from the event and the repository variables.
+      - name: Refuse a plan that names another PR's preview
+        env:
+          EVENT: ${{ github.event.action }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          PREVIEW_ACCESS_DOMAIN: ${{ vars.PREVIEW_ACCESS_DOMAIN }}
+          ACTION: ${{ needs.plan.outputs.action }}
+          SERVICE: ${{ needs.plan.outputs.service }}
+          REPOSITORY: ${{ needs.plan.outputs.repository }}
+          PACKAGE: ${{ needs.plan.outputs.package }}
+          IMAGE: ${{ needs.plan.outputs.image }}
+          PR_TAG: ${{ needs.plan.outputs.pr_tag }}
+          SHA_TAG: ${{ needs.plan.outputs.sha_tag }}
+          RUNTIME_SERVICE_ACCOUNT: ${{ needs.plan.outputs.runtime_service_account }}
+          IAP_SERVICE_AGENT: ${{ needs.plan.outputs.iap_service_agent }}
+          ACCESS_MEMBER: ${{ needs.plan.outputs.access_member }}
+        run: |
+          if [[ ! "$GCP_WORKLOAD_IDENTITY_PROVIDER" =~ ^projects/([0-9]+)/ ]]; then
+            echo "GCP_WORKLOAD_IDENTITY_PROVIDER names no project number." >&2
+            exit 1
+          fi
+          project_number="${BASH_REMATCH[1]}"
+          case "$EVENT" in
+            labeled | synchronize | ready_for_review) action=deploy ;;
+            unlabeled | closed) action=teardown ;;
+            *) echo "No preview action for the event $EVENT." >&2; exit 1 ;;
+          esac
+          name="tz-ps-composer-pr-$PR"
+          refused=0
+          expect() {
+            if [ "$2" != "$3" ]; then
+              echo "Refusing plan output $1=$2: PR $PR's preview needs $3." >&2
+              refused=1
+            fi
+          }
+          expect action "$ACTION" "$action"
+          expect service "$SERVICE" "$name"
+          expect repository "$REPOSITORY" "tz-ps-composer"
+          expect package "$PACKAGE" "$name"
+          expect image "$IMAGE" "$GCP_REGION-docker.pkg.dev/$GCP_PROJECT_ID/tz-ps-composer/$name"
+          expect pr_tag "$PR_TAG" "pr-$PR"
+          expect sha_tag "$SHA_TAG" "$SHA"
+          expect runtime_service_account "$RUNTIME_SERVICE_ACCOUNT" \
+            "tz-ps-composer-preview@$GCP_PROJECT_ID.iam.gserviceaccount.com"
+          expect iap_service_agent "$IAP_SERVICE_AGENT" \
+            "service-$project_number@gcp-sa-iap.iam.gserviceaccount.com"
+          expect access_member "$ACCESS_MEMBER" "domain:$PREVIEW_ACCESS_DOMAIN"
+          exit "$refused"
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
