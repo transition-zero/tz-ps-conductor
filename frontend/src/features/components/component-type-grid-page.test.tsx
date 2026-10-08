@@ -180,6 +180,13 @@ async function renderGrid(urlToken = "generators") {
 	return rendered;
 }
 
+function showColumns(...names: string[]) {
+	localStorage.setItem(
+		"composer.columns.PyPSA/generators",
+		JSON.stringify(names),
+	);
+}
+
 function cell(row: string, column: string) {
 	return screen.getByTestId(gridTestId.cell(row, column));
 }
@@ -203,7 +210,9 @@ test("a type's route deep-links to its grid under the network", async () => {
 	expect(
 		within(main).getByRole("link", { name: "iberia-base" }),
 	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
-	expect(within(main).getByText("generators")).toBeInTheDocument();
+	expect(
+		within(main).getByRole("link", { name: "generators" }),
+	).toHaveAttribute("href", "/frameworks/PyPSA/component-types/generators");
 	expect(
 		within(screen.getByRole("navigation", { name: "breadcrumb" })).getByText(
 			"Generator",
@@ -293,6 +302,7 @@ test("a component reference links to the target type's grid", async () => {
 test("a field that holds a series for a component shows a chip with its length", async () => {
 	// Arrange
 	arrange();
+	showColumns("bus", "p_max_pu");
 
 	// Act
 	await renderGrid();
@@ -380,6 +390,7 @@ describe("export", () => {
 	test("a series cell exports as its chip, not the scalar it hides", async () => {
 		// Arrange
 		arrange();
+		showColumns("bus", "p_max_pu");
 		await renderGrid();
 		await within(
 			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
@@ -417,11 +428,11 @@ test("a field a solve writes has no column, though a row holds it", async () => 
 	).not.toBeInTheDocument();
 });
 
-test("the default columns are the name, the required fields and any field a row sets", async () => {
+test("the default columns are the name, the required fields and any field a row sets, not one only a series holds", async () => {
 	// Arrange
 	arrange({
 		rows: [component("Generator", "ES1-solar", { p_nom: 4200 })],
-		series: {},
+		series: SOLAR_SERIES,
 	});
 
 	// Act
@@ -438,6 +449,41 @@ test("the default columns are the name, the required fields and any field a row 
 		).not.toBeInTheDocument();
 	}
 	expect(screen.getByRole("button", { name: "Columns 3 / 7" })).toBeVisible();
+});
+
+test("the column chooser lists the required fields first, under their own heading", async () => {
+	// Arrange
+	arrange({
+		description: componentTypeDescription("Generator", "generators", {
+			fields: [
+				field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+				field("bus", {
+					display_name: "Bus",
+					value_type: "string",
+					required: true,
+					references: componentReference("Bus"),
+				}),
+				field("location", { display_name: "Location", value_type: "string" }),
+			],
+		}),
+	});
+	await renderGrid();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: /^Columns/ }),
+	);
+
+	// Assert
+	const required = await screen.findByRole("group", { name: "Required" });
+	expect(
+		within(required)
+			.getAllByRole("menuitemcheckbox")
+			.map((item) => item.textContent),
+	).toEqual(["Bus"]);
+	expect(
+		screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent),
+	).toEqual(["Bus", "P Nom", "Location"]);
 });
 
 test("the column chooser's choice is remembered for the type", async () => {
@@ -505,7 +551,7 @@ describe("column choice", () => {
 		expect(
 			await screen.findByTestId(gridTestId.headerCell("location")),
 		).toBeVisible();
-		expect(screen.getByRole("button", { name: "Columns 7 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 6 / 7" })).toBeVisible();
 	});
 
 	test("storage that refuses the choice leaves the default columns, and the choice still applies", async () => {
@@ -534,7 +580,7 @@ describe("column choice", () => {
 		});
 		await renderGrid();
 		expect(
-			await screen.findByRole("button", { name: "Columns 7 / 7" }),
+			await screen.findByRole("button", { name: "Columns 6 / 7" }),
 		).toBeVisible();
 
 		// Act
@@ -544,7 +590,7 @@ describe("column choice", () => {
 		expect(
 			screen.queryByTestId(gridTestId.headerCell("location")),
 		).not.toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Columns 6 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 5 / 7" })).toBeVisible();
 	});
 
 	test.each([
@@ -562,7 +608,7 @@ describe("column choice", () => {
 
 			// Assert
 			expect(
-				await screen.findByRole("button", { name: "Columns 7 / 7" }),
+				await screen.findByRole("button", { name: "Columns 6 / 7" }),
 			).toBeVisible();
 			expect(
 				screen.getByTestId(gridTestId.headerCell("location")),
