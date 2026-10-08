@@ -83,6 +83,7 @@ import type {
   GetNetworkSeriesParams,
   ListNetworkVersionsParams,
   Network,
+  NetworkCopy,
   NetworkCreate,
   NetworkPage,
   NetworkResults,
@@ -722,6 +723,102 @@ export const useDeleteNetwork = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getDeleteNetworkMutationOptions(options), queryClient);
+    }
+    export const getCopyNetworkUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}:copy`
+}
+
+/**
+ * Writes one version of the network, the current one unless `version_id` names
+ * another, as the first version of a new network, in this project unless
+ * `project` names another. The copy holds no results and reports `not_run`, and
+ * its first version names the source as `copied_from`. The source is not
+ * written. A file-backed warehouse holds only the current version, so it copies
+ * only that one.
+ * @summary Copy a network under a new name.
+ */
+export const copyNetwork = async (project: string,
+    name: string,
+    networkCopy: NetworkCopy, options?: Parameters<typeof customFetch>[1]): Promise<Network> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<Network>(getCopyNetworkUrl(project,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(networkCopy)
+  }
+);}
+
+
+
+
+
+export const getCopyNetworkMutationKey = () => ['copyNetwork'] as const;
+
+export const getCopyNetworkMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyNetwork>>, TError,CopyNetworkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof copyNetwork>>, TError,CopyNetworkMutationVariables, TContext> => {
+
+const mutationKey = getCopyNetworkMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof copyNetwork>>, CopyNetworkMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  copyNetwork(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CopyNetworkMutationResult = NonNullable<Awaited<ReturnType<typeof copyNetwork>>>
+    export type CopyNetworkMutationBody = NetworkCopy
+    export type CopyNetworkMutationError = ErrorType<Error>
+    export type CopyNetworkMutationVariables = {project: string;name: string;data: NetworkCopy}
+
+    /**
+ * @summary Copy a network under a new name.
+ */
+export const useCopyNetwork = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyNetwork>>, TError,CopyNetworkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof copyNetwork>>,
+        TError,
+        CopyNetworkMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCopyNetworkMutationOptions(options), queryClient);
     }
     export const getWriteNetworkTimestepsUrl = (project: string,
     name: string,) => {

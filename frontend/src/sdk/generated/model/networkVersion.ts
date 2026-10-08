@@ -51,6 +51,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { CopiedFrom } from './copiedFrom.ts';
 import type { NetworkVersionStatus } from './networkVersionStatus.ts';
 
 export interface NetworkVersion {
@@ -71,4 +72,6 @@ export interface NetworkVersion {
   authoring_run_id?: string | null;
   /** What the solve that wrote this version made of it. */
   status?: NetworkVersionStatus;
+  /** The version this network was copied from, on the first version of a copy alone; null on every other version. A file-backed warehouse keeps no genealogy and reports null. */
+  copied_from?: CopiedFrom | null;
 }

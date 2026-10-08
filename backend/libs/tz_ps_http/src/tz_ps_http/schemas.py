@@ -213,6 +213,12 @@ class NetworkPage(BaseModel):
     items: list[Network]
 
 
+class CopiedFrom(BaseModel):
+    project: str
+    network: str
+    version_id: str
+
+
 class NetworkVersion(BaseModel):
     version_id: str
     version_number: int
@@ -222,6 +228,7 @@ class NetworkVersion(BaseModel):
     parent_version_id: str | None = None
     authoring_run_id: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
+    copied_from: CopiedFrom | None = None
 
 
 class NetworkVersionPage(BaseModel):
@@ -340,6 +347,18 @@ class ComponentBatch(BaseModel):
         Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)] | None
     ) = None
     """One line, because a version keeps only the first line of its title."""
+    description: str | None = None
+
+
+class NetworkCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: AddressableName
+    project: AddressableName | None = None
+    version_id: Annotated[str, Field(min_length=1)] | None = None
+    title: (
+        Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)] | None
+    ) = None
     description: str | None = None
 
 

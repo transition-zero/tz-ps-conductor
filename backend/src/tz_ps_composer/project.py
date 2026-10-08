@@ -17,6 +17,7 @@ from tz_ps_datawarehouse import (
     Warehouse,
 )
 from tz_ps_models import (
+    CopiedFrom,
     NetworkKey,
     NetworkRecord,
     NetworkStatus,
@@ -183,6 +184,36 @@ class Project:
     def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
         return self._build_network(self._warehouse.networks.get_version(key, version_id=version_id))
+
+    def copy_network(
+        self,
+        name: str,
+        *,
+        to_project: str,
+        to_name: str,
+        version_id: VersionId | None = None,
+        title: str | None = None,
+        description: str = "",
+    ) -> VersionInfo:
+        """``version_id`` None copies the current version. The copy holds no results, its
+        first version names the source as ``copied_from``, and ``title`` defaults to
+        ``Copy of <name> v<n>``. Raises ProjectNotFoundError for ``to_project`` and
+        NetworkAlreadyExistsError for ``to_name`` there."""
+        stored = self._warehouse.networks.get_version(
+            NetworkKey(project=self.name, name=name), version_id=version_id
+        )
+        copy = stored.network
+        copy.clear_results()
+        copy.name = to_name
+        copy.project_name = to_project
+        return self._warehouse.networks.add(
+            copy,
+            title or f"Copy of {name} v{stored.version.version_number}",
+            description=description,
+            copied_from=CopiedFrom(
+                project=self.name, network=name, version_id=stored.version.version_id
+            ),
+        )
 
     def _build_network(self, stored: NetworkVersion) -> Network:
         network = Network.parse_model(stored.network)
