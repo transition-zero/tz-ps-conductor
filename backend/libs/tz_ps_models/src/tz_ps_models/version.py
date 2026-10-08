@@ -33,6 +33,17 @@ class VersionId(str):
 VersionId.LATEST = VersionId("@latest")
 
 
+class CopiedFrom(BaseModel):
+    """The version a network's first version was copied from. ``project`` is ``""`` for
+    the reserved unassigned project, as on ``NetworkKey``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    network: str
+    version_id: VersionId
+
+
 class VersionInfo(BaseModel):
     """Metadata for one saved version of a network: identity, a title/description
     (like a commit message), and when it was recorded."""
@@ -48,6 +59,9 @@ class VersionInfo(BaseModel):
 
     authoring_run_id: str | None = None
     """The run that wrote this version, or None when a person saved it."""
+
+    copied_from: CopiedFrom | None = None
+    """Set on a copy's first version alone, and only by a backend that keeps genealogy."""
 
     status: NetworkStatus = NetworkStatus.NOT_RUN
     """What the solve that wrote this version made of it.

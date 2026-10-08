@@ -87,7 +87,7 @@ from tz_ps_models.types import (
     NetworkStatus,
     validate_addressable_name,
 )
-from tz_ps_models.version import VersionId, VersionInfo
+from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
 
 __all__ = [
     "ExtendedFloat",
@@ -145,6 +145,7 @@ __all__ = [
     "ValueType",
     "VersionId",
     "VersionInfo",
+    "CopiedFrom",
     "FailureReason",
     "JobStatus",
     "RecordResult",

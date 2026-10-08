@@ -34,6 +34,7 @@ from typing import Any, NamedTuple, TypeVar
 
 from pydantic import ValidationError
 from tz_ps_models import (
+    CopiedFrom,
     NetworkDiff,
     NetworkKey,
     NetworkMetadata,
@@ -174,6 +175,8 @@ class _Save:
 
     kept_timesteps: tuple[int, ...] | None = None
 
+    copied_from: CopiedFrom | None = None
+
     @property
     def status(self) -> str:
         return str(self.document[_STATUS])
@@ -258,6 +261,7 @@ def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetada
         parent_version_id=VersionId(metadata.parent_sha) if metadata.parent_sha else None,
         authoring_run_id=metadata.authoring_run_id if metadata.authoring_run_id else None,
         status=NetworkStatus(metadata.status),
+        copied_from=metadata.copied_from,
     )
 
 
@@ -532,6 +536,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             authoring_run_id=save.authoring_run_id,
             status=save.status,
             authoring_attempt_id=save.attempt_id,
+            copied_from=save.copied_from,
         )
 
     def _write_tree(self, name_segment: str, save: _Save) -> str:
@@ -564,23 +569,41 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     self._root, ProjectMirror(self._root), pending.project
                 )
 
-    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+    def add(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
+    ) -> VersionInfo:
         return self._write_after_any_pending_rename(
-            lambda: self._add_to_an_existing_project(network, title, description)
+            lambda: self._add_to_an_existing_project(network, title, description, copied_from)
         )
 
     def _add_to_an_existing_project(
-        self, network: NetworkModel, title: str, description: str
+        self,
+        network: NetworkModel,
+        title: str,
+        description: str,
+        copied_from: CopiedFrom | None,
     ) -> VersionInfo:
         with project_lock(self._root, network.project_name):
             if self._is_a_rename_pending(network.project_name):
                 raise _PendingRenameError(network.project_name)
             if not has_git_project(self._root, network.project_name):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
-            return self._create_the_first_version(network, title=title, description=description)
+            return self._create_the_first_version(
+                network, title=title, description=description, copied_from=copied_from
+            )
 
     def _create_the_first_version(
-        self, network: NetworkModel, *, title: str, description: str = ""
+        self,
+        network: NetworkModel,
+        *,
+        title: str,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
     ) -> VersionInfo:
         """Create the first version of a network record.
 
@@ -601,6 +624,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 description,
                 parent_sha=None,
                 current=_TipGuard(current_ref, _git.UNBORN),
+                copied_from=copied_from,
             ),
         ).info
         logger.info(

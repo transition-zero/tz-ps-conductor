@@ -27,6 +27,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from tz_ps_models import (
+    CopiedFrom,
     NetworkDiff,
     NetworkKey,
     NetworkModel,
@@ -273,8 +274,18 @@ class NetworkWarehouse(Protocol):
     ``update`` appends to it.
     """
 
-    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+    def add(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
+    ) -> VersionInfo:
         """Create the first version of a network filed under ``network.project``.
+
+        ``copied_from`` is genealogy: a backend keeping it answers it on this version
+        alone, on every read; a ``NON_VERSIONED`` backend accepts it and stores nothing.
 
         The project-record lock is held across the project-existence check and the
         write. ``ProjectWarehouse.delete`` checks for remaining networks under that

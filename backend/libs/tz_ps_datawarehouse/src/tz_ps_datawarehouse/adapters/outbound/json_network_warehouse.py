@@ -33,6 +33,7 @@ from typing import Any
 from uuid import uuid4
 
 from tz_ps_models import (
+    CopiedFrom,
     NetworkDiff,
     NetworkKey,
     NetworkModel,
@@ -263,7 +264,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         write_atomically(path, record.serialize(fresh, uuid4().hex))
         discard_series_except(path, keep=fresh)
 
-    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+    def add(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
+    ) -> VersionInfo:
         self._finish_any_pending_rename_naming(network.project_name)
         with project_lock(self._root, network.project_name):
             if not has_json_project(self._root, network.project_name):
