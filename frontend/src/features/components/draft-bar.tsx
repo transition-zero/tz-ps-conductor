@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
+import { findVersion } from "#/features/versions/version-label";
 import {
 	getGetNetworkQueryOptions,
 	getListNetworkVersionsQueryKey,
@@ -12,6 +13,7 @@ import { Button } from "#/ui/components/button";
 import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
 import { changesLabel, type DraftDialog, DraftDialogs } from "./draft-dialogs";
+import { typeMaps, typeNameOf } from "./type-label";
 import { useDraft } from "./use-draft";
 
 export function DraftBar({
@@ -42,8 +44,7 @@ export function DraftBar({
 		enabled: stale,
 	});
 	const numberOf = (id: string | undefined) =>
-		versions.data?.items.find((version) => version.version_id === id)
-			?.version_number;
+		findVersion(versions.data?.items, id)?.version_number;
 	const targetNumber = numberOf(target);
 	const listed = versions.data !== undefined;
 	useEffect(() => {
@@ -65,11 +66,9 @@ export function DraftBar({
 	}
 	const baseNumber = numberOf(draft.baseVersion);
 	const ready = framework !== undefined && types.data !== undefined;
-	const names = new Map(
-		types.data?.items.map((type) => [type.url_token, type.component_type]),
-	);
+	const { names, tokens } = typeMaps(types.data?.items ?? []);
 	const byType = [...typeCounts(draft)]
-		.map(([type, count]) => `${names.get(type) ?? type} ×${count}`)
+		.map(([type, count]) => `${typeNameOf(names, type)} ×${count}`)
 		.join(" · ");
 	const count = draft.entries.length;
 
@@ -140,6 +139,7 @@ export function DraftBar({
 				framework={framework ?? ""}
 				draft={draft}
 				typeNames={names}
+				tokens={tokens}
 				open={ready || open === "discard" ? open : undefined}
 				onOpenChange={setOpen}
 				onRefused={onRefused}

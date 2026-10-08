@@ -3,13 +3,8 @@ import { getGetComponentReferrersQueryOptions } from "#/sdk/generated/components
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
 import { planDeletes } from "../delete/plan";
-import type { Draft, EntryKey } from "../draft/draft";
-import {
-	type AtVersion,
-	entryId,
-	planRebase,
-	type Rebase,
-} from "../draft/rebase";
+import { type Draft, type EntryKey, entryId } from "../draft/draft";
+import { type AtVersion, planRebase, type Rebase } from "../draft/rebase";
 import { componentRowsQueryOptions } from "../rows/component-rows";
 
 // Reads the network and every type the draft touches afresh, so the grids show the

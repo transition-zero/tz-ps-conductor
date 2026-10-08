@@ -2,6 +2,7 @@ import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useId, useMemo } from "react";
+import { typeMaps } from "#/features/components/type-label";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -59,9 +60,7 @@ export function ComponentTypePage({
 	const tokens = useMemo<TypeTokens>(
 		() => ({
 			framework,
-			byType: new Map(
-				types.items.map((item) => [item.component_type, item.url_token]),
-			),
+			byType: typeMaps(types.items).tokens,
 		}),
 		[framework, types],
 	);

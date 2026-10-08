@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { problemSlug, readProblem } from "#/features/forms/problem";
+import { findVersion } from "#/features/versions/version-label";
 import { plural } from "#/lib/format-number";
 import {
 	editComponents,
@@ -36,14 +37,17 @@ import { type BatchRefusal, mapBatchProblem } from "../draft/batch-problem";
 import {
 	type Draft,
 	type EntryKey,
+	entryId,
 	findEntry,
 	type IncomingField,
 	revertEntry,
+	sameKey,
 	toBatch,
 } from "../draft/draft";
 import { updateDraft, writeDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import { readIncomingFields } from "../incoming";
+import { type TypeNames, typeNameOf } from "../type-label";
 import { suggestTitle } from "./suggest-title";
 
 type Outcome =
@@ -72,7 +76,8 @@ export function SaveVersionDialog({
 	network,
 	framework,
 	draft,
-	componentTypes,
+	typeNames,
+	tokens,
 	onClose,
 	onRefused,
 	onGoTo,
@@ -83,8 +88,8 @@ export function SaveVersionDialog({
 	network: string;
 	framework: string;
 	draft: Draft;
-	// url token -> the type's singular name
-	componentTypes: ReadonlyMap<string, string>;
+	typeNames: TypeNames;
+	tokens: ReadonlyMap<string, string>;
 	onClose: () => void;
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;
@@ -95,7 +100,7 @@ export function SaveVersionDialog({
 }) {
 	const queryClient = useQueryClient();
 	const { clearRefusal } = useComponentsEditor();
-	const [title, setTitle] = useState(() => suggestTitle(draft, componentTypes));
+	const [title, setTitle] = useState(() => suggestTitle(draft, typeNames));
 	const [description, setDescription] = useState("");
 	const [outcome, setOutcome] = useState<Outcome>();
 	const [settling, setSettling] = useState(false);
@@ -118,10 +123,6 @@ export function SaveVersionDialog({
 		outcome !== undefined &&
 		outcome.kind !== "failed" &&
 		outcome.draft === draft;
-	const typeName = (type: string) => componentTypes.get(type) ?? type;
-	const tokens = new Map(
-		[...componentTypes].map(([token, componentType]) => [componentType, token]),
-	);
 
 	const submit = async (andRun: boolean) => {
 		if (sending.current) {
@@ -184,7 +185,7 @@ export function SaveVersionDialog({
 				getListNetworkVersionsQueryKey(project, network),
 				getListNetworksQueryKey(project),
 				getGetNetworkSeriesIndexQueryKey(project, network),
-				...[...componentTypes.keys()].map((type) =>
+				...[...typeNames.keys()].map((type) =>
 					getListComponentsQueryKey(project, network, type),
 				),
 			].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
@@ -197,15 +198,13 @@ export function SaveVersionDialog({
 			.fetchQuery(getListNetworkVersionsQueryOptions(project, network))
 			.then(
 				(versions) =>
-					versions.items.find(
-						(version) => version.version_id === written.version_id,
-					)?.version_number,
+					findVersion(versions.items, written.version_id)?.version_number,
 				() => undefined,
 			);
 		toastSaved(
 			number,
 			written.warnings,
-			removedDifference(draft, written.removed, typeName),
+			removedDifference(draft, written.removed, typeNames),
 		);
 		setSettling(false);
 		onClose();
@@ -263,7 +262,8 @@ export function SaveVersionDialog({
 								<p className="font-medium text-destructive">
 									{/^operations\[\d+\]/.exec(refusal.location)?.[0] ??
 										refusal.location}{" "}
-									· {typeName(refusal.entry.type)} {refusal.entry.name}
+									· {typeNameOf(typeNames, refusal.entry.type)}{" "}
+									{refusal.entry.name}
 								</p>
 								<p className="font-mono text-xs">
 									{refusal.field === undefined
@@ -312,15 +312,13 @@ export function SaveVersionDialog({
 							if (entry === undefined) {
 								return null;
 							}
-							const id = `${key.type}/${key.name}`;
-							const refused = refusals.filter(
-								(refusal) =>
-									refusal.entry.type === key.type &&
-									refusal.entry.name === key.name,
+							const id = entryId(key);
+							const refused = refusals.filter((refusal) =>
+								sameKey(refusal.entry, key),
 							);
 							return (
 								<li
-									key={`${key.type}/${key.name}`}
+									key={id}
 									className={cn(
 										"flex flex-wrap items-center gap-2 px-3 py-2 text-sm",
 										refused.length > 0 && "bg-destructive/10",
@@ -335,7 +333,7 @@ export function SaveVersionDialog({
 										{entry.op}
 									</span>
 									<span className="shrink-0 font-mono">
-										{typeName(key.type)} {key.name}
+										{typeNameOf(typeNames, key.type)} {key.name}
 									</span>
 									<span className="min-w-0 flex-1 truncate text-muted-foreground">
 										{refused.length > 0 ? (
@@ -375,7 +373,7 @@ export function SaveVersionDialog({
 									<Button
 										variant="ghost"
 										size="icon-sm"
-										aria-label={`Revert ${typeName(key.type)} ${key.name}`}
+										aria-label={`Revert ${typeNameOf(typeNames, key.type)} ${key.name}`}
 										title="Revert"
 										disabled={busy}
 										onClick={() => void revert(key)}
@@ -384,12 +382,12 @@ export function SaveVersionDialog({
 									</Button>
 									{entry.op === "delete" && expanded === id && (
 										<ul
-											aria-label={`Referrers of ${typeName(key.type)} ${key.name}`}
+											aria-label={`Referrers of ${typeNameOf(typeNames, key.type)} ${key.name}`}
 											className="basis-full ps-14 font-mono text-muted-foreground text-xs"
 										>
 											{entry.referrers.map((referrer) => (
-												<li key={`${referrer.type}/${referrer.name}`}>
-													{typeName(referrer.type)} {referrer.name}
+												<li key={entryId(referrer)}>
+													{typeNameOf(typeNames, referrer.type)} {referrer.name}
 												</li>
 											))}
 										</ul>
@@ -430,21 +428,24 @@ export function SaveVersionDialog({
 function removedDifference(
 	draft: Draft,
 	removed: readonly RemovedComponent[],
-	typeName: (type: string) => string,
+	typeNames: TypeNames,
 ): string[] {
-	const id = ({ type, name }: EntryKey) => `${type}/${name}`;
 	const previewed = draft.entries.flatMap((entry) =>
 		entry.op !== "delete"
 			? []
 			: [entry, ...(entry.cascade ? entry.referrers : [])],
 	);
-	const previewedIds = new Set(previewed.map(id));
-	const removedIds = new Set(removed.map(id));
+	const previewedIds = new Set(previewed.map(entryId));
+	const removedIds = new Set(removed.map(entryId));
 	const label = (components: readonly EntryKey[]) =>
-		components.map(({ type, name }) => `${typeName(type)} ${name}`).join(", ");
-	const extra = removed.filter((component) => !previewedIds.has(id(component)));
+		components
+			.map(({ type, name }) => `${typeNameOf(typeNames, type)} ${name}`)
+			.join(", ");
+	const extra = removed.filter(
+		(component) => !previewedIds.has(entryId(component)),
+	);
 	const missing = previewed.filter(
-		(component) => !removedIds.has(id(component)),
+		(component) => !removedIds.has(entryId(component)),
 	);
 	return [
 		...(extra.length > 0 ? [`Also removed: ${label(extra)}.`] : []),

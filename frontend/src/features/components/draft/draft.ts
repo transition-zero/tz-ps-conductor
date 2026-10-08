@@ -61,7 +61,9 @@ export function emptyDraft(baseVersion: string): Draft {
 	return { baseVersion, entries: [] };
 }
 
-const sameKey = (a: EntryKey, b: EntryKey) =>
+export const entryId = ({ type, name }: EntryKey) => `${type}/${name}`;
+
+export const sameKey = (a: EntryKey, b: EntryKey) =>
 	a.type === b.type && a.name === b.name;
 
 export function findEntry(draft: Draft, key: EntryKey): DraftEntry | undefined {

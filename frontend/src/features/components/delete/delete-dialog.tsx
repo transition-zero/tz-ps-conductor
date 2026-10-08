@@ -9,7 +9,8 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
-import { singular } from "../type-label";
+import { entryId } from "../draft/draft";
+import { singular, type TypeNames, typeLabel, typeNameOf } from "../type-label";
 import { type DeletePlan, isCascade } from "./plan";
 
 function title(plan: DeletePlan, componentType: string, type: string): string {
@@ -17,7 +18,7 @@ function title(plan: DeletePlan, componentType: string, type: string): string {
 	const [only] = targets;
 	return targets.length === 1 && only !== undefined
 		? `Delete ${singular(componentType)} ${only.name}?`
-		: `Delete ${targets.length} ${type.replaceAll("_", " ")}?`;
+		: `Delete ${targets.length} ${typeLabel(type)}?`;
 }
 
 const NOTE =
@@ -34,12 +35,10 @@ export function DeleteComponentsDialog({
 	plan: DeletePlan;
 	type: string;
 	componentType: string;
-	// url token -> type name
-	typeNames: ReadonlyMap<string, string>;
+	typeNames: TypeNames;
 	onConfirm: () => void;
 	onCancel: () => void;
 }) {
-	const typeName = (token: string) => typeNames.get(token) ?? token;
 	const targets = plan.rows.filter((row) => row.target);
 	const [only] = targets;
 	const them = targets.length === 1 && only !== undefined ? only.name : "them";
@@ -67,14 +66,14 @@ export function DeleteComponentsDialog({
 				<ul className="max-h-72 divide-y overflow-auto rounded-md border">
 					{plan.rows.map((row) => (
 						<li
-							key={`${row.type}/${row.name}`}
+							key={entryId(row)}
 							className="flex items-baseline gap-2 px-3 py-2 text-sm"
 						>
 							<span className="rounded bg-destructive/15 px-1.5 py-0.5 font-medium text-destructive text-xs">
 								delete
 							</span>
 							<span className="font-mono">
-								{typeName(row.type)} {row.name}
+								{typeNameOf(typeNames, row.type)} {row.name}
 							</span>
 							{row.attributes.length > 0 && (
 								<span className="text-muted-foreground">
@@ -104,11 +103,9 @@ export function DeleteComponentsDialog({
 				{plan.advisory.length > 0 && (
 					<div className={cn(NOTE, "flex flex-col gap-1")}>
 						{plan.advisory.map((referrer) => (
-							<p
-								key={`${referrer.type}/${referrer.name}/${referrer.attribute}`}
-							>
-								{typeName(referrer.type)} {referrer.name}'s {referrer.attribute}{" "}
-								will name nothing.
+							<p key={`${entryId(referrer)}/${referrer.attribute}`}>
+								{typeNameOf(typeNames, referrer.type)} {referrer.name}'s{" "}
+								{referrer.attribute} will name nothing.
 							</p>
 						))}
 					</div>

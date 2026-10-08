@@ -1,15 +1,5 @@
-import { formatNumber } from "#/lib/format-number";
 import type { DraftEntry } from "./draft/draft";
-
-export function shownValue(value: unknown): string {
-	if (value === null || value === undefined) {
-		return "default";
-	}
-	if (typeof value === "number") {
-		return formatNumber(value);
-	}
-	return typeof value === "object" ? "curve" : String(value);
-}
+import { shownValue } from "./format-value";
 
 export function changeDetails(entry: DraftEntry): string {
 	switch (entry.op) {

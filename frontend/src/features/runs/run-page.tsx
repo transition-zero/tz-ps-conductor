@@ -1,6 +1,5 @@
 import {
 	type QueryClient,
-	useQuery,
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
@@ -10,10 +9,9 @@ import { readProblem } from "#/features/forms/problem";
 import { invalidateLanded, RunPill } from "#/features/networks/latest-run";
 import { projectLabel } from "#/features/projects/reserved-project";
 import type { MissingRecord } from "#/features/shell/shell-not-found";
+import { VersionName } from "#/features/versions/version-name";
 import { shortId } from "#/lib/short-id";
 import type { Run } from "#/sdk/generated/model/run";
-import type { RunNetwork } from "#/sdk/generated/model/runNetwork";
-import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { getGetRunSuspenseQueryOptions } from "#/sdk/generated/runs/runs";
 import {
 	PageBody,
@@ -23,7 +21,6 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
-import { Skeleton } from "#/ui/components/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
 import {
 	Tooltip,
@@ -94,31 +91,6 @@ export async function loadRunPage(
 	}
 }
 
-function SolvedVersion({ network }: { network: RunNetwork }) {
-	const versions = useQuery({
-		...getListNetworkVersionsQueryOptions(network.project, network.name),
-		enabled: network.version_id != null,
-	});
-	if (network.version_id == null) {
-		return null;
-	}
-	if (versions.isPending) {
-		return <Skeleton className="h-4 w-32" />;
-	}
-	const version = versions.data?.items.find(
-		(item) => item.version_id === network.version_id,
-	);
-	if (version === undefined) {
-		return <span className="font-mono">{network.version_id}</span>;
-	}
-	return (
-		<span>
-			<span>v{version.version_number}</span>{" "}
-			<span className="text-foreground">{version.title}</span>
-		</span>
-	);
-}
-
 export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 	const { data: run } = useSuspenseQuery(runQueryOptions(id));
 	const navigate = useNavigate();
@@ -161,7 +133,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 								>
 									{projectLabel(run.network.project)} / {run.network.name}
 								</Link>
-								<SolvedVersion network={run.network} />
+								<VersionName network={run.network} />
 							</>
 						)}
 						<span aria-hidden>·</span>

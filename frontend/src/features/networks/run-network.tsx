@@ -6,9 +6,11 @@ import {
 	type DraftDialog,
 	DraftDialogs,
 } from "#/features/components/draft-dialogs";
+import { typeMaps } from "#/features/components/type-label";
 import { useDraft } from "#/features/components/use-draft";
 import { readProblem, toastProblem } from "#/features/forms/problem";
 import { isInFlight } from "#/features/runs/run-format";
+import { findVersion, versionLabel } from "#/features/versions/version-label";
 import type { Network } from "#/sdk/generated/model/network";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
@@ -98,12 +100,8 @@ export function RunNetworkButton({
 		setOpen(dialog);
 	};
 
-	const current = versions.data?.items.find(
-		(item) => item.version_id === network.version_id,
-	);
-	const typeNames = new Map(
-		types.data?.items.map((type) => [type.url_token, type.component_type]),
-	);
+	const current = findVersion(versions.data?.items, network.version_id);
+	const { names: typeNames, tokens } = typeMaps(types.data?.items ?? []);
 
 	return (
 		<>
@@ -178,6 +176,7 @@ export function RunNetworkButton({
 					framework={network.framework}
 					draft={draft}
 					typeNames={typeNames}
+					tokens={tokens}
 					open={open === "confirm" ? undefined : open}
 					onOpenChange={setOpen}
 					onRefused={() => {}}
@@ -208,7 +207,7 @@ export function RunNetworkButton({
 						<AlertDialogDescription>
 							{current === undefined
 								? `This solves the current version of ${network.name}.`
-								: `This solves v${current.version_number} ${current.title}, the current version of ${network.name}.`}
+								: `This solves ${versionLabel(current)}, the current version of ${network.name}.`}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>

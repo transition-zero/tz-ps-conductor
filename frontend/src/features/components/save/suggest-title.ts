@@ -1,5 +1,5 @@
 import type { Draft, DraftEntry } from "../draft/draft";
-import { singular } from "../type-label";
+import { singular, type TypeNames, typeLabel } from "../type-label";
 
 const VERBS: Record<DraftEntry["op"], string> = {
 	create: "add",
@@ -7,11 +7,7 @@ const VERBS: Record<DraftEntry["op"], string> = {
 	delete: "delete",
 };
 
-// A url token is already the plural, `storage_units` -> `storage units`.
-export function suggestTitle(
-	draft: Draft,
-	componentTypes: ReadonlyMap<string, string>,
-): string {
+export function suggestTitle(draft: Draft, typeNames: TypeNames): string {
 	const clauses = (Object.keys(VERBS) as DraftEntry["op"][]).flatMap((op) => {
 		const counts = new Map<string, number>();
 		for (const entry of draft.entries) {
@@ -23,10 +19,10 @@ export function suggestTitle(
 			return [];
 		}
 		const parts = [...counts].map(([type, count]) => {
-			const componentType = componentTypes.get(type);
+			const componentType = typeNames.get(type);
 			return count === 1 && componentType !== undefined
 				? `1 ${singular(componentType)}`
-				: `${count} ${type.replaceAll("_", " ")}`;
+				: `${count} ${typeLabel(type)}`;
 		});
 		return [`${VERBS[op]} ${parts.join(", ")}`];
 	});

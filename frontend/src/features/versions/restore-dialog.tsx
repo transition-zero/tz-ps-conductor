@@ -26,6 +26,7 @@ import {
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
 import { Textarea } from "#/ui/components/textarea";
+import { findVersion } from "./version-label";
 
 const STALE =
 	"Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it.";
@@ -59,9 +60,7 @@ export function RestoreVersionDialog({
 	const { data: versions } = useSuspenseQuery(
 		getListNetworkVersionsSuspenseQueryOptions(project, name),
 	);
-	const current = versions.items.find(
-		(item) => item.version_id === network.version_id,
-	);
+	const current = findVersion(versions.items, network.version_id);
 	const [title, setTitle] = useState(() => defaultTitle(version));
 	const [description, setDescription] = useState("");
 	const [problem, setProblem] = useState<string>();
