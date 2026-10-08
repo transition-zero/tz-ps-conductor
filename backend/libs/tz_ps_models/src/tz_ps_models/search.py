@@ -23,7 +23,8 @@ class Comparison(StrEnum):
 class ValueCondition:
     """One attribute's scalar or constant, compared with ``value``. A number compares
     with a number, a text with a text in byte order, and a boolean with a boolean; an
-    entry of a component's ``unmapped`` never matches."""
+    entry of a component's ``unmapped`` never matches, and nor does a NaN, which means
+    unset."""
 
     attribute: str
     comparison: Comparison

@@ -7,7 +7,7 @@ import operator
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, and_, any_, exists, select
+from sqlalchemy import ColumnElement, Double, Select, and_, any_, exists, literal, select
 from tz_ps_models import Comparison, ValueCondition, VersionQuery
 
 from tz_ps_datawarehouse.adapters.outbound._postgresql_records import BYTE_ORDER
@@ -86,7 +86,9 @@ def _build_value_comparison(condition: ValueCondition) -> ColumnElement[bool]:
     if isinstance(value, bool):
         return compare(VALUE.c.boolean_value, value)
     if isinstance(value, int | float):
-        return compare(VALUE.c.number_value, float(value))
+        # PostgreSQL ranks NaN above every number and equal to itself.
+        is_set = VALUE.c.number_value != literal(float("nan"), Double)
+        return and_(compare(VALUE.c.number_value, float(value)), is_set)
     if condition.comparison is Comparison.EQUAL:
         return compare(VALUE.c.text_value, value)
     return compare(VALUE.c.text_value.collate(BYTE_ORDER), value)
