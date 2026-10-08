@@ -230,12 +230,21 @@ class AsyncRunStore(Protocol):
     async def mark_running(self, job_id: str) -> JobStatus: ...
 
     async def record_outcome(
-        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self,
+        job_id: str,
+        outcome: Outcome,
+        *,
+        output_version_id: VersionId | None = None,
+        measurements: RunMeasurements | None = None,
     ) -> RecordResult: ...
 
     async def list_jobs(self, run_id: str | None = None) -> list[Job]: ...
 
-    async def list(self, network: NetworkRef | None = None) -> list[RunView]: ...
+    async def list(
+        self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[RunView]: ...
+
+    async def read_count(self, filter: RunFilter | None = None) -> int: ...
 
 
 class AsyncDurableRunStore(AsyncRunStore, Protocol):
