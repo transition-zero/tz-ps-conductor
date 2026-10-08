@@ -35,7 +35,6 @@ lsf_file() {
 	}}'
 }
 
-# lsf_run <n> <target> <exit code> <coverage of each file...>
 lsf_run() {
 	local run="$lsf_work/runs/$1"
 	mkdir -p "$run"
@@ -64,7 +63,6 @@ lsf_run global global 0 "$lsf_shared"
 $py "$skill/linesets_frontend.py" --list "$lsf_work/list.json" --runs "$lsf_work/runs" \
 	--frontend-root "$lsf_root" --out "$lsf_work/frontend.json" || true
 
-# lsf_query <jq filter>
 lsf_query() {
 	jq -c "$1" "$lsf_work/frontend.json" 2>/dev/null || echo "no output"
 }

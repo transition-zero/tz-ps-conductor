@@ -82,7 +82,7 @@ list_tests
 check_paths
 write_targets
 run_global_baseline
-xargs -d '\n' -n 1 -P "$parallel_runs" bash -c 'run_target "$1"' _ <"$out/targets.txt"
+tr '\n' '\0' <"$out/targets.txt" | xargs -0 -n 1 -P "$parallel_runs" bash -c 'run_target "$1"' _
 check_coverage
 uv run --project "$repo/backend" python "$skill/linesets_frontend.py" --list "$out/list.json" \
 	--runs "$out/runs" --frontend-root "$frontend" --out "$out/frontend.json"

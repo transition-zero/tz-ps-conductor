@@ -5,6 +5,7 @@ prompt.
 
 - `<suite>`: the suite path, for example `backend/libs/tz_ps_models/tests`.
 - `<branch>`: the branch name of the PR for the suite.
+- `<main commit>`: the SHA of the commit of `main` that the line sets measure.
 - `<date>`: the date of the run, in the form `YYYY-MM-DD`.
 - `<pairs file>`: the absolute path of the `candidates.py` output for the suite.
 - `<linesets file>`: the absolute path of the line-set file of the side of the suite.
@@ -91,20 +92,16 @@ These tests fail on `main` with no change. Each line is a run target:
 You are in your own worktree. Start every shell command with
 `export PATH="$HOME/.local/bin:$PATH"`.
 
-1. Get the latest `main`:
+1. Create the branch `<branch>` from `<main commit>`. The line sets and the run targets are
+   from this commit:
 
    ```bash
    export PATH="$HOME/.local/bin:$PATH"
-   git fetch origin main
+   git switch -c '<branch>' <main commit>
    ```
 
-2. Create the branch `<branch>` from `origin/main`:
-
-   ```bash
-   export PATH="$HOME/.local/bin:$PATH"
-   git switch -c '<branch>' origin/main
-   ```
-
+2. Do not fetch `main`, and do not start the branch from `origin/main`. A newer `main` can
+   move the lines of a test, and a run target then runs a different test.
 3. For a suite under `backend/`, run `(cd backend && uv sync --all-packages --all-extras)`.
    Do not run `make -C backend install`. It runs `pre-commit install`, which points the git
    hook of each worktree at the Python of your worktree.
@@ -124,7 +121,7 @@ Read these files. They are the rules.
 
 Run two tests:
 
-- Backend, from `backend/`: `uv run pytest -q -p no:randomly <run A> <run B>`
+- Backend, from `backend/`: `uv run pytest -q <run A> <run B>`
 - Frontend, from `frontend/`: `pnpm exec vitest run <run A> <run B>`
 
 List the run targets of all tests in the file of test A:
@@ -406,17 +403,25 @@ Kept test: `backend/tests/features/network_descriptions.feature::Rename a networ
 | `backend/src/tz_ps_composer/network.py:212` `>=` changed to `>` | fails | fails |
 | `backend/src/tz_ps_composer/network.py:230` guard removed | fails | fails |
 | `backend/src/tz_ps_composer/network.py:241` returns `None` | fails | fails |
+| `backend/src/tz_ps_composer/network.py:255` `+ 1` removed | passes | fails |
 
 ### `test_component.py::test_default_carrier`
 Tautology: no break of 10 made it fail.
+| Break in production code | Deleted test |
+| --- | --- |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:57` returns `""` | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:63` `==` changed to `!=` | passes |
 ```
 
-- Write a row only for a break that makes the deleted test fail.
+- Write one row for each break that counts. This includes a break that the deleted test
+  passes. Do not write a row for a discarded break.
+- In the column of a test, write `fails` or `passes`.
+- A tautology section holds one row for each of its 10 breaks. It has no kept test, so its
+  table has no `Kept test` column. The example above shows only 2 of the 10 rows.
 - Name the file of a break by its path from the root of the repo. Do this in a proof
   section and in a `Not deleted` line. A file name alone, such as `network.py`, can match
   two files.
 - Name the deleted test by its test ID without the `<suite>/` part.
 - Name the kept test by its full test ID.
-- For a tautology, give the number of breaks that you made.
 
 End your final message with the path `<report file>`.

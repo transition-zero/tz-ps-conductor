@@ -78,12 +78,19 @@ read at run time with `gh api user --jq .login`. The process is
      each test is the only way to get a line set for each test. A run by line, not by name
      with `-t`, also finds a test inside a `describe` block. It writes one line set for each
      test.
-   - `candidates.py` reads the line sets and prints up to 10 candidate pairs, in the order
-     of "Candidate pairs". A suite with no pairs is done. A suite with more than 10 pairs is
-     not examined, so the next run chooses it again for the pairs that remain.
+   - `candidates.py` reads the line sets and prints the candidate pairs, in the order of
+     "Candidate pairs". The run keeps the first 10. A suite with no pairs is done. A suite
+     with more than 10 pairs is not examined, so the next run chooses it again for the
+     pairs that remain.
 4. **Prove and delete.** For each suite with pairs, start one sub-agent with the Agent tool,
    `model: sonnet`, `isolation: worktree`, and the brief `prove-brief.md`. "The proof"
    below gives the rules.
+   - The sub-agent starts its branch from the commit of `main` that the coverage measured.
+     A newer `main` can move the lines of a test, and a frontend run target holds a line
+     number.
+   - Before each sub-agent after the first, the run adds the kept tests of the earlier
+     reports to the rejected test IDs. It then finds the candidates of the suite again. A
+     kept test of one suite must not be a deleted test of another suite.
 5. **Review.** The main agent reads each branch's diff and proof table against the brief,
    and runs the path check in "Rules that do not bend". The same sub-agent can do one round
    of fixes.
@@ -213,7 +220,7 @@ The branch is `redundant-tests/<suite>-<YYYYMMDD>`, with each `/` of the suite r
 ```markdown
 **Description**: Delete 3 tests in `backend/libs/tz_ps_models/tests/` that other tests make redundant.
 
-**Proof**: each break below makes the deleted test fail. The kept test fails on the same break.
+**Proof**: each row is one break in production code. Each break that makes the deleted test fail also makes the kept test fail. No break makes a tautology fail.
 
 ### `test_network_model.py::test_rename_keeps_id`
 Kept test: `backend/tests/features/network_descriptions.feature::Rename a network`
@@ -222,9 +229,22 @@ Kept test: `backend/tests/features/network_descriptions.feature::Rename a networ
 | `backend/libs/tz_ps_models/src/tz_ps_models/network.py:212` `>=` changed to `>` | fails | fails |
 | `backend/libs/tz_ps_models/src/tz_ps_models/network.py:230` guard removed | fails | fails |
 | `backend/libs/tz_ps_models/src/tz_ps_models/network.py:241` returns `None` | fails | fails |
+| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:255` `+ 1` removed | passes | fails |
 
 ### `test_component.py::test_default_carrier`
 Tautology: no break of 10 made it fail.
+| Break in production code | Deleted test |
+| --- | --- |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:57` returns `""` | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:63` `==` changed to `!=` | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:71` guard removed | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:78` `and` changed to `or` | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:84` returns `None` | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:92` `<` changed to `<=` | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:101` argument `carrier` removed | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:110` `not` removed | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:118` returns an empty list | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:125` `raise` removed | passes |
 
 **Check**: `make -C backend lint` and `make -C backend test` pass.
 
@@ -242,13 +262,19 @@ backend/libs/tz_ps_models/tests/test_component.py::test_default_carrier
 GitHub does not show the two HTML comment blocks. The `redundant-tests:suite` line locks the
 suite. The `redundant-tests:deleted` block is the memory of the deleted tests.
 
+Each proof table has one row for each break that counts. A row can say `passes` for the
+deleted test, so a reviewer sees how many breaks the deleted test failed on. A tautology
+table has one row for each of its 10 breaks, and no kept-test column.
+
 ## Memory between runs
 
 The cloud workspace is new each run, so GitHub keeps all state.
 
 - A **closed, unmerged** PR with `redundant-tests:generated` is a rejection. The routine
   never proposes a test ID from its `redundant-tests:deleted` block again.
-- An **open** PR with that label locks the suite of its `redundant-tests:suite` line.
+- An **open** PR with that label locks the suite of its `redundant-tests:suite` line. The
+  kept tests of its proof sections join the rejected test IDs, so another suite does not
+  delete them.
 - The status comment holds a hidden block with the time that each suite was last
   examined, in UTC with `Z`. Step 2 reads it, and step 7 writes it. A suite is examined
   when step 3 or step 4 finishes for it, with or without a PR. A suite with more pairs than
@@ -264,9 +290,8 @@ The cloud workspace is new each run, so GitHub keeps all state.
 
 ## Rules that do not bend
 
-- A PR changes test files only. Before it opens a PR, the main agent checks
-  `git diff --name-only origin/main...` against these paths. A file outside them stops
-  that PR.
+- A PR changes test files only. Before it opens a PR, the main agent checks the files that
+  the branch changes against these paths. A file outside them stops that PR.
   - `backend/tests/**`
   - `backend/libs/*/tests/**`
   - `frontend/src/**/*.test.ts` and `frontend/src/**/*.test.tsx`
@@ -348,7 +373,8 @@ labels, because a label write from the shell is refused in the cloud.
 
 - `/redundant-tests preflight` runs only step 1 and posts what it found.
 - `/redundant-tests dry-run` runs steps 1 to 5, writes the status to the run log, and
-  opens no PR and edits no comment.
+  opens no PR and edits no comment. A local dry run can start from a branch other than
+  `main`. It then measures `HEAD`.
 
 ## Testing and rollout
 

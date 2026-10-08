@@ -45,7 +45,6 @@ EOF
 $py "$skill/linesets_backend.py" --coverage "$lsb_work/.coverage" --bdd-map "$lsb_work/bdd-map.json" \
 	--failures "$lsb_work/failures.txt" --backend-root "$lsb_root" --out "$lsb_work/backend.json" || true
 
-# lsb_query <jq filter>
 lsb_query() {
 	jq -c "$1" "$lsb_work/backend.json" 2>/dev/null || echo "no output"
 }

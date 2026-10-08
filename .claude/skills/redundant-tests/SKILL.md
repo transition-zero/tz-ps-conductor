@@ -100,8 +100,8 @@ Run each command from the root of the main checkout.
 
 ### 1. Preflight
 
-A failure before steps 1.4 and 1.5 find or create the tracker issue cannot go on that issue.
-End the run with the failure as the final message. The run log shows it.
+Steps 1.1 to 1.3 run before the tracker issue is known. A failure in them goes in the final
+message.
 
 1. Run `bash .claude/skills/nightly/setup-gh.sh`.
 2. Run `bash .claude/skills/nightly/setup-trufflehog.sh`. The pre-commit hook of each
@@ -135,15 +135,19 @@ End the run with the failure as the final message. The run log shows it.
 ### 2. Choose suites
 
 1. Get the latest `main`: `git fetch origin main`.
-   - `git rev-parse HEAD` must print the same commit as `git rev-parse origin/main`.
+   - `git rev-parse HEAD` must print the same commit as `git rev-parse origin/main`. A dry
+     run skips this check ("Arguments").
    - `git status --short` must print nothing.
-   - If one of the two fails, end the run with that as the final message. The coverage
-     scripts measure the checked-out commit, and each sub-agent starts from `origin/main`.
+   - If a check fails, end the run with that as the final message.
+   - Record the output of `git rev-parse HEAD` as the main commit. Write it as a literal
+     value in place of `<main commit>`.
+   - The coverage scripts measure the checked-out commit. Each sub-agent starts its branch
+     from the main commit, so its run targets point at the same lines.
 2. Record the time of the examined `main`. Step 7 writes it as the examined time of each
    suite:
 
    ```bash
-   TZ=UTC0 git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd origin/main
+   TZ=UTC0 git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd <main commit>
    ```
 
 3. List the suites:
@@ -186,8 +190,8 @@ End the run with the failure as the final message. The run log shows it.
    ```bash
    jq -n --rawfile suites "$RUN/suites.txt" --rawfile locked "$RUN/locked.txt" \
      --slurpfile examined "$RUN/examined.json" \
-     --arg backend "$(git log -1 --format=%cI origin/main -- backend/)" \
-     --arg frontend "$(git log -1 --format=%cI origin/main -- frontend/)" \
+     --arg backend "$(git log -1 --format=%cI <main commit> -- backend/)" \
+     --arg frontend "$(git log -1 --format=%cI <main commit> -- frontend/)" \
      '{suites: ($suites | split("\n") | map(select(. != ""))),
        examined: $examined[0],
        locked: ($locked | split("\n") | map(split(" ")[1] // "") | map(select(. != ""))),
@@ -204,8 +208,11 @@ End the run with the failure as the final message. The run log shows it.
 
 ### 3. Find candidates
 
-1. Make the list of rejected test IDs. It holds each line of each `redundant-tests:deleted`
-   block of a closed, unmerged PR with the label, and each line of `$RUN/kept.txt`:
+1. Make the list of rejected test IDs. It holds these test IDs:
+   - each line of each `redundant-tests:deleted` block of a closed, unmerged PR with the label;
+   - each line of `$RUN/kept.txt`;
+   - each `Kept test:` ID in the body of an open PR with the label. That PR needs its kept
+     tests.
 
    ```bash
    gh api --paginate "$R/issues?state=closed&labels=redundant-tests:generated&per_page=100" \
@@ -213,6 +220,9 @@ End the run with the failure as the final message. The run log shows it.
      awk '{sub(/\r$/, "")} /^-->$/ {inside = 0} inside; /^<!-- redundant-tests:deleted$/ {inside = 1}' \
      > "$RUN/rejected.txt"
    cat "$RUN/kept.txt" >> "$RUN/rejected.txt"
+   gh api --paginate "$R/issues?state=open&labels=redundant-tests:generated&per_page=100" \
+     --jq '.[] | select(.pull_request != null) | .body // ""' |
+     grep -oE 'Kept test: `[^`]+`' | sed -E 's/^Kept test: `(.*)`$/\1/' >> "$RUN/rejected.txt"
    ```
 
 2. If a chosen suite is on the backend side, run the backend coverage script once:
@@ -238,24 +248,22 @@ End the run with the failure as the final message. The run log shows it.
    jq -r 'to_entries[] | select(.value.failed) | .key' "$RUN/<side>/<side>.json"
    ```
 
-8. Run `candidates.py` once for each chosen suite. `--limit 10` is the cap of 10 pairs for
-   each suite in one run. The output starts with the pairs whose first kept test has the
-   highest level:
+8. Run `candidates.py` once for each chosen suite. The output starts with the pairs whose
+   first kept test has the highest level. The pairs file holds the first 10 pairs, the cap
+   for each suite in one run:
 
    ```bash
    uv run --project backend python .claude/skills/redundant-tests/candidates.py \
      --linesets "$RUN/<side>/<side>.json" --suite '<suite>' \
      --rejected "$RUN/rejected.txt" \
      --excluded .claude/skills/redundant-tests/excluded.txt \
-     --limit 10 \
-     > "$RUN/pairs-<slug>.json"
+     > "$RUN/all-pairs-<slug>.json"
+   jq '.[:10]' "$RUN/all-pairs-<slug>.json" > "$RUN/pairs-<slug>.json"
    ```
 
 9. If `jq length "$RUN/pairs-<slug>.json"` prints `0`, the suite has no pairs. The suite is
    examined, and the status comment lists it under "Nothing found".
-10. Run the command of step 3.8 again without `--limit 10`, and write the output to
-    `$RUN/all-pairs-<slug>.json`.
-11. If `jq length "$RUN/all-pairs-<slug>.json"` prints a number larger than 10, the pairs
+10. If `jq length "$RUN/all-pairs-<slug>.json"` prints a number larger than 10, the pairs
     over the cap wait for a later run. The suite is then not examined, whatever a later step
     says, so the next run chooses it again. The status comment lists it under "Pairs left by
     the cap".
@@ -264,14 +272,27 @@ End the run with the failure as the final message. The run log shows it.
 
 Do these steps for each suite with pairs, one suite at a time.
 
-1. Copy the text of `.claude/skills/redundant-tests/prove-brief.md` below its first line
+1. If an earlier sub-agent of this run wrote a report, find the candidates of this suite
+   again. A kept test of an earlier report must stay, so this suite must not delete it.
+   - Add the `Kept test:` IDs of the earlier reports to the rejected test IDs:
+
+     ```bash
+     for report in "$RUN"/report-*.md; do
+       [ -e "$report" ] && grep -oE '^Kept test: `[^`]+`' "$report" | sed -E 's/^Kept test: `(.*)`$/\1/'
+     done >> "$RUN/rejected.txt"
+     ```
+
+   - Do steps 3.8 to 3.10 again for this suite. Their new results replace the old results.
+   - If the suite now has no pairs, start no sub-agent for it. Go to the next suite.
+2. Copy the text of `.claude/skills/redundant-tests/prove-brief.md` below its first line
    that holds only `---`.
-2. Replace each of these placeholders in the copy, everywhere it occurs:
+3. Replace each of these placeholders in the copy, everywhere it occurs:
 
    | Placeholder | Value |
    | --- | --- |
    | `<suite>` | the suite path |
-   | `<branch>` | `redundant-tests/<slug>-<YYYYMMDD>`, with the date of the run from `date -u +%Y%m%d` |
+   | `<branch>` | `redundant-tests/<slug>-<YYYYMMDD>`. `<YYYYMMDD>` is the date of step 1 with no `-`, for example `20261008` |
+   | `<main commit>` | the main commit of step 2.1, as a full SHA |
    | `<date>` | the date of the run, `YYYY-MM-DD` |
    | `<pairs file>` | `$RUN/pairs-<slug>.json`, as an absolute path |
    | `<linesets file>` | `$RUN/<side>/<side>.json`, as an absolute path |
@@ -282,25 +303,25 @@ Do these steps for each suite with pairs, one suite at a time.
    jq -r 'to_entries[] | select(.value.failed) | .value.run' "$RUN/<side>/<side>.json"
    ```
 
-3. If no test fails on `main`, leave the `<failing on main>` block empty.
-4. Write the result to `$RUN/brief-<slug>.md`.
-5. Make sure that no placeholder of the table stays. This command must print nothing:
+4. If no test fails on `main`, leave the `<failing on main>` block empty.
+5. Write the result to `$RUN/brief-<slug>.md`.
+6. Make sure that no placeholder of the table stays. This command must print nothing:
 
    ```bash
-   grep -oE '<(suite|branch|date|pairs file|linesets file|failing on main|report file)>' "$RUN/brief-<slug>.md"
+   grep -oE '<(suite|branch|main commit|date|pairs file|linesets file|failing on main|report file)>' "$RUN/brief-<slug>.md"
    ```
 
-6. Start one sub-agent with the Agent tool. Use `model: sonnet`, `isolation: worktree`, and
+7. Start one sub-agent with the Agent tool. Use `model: sonnet`, `isolation: worktree`, and
    the whole text of `$RUN/brief-<slug>.md` as the prompt.
-7. Set `run_in_background: false`, so that the result comes back before the next step.
-8. Do not start the next sub-agent before this sub-agent finishes.
-9. Record the agent ID of the sub-agent. Step 5 uses it for the fix round.
-10. Read `$RUN/report-<slug>.md`.
-11. If the report file does not exist, put the final message of the sub-agent under
+8. Set `run_in_background: false`, so that the result comes back before the next step.
+9. Do not start the next sub-agent before this sub-agent finishes.
+10. Record the agent ID of the sub-agent. Step 5 uses it for the fix round.
+11. Read `$RUN/report-<slug>.md`.
+12. If the report file does not exist, put the final message of the sub-agent under
     "Problems". The suite is not examined.
-12. If the sub-agent stopped and reported a cause, put the cause under "Problems". The suite
+13. If the sub-agent stopped and reported a cause, put the cause under "Problems". The suite
     is not examined.
-13. If the sub-agent marked no test, it makes no commit. The suite is examined. List it
+14. If the sub-agent marked no test, it makes no commit. The suite is examined. List it
     under "Nothing found", and copy its `Not deleted` lines to "Not removed".
 
 ### 5. Review
@@ -326,23 +347,35 @@ Do these steps for each branch that has a commit.
    - If the branch does not exist, put it under "Problems". The suite is not examined.
 
 2. `git -C "$WT" status --short` must print nothing.
-3. `git -C "$WT" rev-list --count origin/main..HEAD` must print `1`.
+3. Make sure that the branch holds one commit on the main commit. These two commands must
+   print `1` and the main commit:
+
+   ```bash
+   git -C "$WT" rev-list --count <main commit>..HEAD
+   git -C "$WT" rev-parse HEAD~1
+   ```
+
 4. The message of that commit must hold the trailer `Redundant-Tests-Run: <YYYY-MM-DD>`.
 5. Run the path check. This command must print nothing:
 
    ```bash
-   git -C "$WT" diff --name-only origin/main... |
+   git -C "$WT" diff --name-only <main commit> HEAD |
      grep -vE '^(backend/tests/|backend/libs/[^/]+/tests/|frontend/src/test/|frontend/src/.+\.test\.tsx?$)'
    ```
 
-6. Read `git -C "$WT" diff origin/main...HEAD` and the report together. Make sure of each of
+6. Read `git -C "$WT" diff <main commit> HEAD` and the report together. Make sure of each of
    these:
    - Each test that the diff deletes is in the `Deleted tests` part of the report.
    - Each test ID in `Deleted tests` has a proof section.
-   - Each proof section names a kept test, and each row says `fails` for both tests.
-   - Each tautology section gives 10 breaks.
+   - Each proof section names a kept test.
+   - In each proof section, at least one row says `fails` for the deleted test.
+   - In each proof section, each row that says `fails` for the deleted test says `fails` for
+     the kept test.
+   - Each tautology section has a table of 10 rows, and each row says `passes`.
    - No kept test of a proof section is in `Deleted tests`.
    - No test ID in `Deleted tests` is in `$RUN/rejected.txt`.
+   - No test ID in `Deleted tests` is the kept test of a proof section in an earlier report
+     of this run.
    - The diff deletes only tests, their step definitions, and the fixtures and helpers that
      nothing uses after the deletions.
    - The `Check` part shows a pass, or failures only of tests from `<failing on main>`.
@@ -378,6 +411,8 @@ Put the failure under "Problems". The PR number goes there too, if the PR exists
 3. Add the labels with `issue_write`, method `update`, on the number of the new PR. Send
    `redundant-tests:generated` and `PR Ready`. Leave out `PR Ready` if the repo does not
    have it.
+   - If the label write is refused, put this request to the owner under "Problems": "Add
+     the labels `redundant-tests:generated` and `PR Ready` to #<n> by hand."
 4. If steps 1 to 3 succeed, the suite is examined.
 
 ### 7. Report
@@ -396,6 +431,8 @@ Put the failure under "Problems". The PR number goes there too, if the PR exists
 3. If the body of the status comment is longer than 60,000 characters, delete the first
    line of the kept block. Do this again until the body is 60,000 characters or shorter.
    The first lines are the oldest. GitHub refuses a comment longer than 65,536 characters.
+   - If the kept block is empty and the body is still too long, shorten the "Problems"
+     lines until the body is 60,000 characters or shorter.
 4. If there is a status comment, edit it with `update_issue_comment`.
 5. If there is no status comment, post it with `add_issue_comment` on the tracker issue.
 
@@ -407,7 +444,7 @@ The branch is `redundant-tests/<slug>-<YYYYMMDD>`. The title is
 ```markdown
 **Description**: Delete <n> tests in `<suite>/` that other tests make redundant.
 
-**Proof**: each break below makes the deleted test fail. The kept test fails on the same break.
+**Proof**: each row is one break in production code. Each break that makes the deleted test fail also makes the kept test fail. No break makes a tautology fail.
 
 <the proof sections of the report, with no change>
 
@@ -443,6 +480,8 @@ The cloud workspace is new for each run, so GitHub keeps all state.
   proposes a test ID from its `redundant-tests:deleted` block again.
 - An **open** PR with `redundant-tests:generated` locks the suite of its
   `redundant-tests:suite` line.
+- An **open** PR with `redundant-tests:generated` also keeps the kept tests of its proof
+  sections. Step 3 adds them to the rejected test IDs, so no other suite deletes them.
 - The status comment holds the hidden block `redundant-tests:examined`. Each line is a
   suite and the time of the `main` that the run examined, in UTC with `Z`.
 - Step 2 reads the block, and step 7 writes it.
@@ -499,7 +538,7 @@ Edit it in place each run:
 - Leave out a line that has nothing in it. Keep the heading line, the examined block and
   the kept block.
 - `**Pairs left by the cap**` gives `jq length "$RUN/all-pairs-<slug>.json"` minus 10 for
-  each suite of step 3.11.
+  each suite of step 3.10.
 - Write one `**Not removed**` line for each pair that a sub-agent did not delete. For a
   cause other than a break, such as a kept test that is not stable, give the cause.
 - `**Skipped**` names each suite of `locked` with its PR, and gives the count of
@@ -547,6 +586,8 @@ Put each failure in the status comment. Then continue with the next suite.
     instead.
 - **`dry-run`:** run steps 1 to 5. Then write the status comment text in the final message.
   - Do not push, open a PR, or post or edit a comment.
+  - A local dry run can start from a branch other than `main`. Step 2.1 then accepts `HEAD`
+    in place of `origin/main`, and the main commit is the SHA of `HEAD`.
   - Do not create the tracker issue, and do not add the `Scheduled by` line (step 1).
   - Write "Would open" in place of "Opened" in the status comment text.
 

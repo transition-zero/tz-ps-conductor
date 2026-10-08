@@ -37,7 +37,6 @@ STUB
 printf '#!/usr/bin/env bash\necho "$*" >"$STUB_UV_LOG"\n' >"$cf_work/bin/uv"
 chmod +x "$cf_work/bin/pnpm" "$cf_work/bin/uv"
 
-# cf_run <out dir> [arguments...]: prints the exit status of coverage-frontend.sh.
 cf_run() {
 	local status=0 out=$1
 	shift
@@ -46,7 +45,6 @@ cf_run() {
 	echo "$status"
 }
 
-# cf_vitest_run <target>: prints the arguments of the vitest run of one target.
 cf_vitest_run() {
 	grep -F "exec vitest run $1 " "$cf_work/one.pnpm" | cut -d ' ' -f 4-
 }
