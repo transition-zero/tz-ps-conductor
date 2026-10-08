@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { gridEdition } from "#/lib/data-grid";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsQueryKey } from "#/sdk/generated/components/components";
+import { getGetNetworkQueryKey } from "#/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
@@ -837,6 +838,92 @@ test("a refused delete says why and leaves the project open", async () => {
 		"Sandbox",
 	);
 	expect(screen.queryByText("Deleted Sandbox.")).not.toBeInTheDocument();
+});
+
+test("deleting a project drops the cached queries of networks its cached listing does not hold", async () => {
+	// Arrange
+	iberiaWithTwoNetworks();
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+	const unlisted = getGetNetworkQueryKey("Iberia 2035", "iberia-old");
+	const otherProject = getGetNetworkQueryKey("Iberia 2035 v2", "iberia-old");
+	queryClient.setQueryData(unlisted, network("Iberia 2035", "iberia-old"));
+	queryClient.setQueryData(
+		otherProject,
+		network("Iberia 2035 v2", "iberia-old"),
+	);
+
+	// Act
+	await cascadeFromHeader();
+
+	// Assert
+	expect(queryClient.getQueryState(unlisted)).toBeUndefined();
+	expect(queryClient.getQueryState(otherProject)).toBeDefined();
+});
+
+test("a project someone else deleted counts as already deleted", async () => {
+	// Arrange
+	projectWith("Sandbox", []);
+	server.use(
+		http.delete("*/projects/:project", () =>
+			problemResponse(404, "project-not-found", "no project 'Sandbox'"),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+	const dialog = await openDeleteFromHeader();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Sandbox was already deleted."),
+	).toBeInTheDocument();
+	expect(
+		await screen.findByRole("heading", { name: "Projects" }),
+	).toBeInTheDocument();
+	expect(screen.queryByText("no project 'Sandbox'")).not.toBeInTheDocument();
+});
+
+test("confirming from the tree while the header's project delete is in flight sends no second request", async () => {
+	// Arrange
+	projectWith("Sandbox", []);
+	let requests = 0;
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.delete("*/projects/:project", async () => {
+			requests += 1;
+			await held;
+			return new Response(null, { status: 204 });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+	const tree = within(screen.getByRole("navigation", { name: "Projects" }));
+	const dialog = await openDeleteFromHeader();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+	await waitFor(() => expect(requests).toBe(1));
+	await userEvent.click(
+		await tree.findByRole("button", { name: "Sandbox actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete project" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Delete",
+		}),
+	);
+	release();
+
+	// Assert
+	expect(await screen.findByText("Deleted Sandbox.")).toBeInTheDocument();
+	expect(requests).toBe(1);
 });
 
 test("the status column filters by the status as it is shown", async () => {

@@ -35,6 +35,7 @@ import { nameInUse, projectNameProblem } from "./names";
 import { toastProblem } from "./problem";
 import { ProjectActions } from "./project-actions";
 import { FIRST_PROJECTS_PAGE, laterProjectPageParams } from "./project-pages";
+import { removeQueriesUnder } from "./remove-queries-under";
 import { isReservedProject, projectLabel } from "./reserved-project";
 
 export async function loadProjectPage(
@@ -54,14 +55,6 @@ export async function loadProjectPage(
 	} catch (error) {
 		throw notFoundFrom(error, { project });
 	}
-}
-
-function removeProjectQueries(queryClient: QueryClient, project: string) {
-	const [root] = getGetProjectQueryKey(project);
-	queryClient.removeQueries({
-		predicate: ({ queryKey: [key] }) =>
-			key === root || (typeof key === "string" && key.startsWith(`${root}/`)),
-	});
 }
 
 export function ProjectPage({ project }: { project: string }) {
@@ -135,7 +128,7 @@ export function ProjectPage({ project }: { project: string }) {
 			params: { project: renamed.name },
 			replace: true,
 		});
-		removeProjectQueries(queryClient, project);
+		removeQueriesUnder(queryClient, getGetProjectQueryKey(project)[0]);
 		toast.success(`Renamed ${project} to ${renamed.name}.`);
 	};
 
