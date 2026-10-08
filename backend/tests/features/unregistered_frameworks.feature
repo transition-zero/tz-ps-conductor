@@ -70,3 +70,24 @@ Feature: A framework nothing registers is refused when a network is built, and t
     When Network(name="n", framework="my-pypsa") runs
     Then the call raises UnknownFrameworkError naming "my-pypsa"
     And its message names Framework.register_unsupported("my-pypsa")
+
+  Scenario: A network on an unsupported framework holds a series on any attribute
+    Given Framework.register_unsupported("my-pypsa") has run
+    And a network "n" on framework "my-pypsa" with the timesteps "t0", "t1" and "t2"
+    When generator "g" is added with p_max_pu [0.5, 0.6, 0.7]
+    And the handle of generator "g" sets marginal_cost to [10.0, 20.0, 30.0]
+    Then generator "g" holds both series
+    And the network saves and reads back with both series
+
+  Scenario: A series of the wrong length is still refused on an unsupported framework
+    Given Framework.register_unsupported("my-pypsa") has run
+    And a network "n" on framework "my-pypsa" with the timesteps "t0", "t1" and "t2"
+    When generator "g" is added with p_max_pu [0.5, 0.6]
+    Then the call raises ValueCountError naming "p_max_pu", 2 values and 3 timesteps
+
+  Scenario: Registering a framework as unsupported keeps a stored network's series readable
+    Given a document on framework "my-pypsa" with the timesteps "t0", "t1" and "t2", whose generator "g" holds p_max_pu [0.5, 0.6, 0.7]
+    And Framework.register_unsupported("my-pypsa") has run
+    When the document is read through parse_model
+    Then reading the document raises no error
+    And generator "g" holds p_max_pu [0.5, 0.6, 0.7]

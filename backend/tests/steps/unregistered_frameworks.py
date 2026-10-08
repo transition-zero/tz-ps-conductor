@@ -11,7 +11,11 @@ import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, Framework
-from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
+from tz_ps_models.errors import (
+    UnknownFrameworkError,
+    UnsupportedFrameworkWarning,
+    ValueCountError,
+)
 from tz_ps_pypsa.models import Bus
 
 from tests.conftest import StubFramework
@@ -347,3 +351,150 @@ def unregistered_then_message_names_opt_in(
     unregistered_context: UnregisteredFrameworksContext, name: str
 ) -> None:
     assert f"Framework.register_unsupported({name!r})" in str(unregistered_context.error)
+
+
+def _attempt_any(context: UnregisteredFrameworksContext, call: Callable[[], object]) -> None:
+    try:
+        call()
+    except Exception as error:
+        context.error = error
+
+
+@given(
+    parsers.parse(
+        'a network "{name}" on framework "{framework}" with the timesteps "{t0}", "{t1}" and "{t2}"'
+    )
+)
+def unregistered_given_timestepped_network(
+    unregistered_context: UnregisteredFrameworksContext,
+    name: str,
+    framework: str,
+    t0: str,
+    t1: str,
+    t2: str,
+) -> None:
+    network = Network(name=name, framework=framework)
+    network.set_timesteps([t0, t1, t2])
+    unregistered_context.network = network
+
+
+@given(
+    parsers.parse(
+        'a document on framework "{framework}" with the timesteps "{t0}", "{t1}" and "{t2}", '
+        'whose generator "{generator}" holds p_max_pu {values}'
+    )
+)
+def unregistered_given_series_document(
+    unregistered_context: UnregisteredFrameworksContext,
+    unregister_framework: Unregister,
+    register_stub_framework: RegisterStub,
+    framework: str,
+    t0: str,
+    t1: str,
+    t2: str,
+    generator: str,
+    values: str,
+) -> None:
+    stub = register_stub_framework(framework)
+    network = Network(name="doc", framework=stub)
+    network.set_timesteps([t0, t1, t2])
+    network.add_component("Generator", generator, p_max_pu=ast.literal_eval(values))
+    unregistered_context.document = network.model_dump()
+    unregister_framework(framework)
+
+
+@when(parsers.parse('generator "{generator}" is added with p_max_pu {values}'))
+def unregistered_when_generator_added(
+    unregistered_context: UnregisteredFrameworksContext, generator: str, values: str
+) -> None:
+    network = unregistered_context.network
+    assert network is not None
+    _attempt_any(
+        unregistered_context,
+        lambda: network.add_component("Generator", generator, p_max_pu=ast.literal_eval(values)),
+    )
+
+
+@when(parsers.parse('the handle of generator "{generator}" sets marginal_cost to {values}'))
+def unregistered_when_handle_sets_series(
+    unregistered_context: UnregisteredFrameworksContext, generator: str, values: str
+) -> None:
+    network = unregistered_context.network
+    assert network is not None
+    assert unregistered_context.error is None, repr(unregistered_context.error)
+    handle = network.get_component_handle("Generator", generator)
+    _attempt_any(unregistered_context, lambda: handle.set(marginal_cost=ast.literal_eval(values)))
+
+
+@when("the document is read through parse_model")
+def unregistered_when_document_parsed(unregistered_context: UnregisteredFrameworksContext) -> None:
+    document = unregistered_context.document
+    _attempt_any(unregistered_context, lambda: _store_parsed(unregistered_context, document))
+
+
+def _store_parsed(
+    context: UnregisteredFrameworksContext, document: dict[str, object] | None
+) -> None:
+    context.saved = Network.parse_model(document)
+
+
+@then(parsers.parse('generator "{generator}" holds both series'))
+def unregistered_then_holds_both_series(
+    unregistered_context: UnregisteredFrameworksContext, generator: str
+) -> None:
+    assert unregistered_context.error is None, repr(unregistered_context.error)
+    network = unregistered_context.network
+    assert network is not None
+    found = network.find_component("Generator", generator)
+    assert found is not None
+    assert found.find_value("p_max_pu") == (0.5, 0.6, 0.7)
+    assert found.find_value("marginal_cost") == (10.0, 20.0, 30.0)
+
+
+@then("the network saves and reads back with both series")
+def unregistered_then_saved_series(
+    unregistered_context: UnregisteredFrameworksContext,
+) -> None:
+    network = unregistered_context.network
+    assert network is not None
+    project = Project.create("p")
+    network.project_name = "p"
+    network.save(title="series")
+    read = project.get_network("n")
+    found = read.find_component("Generator", "g")
+    assert found is not None
+    assert found.find_value("p_max_pu") == (0.5, 0.6, 0.7)
+    assert found.find_value("marginal_cost") == (10.0, 20.0, 30.0)
+
+
+@then(
+    parsers.parse(
+        'the call raises ValueCountError naming "{attribute}", {count:d} values '
+        "and {steps:d} timesteps"
+    )
+)
+def unregistered_then_count_refused(
+    unregistered_context: UnregisteredFrameworksContext, attribute: str, count: int, steps: int
+) -> None:
+    error = unregistered_context.error
+    assert isinstance(error, ValueCountError), repr(error)
+    assert attribute in str(error)
+    assert str(count) in str(error)
+    assert str(steps) in str(error)
+
+
+@then("reading the document raises no error")
+def unregistered_then_document_read(
+    unregistered_context: UnregisteredFrameworksContext,
+) -> None:
+    assert unregistered_context.error is None, repr(unregistered_context.error)
+
+
+@then(parsers.parse('generator "{generator}" holds p_max_pu {values}'))
+def unregistered_then_document_series(
+    unregistered_context: UnregisteredFrameworksContext, generator: str, values: str
+) -> None:
+    assert unregistered_context.saved is not None
+    found = unregistered_context.saved.find_component("Generator", generator)
+    assert found is not None
+    assert found.find_value("p_max_pu") == tuple(ast.literal_eval(values))
