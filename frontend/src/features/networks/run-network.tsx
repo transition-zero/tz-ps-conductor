@@ -1,5 +1,5 @@
 import { PlayIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -25,6 +25,7 @@ import {
 	AlertDialogTitle,
 } from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
+import { latestRunQueryOptions } from "./latest-run";
 
 export function RunNetworkButton({
 	project,
@@ -38,11 +39,14 @@ export function RunNetworkButton({
 	onStarted: (run: Run) => void;
 }) {
 	const navigate = useNavigate();
+	const queryClient = useQueryClient();
 	const draft = useDraft(project, network.name);
 	const [open, setOpen] = useState<"confirm" | DraftDialog>();
-	// One post and one key per confirmation: a second click can land before the
-	// dialog closes, even after the first post has returned.
-	const idempotencyKey = useRef("");
+	// One post per confirmation: a second click can land before the dialog closes,
+	// even after the first post has returned. The key outlives a post that got no
+	// answer (a timeout or a 5xx), so a retry reuses it and the server de-duplicates
+	// a run it may have queued.
+	const idempotencyKey = useRef<string>(undefined);
 	const posted = useRef(false);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
@@ -60,7 +64,7 @@ export function RunNetworkButton({
 		mutation: {
 			mutationFn: ({ project, name }) =>
 				createRun(project, name, {
-					headers: { "Idempotency-Key": idempotencyKey.current },
+					headers: { "Idempotency-Key": idempotencyKey.current ?? "" },
 				}),
 		},
 	});
@@ -71,14 +75,23 @@ export function RunNetworkButton({
 		}
 		posted.current = true;
 		try {
-			onStarted(await create.mutateAsync({ project, name: network.name }));
+			const run = await create.mutateAsync({ project, name: network.name });
+			idempotencyKey.current = undefined;
+			onStarted(run);
 		} catch (error) {
-			toast.error(readProblem(error)?.detail ?? "Could not start the run.");
+			const problem = readProblem(error);
+			if (problem !== undefined && problem.status < 500) {
+				idempotencyKey.current = undefined;
+			}
+			void queryClient.invalidateQueries({
+				queryKey: latestRunQueryOptions(project, network.name).queryKey,
+			});
+			toast.error(problem?.detail ?? "Could not start the run.");
 		}
 	};
 
 	const openWith = (dialog: "confirm" | DraftDialog) => {
-		idempotencyKey.current = crypto.randomUUID();
+		idempotencyKey.current ??= crypto.randomUUID();
 		posted.current = false;
 		setOpen(dialog);
 	};

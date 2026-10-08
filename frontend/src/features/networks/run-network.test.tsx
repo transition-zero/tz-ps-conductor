@@ -29,6 +29,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
@@ -214,6 +215,85 @@ test("a run the server refuses toasts its detail and leaves the network not run"
 		await screen.findByText("The network has no buses."),
 	).toBeInTheDocument();
 	expect(screen.getByText("Not run yet")).toBeInTheDocument();
+});
+
+async function confirmRun() {
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+}
+
+function arrangeCreateAnswering(...answers: ("502" | "422" | "202")[]) {
+	const keys: (string | null)[] = [];
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", ({ request }) => {
+			keys.push(request.headers.get("Idempotency-Key"));
+			const answer = answers[Math.min(keys.length - 1, answers.length - 1)];
+			if (answer === "502") {
+				return new HttpResponse(null, { status: 502 });
+			}
+			if (answer === "422") {
+				return problemResponse(422, "network-not-runnable", "No buses.");
+			}
+			return HttpResponse.json(QUEUED, { status: 202 });
+		}),
+	);
+	return keys;
+}
+
+test("a run retried after a post with no answer sends the same key", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const keys = arrangeCreateAnswering("502", "202");
+	await renderWithRouter({ initialLocation: PAGE });
+	await confirmRun();
+
+	// Act
+	await confirmRun();
+
+	// Assert
+	expect(keys).toHaveLength(2);
+	expect(keys[1]).toBe(keys[0]);
+});
+
+test("a run confirmed after the server answered sends a new key", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const keys = arrangeCreateAnswering("422", "202");
+	await renderWithRouter({ initialLocation: PAGE });
+	await confirmRun();
+
+	// Act
+	await confirmRun();
+
+	// Assert
+	expect(keys).toHaveLength(2);
+	expect(keys[1]).not.toBe(keys[0]);
+});
+
+test("a post with no answer re-reads the latest run, so a run the server queued shows", async () => {
+	// Arrange
+	arrangeNetwork();
+	const reads = arrangeRuns([], [QUEUED]);
+	arrangeCreateAnswering("502");
+	await renderWithRouter({ initialLocation: PAGE });
+	expect(await screen.findByText("Not run yet")).toBeInTheDocument();
+
+	// Act
+	await confirmRun();
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Running…" }),
+	).toBeDisabled();
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(reads.length).toBeGreaterThanOrEqual(2);
 });
 
 test("Save and run… saves the draft, then posts the run of the new version", async () => {
