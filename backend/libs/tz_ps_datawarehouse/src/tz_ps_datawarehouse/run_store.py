@@ -35,6 +35,18 @@ class RunRequest(BaseModel):
     solve_params: Mapping[str, JsonValue] = {}
 
 
+class RunFilter(BaseModel):
+    """Each field given narrows the runs to those whose network matches it; a field left
+    None narrows nothing, so a filter naming a network but no project matches that name in
+    every project."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str | None = None
+    network: str | None = None
+    version_id: VersionId | None = None
+
+
 class RunSubmission(NamedTuple):
     """A claimed run and the initial job created in the same durable operation."""
 
@@ -138,18 +150,23 @@ class RunStore(Protocol):
         """Jobs in creation order, optionally only the attempts at one run."""
         ...
 
-    def list(self, network: NetworkRef | None = None) -> list[RunView]:
-        """Runs paired with their most recent attempt, newest first, optionally only
-        those for one stored network.
+    def list(
+        self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[RunView]:
+        """Runs paired with their most recent attempt, newest first, narrowed by
+        ``filter``, skipping ``offset`` and holding at most ``limit``.
 
-        A ``network`` that pins no ``version_id`` matches that network at every version.
-        Unlike ``submit``, which must record the one version a run's results answer for,
-        a filter narrows by what it is given.
+        An implementer must take the window in the query rather than read every run and
+        slice: a deployment's runs grow without bound.
 
         Pairing here rather than in the caller is what keeps a listing one read: a run's
         reported state is its latest attempt's, so a listing that answered runs alone
         would be followed by one read per run.
         """
+        ...
+
+    def read_count(self, filter: RunFilter | None = None) -> int:
+        """How many runs ``list`` holds for ``filter`` across every window."""
         ...
 
 

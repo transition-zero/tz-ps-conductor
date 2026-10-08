@@ -153,7 +153,7 @@ solve flow is:
 
 - `POST /api/projects/{project}/networks/{name}/runs` — run a stored network's latest version; returns a run id.
 - `GET /api/runs/{id}` — a run's status.
-- `GET /api/runs` — list runs.
+- `GET /api/runs?project=&network=&limit=&offset=` — one page of runs, newest first.
 - `GET /api/runs/{id}/results` — a completed run's results.
 
 ### Run it locally (no Docker)
@@ -208,9 +208,9 @@ that already has a `sample` project is left as it is, even one without `dispatch
 POST below then answers 404. Seed, start a server, then:
 
 ```bash
-curl -s localhost:8080/api/runs                               # []
+curl -s localhost:8080/api/runs                               # {"items":[],"total":0,...}
 curl -s -X POST localhost:8080/api/projects/sample/networks/dispatch/runs
-curl -s localhost:8080/api/runs                               # poll until the run is terminal
+curl -s 'localhost:8080/api/runs?project=sample&network=dispatch' # poll until the run is terminal
 ```
 
 A network of your own goes in through the library (`Project.create` + `Network.save`)

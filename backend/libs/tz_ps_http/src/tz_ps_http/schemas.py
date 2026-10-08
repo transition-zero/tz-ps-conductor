@@ -496,6 +496,13 @@ class Run(BaseModel):
     output_version_id: str | None = None
 
 
+class RunPage(BaseModel):
+    items: list[Run]
+    total: int
+    limit: int
+    offset: int
+
+
 SeriesByComponent = dict[str, list[float]]
 """Component name to its series, one value per snapshot."""
 

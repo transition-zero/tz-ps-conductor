@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from tz_ps_datawarehouse import (
     IdempotencyConflictError,
+    RunFilter,
     RunNotFoundError,
     RunRequest,
     RunStore,
@@ -33,6 +34,10 @@ EXPANSION = NetworkRef(project="acme", name="expansion", version_id=VersionId("v
 # A job names the run it is an attempt at; no adapter checks that the run exists,
 # because SQLite enforces a foreign key only with a per-connection pragma.
 RUN = "run-1"
+
+
+def _naming(network: NetworkRef) -> RunFilter:
+    return RunFilter(project=network.project, network=network.name, version_id=network.version_id)
 
 
 def test_a_new_run_has_not_finished(run_store: RunStore) -> None:
@@ -101,7 +106,7 @@ def test_listing_by_network_returns_only_that_network_s_runs(run_store: RunStore
     run_store.submit(RunRequest(network=EXPANSION))
     run_store.submit(RunRequest())
 
-    assert [view.run.run_id for view in run_store.list(BASELINE)] == [wanted]
+    assert [view.run.run_id for view in run_store.list(_naming(BASELINE))] == [wanted]
 
 
 def test_listing_by_network_distinguishes_versions(run_store: RunStore) -> None:
@@ -110,7 +115,7 @@ def test_listing_by_network_distinguishes_versions(run_store: RunStore) -> None:
     wanted = run_store.submit(RunRequest(network=BASELINE)).run_id
     run_store.submit(RunRequest(network=BASELINE.model_copy(update={"version_id": "v2"})))
 
-    assert [view.run.run_id for view in run_store.list(BASELINE)] == [wanted]
+    assert [view.run.run_id for view in run_store.list(_naming(BASELINE))] == [wanted]
 
 
 def test_listing_by_a_network_at_no_version_spans_every_version(run_store: RunStore) -> None:
@@ -121,9 +126,37 @@ def test_listing_by_a_network_at_no_version_spans_every_version(run_store: RunSt
         RunRequest(network=BASELINE.model_copy(update={"version_id": "v2"}))
     ).run_id
 
-    listed = run_store.list(NetworkRef(project=BASELINE.project, name=BASELINE.name))
+    listed = run_store.list(RunFilter(project=BASELINE.project, network=BASELINE.name))
 
     assert {view.run.run_id for view in listed} == {first, second}
+
+
+def test_a_page_of_runs_is_a_window_onto_the_newest_first_listing(run_store: RunStore) -> None:
+    created = [run_store.submit(RunRequest()).run_id for _ in range(5)]
+
+    listed = run_store.list(offset=1, limit=2)
+
+    assert [view.run.run_id for view in listed] == [created[3], created[2]]
+
+
+def test_a_limit_past_the_runs_left_stops_at_the_last_run(run_store: RunStore) -> None:
+    created = [run_store.submit(RunRequest()).run_id for _ in range(3)]
+
+    listed = run_store.list(offset=2, limit=5)
+
+    assert [view.run.run_id for view in listed] == [created[0]]
+
+
+def test_the_count_is_the_filtered_total_whatever_page_is_listed(run_store: RunStore) -> None:
+    for _ in range(3):
+        run_store.submit(RunRequest(network=BASELINE))
+    run_store.submit(RunRequest(network=EXPANSION))
+
+    page = run_store.list(_naming(BASELINE), offset=1, limit=1)
+
+    assert len(page) == 1
+    assert run_store.read_count(_naming(BASELINE)) == 3
+    assert run_store.read_count() == 4
 
 
 def test_a_replayed_idempotency_key_returns_the_first_run(run_store: RunStore) -> None:

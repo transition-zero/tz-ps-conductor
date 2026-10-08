@@ -13,6 +13,7 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
     ProjectWarehouse,
+    RunFilter,
     RunRequest,
     RunStore,
     UnknownResultError,
@@ -121,8 +122,13 @@ class Runner:
     def get_run(self, run_id: str) -> Run:
         return self.runs.get(run_id)
 
-    def list_runs(self, network: NetworkRef | None = None) -> list[RunView]:
-        return self.runs.list(network)
+    def list_runs(
+        self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[RunView]:
+        return self.runs.list(filter, offset=offset, limit=limit)
+
+    def read_run_count(self, filter: RunFilter | None = None) -> int:
+        return self.runs.read_count(filter)
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import RunStore, StorageConfig
+from tz_ps_datawarehouse import RunFilter, RunStore, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     OBJECTIVE,
@@ -54,6 +54,10 @@ _GAS = ComponentKey(name="gas", component_type="Generator")
 class _Solved(NamedTuple):
     root: Path
     network: NetworkRef
+
+
+def _naming(network: NetworkRef) -> RunFilter:
+    return RunFilter(project=network.project, network=network.name, version_id=network.version_id)
 
 
 class _FauxFramework(Framework):
@@ -218,7 +222,7 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_parameters(
 
 
 def test_the_network_a_run_solved_survives_a_restart(solved: _Solved) -> None:
-    assert _runner(solved.root).list_runs(solved.network)[0].run.network == solved.network
+    assert _runner(solved.root).list_runs(_naming(solved.network))[0].run.network == solved.network
 
 
 def test_a_run_is_finished_only_once_its_results_are_readable(solved: _Solved) -> None:
@@ -280,5 +284,5 @@ def test_one_entry_per_solve_however_many_attempts_it_took(solved: _Solved) -> N
     run_id = restarted.list_runs()[0].run.run_id
     restarted.runs.create_job(run_id)
 
-    assert [entry.run.run_id for entry in restarted.list_runs(solved.network)] == [run_id]
+    assert [entry.run.run_id for entry in restarted.list_runs(_naming(solved.network))] == [run_id]
     assert len(restarted.runs.list_jobs(run_id)) == 2

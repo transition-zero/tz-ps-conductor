@@ -1202,6 +1202,19 @@ components:
             the solved model. Null until the run reaches an outcome, and for a solve
             of a model that was never saved.
 
+    RunPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Run'}
+        total:
+          type: integer
+          description: How many runs the filters keep, across every page.
+        limit: {type: integer}
+        offset: {type: integer}
+
     RunResults:
       type: object
       description: |
@@ -3223,15 +3236,42 @@ paths:
     get:
       tags: [runs]
       operationId: list_runs
-      summary: List every run this deployment is tracking.
+      summary: List the runs this deployment is tracking.
+      description: |
+        One page of the runs, newest first. `project` keeps one project's runs, and
+        `network` beside it one network's. A run is listed under the names its network
+        had when it was submitted, and a run whose network has since been deleted is
+        still listed.
+      parameters:
+        - name: project
+          in: query
+          required: false
+          schema: {type: string, minLength: 1}
+          description: >-
+            Keep only the runs of this project's networks. `_unassigned` names the
+            reserved project that holds networks filed under no project.
+        - name: network
+          in: query
+          required: false
+          schema: {type: string, minLength: 1}
+          description: >-
+            Keep only the runs of this network. A network is named within its project,
+            so `network` without `project` is a 422.
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageOffset'
       responses:
         '200':
-          description: The runs.
+          description: One page of runs, newest first.
           content:
             application/json:
-              schema:
-                type: array
-                items: {$ref: '#/components/schemas/Run'}
+              schema: {$ref: '#/components/schemas/RunPage'}
+        '422':
+          description: >-
+            A paging query outside its bounds, a blank filter, or `network` without
+            `project`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /runs/{id}:
     parameters:
