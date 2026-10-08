@@ -10,7 +10,7 @@ SOURCES = sorted([*(BACKEND / "src").rglob("*.py"), *BACKEND.glob("libs/*/src/**
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=lambda p: str(p.relative_to(BACKEND)))
-def test_source_compiles_without_syntax_warning(path: Path) -> None:
+def test_source_compiles_without_warnings(path: Path) -> None:
     # Act
     with warnings.catch_warnings():
         warnings.simplefilter("error")
