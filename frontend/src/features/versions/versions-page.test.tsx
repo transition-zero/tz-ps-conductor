@@ -222,7 +222,7 @@ test("the versions page's breadcrumb leads back to the network", async () => {
 	);
 });
 
-test("the network page's version links to its versions and counts them", async () => {
+test("the network page's version links to its versions, with no count beside it", async () => {
 	// Arrange
 	serveHistory();
 
@@ -235,7 +235,7 @@ test("the network page's version links to its versions and counts them", async (
 	expect(
 		await screen.findByRole("link", { name: "v4 results of run 3f2a91c4" }),
 	).toHaveAttribute("href", VERSIONS_PAGE);
-	expect(screen.getByText("· 5 versions")).toBeVisible();
+	expect(screen.queryByText(/versions$/)).toBeNull();
 });
 
 test("a storage that keeps no history shows its one version and says so", async () => {
