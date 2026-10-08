@@ -1,11 +1,18 @@
 import { CaretRightIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { typeCounts } from "#/features/components/draft/draft";
 import { useDraft } from "#/features/components/use-draft";
+import {
+	invalidateLanded,
+	latestRunQueryOptions,
+} from "#/features/networks/latest-run";
 import { NetworkActions } from "#/features/networks/network-actions";
+import { StatusDot } from "#/features/networks/network-status";
+import { RunNetworkButton } from "#/features/networks/run-network";
+import { isInFlight } from "#/features/runs/run-format";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
@@ -32,6 +39,10 @@ export function NetworkNode({
 }: NetworkNodeProps) {
 	const { name } = network;
 	const draft = useDraft(project, name);
+	const total = Object.values(network.component_counts ?? {}).reduce(
+		(sum, count) => sum + count,
+		0,
+	);
 	const [open, setOpen] = useState(current && currentType !== undefined);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
@@ -46,7 +57,7 @@ export function NetworkNode({
 
 	return (
 		<SidebarMenuSubItem>
-			<div className="flex items-center gap-0.5">
+			<div className="flex items-center gap-0.5 pe-7">
 				<button
 					type="button"
 					aria-expanded={open}
@@ -60,7 +71,7 @@ export function NetworkNode({
 				</button>
 				<SidebarMenuSubButton
 					isActive={current && currentType === undefined}
-					className="min-w-0 flex-1 pe-7"
+					className="min-w-0 flex-1"
 					render={
 						<Link
 							to="/projects/$project/networks/$name"
@@ -72,6 +83,15 @@ export function NetworkNode({
 					<span>{name}</span>
 					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
+				<span className="shrink-0 ps-1 text-muted-foreground text-xs tabular-nums">
+					{COUNT.format(total)}
+					<span className="sr-only">
+						{total === 1 ? " component" : " components"}
+					</span>
+				</span>
+				<span className="grid size-6 shrink-0 place-items-center">
+					<NetworkRunState project={project} network={network} />
+				</span>
 			</div>
 			<NetworkActions
 				project={project}
@@ -111,6 +131,52 @@ export function NetworkNode({
 }
 
 const NO_CHANGES: ReadonlyMap<string, number> = new Map();
+
+const COUNT = new Intl.NumberFormat("en-GB");
+
+// The latest run is read only once a run starts here, or when another page has
+// already read it, so a tree of many networks makes no request per row.
+function NetworkRunState({
+	project,
+	network,
+}: {
+	project: string;
+	network: Network;
+}) {
+	const queryClient = useQueryClient();
+	const [started, setStarted] = useState(false);
+	const options = latestRunQueryOptions(project, network.name);
+	const latest = useQuery({ ...options, enabled: started }).data?.items[0];
+	const flying = useRef(false);
+	useEffect(() => {
+		const before = flying.current;
+		flying.current = isInFlight(latest);
+		if (before && !flying.current) {
+			void invalidateLanded(queryClient, project, network.name);
+		}
+	}, [latest, queryClient, project, network.name]);
+
+	if (network.status !== "not_run" && !isInFlight(latest)) {
+		return <StatusDot status={network.status} />;
+	}
+	return (
+		<RunNetworkButton
+			compact
+			project={project}
+			network={network}
+			latest={latest}
+			onStarted={(run) => {
+				queryClient.setQueryData(options.queryKey, (page) => ({
+					items: [run],
+					total: (page?.total ?? 0) + 1,
+					limit: page?.limit ?? 1,
+					offset: 0,
+				}));
+				setStarted(true);
+			}}
+		/>
+	);
+}
 
 function DraftDot() {
 	return (
