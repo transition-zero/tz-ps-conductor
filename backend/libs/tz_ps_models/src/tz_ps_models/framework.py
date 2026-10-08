@@ -286,6 +286,8 @@ class ComponentModelFramework(Framework):
 
 
 class _EveryAttribute(frozenset[str]):
+    # Only `in` answers "every attribute": iterating it, or taking its length, sees an
+    # empty set, so a caller must test membership and never enumerate it.
     def __contains__(self, item: object) -> bool:
         return True
 
