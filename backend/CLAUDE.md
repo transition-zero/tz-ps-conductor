@@ -148,6 +148,9 @@ repeated here.
   covered by scenarios only. HTTP and library scenarios are separate suites with no
   shared driver: an HTTP scenario names the status code, media type and problem slug it
   expects, which a shared driver would hide.
+
+  A BDD scenario that fails on each break that fails a unit test makes that unit test
+  redundant; the `/redundant-tests` routine deletes such a unit test.
 - **A guarantee a backend does not keep is asserted, not skipped.** The warehouse
   contract suite reads `keeps_every_version` off the backend fixture and asserts the
   fixed values a `NON_VERSIONED` backend answers; a guarantee nobody asserts quietly

@@ -175,8 +175,9 @@ no such breaks.
 A kept test must not be in the set of deleted tests. When A and B prove each other, the
 sub-agent deletes only one, by the rule in "Candidate pairs".
 
-After all deletions in the suite, the sub-agent runs `make -C backend check` or
-`make -C frontend check`. The check must pass, or fail only on the tests that fail on
+After all deletions in the suite, the sub-agent runs the check of the side. For the
+backend, that is `make -C backend lint` and then `make -C backend test`. For the frontend,
+it is `make -C frontend check`. The check must pass, or fail only on the tests that fail on
 `main`. Then the sub-agent commits once. The commit ends with these trailers:
 
 ```text
@@ -186,8 +187,8 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 
 ## The PR
 
-The branch is `redundant-tests/<suite>-<YYYYMMDD>`. The title is
-`Remove redundant tests from <suite>`. The body:
+The branch is `redundant-tests/<suite>-<YYYYMMDD>`, with each `/` of the suite replaced by
+`-`. The title is `Remove redundant tests from <suite>`. The body:
 
 ```markdown
 **Description**: Delete 3 tests in `backend/libs/tz_ps_models/tests/` that other tests make redundant.
@@ -205,10 +206,11 @@ Kept test: `features/network_descriptions.feature`: "Rename a network"
 ### `test_component.py::test_default_carrier`
 Tautology: no break of 10 made it fail.
 
-**Check**: `make -C backend check` passes.
+**Check**: `make -C backend lint` and `make -C backend test` pass.
 
 Close this PR to reject the deletions. A later run does not propose these tests again.
 
+<!-- redundant-tests:suite backend/libs/tz_ps_models/tests -->
 <!-- redundant-tests:deleted
 backend/libs/tz_ps_models/tests/test_network_model.py::test_rename_keeps_id
 backend/libs/tz_ps_models/tests/test_component.py::test_default_carrier
@@ -217,7 +219,8 @@ backend/libs/tz_ps_models/tests/test_component.py::test_default_carrier
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 
-GitHub does not show the HTML comment block. It is the memory of the deleted tests.
+GitHub does not show the two HTML comment blocks. The `redundant-tests:suite` line locks the
+suite. The `redundant-tests:deleted` block is the memory of the deleted tests.
 
 ## Memory between runs
 
@@ -225,10 +228,10 @@ The cloud workspace is new each run, so GitHub keeps all state.
 
 - A **closed, unmerged** PR with `redundant-tests:generated` is a rejection. The routine
   never proposes a test ID from its `redundant-tests:deleted` block again.
-- An **open** PR with that label locks its suite.
-- The status comment holds a hidden block with the date that each suite was last
-  examined. Step 2 reads it, and step 7 writes it. A suite is examined when step 3 or step
-  4 finishes for it, with or without a PR.
+- An **open** PR with that label locks the suite of its `redundant-tests:suite` line.
+- The status comment holds a hidden block with the time that each suite was last
+  examined, in UTC with `Z`. Step 2 reads it, and step 7 writes it. A suite is examined
+  when step 3 or step 4 finishes for it, with or without a PR.
 
 ## Rules that do not bend
 
@@ -252,7 +255,8 @@ next suite.
 
 - A test fails on `main`: it is not a deleted test or a kept test. The status comment
   names it.
-- `make check` fails after the deletions, and the one fix round does not repair it: no PR.
+- The check of the side fails after the deletions, and the one fix round does not repair
+  it: no PR.
 - The path check fails: no PR.
 - GitHub or the session's permission check refuses a write: no second try by another
   route.
@@ -264,7 +268,7 @@ The constraints are the ones `pr-steward` found:
 - GraphQL answers 403 from the shell, so reads use `gh api` with REST paths only.
 - The session refuses a write from the shell, so writes use the session's `mcp__github__*`
   tools: `create_pull_request` with `draft: true`, `issue_write` for labels and the
-  tracker issue, and `update_issue_comment` for the status comment.
+  tracker issue, and `add_issue_comment` and `update_issue_comment` for the status comment.
 - `git push` from the shell works.
 
 ## The tracker issue
@@ -286,15 +290,17 @@ The status comment, edited in place each run:
 
 ```markdown
 ### Redundant tests · <YYYY-MM-DD>
-**Opened** — #612 tz_ps_models (3 deleted), #613 features/projects (1 deleted)
-**Nothing found** — tz_ps_ports
-**Skipped** — tz_ps_http (open PR #598), 11 suites with no change since their last run
-**Left by the cap** — tz_ps_runner, tz_ps_solver_pypsa
-**Problems** — <a step that failed, and the error>
+**Opened**: #612 tz_ps_models (3 deleted), #613 features/projects (1 deleted)
+**Nothing found**: tz_ps_ports
+**Not removed**: `<deleted test>` against `<kept test>`: <the break that only the deleted test finds>
+**Skipped**: tz_ps_http (open PR #598), 11 suites with no change since their last run
+**Left by the cap**: tz_ps_runner, tz_ps_solver_pypsa
+**Failing on main**: `backend/tests/test_container_image.py::test_the_image_keeps_every_version_under_data`
+**Problems**: <a step that failed, and the error>
 
 <!-- redundant-tests:examined
-backend/libs/tz_ps_models/tests 2026-10-08
-frontend/src/features/projects 2026-10-08
+backend/libs/tz_ps_models/tests 2026-10-08T06:12:40Z
+frontend/src/features/projects 2026-10-08T06:12:40Z
 -->
 ```
 
