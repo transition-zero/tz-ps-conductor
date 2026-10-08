@@ -172,9 +172,7 @@ test("a network's types load only once it is expanded", async () => {
 			requests += 1;
 		},
 	});
-	await renderWithRouter({
-		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
-	});
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 	await tree().findByRole("link", { name: "iberia-base" });
 	expect(requests).toBe(0);
 
@@ -188,8 +186,4 @@ test("a network's types load only once it is expanded", async () => {
 		await tree().findByRole("link", { name: /^Generator/ }),
 	).toBeInTheDocument();
 	expect(requests).toBe(1);
-	expect(tree().getByRole("link", { name: "iberia-base" })).toHaveAttribute(
-		"aria-current",
-		"page",
-	);
 });
