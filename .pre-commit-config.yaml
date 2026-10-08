@@ -56,6 +56,12 @@ repos:
         language: system
         files: ^\.claude/skills/epic/
         pass_filenames: false
+      - id: redundant-tests-tests
+        name: redundant-tests script tests
+        entry: bash .claude/skills/redundant-tests/tests/run.sh
+        language: system
+        files: ^\.claude/skills/redundant-tests/
+        pass_filenames: false
 
   # --- Secret scanning (repo-wide) ----------------------------------------
   # Runs locally BEFORE the commit is created, so a detected secret never
