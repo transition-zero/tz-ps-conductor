@@ -226,31 +226,31 @@ The branch is `redundant-tests/<suite>-<YYYYMMDD>`, with each `/` of the suite r
 ```markdown
 **Description**: Delete 2 tests in `backend/libs/tz_ps_models/tests/` that other tests make redundant.
 
-**Proof**: each row is one break in production code. Each break that makes the deleted test fail also makes the kept test fail. No break makes a tautology fail.
+**Proof**: each row is one error that we put into the production code on purpose, then took out again. "yes" means the test failed, so it noticed the error. Each time the deleted test noticed an error, the kept test noticed it too. So the deleted test catches nothing that the kept test misses. A tautology noticed none of its errors.
 
 ### `test_network_model.py::test_rename_keeps_id`
 Kept test: `backend/tests/features/network_descriptions.feature::Rename a network`
-| Break in production code | Deleted test | Kept test |
+| Error put into the code | Did the deleted test notice? | Did the kept test notice? |
 | --- | --- | --- |
-| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:212` `>=` changed to `>` | fails | fails |
-| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:230` guard removed | fails | fails |
-| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:241` returns `None` | fails | fails |
-| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:255` `+ 1` removed | passes | fails |
+| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:212` `>=` changed to `>` | yes | yes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:230` guard removed | yes | yes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:241` returns `None` | yes | yes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/network.py:255` `+ 1` removed | no | yes |
 
 ### `test_component.py::test_default_carrier`
-Tautology: no break of 10 made it fail.
-| Break in production code | Deleted test |
+Tautology: the test noticed none of 10 errors.
+| Error put into the code | Did the deleted test notice? |
 | --- | --- |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:57` returns `""` | passes |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:63` `==` changed to `!=` | passes |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:71` guard removed | passes |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:78` `and` changed to `or` | passes |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:84` returns `None` | passes |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:92` `<` changed to `<=` | passes |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:101` argument `carrier` removed | passes |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:110` `not` removed | passes |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:118` returns an empty list | passes |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:125` `raise` removed | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:57` returns `""` | no |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:63` `==` changed to `!=` | no |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:71` guard removed | no |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:78` `and` changed to `or` | no |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:84` returns `None` | no |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:92` `<` changed to `<=` | no |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:101` argument `carrier` removed | no |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:110` `not` removed | no |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:118` returns an empty list | no |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:125` `raise` removed | no |
 
 **Check**: `make -C backend lint` and `make -C backend test` pass.
 
@@ -268,11 +268,13 @@ backend/libs/tz_ps_models/tests/test_component.py::test_default_carrier
 GitHub does not show the two HTML comment blocks. The `redundant-tests:suite` line locks the
 suite. The `redundant-tests:deleted` block is the memory of the deleted tests.
 
-Each proof table has one row for each break that counts. A row can say `passes` for the
-deleted test, so a reviewer sees how many breaks the deleted test failed on. A section with
-a `Kept test:` line has at least one row that says `fails` for the deleted test. A
+Each proof table has one row for each break that counts. A cell says `yes` when the test
+failed with the break in place, so it noticed the error, and `no` when the test passed. A row
+can say `no` for the deleted test, so a reviewer sees how many breaks the deleted test
+noticed. A section with a `Kept test:` line has at least one row that says `yes` for the
+deleted test. A
 tautology section has a `Tautology:` line in place of it. Its table has one row for each of
-its 10 breaks, each row says `passes`, and it has no kept-test column.
+its 10 breaks, each row says `no`, and it has no column for a kept test.
 
 ## Memory between runs
 

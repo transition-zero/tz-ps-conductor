@@ -383,12 +383,12 @@ Do steps 1 to 10 for each branch that has a commit. Then do steps 11 and 12 one 
    - Each test that the diff deletes is in the `Deleted tests` part of the report.
    - Each test ID in `Deleted tests` has a proof section.
    - Each proof section has a `Kept test:` line or a `Tautology:` line.
-   - In each proof section with a `Kept test:` line, at least one row says `fails` for the
+   - In each proof section with a `Kept test:` line, at least one row says `yes` for the
      deleted test.
-   - In each proof section with a `Kept test:` line, each row that says `fails` for the
-     deleted test says `fails` for the kept test.
+   - In each proof section with a `Kept test:` line, each row that says `yes` for the
+     deleted test says `yes` for the kept test.
    - Each proof section with no `Kept test:` line is a tautology section. It has a table of
-     10 rows, and each row says `passes`.
+     10 rows, and each row says `no`.
    - No kept test of a proof section is in `Deleted tests`.
    - No test ID in `Deleted tests` is in `$RUN/rejected.txt`.
    - No test ID in `Deleted tests` is the kept test of a proof section in an earlier report
@@ -478,7 +478,7 @@ The branch is `redundant-tests/<slug>-<YYYYMMDD>`. The title is
 ```markdown
 **Description**: Delete <n> tests in `<suite>/` that other tests make redundant.
 
-**Proof**: each row is one break in production code. Each break that makes the deleted test fail also makes the kept test fail. No break makes a tautology fail.
+**Proof**: each row is one error that we put into the production code on purpose, then took out again. "yes" means the test failed, so it noticed the error. Each time the deleted test noticed an error, the kept test noticed it too. So the deleted test catches nothing that the kept test misses. A tautology noticed none of its errors.
 
 <the proof sections of the report, with no change>
 

@@ -398,29 +398,30 @@ A proof section has this form:
 ```markdown
 ### `test_network_model.py::test_rename_keeps_id`
 Kept test: `backend/tests/features/network_descriptions.feature::Rename a network`
-| Break in production code | Deleted test | Kept test |
+| Error put into the code | Did the deleted test notice? | Did the kept test notice? |
 | --- | --- | --- |
-| `backend/src/tz_ps_composer/network.py:212` `>=` changed to `>` | fails | fails |
-| `backend/src/tz_ps_composer/network.py:230` guard removed | fails | fails |
-| `backend/src/tz_ps_composer/network.py:241` returns `None` | fails | fails |
-| `backend/src/tz_ps_composer/network.py:255` `+ 1` removed | passes | fails |
+| `backend/src/tz_ps_composer/network.py:212` `>=` changed to `>` | yes | yes |
+| `backend/src/tz_ps_composer/network.py:230` guard removed | yes | yes |
+| `backend/src/tz_ps_composer/network.py:241` returns `None` | yes | yes |
+| `backend/src/tz_ps_composer/network.py:255` `+ 1` removed | no | yes |
 
 ### `test_component.py::test_default_carrier`
-Tautology: no break of 10 made it fail.
-| Break in production code | Deleted test |
+Tautology: the test noticed none of 10 errors.
+| Error put into the code | Did the deleted test notice? |
 | --- | --- |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:57` returns `""` | passes |
-| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:63` `==` changed to `!=` | passes |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:57` returns `""` | no |
+| `backend/libs/tz_ps_models/src/tz_ps_models/component.py:63` `==` changed to `!=` | no |
 ```
 
 - Write one row for each break that counts. This includes a break that the deleted test
   passes. Do not write a row for a discarded break.
-- In the column of a test, write `fails` or `passes`.
+- In the column of a test, write `yes` if the test failed with the break in place. Write
+  `no` if the test passed. A reader sees `yes` as "the test noticed the error".
 - A section of a redundant test has a `Kept test:` line. At least one of its rows says
-  `fails` for the deleted test.
+  `yes` for the deleted test.
 - A tautology section has a `Tautology:` line in place of the `Kept test:` line. It holds
-  one row for each of its 10 breaks, and each row says `passes`.
-- A tautology section has no kept test, so its table has no `Kept test` column. The example
+  one row for each of its 10 breaks, and each row says `no`.
+- A tautology section has no kept test, so its table has no column for a kept test. The example
   above shows only 2 of the 10 rows.
 - Name the file of a break by its path from the root of the repo. Do this in a proof
   section and in a `Not deleted` line. A file name alone, such as `network.py`, can match
