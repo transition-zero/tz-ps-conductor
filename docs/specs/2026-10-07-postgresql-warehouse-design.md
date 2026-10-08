@@ -274,6 +274,7 @@ CREATE TABLE value (
 CREATE INDEX ON value (network_id, added_in);
 CREATE INDEX ON value (network_id, component_type, component_name, attribute);
 CREATE INDEX ON value (attribute, number_value);   -- "p_nom above 500", any network, any version
+CREATE INDEX ON value (attribute, text_value);     -- "carrier = 'gas'", any network, any version
 
 CREATE TABLE value_removal (
   row_id      bigint NOT NULL REFERENCES value ON DELETE CASCADE,
@@ -486,7 +487,7 @@ The application talks to PostgreSQL through asyncpg, the driver of section 3, an
 
 This epic builds one search: which versions, in any network, hold a value that matches a condition. Parity with the searches tz-core serves is not a goal of this epic. A later part adds each of those searches when a route needs it.
 
-A condition applies to one attribute's value, such as `p_nom > 500` or `carrier = 'gas'`. Section 4.2 gives each attribute value its own row with the value in a typed column, so a condition is an index condition on that column and not a scan of a JSON document for each component. The condition runs on the value rows, through the `(attribute, number_value)` index, and finds each distinct row once. A value that changed 300 times is 300 rows. Then the GIN index on `ancestors` maps each row to the versions that hold it: every version of the same network that descends from the version that added it, minus every version that descends from one of its removals.
+A condition applies to one attribute's value, such as `p_nom > 500` or `carrier = 'gas'`. Section 4.2 gives each attribute value its own row with the value in a typed column, so a condition is an index condition on that column and not a scan of a JSON document for each component. The condition runs on the value rows and finds each distinct row once. A condition on a number reads the `(attribute, number_value)` index, and a condition on a text reads the `(attribute, text_value)` index. A condition on a boolean reads the rows of its attribute through the first column of either index. A value that changed 300 times is 300 rows. Then the GIN index on `ancestors` maps each row to the versions that hold it: every version of the same network that descends from the version that added it, minus every version that descends from one of its removals.
 
 ```sql
 -- every version, in every network, with a generator above 500 MW
@@ -511,7 +512,7 @@ The rows visited are the distinct rows that match the condition, plus one index 
 **How.**
 
 1. `COPY (SELECT ... FROM value WHERE is_output AND row_id = ANY(:rows)) TO 'gs://bucket/archive/<batch>.parquet'`, through pg_parquet or through DuckDB as in section 8.
-2. One transaction: null the `values` column of those rows and set `archived_in` to the batch name on each. The row stays, so its lineage still answers which versions hold it.
+2. One transaction: lock the network row with `SELECT ... FOR UPDATE`, test the policy again for each row, then null the `values` column of each row that still qualifies and set `archived_in` to the batch name on it. A row that a read or a save made current, recent or the latest solve since step 1 keeps its numbers. The row stays, so its lineage still answers which versions hold it.
 3. A read of one version whose rows are archived restores them with the reverse `COPY` before it answers, and sets `last_accessed_at`, so a version that is read again stays restored. The search of section 9 reads no series, so it never needs a restore.
 
 Step 1 is outside the transaction, on purpose. A failure between 1 and 2 leaves one unused object, which the next run of the job overwrites.
