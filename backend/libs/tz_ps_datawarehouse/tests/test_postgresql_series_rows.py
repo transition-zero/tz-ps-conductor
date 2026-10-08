@@ -144,39 +144,6 @@ def _count_written(
     return {table: after[table] - before[table] for table in LINEAGE_TABLES}
 
 
-class TestASeriesRowSummarisesItsNumbers:
-    def test_it_holds_the_sum_the_lowest_and_the_highest(
-        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
-    ) -> None:
-        # Act
-        warehouse.networks.add(_network(), "create network")
-
-        # Assert
-        rows = read_postgresql(
-            postgresql_url,
-            "SELECT total, minimum, maximum FROM value WHERE component_name = 'gas'",
-        )
-        assert [tuple(row) for row in rows] == [(1.5, -1.0, 2.0)]
-
-    def test_a_scalar_row_holds_none_of_them(
-        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
-    ) -> None:
-        # Arrange
-        network = _network()
-        held = network.find_component(GAS)
-        assert held is not None
-        held.p_nom = 100.0
-
-        # Act
-        warehouse.networks.add(network, "create network")
-
-        # Assert
-        rows = read_postgresql(
-            postgresql_url, "SELECT total, minimum, maximum FROM value WHERE attribute = 'p_nom'"
-        )
-        assert [tuple(row) for row in rows] == [(None, None, None)]
-
-
 class TestAVersionWritesOnlyWhatChanged:
     def test_an_unedited_copy_of_a_version_holding_output_series_writes_one_version_row(
         self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
@@ -290,19 +257,6 @@ class TestASliceCutsEachInputSeries:
         # Assert
         assert sliced.networks.get_record(KEY).version.status is NetworkStatus.NOT_RUN
         assert outputs == []
-
-    def test_each_cut_series_is_summarised_again(
-        self, sliced: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
-    ) -> None:
-        # Act
-        rows = read_postgresql(
-            postgresql_url,
-            "SELECT total, minimum, maximum FROM value WHERE component_name = 'gas' "
-            "AND attribute = 'p_max_pu' AND added_in = 2",
-        )
-
-        # Assert
-        assert [tuple(row) for row in rows] == [(2.5, 0.5, 2.0)]
 
 
 def test_the_index_lists_each_input_series_with_its_length(warehouse: Warehouse) -> None:

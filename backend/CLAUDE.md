@@ -1311,10 +1311,8 @@ lost.
   `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
   entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a
   non-finite number as its sentinel, so an unchanged NaN is not written again.
-- **A series is one value row, and its numbers are one array in `values`.** The trigger of
-  revision 0003 fills `total`, `minimum` and `maximum` on insert, so no write path computes
-  them. A handover, `write_input_series`, a `SeriesChange` and `delete_version` raise
-  `NotImplementedError`.
+- **A series is one value row, and its numbers are one array in `values`.** A handover,
+  `write_input_series`, a `SeriesChange` and `delete_version` raise `NotImplementedError`.
 - **Only a whole `NetworkModel` save reads the parent's numbers,** because it compares them
   with its own. Every other `update` names the parent's rows by key (`read_live_keys`), and a
   read for the series index answers a series' length in place of its numbers
