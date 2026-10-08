@@ -190,6 +190,41 @@ class TestTheSyncWrapper:
         assert len(raised) == 1
         event_loop_thread.stop()
 
+    @pytest.mark.parametrize("is_stopped", [False, True], ids=["before-start", "after-stop"])
+    def test_a_call_while_the_loop_is_not_running_raises_rather_than_waiting_forever(
+        self, is_stopped: bool
+    ) -> None:
+        # Arrange
+        event_loop_thread = EventLoopThread()
+        if is_stopped:
+            event_loop_thread.start()
+            event_loop_thread.stop()
+        projects = _sync_projects(_AnsweringProjects(), event_loop_thread)
+        raised: list[BaseException] = []
+
+        def call() -> None:
+            try:
+                projects.exists("acme")
+            except RuntimeError as error:
+                raised.append(error)
+
+        caller = threading.Thread(target=call, daemon=True)
+
+        # Act
+        caller.start()
+        caller.join(timeout=10)
+
+        # Assert
+        assert not caller.is_alive()
+        assert [str(error) for error in raised] == [
+            "a warehouse call before start() or after stop() would never finish"
+        ]
+
+
+class _AnsweringProjects:
+    async def exists(self, name: str) -> bool:
+        return True
+
 
 class TestTheThreadedWrapper:
     def test_two_calls_run_at_once_off_the_event_loop(self) -> None:
