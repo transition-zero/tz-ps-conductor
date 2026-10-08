@@ -112,3 +112,15 @@ export function nextFreeName(base: string, names: Iterable<string>): string {
 	}
 	return `${base} ${highest + 1}`;
 }
+
+const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
+
+export function displayValue(value: unknown): string {
+	if (typeof value === "number") {
+		return NUMBER.format(value);
+	}
+	if (typeof value === "object" && value !== null) {
+		return `curve · ${Object.keys(value).length} points`;
+	}
+	return String(value);
+}
