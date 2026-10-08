@@ -24,14 +24,22 @@ class EventLoopThread:
             target=self._loop.run_forever, name="tz-ps-warehouse-loop", daemon=True
         )
 
-    def run_until_complete(self, coroutine: Coroutine[Any, Any, _Answer]) -> _Answer:
+    def run_until_complete(
+        self, coroutine: Coroutine[Any, Any, _Answer], timeout: float | None = None
+    ) -> _Answer:
+        """Raises TimeoutError, and cancels the call, when ``timeout`` seconds pass first."""
         if threading.current_thread() is self._thread:
             coroutine.close()
             raise RuntimeError("a warehouse call from its own event loop would never finish")
         if not self._thread.is_alive():
             coroutine.close()
             raise RuntimeError("a warehouse call before start() or after stop() would never finish")
-        return asyncio.run_coroutine_threadsafe(coroutine, self._loop).result()
+        future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+        try:
+            return future.result(timeout)
+        except TimeoutError:
+            future.cancel()
+            raise
 
     def start(self) -> None:
         self._thread.start()
