@@ -618,8 +618,7 @@ class NetworkWarehouse(Protocol):
 
 
 class AsyncProjectWarehouse(Protocol):
-    """The async form of ``ProjectWarehouse``. Each method keeps the contract that its
-    namesake there documents."""
+    """Each method keeps the contract that ``ProjectWarehouse`` documents for its namesake."""
 
     async def create(self, project: ProjectModel) -> ProjectRecord: ...
 
@@ -643,8 +642,7 @@ class AsyncProjectWarehouse(Protocol):
 
 
 class AsyncNetworkWarehouse(Protocol):
-    """The async form of ``NetworkWarehouse``. Each method keeps the contract that its
-    namesake there documents."""
+    """Each method keeps the contract that ``NetworkWarehouse`` documents for its namesake."""
 
     async def add(
         self, network: NetworkModel, title: str, *, description: str = ""

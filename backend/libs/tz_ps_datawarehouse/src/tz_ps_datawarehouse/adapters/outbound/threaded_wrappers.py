@@ -1,7 +1,3 @@
-"""The async form of each port over a sync adapter: every call runs whole in one worker
-thread, so the adapter's per-record locks and transactions hold as they do for a sync
-caller."""
-
 from __future__ import annotations
 
 from asyncio import to_thread

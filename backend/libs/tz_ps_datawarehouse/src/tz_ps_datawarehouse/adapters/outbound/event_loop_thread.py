@@ -9,11 +9,8 @@ _Answer = TypeVar("_Answer")
 
 
 class EventLoopThread:
-    """One event loop that runs for as long as its owner, in a daemon thread of its own.
-
-    Every coroutine of one async warehouse must run on the same loop, because a driver's
-    connection pool binds to the loop that opened it.
-    """
+    """Never run a call with ``asyncio.run``: a driver's connection pool binds to the loop
+    that opened it, so every call of one warehouse must run on this one loop."""
 
     def __init__(self) -> None:
         self._loop = asyncio.new_event_loop()
@@ -22,11 +19,6 @@ class EventLoopThread:
         )
 
     def run_until_complete(self, coroutine: Coroutine[Any, Any, _Answer]) -> _Answer:
-        """Block the calling thread, even one inside a running event loop, until the
-        coroutine finishes on this loop.
-
-        Raises RuntimeError on the loop's own thread, which would otherwise wait forever.
-        """
         if threading.current_thread() is self._thread:
             coroutine.close()
             raise RuntimeError("a warehouse call from its own event loop would never finish")
