@@ -39,6 +39,7 @@ from tz_ps_models import (
     ReferenceStrength,
     Run,
     UnknownComponentTypeError,
+    UnknownFrameworkError,
     ValueKind,
     ValueShapeError,
     ValueType,
@@ -72,6 +73,8 @@ from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
     ComponentTypeMismatchError,
+    ComponentTypeNotFoundError,
+    FrameworkNotFoundError,
     PreconditionFailedError,
     UnsupportedMediaTypeError,
 )
@@ -1551,14 +1554,29 @@ def list_frameworks(
     "/frameworks/{framework}",
     operation_id="get_framework",
     response_model=schemas.Framework,
-    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
     tags=["registry"],
 )
 def get_framework(
     framework: str, response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.Framework | Response:
-    body = _build_framework_resource(Framework.get(framework))
+    body = _build_framework_resource(_get_installed_framework(framework))
     return _respond_unless_unchanged(body, _build_etag(body.revision), if_none_match, response)
+
+
+def _get_installed_framework(name: str) -> Framework:
+    try:
+        return Framework.get(name)
+    except UnknownFrameworkError as error:
+        raise FrameworkNotFoundError(str(error)) from error
+
+
+def _get_declared_component_type(framework: Framework, url_token: str) -> ComponentType:
+    spellings = ComponentTypeSpellings(framework.component_types)
+    try:
+        return spellings.get_component_type_by_url_token(url_token)
+    except UnknownComponentTypeError as error:
+        raise ComponentTypeNotFoundError(str(error)) from error
 
 
 def _build_framework_resource(framework: Framework) -> schemas.Framework:
@@ -1604,14 +1622,14 @@ def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
     "/frameworks/{framework}/component-types",
     operation_id="list_framework_component_types",
     response_model=schemas.ComponentTypeSummaryPage,
-    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
     tags=["registry"],
     description="The component types the framework defines, by url token.",
 )
 def list_framework_component_types(
     framework: str, response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.ComponentTypeSummaryPage | Response:
-    found = Framework.get(framework)
+    found = _get_installed_framework(framework)
     declared = sorted(found.component_types, key=lambda component_type: component_type.url_token)
     body = schemas.ComponentTypeSummaryPage(
         items=[_build_component_type_summary(component_type) for component_type in declared]
@@ -1623,7 +1641,7 @@ def list_framework_component_types(
     "/frameworks/{framework}/component-types/{type}",
     operation_id="get_framework_component_type",
     response_model=schemas.ComponentTypeDescription,
-    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
     tags=["registry"],
     description="One component type the framework defines, with its fields in declared order.",
 )
@@ -1633,10 +1651,8 @@ def get_framework_component_type(
     response: Response,
     if_none_match: IfNoneMatch = None,
 ) -> schemas.ComponentTypeDescription | Response:
-    found = Framework.get(framework)
-    declared = ComponentTypeSpellings(found.component_types).get_component_type_by_url_token(
-        component_type
-    )
+    found = _get_installed_framework(framework)
+    declared = _get_declared_component_type(found, component_type)
     body = _build_component_type_description(declared, found.component_types)
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
@@ -1645,7 +1661,7 @@ def get_framework_component_type(
     "/frameworks/{framework}/component-types/{type}/standard-types",
     operation_id="list_framework_standard_types",
     response_model=schemas.StandardTypePage,
-    responses={**schemas.build_problem_responses(422), **_NOT_MODIFIED},
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
     tags=["registry"],
     description=(
         "The catalogue the framework ships for one component type, by name, which a field "
@@ -1658,10 +1674,8 @@ def list_framework_standard_types(
     response: Response,
     if_none_match: IfNoneMatch = None,
 ) -> schemas.StandardTypePage | Response:
-    found = Framework.get(framework)
-    declared = ComponentTypeSpellings(found.component_types).get_component_type_by_url_token(
-        component_type
-    )
+    found = _get_installed_framework(framework)
+    declared = _get_declared_component_type(found, component_type)
     body = schemas.StandardTypePage(
         items=[
             schemas.StandardType(name=standard_type.name, values=standard_type.values)

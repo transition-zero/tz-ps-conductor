@@ -22,11 +22,11 @@ Feature: Describing the installed frameworks over HTTP
       | PYPSA   |
       | PyPSA   |
 
-  Scenario: A framework this deployment lacks is refused
+  Scenario: A framework this deployment lacks is not found
     Given a running API against an empty warehouse
     When framework "calliope" is read
-    Then the API answers 422
-    And the problem is a "unknown-framework"
+    Then the API answers 404
+    And the problem is a "framework-not-found"
 
   Scenario: A framework is served with its revision as the ETag, to be revalidated before reuse
     Given a running API against an empty warehouse
@@ -241,22 +241,22 @@ Feature: Describing the installed frameworks over HTTP
     Then the API answers 200
     And the type's referrers are exactly "Shape.idx"
 
-  Scenario Outline: A component type the framework does not declare is refused
+  Scenario Outline: A component type the framework does not declare is not found
     Given a running API against an empty warehouse
     When component type "<segment>" of framework "pypsa" is read
-    Then the API answers 422
-    And the problem is a "unknown-component-type"
+    Then the API answers 404
+    And the problem is a "component-type-not-found"
 
     Examples:
       | segment   |
       | widgets   |
       | Generator |
 
-  Scenario Outline: The component types of a framework this deployment lacks are refused
+  Scenario Outline: The component types of a framework this deployment lacks are not found
     Given a running API against an empty warehouse
     When <read> of framework "calliope" is read
-    Then the API answers 422
-    And the problem is a "unknown-framework"
+    Then the API answers 404
+    And the problem is a "framework-not-found"
 
     Examples:
       | read                                 |
@@ -333,11 +333,11 @@ Feature: Describing the installed frameworks over HTTP
     Then the API answers 200
     And no standard types are listed
 
-  Scenario: The standard types of a component type the framework does not declare are refused
+  Scenario: The standard types of a component type the framework does not declare are not found
     Given a running API against an empty warehouse
     When the standard types of "widgets" of framework "pypsa" are read
-    Then the API answers 422
-    And the problem is a "unknown-component-type"
+    Then the API answers 404
+    And the problem is a "component-type-not-found"
 
   Scenario: The old component-type catalogue is gone
     Given a running API against an empty warehouse

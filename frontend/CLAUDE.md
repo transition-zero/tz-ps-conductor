@@ -168,8 +168,9 @@ hooks.
   key: `queryClient.invalidateQueries({ queryKey: getListProjectsQueryKey() })`.
   The explorer and the pages read the same queries, so one invalidation refreshes
   both.
-- A loader throws `notFoundFrom(error, { project, network? })` from
-  `src/features/shell/shell-not-found.tsx`: a 404 problem document becomes
+- A loader throws `notFoundFrom(error, names)` from
+  `src/features/shell/shell-not-found.tsx`, with `names` one of `{ project, network? }`,
+  `{ framework, componentType? }` or `{ run }`: a 404 problem document becomes
   `notFound()` carrying which record is missing, and the route's `notFoundComponent`
   renders it. Any other error passes through unchanged.
 - Every page route under `_shell` sets `pendingComponent`, `errorComponent` and

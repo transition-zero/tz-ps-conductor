@@ -16,7 +16,7 @@ import {
 } from "#/ui/components/empty";
 
 export interface MissingRecord {
-	kind: "project" | "network" | "run";
+	kind: keyof typeof TITLES;
 	name: string;
 }
 
@@ -25,33 +25,47 @@ function isMissingRecord(data: unknown): data is MissingRecord {
 		typeof data === "object" &&
 		data !== null &&
 		"kind" in data &&
-		(data.kind === "project" ||
-			data.kind === "network" ||
-			data.kind === "run") &&
+		typeof data.kind === "string" &&
+		Object.hasOwn(TITLES, data.kind) &&
 		"name" in data &&
 		typeof data.name === "string"
 	);
 }
 
-export function notFoundFrom(
-	error: unknown,
-	names: { project: string; network?: string },
-): unknown {
+type RecordNames =
+	| { project: string; network?: string }
+	| { framework: string; componentType?: string }
+	| { run: string };
+
+export function notFoundFrom(error: unknown, names: RecordNames): unknown {
 	const problem = readProblem(error);
 	if (problem?.status !== 404) {
 		return error;
 	}
-	const missing: MissingRecord =
-		problemSlug(problem) === "network-not-found" && names.network !== undefined
-			? { kind: "network", name: names.network }
-			: { kind: "project", name: names.project };
-	return notFound({ data: missing });
+	return notFound({ data: missingFrom(problemSlug(problem), names) });
+}
+
+function missingFrom(slug: string, names: RecordNames): MissingRecord {
+	if ("run" in names) {
+		return { kind: "run", name: names.run };
+	}
+	if ("framework" in names) {
+		return slug === "component-type-not-found" &&
+			names.componentType !== undefined
+			? { kind: "component-type", name: names.componentType }
+			: { kind: "framework", name: names.framework };
+	}
+	return slug === "network-not-found" && names.network !== undefined
+		? { kind: "network", name: names.network }
+		: { kind: "project", name: names.project };
 }
 
 const TITLES = {
 	project: "Project not found",
 	network: "Network not found",
 	run: "Run not found",
+	framework: "Framework not found",
+	"component-type": "Component type not found",
 } as const;
 
 export function ShellNotFound({ data }: NotFoundRouteProps) {

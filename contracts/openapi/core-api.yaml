@@ -3103,10 +3103,10 @@ paths:
               schema: {type: string}
             Cache-Control:
               schema: {type: string, const: no-cache}
-        '422':
+        '404':
           description: >-
             This deployment has installed no framework of that name
-            (`/problems/unknown-framework`).
+            (`framework-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3144,10 +3144,10 @@ paths:
               schema: {type: string}
             Cache-Control:
               schema: {type: string, const: no-cache}
-        '422':
+        '404':
           description: >-
             This deployment has installed no framework of that name
-            (`/problems/unknown-framework`).
+            (`framework-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3181,11 +3181,11 @@ paths:
               schema: {type: string}
             Cache-Control:
               schema: {type: string, const: no-cache}
-        '422':
+        '404':
           description: >-
             This deployment has installed no framework of that name
-            (`/problems/unknown-framework`), or the framework defines no
-            component type at that token (`/problems/unknown-component-type`).
+            (`framework-not-found`), or the framework defines no component type
+            at that token (`component-type-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3223,11 +3223,11 @@ paths:
               schema: {type: string}
             Cache-Control:
               schema: {type: string, const: no-cache}
-        '422':
+        '404':
           description: >-
             This deployment has installed no framework of that name
-            (`/problems/unknown-framework`), or the framework defines no
-            component type at that token (`/problems/unknown-component-type`).
+            (`framework-not-found`), or the framework defines no component type
+            at that token (`component-type-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
