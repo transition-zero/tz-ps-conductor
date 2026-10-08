@@ -86,21 +86,22 @@ _BodiesByType = dict[str, dict[str, dict[str, Any]]]
 """Url token, then component name, then the attributes it sets."""
 
 
-def build_version_comparison(
-    before: NetworkDocument, after: NetworkDocument, spellings: ComponentTypeSpellings
-) -> VersionComparison:
+def build_version_comparison(before: NetworkDocument, after: NetworkDocument) -> VersionComparison:
     """Read off the two stored documents alone, so no number held apart from them is
-    read. A renamed component is one removed and one added."""
+    read. A renamed component is one removed and one added. Each version is read through
+    its own framework, since a save may change it."""
+    before_spellings = ComponentTypeSpellings.build_for_framework(before.record.framework_name)
+    after_spellings = ComponentTypeSpellings.build_for_framework(after.record.framework_name)
     return VersionComparison(
         from_record=before.record,
         to_record=after.record,
         components=_compare_components(
-            _list_component_bodies(before.document, spellings),
-            _list_component_bodies(after.document, spellings),
+            _list_component_bodies(before.document, before_spellings),
+            _list_component_bodies(after.document, after_spellings),
         ),
         series=_compare_series(
-            _list_series_lengths(before.series, spellings),
-            _list_series_lengths(after.series, spellings),
+            _list_series_lengths(before.series, before_spellings),
+            _list_series_lengths(after.series, after_spellings),
         ),
     )
 

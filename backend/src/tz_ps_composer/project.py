@@ -189,9 +189,7 @@ class Project:
         key = NetworkKey(project=self.name, name=name)
         before = self._warehouse.networks.get_document(key, version_id=from_version_id)
         after = self._warehouse.networks.get_document(key, version_id=to_version_id)
-        return build_version_comparison(
-            before, after, ComponentTypeSpellings.build_for_framework(after.record.framework_name)
-        )
+        return build_version_comparison(before, after)
 
     def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)

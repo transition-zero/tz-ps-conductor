@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import duckdb
@@ -9,12 +10,13 @@ import tz_ps_pypsa
 from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
-from tz_ps_models import ComponentModel, NetworkModel, ProjectModel, VersionId
+from tz_ps_models import ComponentModel, Framework, NetworkModel, ProjectModel, VersionId
 
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
 from tz_ps_composer.version_comparison import (
     ChangedComponent,
+    ComparedComponent,
     ComponentTypeComparison,
     FieldChange,
     SeriesComparison,
@@ -108,6 +110,40 @@ def test_extra_attributes_are_compared_as_json_values(monkeypatch: pytest.Monkey
                     (FieldChange("note", None, "moved"), FieldChange("tag", 1, True)),
                 ),
             ),
+        )
+    }
+
+
+def test_each_version_is_read_through_its_own_framework(
+    monkeypatch: pytest.MonkeyPatch, register_stub_framework: Callable[[str], Framework]
+) -> None:
+    """The stub framework declares no Load, so a pypsa version's load is only found
+    through pypsa."""
+    # Arrange
+    monkeypatch.setenv(
+        ENV_VAR, json.dumps({"storage": {"warehouse_kind": WarehouseKind.GIT.value}})
+    )
+    clear_dependencies()
+    stub = register_stub_framework("stub-fw")
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name="acme"))
+    pypsa = NetworkModel(
+        project_name="acme", name="baseline", framework_name=tz_ps_pypsa.FRAMEWORK_NAME
+    )
+    pypsa.set_components([ComponentModel(component_type="Load", name="demand")])
+    before = warehouse.networks.add(pypsa, "create network")
+    moved = NetworkModel(project_name="acme", name="baseline", framework_name=stub.name)
+    after = warehouse.networks.update(moved.network_key, moved, "change framework")
+
+    # Act
+    comparison = Project.get("acme").compare_versions(
+        "baseline", before.version_id, after.version_id
+    )
+
+    # Assert
+    assert comparison.components == {
+        "loads": ComponentTypeComparison(
+            added=(), removed=(ComparedComponent("demand", {}),), changed=()
         )
     }
 
