@@ -188,8 +188,8 @@ test of the entry. Do not delete a test before the last entry is done.
 6. If A fails, and the file of A holds other tests, run all tests in the file once.
    Keep the break in place for this run.
 7. In this run, ignore each test from `<failing on main>`.
-8. If each test of the file fails, the break is in shared setup. Do not use the break as
-   evidence. Continue to step 9.
+8. If each test of the file fails, the break is a discarded break. Do not use a discarded
+   break as evidence. Continue to step 9.
 9. Undo the break with the inverse edit.
 10. Run `git diff --stat`. It must list no file.
 11. If it lists a file, find the remaining change with `git diff`. Undo it with the inverse
@@ -197,10 +197,14 @@ test of the entry. Do not delete a test before the last entry is done.
 12. Run A and B again. Make sure that both tests pass.
 13. If a test fails, the undo is not complete. Find the remaining change with `git diff`.
     Undo it with the inverse edit.
-14. Do steps 4 to 13 for each break.
-15. Choose another break in place of each break that you did not use as evidence.
+14. If `git diff` lists no change and a test still fails, run the test once more.
+15. If the test fails again, stop and report.
+16. Do steps 4 to 15 for each break.
+17. Choose another break in place of each discarded break.
+18. If five breaks in a row are discarded breaks, keep A. Report the cause. Go to the next
+    entry.
 
-A break in shared setup is a discarded break. Examples of shared setup are a file-level
+A discarded break is a break in shared setup. Examples of shared setup are a file-level
 `beforeEach` and a module fixture. Five frontend test files have file-level hooks now:
 
 - `frontend/src/features/components/component-editing.test.tsx`
@@ -216,17 +220,17 @@ If the kept entry has `"tie": true`, use "A tie" below in place of this section.
 - A is **redundant** if these two conditions are true:
   - At least one break makes A fail.
   - B fails on each break that makes A fail.
-- If A is redundant, mark A. Record B as the kept test of A.
+- If A is redundant, mark A. Record B as the kept test of A. Go to the next entry.
 - A is **kept** against B if a break makes A fail and B pass. That break is a defect that
   only A finds. Record the pair and the break for the report.
 - If A is kept against B, go back to step 3 of "Choose the kept test". Then do steps 4 to
-  15 of "Prove the pair" with the same breaks.
+  18 of "Prove the pair" with the same breaks.
 - If no break makes A fail, make more breaks, up to ten breaks in total. A discarded break
   does not count.
 - A is a **tautology** if none of the ten breaks makes A fail, and no discarded break makes
   A fail. Mark A.
-- A discarded break that makes A fail proves that A is not a tautology. If you discard each
-  break that makes A fail, keep A. Report the cause.
+- A discarded break that makes A fail proves that A is not a tautology.
+- If each break that makes A fail is a discarded break, keep A. Report the cause.
 
 The condition "at least one break makes A fail" is necessary. Without it, a test that no
 break reaches meets the rule "B fails on each break that makes A fail".
@@ -244,27 +248,35 @@ and B have the same line set and the same level.
 A test finds a break when the break makes the test fail. Lines of setup are the lines
 that build the input of the test.
 
-To mark B in place of A is a swap. Swap only if each of these conditions is true:
-
-- B is a test of `<suite>`.
-- B is the `deleted` value of an entry in `<pairs file>`. If B is not there,
-  `excluded.txt` can match B, or a person rejected its deletion before.
-- B is not the kept test of a marked test.
-- A fails on each break that makes B fail, in this run or in the entry of B.
-
-If you cannot swap, A is kept against B. Go back to step 3 of "Choose the kept test".
-
 Do these steps:
 
-1. If no break makes A fail, use the tautology rules of "Decide".
+1. If no break makes A fail, use the tautology rules of "Decide". If a new break makes A
+   fail, continue to step 2.
 2. If each test finds a break that the other test does not find, A is kept against B.
    Record the pair and a break that only A finds. Go back to step 3 of "Choose the kept
    test".
-3. Keep the test that finds more breaks. Mark the other test.
-4. If both tests find the same breaks, keep the test with fewer lines of setup. Mark the
+3. Before step 4 or step 5 marks B, do "The swap check" below.
+4. If one test finds more breaks, keep that test. Mark the other test.
+5. If both tests find the same breaks, keep the test with fewer lines of setup. Mark the
    other test.
-5. If both tests also have the same number of lines of setup, mark A.
-6. Record the kept test of the marked test.
+6. If both tests also have the same number of lines of setup, mark A.
+7. Record the kept test of the marked test. Go to the next entry.
+
+#### The swap check
+
+To mark B in place of A is a swap.
+
+1. If the entry of B comes before this entry, make each break of that entry again.
+2. For each of these breaks, run A, then undo the break as in "Prove the pair".
+3. Swap only if each of these conditions is true:
+   - B is a test of `<suite>`.
+   - B is the `deleted` value of an entry in `<pairs file>`. If B is not there,
+     `excluded.txt` can match B, or a person rejected its deletion before.
+   - B is not the kept test of a marked test.
+   - A fails on each break that makes B fail, in this run or in the entry of B.
+4. If you cannot swap, mark neither test. Record the pair and the cause for the report.
+5. If you cannot swap, go back to step 3 of "Choose the kept test".
+6. If you can swap, mark B. Continue to step 7 of "A tie".
 
 ## What to delete
 
@@ -297,8 +309,8 @@ lines of later tests, and a frontend run target holds a line number.
 
 To compare a failed test with `<failing on main>`, find its run target:
 
-- A pytest failure line starts with `FAILED`, then a node ID. Remove the `[...]` part of
-  the node ID. The result is the run target.
+- A pytest failure line starts with `FAILED` or `ERROR`, then a node ID. Remove the
+  `[...]` part of the node ID. The result is the run target.
 - This is also true for a scenario, for example
   `tests/test_features.py::test_rename_a_network`.
 - A Vitest failure line has the form `FAIL  <file> > <name>`. The `<name>` holds the names
@@ -339,6 +351,7 @@ Stop and report, and do not guess, when one of these occurs:
 - The install fails.
 - A deletion needs a change to a file that you cannot change.
 - The check fails, and you cannot fix the cause.
+- A test fails again after the undo of a break, and `git diff` lists no change.
 
 ## Report
 
