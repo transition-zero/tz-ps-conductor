@@ -3,8 +3,6 @@ from __future__ import annotations
 from datetime import datetime
 
 from tz_ps_models import (
-    Edge,
-    EdgeQuery,
     Job,
     JobStatus,
     NetworkDiff,
@@ -205,9 +203,6 @@ class SyncNetworkSearch:
 
     def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]:
         return self._loop_thread.run_until_complete(self._search.list_matching_versions(query))
-
-    def list_edges(self, query: EdgeQuery) -> list[Edge]:
-        return self._loop_thread.run_until_complete(self._search.list_edges(query))
 
 
 class SyncDurableRunStore:

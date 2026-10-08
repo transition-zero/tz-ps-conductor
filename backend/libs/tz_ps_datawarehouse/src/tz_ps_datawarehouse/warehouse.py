@@ -27,8 +27,6 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from tz_ps_models import (
-    Edge,
-    EdgeQuery,
     NetworkDiff,
     NetworkKey,
     NetworkModel,
@@ -64,15 +62,9 @@ class _UnsupportedSearch:
     def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]:
         raise SearchNotSupportedError()
 
-    def list_edges(self, query: EdgeQuery) -> list[Edge]:
-        raise SearchNotSupportedError()
-
 
 class _AsyncUnsupportedSearch:
     async def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]:
-        raise SearchNotSupportedError()
-
-    async def list_edges(self, query: EdgeQuery) -> list[Edge]:
         raise SearchNotSupportedError()
 
 
@@ -725,19 +717,9 @@ class NetworkSearch(Protocol):
         """
         ...
 
-    def list_edges(self, query: EdgeQuery) -> list[Edge]:
-        """By component type, then name.
-
-        Raises NetworkNotFoundError if the network key does not exist, or
-        VersionNotFoundError if ``version_id`` names no version of this network.
-        """
-        ...
-
 
 class AsyncNetworkSearch(Protocol):
     """The async form of ``NetworkSearch``. Each method keeps the contract that its
     namesake there documents."""
 
     async def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]: ...
-
-    async def list_edges(self, query: EdgeQuery) -> list[Edge]: ...

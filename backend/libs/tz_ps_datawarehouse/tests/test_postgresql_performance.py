@@ -47,8 +47,6 @@ from tz_ps_models import (
     ParameterType,
     ProjectModel,
     RunAttempt,
-    SeriesCondition,
-    SeriesMeasure,
     SeriesSupport,
     ValueCondition,
     ValueType,
@@ -453,31 +451,20 @@ SEARCH_SLOWER_AT_MOST = 10.0
 """Design section 13: a hundred times the versions may take at most ten times as long."""
 SEARCH_REPEATS = 21
 SEARCHED = NetworkKey(project=PROJECT, name="searched")
-PEAK = 5.0
-"""Every other p_max_pu series peaks below 1."""
 
 SEARCHES = {
     "a search of a value": VersionQuery(
         conditions=(ValueCondition("p_nom", Comparison.GREATER, 500.0),)
     ),
-    "a search of a series peak": VersionQuery(
-        conditions=(
-            SeriesCondition("p_max_pu", SeriesMeasure.MAXIMUM, Comparison.GREATER, PEAK / 2),
-        )
-    ),
 }
 
 
 def _build_searched_network() -> NetworkModel:
-    """One generator holds the one value and the one series that each search matches."""
+    """One generator holds the one value that the search matches."""
     network = _build_network(SEARCHED.name)
     matched = network.find_component(EDITED)
     assert matched is not None
     matched.p_nom = 600.0
-    peaked = tuple(PEAK if index == 1 else 0.0 for index in range(len(TIMESTEPS)))
-    matched.set_parameter(
-        Parameter(attribute="p_max_pu", values=peaked), capable=frozenset(INPUT_SERIES)
-    )
     return network
 
 

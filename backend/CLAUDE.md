@@ -1013,8 +1013,8 @@ repeated here.
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
 - **A search across networks and versions is its own port, `NetworkSearch`, on
-  `Warehouse.search`.** It takes a query object from `tz_ps_models.search` (`VersionQuery`,
-  `EdgeQuery`) and keeps the tables private to the backend. Only PostgreSQL serves it. Every
+  `Warehouse.search`.** It takes a query object from `tz_ps_models.search` (`VersionQuery`)
+  and keeps the tables private to the backend. Only PostgreSQL serves it. Every
   other backend keeps the field's default, which raises `SearchNotSupportedError` from each
   method, so a caller holds one type whatever the backend. `AsyncNetworkSearch` is its
   async form, with the same default on `AsyncWarehouse`.
@@ -1389,8 +1389,7 @@ lost.
   removals. That join reads the network's version rows through the primary key, not
   through the GIN index on `ancestors`: the GIN index cannot narrow to one network, so
   every network would add to each lookup. A condition on an attribute must add
-  `NOT is_unmapped`. `bus_set_hash` is `_postgresql_buses.hash_bus_set` of the version's
-  `Bus` names; a save that carries no `NetworkModel` copies its parent's.
+  `NOT is_unmapped`.
 - **The performance tests (design section 13) carry the `performance` marker,** which the
   default run deselects through `addopts`. `make test-performance` runs them alone, and the
   `performance` job in `backend.yml` runs that target. Each asserts a ratio between two
@@ -1993,7 +1992,6 @@ belongs to a different step of that path. The qualifier says which step.
 | One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |
 | Every input series one version holds, with that version's record | `SeriesIndex` | `tz_ps_models` |
 | One series as the item route addresses it, by url token, attribute and component name | `SeriesItem` | `tz_ps_composer` |
-| Which series a search matches, by attribute and one summary number | `SeriesCondition` | `tz_ps_models` |
 
 Each noun reuses a word this backend already uses. `StoredSeries` matches
 `StoredNetwork`. `OutputSeries` matches the wire alias `OutputsByType`.
