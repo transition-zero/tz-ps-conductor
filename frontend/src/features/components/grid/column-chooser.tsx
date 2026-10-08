@@ -11,8 +11,9 @@ import {
 	DropdownMenuTrigger,
 } from "#/ui/components/dropdown-menu";
 
-const storageKey = (framework: string, type: string) =>
-	`composer.columns.${framework}/${type}`;
+// A view keeps its own choice: the solved grid's fields include outputs.
+const storageKey = (framework: string, type: string, view?: string) =>
+	`composer.columns.${framework}/${type}${view === undefined ? "" : `#${view}`}`;
 
 function readChoice(key: string): Set<string> | undefined {
 	try {
@@ -46,8 +47,9 @@ export function useColumnChoice(
 	framework: string,
 	type: string,
 	defaults: ReadonlySet<string>,
+	view?: string,
 ) {
-	const key = storageKey(framework, type);
+	const key = storageKey(framework, type, view);
 	const [chosen, setChosen] = useState(() => ({
 		key,
 		visible: readChoice(key),

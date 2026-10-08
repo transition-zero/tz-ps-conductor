@@ -1,13 +1,16 @@
 import {
 	type QueryClient,
+	useQuery,
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useRef } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { problemSlug, readProblem } from "#/features/projects/problem";
+import { isInFlight } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import type { Run } from "#/sdk/generated/model/run";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSeriesIndexQueryOptions,
@@ -29,9 +32,17 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { Skeleton } from "#/ui/components/skeleton";
+import {
+	announceLanding,
+	LatestRunPill,
+	latestRunQueryOptions,
+	RunStatusUnavailablePill,
+} from "./latest-run";
 import { NetworkActions } from "./network-actions";
 import { NetworkTimeAxis } from "./network-time-axis";
 import { NetworkVersion } from "./network-version";
+import { RunNetworkButton } from "./run-network";
 
 export async function loadNetworkPage(
 	queryClient: QueryClient,
@@ -48,6 +59,7 @@ export async function loadNetworkPage(
 		void queryClient.prefetchQuery(
 			getGetNetworkSeriesIndexQueryOptions(project, name),
 		);
+		void queryClient.prefetchQuery(latestRunQueryOptions(project, name));
 	} catch (error) {
 		throw notFoundFrom(error, { project, network: name });
 	}
@@ -65,6 +77,30 @@ export function NetworkPage({
 		getGetNetworkSuspenseQueryOptions(project, name),
 	);
 	const networkKey = getGetNetworkQueryKey(project, name);
+	const navigate = useNavigate();
+	const latestRuns = useQuery(latestRunQueryOptions(project, name));
+	const latest = latestRuns.data?.items[0];
+	// A toast is for a landing seen happen here, not for a run that had already
+	// finished when the page opened.
+	const seen = useRef<Run | undefined>(undefined);
+	useEffect(() => {
+		const before = seen.current;
+		seen.current = latest;
+		if (
+			latest !== undefined &&
+			before?.id === latest.id &&
+			isInFlight(before) &&
+			!isInFlight(latest)
+		) {
+			announceLanding(
+				queryClient,
+				(id) => void navigate({ to: "/runs/$id", params: { id } }),
+				project,
+				name,
+				latest,
+			);
+		}
+	}, [latest, queryClient, navigate, project, name]);
 	// Read when the edit starts: a refresh while the editor is open must not let the
 	// draft overwrite a description the person never saw.
 	const editedVersion = useRef<string | null | undefined>(undefined);
@@ -136,6 +172,13 @@ export function NetworkPage({
 							{network.framework}
 						</Badge>
 						<NetworkVersion network={network} />
+						{latestRuns.isPending ? (
+							<Skeleton className="h-6 w-24 rounded-full" />
+						) : latestRuns.isError ? (
+							<RunStatusUnavailablePill />
+						) : (
+							<LatestRunPill run={latest} />
+						)}
 					</PageHeaderSubtitle>
 					<PageHeaderSubtitle>
 						<EditableText
@@ -150,6 +193,22 @@ export function NetworkPage({
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
+					<RunNetworkButton
+						project={project}
+						network={network}
+						latest={latest}
+						onStarted={(run) =>
+							queryClient.setQueryData(
+								latestRunQueryOptions(project, name).queryKey,
+								(page) => ({
+									items: [run],
+									total: (page?.total ?? 0) + 1,
+									limit: page?.limit ?? 1,
+									offset: 0,
+								}),
+							)
+						}
+					/>
 					<NetworkActions
 						project={project}
 						name={name}
