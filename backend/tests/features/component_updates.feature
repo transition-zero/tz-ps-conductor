@@ -163,6 +163,39 @@ Feature: Changing a component with a merge patch
       | 25.0  |
       | null  |
 
+  Scenario Outline: A patch with <case> in a numeric attribute is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And "generators/gas" of "acme"/"baseline" is patched with {"<attribute>": <value>}
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates "body.<attribute>"
+    And the problem detail reads "invalid attributes for Generator 'gas': <attribute> - <reason>"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+    Examples:
+      | case                 | attribute     | value                 | reason                                                          |
+      | a boolean            | p_nom         | true                  | a boolean is not a number                                       |
+      | a boolean            | marginal_cost | false                 | a boolean is not a number                                       |
+      | NaN                  | p_nom         | NaN                   | a number is finite; NaN and the infinities are sent as strings |
+      | Infinity             | p_nom         | Infinity              | a number is finite; NaN and the infinities are sent as strings |
+      | -Infinity            | marginal_cost | -Infinity             | a number is finite; NaN and the infinities are sent as strings |
+      | a boolean in a curve | capital_cost  | {"0": true, "1": 2.0} | breakpoint 0: a boolean is not a number                         |
+
+  Scenario: A patch reports a refused number together with the model's refusals
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And "generators/gas" of "acme"/"baseline" is patched with {"foo": 1, "capital_cost": true}
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates "body.foo", "body.capital_cost" in that order
+    And the problem detail reads "invalid attributes for Generator 'gas': foo - Extra inputs are not permitted, capital_cost - a boolean is not a number"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
   Scenario: A patch that clears the name is refused at its name
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components

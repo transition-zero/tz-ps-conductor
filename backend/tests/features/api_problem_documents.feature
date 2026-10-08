@@ -200,6 +200,47 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure lists "body.bus" as the field that failed
     And the network still has its earlier number of versions
 
+  Scenario Outline: A create with <case> in a numeric attribute is refused
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with the raw attributes {"<attribute>": <value>} is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.<attribute>" as the field that failed
+    And the failure detail reads "invalid attributes for Generator 'gas': <attribute> - <reason>"
+    And the network still has its earlier number of versions
+
+    Examples:
+      | case                 | attribute     | value                | reason                                                          |
+      | a boolean            | marginal_cost | true                 | a boolean is not a number                                       |
+      | a boolean            | p_nom         | false                | a boolean is not a number                                       |
+      | NaN                  | p_nom         | NaN                  | a number is finite; NaN and the infinities are sent as strings |
+      | Infinity             | p_nom         | Infinity             | a number is finite; NaN and the infinities are sent as strings |
+      | -Infinity            | marginal_cost | -Infinity            | a number is finite; NaN and the infinities are sent as strings |
+      | a boolean in a curve | capital_cost  | {"0": true, "1": 2.0} | breakpoint 0: a boolean is not a number                         |
+
+  # The model's refusals come first, in the order it reports them, then the numbers refused
+  # before it, in the body's order: capital_cost sorts before both and is still last.
+  Scenario: A create reports a refused number together with the model's refusals
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When the generator body {"component_type": "Generator", "name": "gas", "foo": 1, "capital_cost": true} is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.bus", "body.foo", "body.capital_cost" in that order
+    And the failure detail reads "invalid attributes for Generator 'gas': bus - Field required, foo - Extra inputs are not permitted, capital_cost - a boolean is not a number"
+    And the network still has its earlier number of versions
+
+  Scenario: A curve the model refuses for another reason keeps one entry for a boolean in it
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with the raw attributes {"capital_cost": {"0": true, "0.0": 1.0}} is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.capital_cost" as the field that failed
+    And the failure detail reads "invalid attributes for Generator 'gas': capital_cost - 'capital_cost' is a curve whose x coordinate 0.0 is written twice, as '0' and '0.0'."
+    And the network still has its earlier number of versions
+
   # `unmapped` holds what a framework declares nothing about, and an import fills it.
   # A client that could send it would store unvalidated data under a name nothing
   # declares - the same thing the 422 for an undeclared attribute refuses, reached by

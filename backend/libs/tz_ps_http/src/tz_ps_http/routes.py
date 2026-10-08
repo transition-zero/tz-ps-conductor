@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import itertools
+import math
 import unicodedata
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -40,6 +41,7 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     ValueKind,
     ValueShapeError,
+    ValueType,
     VersionId,
     VersionInfo,
     list_incoming_references,
@@ -956,7 +958,8 @@ def create_component(
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = spellings.get_component_type_by_url_token(component_type)
     _validate_component_type_matches(declared, body.component_type)
-    component = _add_component_from_body(network, declared.name, body.name, body.attributes)
+    with _validate_numeric_attributes(network, declared, body.name, body.attributes):
+        component = _add_component_from_body(network, declared.name, body.name, body.attributes)
     with _validate_if_match(if_match):
         info = network.save(
             title=f"add {component_type} {body.name}",
@@ -1048,7 +1051,10 @@ def update_component(
     held = _get_component(network, declared, component_name)
     _validate_no_held_series_named(held, patch.attributes)
     changed, cleared = _split_merge_patch(patch, held)
-    updated = network.update_component(held.component_type, held.name, set=changed, clear=cleared)
+    with _validate_numeric_attributes(network, declared, held.name, patch.attributes):
+        updated = network.update_component(
+            held.component_type, held.name, set=changed, clear=cleared
+        )
     version_id = _get_version_id(network)
     if updated != held:
         with _validate_if_match(if_match):
@@ -1307,9 +1313,10 @@ class _ComponentEdits:
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
             )
-        return _add_component_from_body(
-            self._network, declared.name, component_name, body.attributes
-        )
+        with _validate_numeric_attributes(self._network, declared, component_name, body.attributes):
+            return _add_component_from_body(
+                self._network, declared.name, component_name, body.attributes
+            )
 
     def _update(
         self, declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
@@ -1317,9 +1324,10 @@ class _ComponentEdits:
         held = _get_component(self._network, declared, component_name)
         _validate_no_held_series_named(held, body.attributes)
         changed, cleared = _split_merge_patch(body, held)
-        return self._network.update_component(
-            held.component_type, held.name, set=changed, clear=cleared
-        )
+        with _validate_numeric_attributes(self._network, declared, held.name, body.attributes):
+            return self._network.update_component(
+                held.component_type, held.name, set=changed, clear=cleared
+            )
 
     def _delete(
         self, index: int, declared: ComponentType, component_name: str, *, cascade: bool
@@ -1775,6 +1783,71 @@ def _validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
             + " hold a series",
             failures,
         )
+
+
+@contextmanager
+def _validate_numeric_attributes(
+    network: Network, declared: ComponentType, name: str, attributes: Mapping[str, Any]
+) -> Iterator[None]:
+    """Wraps the model's build of the same attributes, so one error carries every refusal:
+    the model's first, in its order, then these, in the body's order. An attribute the
+    model refuses keeps the model's entry alone.
+
+    A JSON body can carry a raw ``NaN`` or ``Infinity`` token, which the models read as
+    unset or unbounded; a client sends those as the strings ``"NaN"``, ``"Infinity"`` and
+    ``"-Infinity"``."""
+    numeric = {
+        parameter_type.name
+        for parameter_type in network.framework.list_parameter_types(declared)
+        if parameter_type.value_type in (ValueType.INT, ValueType.FLOAT)
+    }
+    refused = [
+        AttributeFailure(attribute, reason)
+        for attribute, value in attributes.items()
+        if (reason := _find_refusal_of_number(value, is_numeric=attribute in numeric))
+    ]
+    try:
+        yield
+    except (InvalidComponentAttributesError, ValueShapeError) as refusal:
+        if not refused:
+            raise
+        named = {failure.attribute.split(".")[0] for failure in refusal.failures}
+        failures = [
+            *refusal.failures,
+            *(failure for failure in refused if failure.attribute not in named),
+        ]
+        raise _build_attributes_error(declared.name, name, failures) from refusal
+    if refused:
+        raise _build_attributes_error(declared.name, name, refused)
+
+
+def _build_attributes_error(
+    component_type: str, name: str, failures: list[AttributeFailure]
+) -> InvalidComponentAttributesError:
+    return InvalidComponentAttributesError(
+        f"invalid attributes for {component_type} {name!r}: "
+        + ", ".join(f"{failure.attribute} - {failure.message}" for failure in failures),
+        tuple(failures),
+    )
+
+
+def _find_refusal_of_number(value: object, *, is_numeric: bool) -> str | None:
+    # JSON object keys are strings, so only a curve's values can be booleans. A non-finite
+    # value in a curve is left to the model, which refuses it.
+    if is_numeric and is_curve_value(value):
+        return next(
+            (
+                f"breakpoint {breakpoint}: a boolean is not a number"
+                for breakpoint, level in value.items()
+                if isinstance(level, bool)
+            ),
+            None,
+        )
+    if isinstance(value, bool):
+        return "a boolean is not a number" if is_numeric else None
+    if isinstance(value, float) and not math.isfinite(value):
+        return "a number is finite; NaN and the infinities are sent as strings"
+    return None
 
 
 def _validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> None:

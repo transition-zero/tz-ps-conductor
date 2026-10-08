@@ -3,7 +3,6 @@ ids a scenario names from network_versions.py's ``versions_context``."""
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from typing import Any, cast
@@ -50,8 +49,8 @@ def _send_batch(
     headers = {} if if_match is None else {"If-Match": f'"{if_match}"'}
     response: Response = _client(context).post(
         f"{network_url(project, network)}/components:batch",
-        json=json.loads(body),
-        headers=headers,
+        content=body.encode("utf-8"),
+        headers={"Content-Type": "application/json", **headers},
     )
     context.response = response
 
@@ -123,3 +122,8 @@ def _(batch_context: BatchContext, count: int) -> None:
 def _(lifecycle_context: LifecycleContext, text: str) -> None:
     detail: str = _body(lifecycle_context)["detail"]
     assert detail.startswith(text), detail
+
+
+@then(parsers.parse('the problem detail reads "{text}"'))
+def _(lifecycle_context: LifecycleContext, text: str) -> None:
+    assert _body(lifecycle_context)["detail"] == text, _body(lifecycle_context)["detail"]

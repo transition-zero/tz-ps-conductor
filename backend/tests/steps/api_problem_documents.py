@@ -569,6 +569,19 @@ def _(problem_context: ProblemContext, locations: str) -> None:
     assert all(error["message"] for error in errors)
 
 
+@then(parsers.parse("the failure lists {locations} in that order"))
+def _(problem_context: ProblemContext, locations: str) -> None:
+    expected = [location.strip().strip('"') for location in locations.split(",")]
+    errors = _body(problem_context)["errors"]
+    assert [error["location"] for error in errors] == expected, errors
+    assert all(error["message"] for error in errors)
+
+
+@then(parsers.parse('the failure detail reads "{detail}"'))
+def _(problem_context: ProblemContext, detail: str) -> None:
+    assert _body(problem_context)["detail"] == detail, _body(problem_context)["detail"]
+
+
 @then("the failure detail names no exception")
 def _(problem_context: ProblemContext) -> None:
     assert "host that does not exist" not in _body(problem_context)["detail"]
@@ -617,6 +630,30 @@ def _(problem_context: ProblemContext, name: str, bus: str, attributes: str) -> 
         _client(problem_context),
         components_url("generators"),
         {"component_type": "Generator", "name": name, "bus": bus, **json.loads(attributes)},
+    )
+
+
+@when(
+    parsers.re(
+        r'a generator "(?P<name>[^"]+)" on bus "(?P<bus>[^"]+)" '
+        r"with the raw attributes (?P<attributes>\{.+\}) is posted"
+    )
+)
+def _(problem_context: ProblemContext, name: str, bus: str, attributes: str) -> None:
+    body = f'{{"component_type": "Generator", "name": "{name}", "bus": "{bus}", {attributes[1:]}'
+    problem_context.response = _client(problem_context).post(
+        components_url("generators"),
+        content=body.encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+
+
+@when(parsers.re(r"the generator body (?P<body>\{.+\}) is posted"))
+def _(problem_context: ProblemContext, body: str) -> None:
+    problem_context.response = _client(problem_context).post(
+        components_url("generators"),
+        content=body.encode("utf-8"),
+        headers={"Content-Type": "application/json"},
     )
 
 
