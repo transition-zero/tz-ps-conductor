@@ -20,7 +20,7 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
-import { buildHistory, type HistoryRow, keepsOnlyCurrent } from "./history";
+import { buildHistory, type HistoryRow } from "./history";
 import { HistoryGutter } from "./history-gutter";
 
 export async function loadVersionsPage(
@@ -113,7 +113,7 @@ export function VersionsPage({
 					</Button>
 				</PageHeaderActions>
 			</PageHeader>
-			{keepsOnlyCurrent(versions.items) && (
+			{!versions.keeps_history && (
 				<p className="text-muted-foreground text-sm">
 					This storage keeps only the current version.
 				</p>
@@ -193,6 +193,11 @@ function VersionRow({
 							</Link>
 							{row.parentNumber !== undefined && ` · from v${row.parentNumber}`}
 							{row.overtaken && " · overtaken"}
+						</span>
+					)}
+					{row.restoredFrom !== undefined && (
+						<span className="truncate text-muted-foreground text-xs">
+							restored from {row.restoredFrom}
 						</span>
 					)}
 				</div>

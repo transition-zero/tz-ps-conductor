@@ -52,12 +52,19 @@ const VERSIONS_PAGE = "/projects/Iberia%202035/networks/iberia-base/versions";
 const COMPARE_PATH =
 	"/projects/Iberia 2035/networks/iberia-base/versions/compare";
 
-function serveHistory(items: NetworkVersion[] = HISTORY, current = "v-4") {
+function serveHistory(
+	items: NetworkVersion[] = HISTORY,
+	current = "v-4",
+	keepsHistory = true,
+) {
 	server.use(
 		getGetNetworkMockHandler(
 			network("Iberia 2035", "iberia-base", { version_id: current }),
 		),
-		getListNetworkVersionsMockHandler({ items }),
+		getListNetworkVersionsMockHandler({
+			items,
+			keeps_history: keepsHistory,
+		}),
 	);
 }
 
@@ -229,12 +236,13 @@ test("the network page's version links to its versions and counts them", async (
 	expect(screen.getByText("· 5 versions")).toBeVisible();
 });
 
-test("a storage that keeps one version shows it and says so", async () => {
+test("a storage that keeps no history shows its one version and says so", async () => {
 	// Arrange
-	const token = "9f86d081884c4d659a2feaa0c55ad015";
+	const shaped = "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12";
 	serveHistory(
-		[version(1, "", { version_id: token, parent_version_id: null })],
-		token,
+		[version(1, "", { version_id: shaped, parent_version_id: null })],
+		shaped,
+		false,
 	);
 
 	// Act
@@ -247,10 +255,14 @@ test("a storage that keeps one version shows it and says so", async () => {
 	).toBeVisible();
 });
 
-test("a new network with one saved version shows no storage note", async () => {
+test("a storage that keeps history shows no note for a network with one version", async () => {
 	// Arrange
-	const sha = "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12";
-	serveHistory([version(1, "create network", { version_id: sha })], sha);
+	const token = "9f86d081884c4d659a2feaa0c55ad015";
+	serveHistory(
+		[version(1, "create network", { version_id: token })],
+		token,
+		true,
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
@@ -260,4 +272,45 @@ test("a new network with one saved version shows no storage note", async () => {
 	expect(
 		screen.queryByText("This storage keeps only the current version."),
 	).toBeNull();
+});
+
+test("a restored version names the version it restored", async () => {
+	// Arrange
+	const unlisted = "0123456789abcdef0123456789abcdef01234567";
+	serveHistory(
+		[
+			version(1, "create network", { version_id: "v-1" }),
+			version(2, "Edit 4 generators", {
+				version_id: "v-2",
+				parent_version_id: "v-1",
+				created_at: "2026-10-07T17:31:00Z",
+			}),
+			version(3, "Restore v1: create network", {
+				version_id: "v-3",
+				parent_version_id: "v-2",
+				restored_from: "v-1",
+				created_at: "2026-10-07T17:40:00Z",
+			}),
+			version(4, "Restore an old one", {
+				version_id: "v-4",
+				parent_version_id: "v-3",
+				restored_from: unlisted,
+				created_at: "2026-10-07T17:50:00Z",
+			}),
+		],
+		"v-4",
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Assert
+	const items = await rows();
+	expect(
+		within(rowOf(items, "v-3")).getByText("restored from v1"),
+	).toBeVisible();
+	expect(
+		within(rowOf(items, "v-4")).getByText("restored from 01234567"),
+	).toBeVisible();
+	expect(within(rowOf(items, "v-2")).queryByText(/restored from/)).toBeNull();
 });

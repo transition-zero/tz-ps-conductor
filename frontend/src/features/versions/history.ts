@@ -8,6 +8,8 @@ export interface HistoryRow {
 	/** Lanes that end in this row's node, drawn as a diagonal into it. */
 	joining: number[];
 	parentNumber: number | undefined;
+	/** The restored version's number when it is listed, else a short id. */
+	restoredFrom: string | undefined;
 	current: boolean;
 	overtaken: boolean;
 }
@@ -75,6 +77,7 @@ export function buildHistory(
 				below: activeLanes(lanes),
 				joining: waiting.filter((other) => other !== lane),
 				parentNumber: byId.get(parent ?? "")?.version_number,
+				restoredFrom: describeRestoredFrom(byId, version.restored_from),
 				current: version.version_id === currentId,
 				overtaken:
 					currentLine.size > 0 &&
@@ -85,16 +88,15 @@ export function buildHistory(
 	return { rows, laneCount };
 }
 
-// A git warehouse names a version by its commit sha; a file-backed one keeps a
-// single version under a write token, with no parent.
-const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-
-export function keepsOnlyCurrent(versions: NetworkVersion[]): boolean {
-	const [only, ...rest] = versions;
-	return (
-		only !== undefined &&
-		rest.length === 0 &&
-		only.parent_version_id == null &&
-		!COMMIT_SHA.test(only.version_id)
-	);
+function describeRestoredFrom(
+	byId: Map<string, NetworkVersion>,
+	restoredFrom: string | null | undefined,
+): string | undefined {
+	if (restoredFrom == null) {
+		return undefined;
+	}
+	const listed = byId.get(restoredFrom);
+	return listed === undefined
+		? restoredFrom.slice(0, 8)
+		: `v${listed.version_number}`;
 }
