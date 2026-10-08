@@ -12,11 +12,15 @@ TEST_SUFFIXES = (".test.ts", ".test.tsx")
 ROUTER_LEVEL = 1
 FEATURE_LEVEL = 2
 OTHER_LEVEL = 3
-RUNS_HELP = """\
+GLOBAL_BASELINE = "global"
+RUNS_HELP = f"""\
 One subdirectory for each run. It holds coverage-final.json, a file exit with the
 exit code of the run, and a file target. A target <file>:<line> is the run of one
 test. A target <file> with no line is the baseline of that file: a run of the file
-that runs no test. The lines of the baseline do not count for the tests of the file.
+that runs no test. The target {GLOBAL_BASELINE} is the global baseline: a run of one
+empty test, which runs the hooks of the setup files. The lines of the baseline of a
+file do not count for the tests of that file. The lines of the global baseline do
+not count for any test.
 """
 
 
@@ -32,12 +36,7 @@ def main() -> None:
     root = arguments.frontend_root.resolve()
     names = read_names(arguments.list, root)
     runs = [read_run(directory, root) for directory in arguments.runs.iterdir()]
-    baselines = {run.target: run.lines for run in runs if is_baseline(run)}
-    entries = dict(
-        build_entry(run, names[run.target], baselines, root)
-        for run in runs
-        if not is_baseline(run)
-    )
+    entries = build_entries(runs, names, root)
     arguments.out.write_text(json.dumps(entries, sort_keys=True))
 
 
@@ -98,28 +97,53 @@ def label_statements(label: str, counts: dict) -> set[str]:
 
 def label_branches(label: str, counts: dict) -> set[str]:
     return {
-        f"{label}:b{branch}.{index}"
+        f"{label}:b{locate_branch(counts, branch)}.{index}"
         for branch, paths in counts["b"].items()
         for index, count in enumerate(paths)
         if count > 0
     }
 
 
+def locate_branch(counts: dict, branch: str) -> str:
+    start = counts["branchMap"][branch]["loc"]["start"]
+    return f"{start['line']}:{start['column']}"
+
+
 def is_baseline(run: Run) -> bool:
     return ":" not in run.target
 
 
-def build_entry(
-    run: Run, name: str, baselines: dict[str, set[str]], root: Path
-) -> tuple[str, dict]:
-    test_file = run.target.rpartition(":")[0]
-    return f"{FRONTEND}/{test_file}::{name}", {
+def build_entries(runs: list[Run], names: dict[str, str], root: Path) -> dict:
+    baselines = {run.target: run.lines for run in runs if is_baseline(run)}
+    entries: dict[str, dict] = {}
+    for run in runs:
+        if not is_baseline(run):
+            test_file = file_of(run)
+            baseline = baselines[test_file] | baselines[GLOBAL_BASELINE]
+            entry = build_entry(run, test_file, baseline, root)
+            add_entry(entries, f"{FRONTEND}/{test_file}::{names[run.target]}", entry)
+    return entries
+
+
+def file_of(run: Run) -> str:
+    return run.target.rpartition(":")[0]
+
+
+def build_entry(run: Run, test_file: str, baseline: set[str], root: Path) -> dict:
+    return {
         "file": f"{FRONTEND}/{test_file}",
         "run": run.target,
         "level": find_level(root, test_file),
         "failed": run.is_failed,
-        "lines": sorted(run.lines - baselines[test_file]),
+        "lines": sorted(run.lines - baseline),
     }
+
+
+def add_entry(entries: dict[str, dict], test_id: str, entry: dict) -> None:
+    if test_id in entries:
+        first, second = sorted([entries[test_id]["run"], entry["run"]])
+        raise SystemExit(f"Two tests have the ID {test_id}, at {first} and {second}")
+    entries[test_id] = entry
 
 
 def find_level(root: Path, test_file: str) -> int:

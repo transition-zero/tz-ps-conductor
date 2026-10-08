@@ -12,36 +12,77 @@ shopt -s nullglob
 parallel_runs=4
 # A test name pattern that matches no name: the baseline run imports the file and runs no test.
 no_test='(?!)'
+# Vitest runs each file whose path holds the filter, so no other test path may hold this name.
+global_file=src/redundant-tests-baseline.test.ts
 
-run_target() {
-	local number=$1 target=$2 run="$out/runs/$1" filter=() status=0
-	[[ "$target" == *:* ]] || filter=(-t "$no_test")
-	pnpm exec vitest run "$target" "${filter[@]}" --coverage --coverage.reporter=json \
-		--coverage.reportOnFailure --coverage.reportsDirectory="$run" >"$out/logs/$number" 2>&1 || status=$?
+run_vitest() {
+	local run=$1 log=$2 status=0
+	shift 2
+	pnpm exec vitest run "$@" --coverage --coverage.reporter=json --coverage.reportOnFailure \
+		--coverage.reportsDirectory="$run" >"$log" 2>&1 || status=$?
 	mkdir -p "$run"
-	echo "$target" >"$run/target"
 	echo "$status" >"$run/exit"
 }
-export -f run_target
+
+run_target() {
+	local number=${1%%$'\t'*} target=${1#*$'\t'} filter=()
+	[[ "$target" == *:* ]] || filter=(-t "$no_test")
+	run_vitest "$out/runs/$number" "$out/logs/$number" "$target" "${filter[@]}"
+	echo "$target" >"$out/runs/$number/target"
+}
+export -f run_vitest run_target
 export out no_test
 
-rm -rf "$out/runs" "$out/logs"
-mkdir -p "$out/runs" "$out/logs"
-pnpm exec vitest list ${prefix:+"$prefix"} --json="$out/list.json" >"$out/list.log" 2>&1 || {
-	tail -n 40 "$out/list.log" >&2
-	exit 1
+list_tests() {
+	[ ! -d "$prefix" ] || prefix="${prefix%/}/"
+	pnpm exec vitest list ${prefix:+"$prefix"} --json="$out/list.json" >"$out/list.log" 2>&1 || {
+		tail -n 40 "$out/list.log" >&2
+		exit 1
+	}
 }
 
-jq -r --arg root "$frontend/" '[.[] | (.file | ltrimstr($root)) as $file | $file, "\($file):\(.location.line)"]
-	| unique | to_entries[] | "\(.key) \(.value)"' "$out/list.json" >"$out/targets.txt"
-xargs -P "$parallel_runs" -L 1 bash -c 'run_target "$1" "$2"' _ <"$out/targets.txt"
+check_paths() {
+	local clash
+	clash=$(jq -r --arg root "$frontend/" '[.[].file | ltrimstr($root)] | unique | . as $files
+		| [$files[] as $long | $files[] as $short | select($long != $short)
+			| select($long | ascii_downcase | contains($short | ascii_downcase))
+			| "The test file path \($long) holds \($short), so Vitest runs both for one target. Rename one of the two files."]
+		| .[0] // empty' "$out/list.json")
+	[ -z "$clash" ] || {
+		echo "$clash" >&2
+		exit 1
+	}
+}
 
-for run in "$out"/runs/*; do
-	[ -f "$run/coverage-final.json" ] && continue
-	echo "No coverage-final.json for the target $(cat "$run/target"). The end of its log:" >&2
-	tail -n 40 "$out/logs/$(basename "$run")" >&2
-	exit 1
-done
+write_targets() {
+	jq -r --arg root "$frontend/" '[.[] | (.file | ltrimstr($root)) as $file | $file, "\($file):\(.location.line)"]
+		| unique | to_entries[] | "\(.key)\t\(.value)"' "$out/list.json" >"$out/targets.txt"
+}
 
+run_global_baseline() {
+	trap 'rm -f "$frontend/$global_file"' EXIT
+	printf 'import { test } from "vitest";\n\ntest("redundant-tests baseline", () => {});\n' >"$global_file"
+	run_vitest "$out/runs/global" "$out/logs/global" "$global_file"
+	rm -f "$global_file"
+	echo global >"$out/runs/global/target"
+}
+
+check_coverage() {
+	for run in "$out"/runs/*; do
+		[ -f "$run/coverage-final.json" ] && continue
+		echo "No coverage-final.json for the target $(cat "$run/target"). The end of its log:" >&2
+		tail -n 40 "$out/logs/$(basename "$run")" >&2
+		exit 1
+	done
+}
+
+rm -rf "$out/runs" "$out/logs" "$global_file"
+mkdir -p "$out/runs" "$out/logs"
+list_tests
+check_paths
+write_targets
+run_global_baseline
+xargs -d '\n' -n 1 -P "$parallel_runs" bash -c 'run_target "$1"' _ <"$out/targets.txt"
+check_coverage
 uv run --project "$repo/backend" python "$skill/linesets_frontend.py" --list "$out/list.json" \
 	--runs "$out/runs" --frontend-root "$frontend" --out "$out/frontend.json"
