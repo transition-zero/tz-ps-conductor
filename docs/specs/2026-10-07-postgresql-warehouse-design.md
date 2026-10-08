@@ -26,7 +26,6 @@ Every write is one transaction. SQL can search across networks and across versio
 | What a save writes | Only the values that changed. An unchanged value writes nothing. |
 | Inputs and outputs | One table. An output is a parameter like any other, marked `is_output`. |
 | Snapshots | One mechanism for reads. A snapshot lists the live rows of one version. Each network has one current snapshot, updated in place, and keyframes, which are immutable copies of it taken every N changes. |
-| Merge | Not in the warehouse. Section 6.6 says why it needs nothing from this backend. |
 | Search | One search, across networks and across versions: which versions hold a value. Parity with the searches tz-core serves is not a goal of this epic. |
 | Series rows | Arrays in PostgreSQL. Parquet in the object store through pg_lake is recorded in section 11 as a possible later move. |
 | Archive | By last access, not by age. |
@@ -450,12 +449,6 @@ A PostgreSQL array counts from 1 and `keep_indices` counts from 0, so the expres
 
 - `delete_version(V)`: `V` has no children, because `ON DELETE RESTRICT` on the parent column refuses otherwise, and `V` is not current, because the contract refuses that while other versions exist. `ON DELETE CASCADE` from `version` removes the rows `V` added and the removals `V` made. The code also deletes the keyframe that is exact for `V`, if there is one: no other version points at it, because `V` has no children. There is no garbage job.
 - `delete(network)`, and a project delete with `cascade`: `ON DELETE CASCADE` from `network`, in one transaction. The snapshots reference `network` with `ON DELETE CASCADE`, so the delete clears them.
-
-### 6.6 A merge
-
-A merge needs nothing from the warehouse. CFE and workflows need a merge, so a later part builds it in `tz_ps_composer`. That code finds the nearest common ancestor of the two branch tips from the parents that `list_versions` reports. It reads the three versions through `get_version`, merges them value by value, and saves the result as a person's save on the target branch, as 6.1 describes. The guard of section 7, with `expected_version_id` set to the target's tip, refuses the save if that tip moved during the merge.
-
-The version graph then shows the merge version as a child of the target only. If the graph must also show the source branch, the later part adds one nullable column for the second parent, and a parameter on `update`. The migration needs no backfill, because no earlier version has a second parent.
 
 ## 7. The contract's concurrency rules, and how the schema holds them
 
