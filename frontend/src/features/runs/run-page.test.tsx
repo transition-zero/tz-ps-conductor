@@ -4,10 +4,12 @@ import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { Network } from "#/sdk/generated/model/network";
+import type { NetworkResults } from "#/sdk/generated/model/networkResults";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunResults } from "#/sdk/generated/model/runResults";
 import {
 	getGetNetworkMockHandler,
+	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
@@ -85,6 +87,7 @@ const GENERATOR = componentTypeDescription("Generator", "generators", {
 			is_output: true,
 		}),
 		field("p_max_out", { display_name: "P Max Out", is_output: true }),
+		field("p", { display_name: "P", unit: "MW", is_output: true }),
 	],
 });
 const BUS = componentTypeDescription("Bus", "buses", {
@@ -93,16 +96,8 @@ const BUS = componentTypeDescription("Bus", "buses", {
 
 const ROWS: Record<string, ComponentBody[]> = {
 	generators: [
-		component("Generator", "ES1-solar", {
-			bus: "ES1",
-			p_nom: 4200,
-			p_nom_opt: 6912,
-		}),
-		component("Generator", "ES1-ccgt", {
-			bus: "ES1",
-			p_nom: 3600,
-			p_nom_opt: 3600,
-		}),
+		component("Generator", "ES1-solar", { bus: "ES1", p_nom: 4200 }),
+		component("Generator", "ES1-ccgt", { bus: "ES1", p_nom: 3600 }),
 	],
 	buses: [component("Bus", "ES1", { v_nom: 380 })],
 };
@@ -112,6 +107,21 @@ const RESULTS: RunResults = {
 	objective: 1_234_567_890.12,
 	snapshots: ["t1", "t2"],
 	outputs: { generators: { p: { "ES1-solar": [1, 2] } } },
+};
+
+// A version's outputs come from its results, never its component bodies: one value
+// per snapshot, and a static output such as p_nom_opt as a list of one.
+const VERSION_RESULTS: NetworkResults = {
+	version_id: "v-10",
+	authoring_run_id: ID,
+	objective: 1_234_567_890.12,
+	snapshots: ["t1", "t2", "t3"],
+	outputs: {
+		generators: {
+			p_nom_opt: { "ES1-solar": [6912], "ES1-ccgt": [3600] },
+			p: { "ES1-solar": [1, 2, 3], "ES1-ccgt": [4, 5, 6] },
+		},
+	},
 };
 
 afterEach(() => {
@@ -180,6 +190,7 @@ function arrangeNetwork({
 			});
 		}),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-10", series: {} }),
+		getGetNetworkResultsMockHandler(VERSION_RESULTS),
 	);
 	return { networkReads, componentReads, versionReads };
 }
@@ -452,6 +463,11 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 
 	// Assert
 	expect(cell).toHaveTextContent("6,912");
+	expect(
+		await within(
+			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p")),
+		).findByText("series · 3"),
+	).toBeInTheDocument();
 	expect(
 		screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
 	).toHaveTextContent("4,200");

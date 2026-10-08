@@ -13,6 +13,7 @@ import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
 import {
 	getGetNetworkQueryOptions,
+	getGetNetworkResultsQueryOptions,
 	getGetNetworkSeriesIndexSuspenseQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
 	getListNetworkVersionsQueryOptions,
@@ -111,6 +112,13 @@ export async function prefetchRunResults(
 				current,
 				solved.version,
 			),
+		),
+		// Not ensure: a version without results answers 404, and the grid shows its
+		// components without outputs.
+		queryClient.prefetchQuery(
+			getGetNetworkResultsQueryOptions(solved.project, solved.network, {
+				version: solved.version,
+			}),
 		),
 		queryClient.ensureQueryData(
 			getGetNetworkSeriesIndexSuspenseQueryOptions(

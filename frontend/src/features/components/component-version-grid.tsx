@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { DataGrid } from "#/lib/data-grid";
-import { getGetNetworkSeriesIndexQueryOptions } from "#/sdk/generated/networks/networks";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { NetworkResults } from "#/sdk/generated/model/networkResults";
+import {
+	getGetNetworkResultsQueryOptions,
+	getGetNetworkSeriesIndexQueryOptions,
+} from "#/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
@@ -20,6 +25,49 @@ import { componentRowsQueryOptions } from "./rows/component-rows";
 const NO_SERIES: TypeSeries = {};
 
 const rowId = (row: DraftRow) => row.key;
+
+type TypeOutputs = Readonly<
+	Record<string, Readonly<Record<string, unknown[]>>>
+>;
+
+// A version's outputs are in its results, not its component bodies: a list of one
+// is a static value, and a longer list a series over the snapshots.
+function withOutputs(body: ComponentBody, outputs: TypeOutputs): ComponentBody {
+	const values = Object.entries(outputs).flatMap(([field, byName]) => {
+		const list = byName[body.name];
+		return list?.length === 1 ? [[field, list[0]] as const] : [];
+	});
+	return values.length === 0
+		? body
+		: { ...body, ...Object.fromEntries(values) };
+}
+
+function outputSeries(outputs: TypeOutputs): TypeSeries {
+	return Object.fromEntries(
+		Object.entries(outputs).flatMap(([field, byName]) => {
+			const series = Object.entries(byName).filter(
+				([, list]) => list.length > 1,
+			);
+			return series.length === 0
+				? []
+				: [
+						[
+							field,
+							Object.fromEntries(
+								series.map(([name, list]) => [name, list.length]),
+							),
+						],
+					];
+		}),
+	);
+}
+
+function typeOutputs(
+	results: NetworkResults | undefined,
+	type: string,
+): TypeOutputs {
+	return (results?.outputs[type] ?? {}) as TypeOutputs;
+}
 
 // A type's components as one saved version holds them, outputs included, with no
 // editing.
@@ -48,14 +96,29 @@ export function ComponentVersionGrid({
 	const seriesIndex = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(project, network, { version }),
 	);
-	const series = seriesIndex.data?.series[type] ?? NO_SERIES;
+	const results = useQuery(
+		getGetNetworkResultsQueryOptions(project, network, { version }),
+	);
+	const outputs = useMemo(
+		() => typeOutputs(results.data, type),
+		[results.data, type],
+	);
+	const inputSeries = seriesIndex.data?.series[type] ?? NO_SERIES;
+	const series = useMemo(
+		() => ({ ...inputSeries, ...outputSeries(outputs) }),
+		[inputSeries, outputs],
+	);
 
 	const rows = useMemo(
 		() =>
 			(components.data?.items ?? []).map(
-				(body): DraftRow => ({ key: body.name, body, changed: [] }),
+				(body): DraftRow => ({
+					key: body.name,
+					body: withOutputs(body, outputs),
+					changed: [],
+				}),
 			),
-		[components.data],
+		[components.data, outputs],
 	);
 	const bodies = useMemo(() => rows.map((row) => row.body), [rows]);
 	const fields = useMemo(
@@ -104,7 +167,7 @@ export function ComponentVersionGrid({
 			</p>
 		);
 	}
-	if (description.isPending || components.isPending) {
+	if (description.isPending || components.isPending || results.isPending) {
 		return <Skeleton className="m-4 h-40" />;
 	}
 	return (
