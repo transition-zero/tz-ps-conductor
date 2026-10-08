@@ -61,6 +61,7 @@ pytestmark = pytest.mark.performance
 FRAMEWORK = "performance_fw"
 PROJECT = "acme"
 KEY = NetworkKey(project=PROJECT, name="baseline")
+RUN = "run-1"
 COMPONENTS = 1000
 INPUT_SERIES = ("p_max_pu", "p_min_pu")
 OUTPUT_SERIES = tuple(f"p_{index}" for index in range(8))
@@ -147,7 +148,14 @@ def _open_warehouse(url: str) -> Warehouse:
         StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
     )
     warehouse.projects.create(ProjectModel(name=PROJECT))
+    _run_as_administrator(make_url(url), _RECORD_THE_RUN)
     return warehouse
+
+
+_RECORD_THE_RUN = (
+    f"INSERT INTO runs (run_id, solve_params_json, created_at) VALUES ('{RUN}', '{{}}', now()) "
+    "ON CONFLICT (run_id) DO NOTHING"
+)
 
 
 def _time(call: Callable[[], object], repeats: int = REPEATS) -> float:
@@ -360,7 +368,7 @@ def _time_a_run(warehouse: Warehouse, name: str, attributes: tuple[str, ...]) ->
     started = perf_counter()
     warehouse.networks.update(
         key,
-        SolveResult(RunAttempt(run_id=f"run-{name}", attempt_id=f"job-{name}"), handover),
+        SolveResult(RunAttempt(run_id=RUN, attempt_id=f"job-{name}"), handover),
         "results",
         parent_version_id=first.version_id,
     )
@@ -439,7 +447,7 @@ def _solve_the_current_version(warehouse: Warehouse, handover: NetworkHandover, 
     current = warehouse.networks.get_record(KEY).version.version_id
     warehouse.networks.update(
         KEY,
-        SolveResult(RunAttempt(run_id=f"run-{name}", attempt_id=f"job-{name}"), handover),
+        SolveResult(RunAttempt(run_id=RUN, attempt_id=f"job-{name}"), handover),
         "results",
         parent_version_id=current,
     )

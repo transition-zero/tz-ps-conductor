@@ -1,0 +1,94 @@
+"""The PostgreSQL run store beside the warehouse in one database. The portable behaviour
+lives in test_run_store_contract.py."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+import pytest
+from tz_ps_datawarehouse import (
+    DurableRunStore,
+    RunNotFoundError,
+    RunRequest,
+    SolveResult,
+    StorageConfig,
+    Warehouse,
+    WarehouseKind,
+    build_run_store,
+    build_warehouse,
+)
+from tz_ps_models import (
+    NetworkKey,
+    NetworkModel,
+    NetworkRef,
+    NetworkStatus,
+    ProjectModel,
+    RunAttempt,
+    VersionId,
+)
+
+KEY = NetworkKey(project="acme", name="baseline")
+
+
+@pytest.fixture()
+def storage(postgresql_url: str) -> StorageConfig:
+    return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+
+
+@pytest.fixture()
+def warehouse(storage: StorageConfig) -> Iterator[Warehouse]:
+    built = build_warehouse(storage)
+    try:
+        built.projects.create(ProjectModel(name=KEY.project))
+        built.networks.add(
+            NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa"),
+            "create network",
+        )
+        yield built
+    finally:
+        built.stop()
+
+
+@pytest.fixture()
+def runs(storage: StorageConfig, warehouse: Warehouse) -> DurableRunStore:
+    return build_run_store(storage)
+
+
+def _save_a_run(warehouse: Warehouse, attempt: RunAttempt) -> VersionId:
+    return warehouse.networks.update(
+        KEY,
+        SolveResult(attempt),
+        "results",
+        status=NetworkStatus.FAILED,
+        parent_version_id=VersionId("1"),
+    ).version_id
+
+
+def test_a_run_s_save_names_a_run_the_run_store_holds(
+    warehouse: Warehouse, runs: DurableRunStore
+) -> None:
+    # Arrange
+    network = NetworkRef(project=KEY.project, name=KEY.name, version_id=VersionId("1"))
+    submission = runs.submit(RunRequest(network=network))
+
+    # Act
+    version_id = _save_a_run(
+        warehouse, RunAttempt(run_id=submission.run_id, attempt_id=submission.job_id)
+    )
+
+    # Assert
+    authored = warehouse.networks.get_record(KEY, version_id=version_id).version
+    assert authored.authoring_run_id is not None
+    assert runs.get(authored.authoring_run_id).run_id == submission.run_id
+
+
+def test_a_run_s_save_naming_a_run_the_store_does_not_hold_is_refused(
+    warehouse: Warehouse, runs: DurableRunStore
+) -> None:
+    # Act
+    with pytest.raises(RunNotFoundError) as refused:
+        _save_a_run(warehouse, RunAttempt(run_id="run-nobody-submitted", attempt_id="job-1"))
+
+    # Assert
+    assert refused.value.run_id == "run-nobody-submitted"
+    assert [version.version_id for version in warehouse.networks.list_versions(KEY)] == ["1"]

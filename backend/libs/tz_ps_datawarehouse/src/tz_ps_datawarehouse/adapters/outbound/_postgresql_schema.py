@@ -1,5 +1,5 @@
-"""The PostgreSQL warehouse's tables, as the adapters query them. Only the revisions in
-``_postgresql_migrations`` create or change them."""
+"""The tables of the PostgreSQL warehouse and its run store, as the adapters query them.
+Only the revisions in ``_postgresql_migrations`` create or change them."""
 
 from __future__ import annotations
 
@@ -41,6 +41,8 @@ def _point_at_own_snapshot(column: str) -> ForeignKeyConstraint:
         initially="DEFERRED",
     )
 
+
+AUTHORING_RUN_FOREIGN_KEY = "fk_version_authoring_run_id"
 
 PROJECT = Table(
     "project",
@@ -91,7 +93,12 @@ VERSION = Table(
     Column("description", Text, nullable=False, server_default=""),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("last_accessed_at", DateTime(timezone=True), nullable=False),
-    Column("authoring_run_id", Text, nullable=True),
+    Column(
+        "authoring_run_id",
+        Text,
+        ForeignKey("runs.run_id", name=AUTHORING_RUN_FOREIGN_KEY),
+        nullable=True,
+    ),
     Column("authoring_attempt_id", Text, nullable=True),
     Column("restored_from", Text, nullable=True),
     Column("copied_from_project", Text, nullable=True),
@@ -241,4 +248,38 @@ STAGING_VALUE = Table(
     Column("attribute", Text, primary_key=True),
     Column("values", ARRAY(Double), nullable=False),
     Column("staged_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+RUNS = Table(
+    "runs",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("run_id", Text, nullable=False, unique=True),
+    Column("network_project", Text, nullable=True),
+    Column("network_name", Text, nullable=True),
+    Column("network_version_id", Text, nullable=True),
+    Column("solve_params_json", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("output_version_id", Text, nullable=True),
+    # Text, so an objective no float can hold keeps its ExtendedFloat sentinel.
+    Column("objective", Text, nullable=True),
+    Column("solve_seconds", Double, nullable=True),
+    Column("idempotency_key", Text, nullable=True, unique=True),
+    Index(None, "network_project", "network_name"),
+)
+
+JOBS = Table(
+    "jobs",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("job_id", Text, nullable=False, unique=True),
+    # No foreign key: `create_job` does not check that its run exists, on either database.
+    Column("run_id", Text, nullable=False, index=True),
+    Column("status", Text, nullable=False),
+    Column("outcome_json", Text, nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("workflow_id", Text, nullable=True),
 )

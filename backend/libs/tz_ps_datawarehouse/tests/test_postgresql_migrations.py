@@ -15,6 +15,7 @@ from alembic.migration import MigrationContext
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
+from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_run_store
 from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
     MIGRATION_LOCK_KEY,
     build_engine,
@@ -26,8 +27,16 @@ SPINE_TABLES = {"project", "project_alias", "network", "version"}
 LINEAGE_TABLES = {"component", "component_removal", "value", "value_removal"}
 SNAPSHOT_TABLES = {"snapshot", "snapshot_component", "snapshot_value"}
 STAGING_TABLES = {"staging_value"}
+RUN_STORE_TABLES = {"runs", "jobs"}
 ALEMBIC_VERSION = "alembic_version"
-EVERY_TABLE = SPINE_TABLES | LINEAGE_TABLES | SNAPSHOT_TABLES | STAGING_TABLES | {ALEMBIC_VERSION}
+EVERY_TABLE = (
+    SPINE_TABLES
+    | LINEAGE_TABLES
+    | SNAPSHOT_TABLES
+    | STAGING_TABLES
+    | RUN_STORE_TABLES
+    | {ALEMBIC_VERSION}
+)
 _BLOCKED_SECONDS = 0.5
 """How long a blocked migration is watched to prove it blocked."""
 CREATE_ALL_CALL = re.compile(r"\.create_all\(")
@@ -105,6 +114,19 @@ def test_migrating_twice_is_a_no_op(postgresql_url: str) -> None:
 
     # Act
     _run_on_the_database(postgresql_url, _migrate)
+
+    # Assert
+    assert _list_tables(postgresql_url) == EVERY_TABLE
+    assert _run_on_the_database(postgresql_url, _count_version_rows) == 1
+
+
+def test_the_run_store_migrates_a_fresh_database_with_the_warehouse_under_one_version_table(
+    postgresql_url: str,
+) -> None:
+    # Act
+    build_run_store(
+        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+    )
 
     # Assert
     assert _list_tables(postgresql_url) == EVERY_TABLE

@@ -7,6 +7,7 @@ import tempfile
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -24,6 +25,7 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine, migrate
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
@@ -33,6 +35,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
+from tz_ps_datawarehouse.adapters.outbound.postgresql_run_store import PostgresqlRunStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
@@ -110,6 +113,31 @@ def _read_postgresql(
     return asyncio.run(run())
 
 
+@pytest.fixture()
+def record_postgresql_run(postgresql_url: str) -> Callable[[str], None]:
+    """Records a run under the given id, as ``Runner.solve`` does before a run's save
+    names it."""
+    return partial(_record_run, postgresql_url)
+
+
+def _record_run(url: str, run_id: str) -> None:
+    async def run() -> None:
+        engine = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(text(_RECORD_RUN), {"run_id": run_id})
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+
+
+_RECORD_RUN = (
+    "INSERT INTO runs (run_id, solve_params_json, created_at) VALUES (:run_id, '{}', now()) "
+    "ON CONFLICT (run_id) DO NOTHING"
+)
+
+
 def _run_as_administrator(server: URL, statement: str) -> None:
     async def run() -> None:
         # CREATE DATABASE refuses to run inside a transaction.
@@ -142,9 +170,17 @@ def _sqlite_run_store_through_the_async_form(
     return SyncDurableRunStore(threaded, request.getfixturevalue("event_loop_thread"))
 
 
+def _postgresql_run_store(database_url: str, request: pytest.FixtureRequest) -> DurableRunStore:
+    loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
+    engine = build_engine(request.getfixturevalue("postgresql_url"))
+    request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
+    loop_thread.run_until_complete(migrate(engine))
+    return SyncDurableRunStore(PostgresqlRunStore(engine), loop_thread)
+
+
 @pytest.fixture(
-    params=[_sqlite_run_store, _sqlite_run_store_through_the_async_form],
-    ids=["sqlite", "sqlite-through-async"],
+    params=[_sqlite_run_store, _sqlite_run_store_through_the_async_form, _postgresql_run_store],
+    ids=["sqlite", "sqlite-through-async", "postgresql"],
 )
 def run_store(request: pytest.FixtureRequest, database_url: str) -> DurableRunStore:
     """A new backend joins the contract suite by joining `params`."""
@@ -178,6 +214,10 @@ class _Warehouses(NamedTuple):
     stores_series: bool = True
     """False for a backend that does not yet store a series or take a handover, which
     skips every test that needs one."""
+
+    record_run: Callable[[str], None] = lambda run_id: None
+    """Records a run for a run's save to name, on a backend whose versions must name a
+    run its run store holds."""
 
 
 def _json_warehouses(root: Path) -> _Warehouses:
@@ -214,6 +254,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         keeps_every_version=True,
         records_a_rename_version=False,
         writes_json_records=False,
+        record_run=request.getfixturevalue("record_postgresql_run"),
     )
 
 
@@ -277,6 +318,11 @@ def records_a_rename_version(_both_warehouses: _Warehouses) -> bool:
 @pytest.fixture()
 def writes_json_records(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.writes_json_records
+
+
+@pytest.fixture()
+def record_run(_both_warehouses: _Warehouses) -> Callable[[str], None]:
+    return _both_warehouses.record_run
 
 
 @pytest.fixture()

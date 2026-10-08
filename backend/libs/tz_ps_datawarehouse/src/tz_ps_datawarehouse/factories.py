@@ -36,15 +36,37 @@ def _build_threaded_warehouse(storage: StorageConfig) -> AsyncWarehouse:
 
 
 def build_run_store(storage: StorageConfig) -> DurableRunStore:
+    """A ``POSTGRESQL`` warehouse keeps its runs in its own database; every other kind keeps
+    them in SQLite under the storage root."""
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_postgresql_run_store(storage)
     from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 
     return SqliteRunStore(storage.jobs_url)
 
 
 def build_async_run_store(storage: StorageConfig) -> AsyncDurableRunStore:
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_async_postgresql_run_store(storage)
     from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedDurableRunStore
 
     return ThreadedDurableRunStore(build_run_store(storage))
+
+
+def _build_postgresql_run_store(storage: StorageConfig) -> DurableRunStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql_run_store import (
+        build_postgresql_run_store,
+    )
+
+    return build_postgresql_run_store(_get_warehouse_url(storage))
+
+
+def _build_async_postgresql_run_store(storage: StorageConfig) -> AsyncDurableRunStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql_run_store import (
+        build_async_postgresql_run_store,
+    )
+
+    return build_async_postgresql_run_store(_get_warehouse_url(storage))
 
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:

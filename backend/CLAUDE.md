@@ -1115,6 +1115,9 @@ repeated here.
   (git: an `Authoring-Run` trailer, absent for a person's save) and
   `Run.output_version_id`, written in the same statement as `finished_at` and recorded
   for a failed run too. Without the second, naming a run's results is a history scan.
+  On PostgreSQL, `version.authoring_run_id` is a foreign key to `runs.run_id`, so a run's
+  save that names a run the run store does not hold raises `RunNotFoundError` and writes
+  nothing. `Runner.solve` submits the run before any save names it.
 - **A copy's first version names its source,** `VersionInfo.copied_from`
   (`CopiedFrom {project, network, version_id}`), passed to `NetworkWarehouse.add` as
   `copied_from`. Git writes it as three trailers on that commit alone
@@ -1368,9 +1371,11 @@ lost.
 ### Storage: the PostgreSQL warehouse
 
 - **Only the revisions in `adapters/outbound/_postgresql_migrations` create or change the
-  schema,** an Alembic environment of its own beside the SQLite run store's. Both factories
-  migrate to head before they answer, under one transaction-level advisory lock
-  (`MIGRATION_LOCK_KEY`), so processes that start together apply each revision once. Change
+  schema,** an Alembic environment of its own beside the SQLite run store's. It holds the
+  warehouse's tables and the PostgreSQL run store's `runs` and `jobs` (revision 0006), under
+  one `alembic_version`. Every factory of either migrates to head before it answers, under
+  one transaction-level advisory lock (`MIGRATION_LOCK_KEY`), so processes that start
+  together apply each revision once. Change
   `_postgresql_schema.py` and add a revision together; `test_postgresql_migrations.py`
   fails if they disagree. Author one from `backend/` with
   `uv run alembic -n postgresql revision -m "..."`, adding
@@ -1456,6 +1461,10 @@ lost.
   `records_a_rename_version` is a guarantee: only
   git writes a "Rename project" version. So is `writes_json_records`: only the git and JSON
   adapters write the record that `NON_VERSIONED` reads under the root.
+- **A PostgreSQL test that saves a run's version records the run first.** The foreign key
+  refuses a run the database does not hold. The contract suites call `record_run`, which
+  does nothing on git and JSON; a PostgreSQL-only module calls `record_postgresql_run`.
+  Both write the row with SQL, so a test keeps the run id it names.
 - **A paused write in the project suite pauses SQL too.** `_the_first_write_paused` holds
   the first `INSERT`, `UPDATE` or `DELETE` once it has run, so its row locks are held, and
   waits off the event loop, which the other thread's call needs.
@@ -1482,11 +1491,23 @@ lost.
 
 ### Storage: the run store
 
+- **The warehouse kind chooses the run store.** `build_run_store` answers a
+  `PostgresqlRunStore` in the warehouse's own database for a `POSTGRESQL` warehouse, and a
+  `SqliteRunStore` under the storage root for every other kind. Both read their statements
+  from `_run_statements.RunStatements` and build their models in `_run_records`, so the two
+  cannot answer differently. Only the time columns differ: text on SQLite, `timestamptz`
+  on PostgreSQL.
+- **The PostgreSQL run store has no stop.** `build_run_store` runs it on an
+  `EventLoopThread` of its own, which ends with the process, because the `DurableRunStore`
+  port has no `stop` and `Warehouse.stop` does not reach it. A test that must close its
+  connections builds `PostgresqlRunStore` on a loop it owns, as the contract suite does.
+- **A job names its run with no foreign key, on either database.** `create_job` does not
+  check that its run exists, and the contract suite creates a job for a run no store holds.
 - **SQLite holds runs and jobs because the durable path writes from many processes;**
   the unique idempotency column is what settles two concurrent claims. DBOS keeps its
-  own checkpoints in a second SQLite database. `StorageConfig` owns where both live (one
-  `root_path`); a caller needing its own database asks `StorageConfig.build_url` rather
-  than composing the scheme.
+  own checkpoints in a second SQLite database, on every warehouse kind. `StorageConfig`
+  owns where both live (one `root_path`); a caller needing its own database asks
+  `StorageConfig.build_url` rather than composing the scheme.
 - **Guarded writes, not read-modify-write.** A SQL adapter changes a record with one
   statement whose WHERE clause carries the precondition, and reads back only to report.
   pysqlite emits BEGIN before DML only, so a SELECT inside `engine.begin()` runs outside
@@ -1502,7 +1523,7 @@ lost.
   gets its own empty database. Opening retries a SQLite I/O error for a few seconds,
   because Windows does not release a killed process's file straight away.
 - **An unreadable row costs its own row, not the query.**
-  `_sqlite_records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
+  `_run_records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
   it absent. The status column is authoritative: a FAILED row still reports a failure
   (`UNKNOWN`, fixed wording) and a SUCCEEDED row reports no outcome.
 

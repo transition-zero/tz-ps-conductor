@@ -5,20 +5,16 @@ transaction and a read-modify-write here would be last-write-wins across process
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 
-from sqlalchemy import ColumnElement, Connection, Row, ScalarSelect, Select, func, select
+from sqlalchemy import Connection
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
-    ExtendedFloat,
-    FailureReason,
     Job,
     JobStatus,
-    NetworkRef,
     Outcome,
     RecordResult,
     Run,
@@ -27,14 +23,23 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.run import validate_a_pinned_version
-from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_engine, migrate
-from tz_ps_datawarehouse.adapters.outbound._sqlite_records import (
-    parse_model_or_none,
+from tz_ps_datawarehouse.adapters.outbound._run_records import (
+    build_job,
+    build_run,
+    build_run_request,
+    build_run_view,
+    report_refused_dispatch,
+    report_refused_outcome,
     serialize_model,
 )
+from tz_ps_datawarehouse.adapters.outbound._run_statements import (
+    NewRun,
+    RunClosing,
+    RunStatements,
+)
+from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_engine, migrate
 from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, RUNS
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
@@ -46,13 +51,12 @@ from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest
 
 logger = logging.getLogger(__name__)
 
-_LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
 
-_LATEST_JOB = JOBS.alias("latest_job")
+def _build_now_timestamp() -> str:
+    return datetime.now(UTC).isoformat()
 
-# The stored value stays in the log, not on the wire, matching how an unmapped error is
-# reported.
-_UNREADABLE_DETAIL = "the stored outcome could not be read"
+
+_STATEMENTS = RunStatements(RUNS, JOBS, _build_now_timestamp)
 
 
 class SqliteRunStore(DurableRunStore):
@@ -82,17 +86,14 @@ class SqliteRunStore(DurableRunStore):
     def _replay(self, idempotency_key: str, request: RunRequest) -> RunSubmission | None:
         with self._engine.connect() as connection:
             row = connection.execute(
-                select(RUNS).where(RUNS.c.idempotency_key == idempotency_key)
+                _STATEMENTS.build_claimed_run_query(idempotency_key)
             ).one_or_none()
             if row is None:
                 return None
-            if _build_run_request(row) != request:
+            if build_run_request(row) != request:
                 raise_logged(logger, IdempotencyConflictError(idempotency_key))
             job_id: str = connection.execute(
-                select(JOBS.c.job_id)
-                .where(JOBS.c.run_id == row.run_id)
-                .order_by(JOBS.c.sequence)
-                .limit(1)
+                _STATEMENTS.build_first_job_id_query(row.run_id)
             ).scalar_one()
         return RunSubmission(run_id=row.run_id, job_id=job_id, is_new=False)
 
@@ -100,7 +101,7 @@ class SqliteRunStore(DurableRunStore):
         run_id = uuid.uuid4().hex
         job_id = uuid.uuid4().hex
         with self._engine.begin() as connection:
-            _create_run_row(connection, run_id, request, idempotency_key)
+            _create_run_row(connection, NewRun(run_id, request, idempotency_key))
             _create_job_row(connection, run_id, job_id)
         logger.info("submitted run %r as job %r", run_id, job_id)
         return RunSubmission(run_id=run_id, job_id=job_id, is_new=True)
@@ -113,9 +114,7 @@ class SqliteRunStore(DurableRunStore):
 
     def exists(self, run_id: str) -> bool:
         with self._engine.connect() as connection:
-            row = connection.execute(
-                select(RUNS.c.run_id).where(RUNS.c.run_id == run_id)
-            ).one_or_none()
+            row = connection.execute(_STATEMENTS.build_run_id_query(run_id)).one_or_none()
         return row is not None
 
     def create_job(self, run_id: str) -> str:
@@ -133,28 +132,20 @@ class SqliteRunStore(DurableRunStore):
 
     def has_job(self, job_id: str) -> bool:
         with self._engine.connect() as connection:
-            row = connection.execute(
-                select(JOBS.c.job_id).where(JOBS.c.job_id == job_id)
-            ).one_or_none()
+            row = connection.execute(_STATEMENTS.build_job_id_query(job_id)).one_or_none()
         return row is not None
 
     def get_latest_job(self, run_id: str) -> Job:
-        statement = (
-            select(JOBS).where(JOBS.c.run_id == run_id).order_by(JOBS.c.sequence.desc()).limit(1)
-        )
         with self._engine.connect() as connection:
-            row = connection.execute(statement).one_or_none()
+            row = connection.execute(_STATEMENTS.build_latest_job_query(run_id)).one_or_none()
         if row is None:
             raise_logged(logger, RunNotFoundError(run_id))
         logger.debug("read the latest attempt at run %r", run_id)
-        return _build_job(row)
+        return build_job(row)
 
     def mark_running(self, job_id: str) -> JobStatus:
         with self._engine.begin() as connection:
-            # A redelivered 'started' must not move the time the job first started.
-            started = func.coalesce(JOBS.c.started_at, _build_now_timestamp())
-            running = {"status": JobStatus.RUNNING.value, "started_at": started}
-            if not _advance(connection, job_id, running):
+            if not connection.execute(_STATEMENTS.build_job_start(job_id)).rowcount:
                 # A late or redelivered 'started' must not resurrect a finished job.
                 return self._get_job(connection, job_id).status
         logger.info("job %r is running", job_id)
@@ -175,41 +166,33 @@ class SqliteRunStore(DurableRunStore):
         }
         with self._engine.begin() as connection:
             if not _advance(connection, job_id, values):
-                return _report_refused_outcome(self._get_job(connection, job_id), outcome)
-            _close_the_run_of_job(
-                connection,
-                job_id,
-                finished=outcome.is_success,
-                output_version_id=output_version_id,
-                measurements=measurements,
-            )
+                return report_refused_outcome(self._get_job(connection, job_id), outcome)
+            closing = RunClosing(outcome.is_success, output_version_id, measurements)
+            connection.execute(_STATEMENTS.build_run_close(job_id, closing))
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED
 
     def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
         with self._engine.begin() as connection:
-            if not _claim_dispatch(connection, job_id, workflow_id):
-                return _report_refused_dispatch(self._get_job(connection, job_id))
+            claim = _STATEMENTS.build_dispatch_claim(job_id, workflow_id)
+            if not connection.execute(claim).rowcount:
+                return report_refused_dispatch(self._get_job(connection, job_id))
         logger.info("job %r dispatched as workflow %r", job_id, workflow_id)
         return RecordResult.APPLIED
 
     def list_pending_dispatches(self) -> list[Job]:
         with self._engine.connect() as connection:
-            rows = connection.execute(
-                select(JOBS).where(JOBS.c.status.in_(_LIVE_STATUSES)).order_by(JOBS.c.sequence)
-            )
-            dispatches = [_build_job(row) for row in rows]
+            rows = connection.execute(_STATEMENTS.build_pending_dispatches_query())
+            dispatches = [build_job(row) for row in rows]
         logger.debug("listed pending dispatches: %d found", len(dispatches))
         return dispatches
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
     def list_jobs(self, run_id: str | None = None) -> list[Job]:
-        statement = select(JOBS).order_by(JOBS.c.sequence)
-        if run_id is not None:
-            statement = statement.where(JOBS.c.run_id == run_id)
         with self._engine.connect() as connection:
-            jobs = [_build_job(row) for row in connection.execute(statement)]
+            rows = connection.execute(_STATEMENTS.build_jobs_query(run_id))
+            jobs = [build_job(row) for row in rows]
         logger.debug("listed jobs: %d found", len(jobs))
         return jobs
 
@@ -217,279 +200,38 @@ class SqliteRunStore(DurableRunStore):
         self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[RunView]:
         statement = (
-            _build_runs_with_their_latest_job_query()
-            .where(*_build_columns_naming(filter))
-            .offset(offset)
-            .limit(limit)
+            _STATEMENTS.build_runs_with_their_latest_job_query(filter).offset(offset).limit(limit)
         )
         with self._engine.connect() as connection:
-            views = [_build_run_view(row) for row in connection.execute(statement)]
+            views = [build_run_view(row) for row in connection.execute(statement)]
         logger.debug("listed runs: %d found", len(views))
         return views
 
     def read_count(self, filter: RunFilter | None = None) -> int:
-        statement = select(func.count()).select_from(RUNS).where(*_build_columns_naming(filter))
+        statement = _STATEMENTS.build_run_count_query(filter)
         with self._engine.connect() as connection:
             return int(connection.execute(statement).scalar_one())
 
     def _get_run(self, connection: Connection, run_id: str) -> Run:
-        row = connection.execute(select(RUNS).where(RUNS.c.run_id == run_id)).one_or_none()
+        row = connection.execute(_STATEMENTS.build_run_query(run_id)).one_or_none()
         if row is None:
             raise_logged(logger, RunNotFoundError(run_id))
-        return _build_run(row)
+        return build_run(row)
 
     def _get_job(self, connection: Connection, job_id: str) -> Job:
-        row = connection.execute(select(JOBS).where(JOBS.c.job_id == job_id)).one_or_none()
+        row = connection.execute(_STATEMENTS.build_job_query(job_id)).one_or_none()
         if row is None:
             raise_logged(logger, UnknownJobError(job_id))
-        return _build_job(row)
+        return build_job(row)
 
 
-def _build_now_timestamp() -> str:
-    return datetime.now(UTC).isoformat()
-
-
-def _build_latest_job_id_query() -> ScalarSelect[Any]:
-    """The id of the highest-sequence job of whichever RUNS row encloses this."""
-    return (
-        select(JOBS.c.job_id)
-        .where(JOBS.c.run_id == RUNS.c.run_id)
-        .order_by(JOBS.c.sequence.desc())
-        .limit(1)
-        .scalar_subquery()
-    )
-
-
-def _build_runs_with_their_latest_job_query() -> Select[Any]:
-    """Only the job columns ``_build_attempt`` reads are selected, and the job's times under
-    labels of their own: ``created_at``, ``finished_at`` and ``sequence`` are named by
-    both tables, and a row cannot answer for two."""
-    return (
-        select(
-            RUNS,
-            _LATEST_JOB.c.job_id,
-            _LATEST_JOB.c.status,
-            _LATEST_JOB.c.outcome_json,
-            _LATEST_JOB.c.workflow_id,
-            _LATEST_JOB.c.started_at.label("job_started_at"),
-            _LATEST_JOB.c.finished_at.label("job_finished_at"),
-        )
-        # The correlated subquery names JOBS as well, so the left side is stated rather
-        # than inferred.
-        .select_from(RUNS)
-        .join(_LATEST_JOB, _LATEST_JOB.c.job_id == _build_latest_job_id_query())
-        .order_by(RUNS.c.sequence.desc())
-    )
-
-
-def _build_columns_naming(filter: RunFilter | None) -> list[ColumnElement[bool]]:
-    """A field left None is skipped rather than compared: a predicate for None renders as
-    IS NULL, which would match only the runs of a model never saved."""
-    if filter is None:
-        return []
-    named = {
-        RUNS.c.network_project: filter.project,
-        RUNS.c.network_name: filter.network,
-        RUNS.c.network_version_id: filter.version_id,
-    }
-    return [column == value for column, value in named.items() if value is not None]
-
-
-def _create_run_row(
-    connection: Connection,
-    run_id: str,
-    request: RunRequest,
-    idempotency_key: str | None,
-) -> None:
-    connection.execute(
-        RUNS.insert().values(
-            run_id=run_id,
-            **_parse_network_columns(request.network),
-            solve_params_json=json.dumps(dict(request.solve_params)),
-            created_at=_build_now_timestamp(),
-            finished_at=None,
-            idempotency_key=idempotency_key,
-        )
-    )
+def _create_run_row(connection: Connection, run: NewRun) -> None:
+    connection.execute(_STATEMENTS.build_run_insert(run))
 
 
 def _create_job_row(connection: Connection, run_id: str, job_id: str) -> None:
-    connection.execute(
-        JOBS.insert().values(
-            job_id=job_id,
-            run_id=run_id,
-            status=JobStatus.SUBMITTED.value,
-            outcome_json=None,
-            created_at=_build_now_timestamp(),
-            started_at=None,
-            finished_at=None,
-            workflow_id=None,
-        )
-    )
-
-
-def _close_the_run_of_job(
-    connection: Connection,
-    job_id: str,
-    *,
-    finished: bool,
-    output_version_id: VersionId | None,
-    measurements: RunMeasurements | None,
-) -> None:
-    """One statement, so the run is stamped in the same transaction as the outcome.
-
-    Only a success stamps ``finished_at``, but either outcome names the version it
-    authored, because a failed run writes one too to carry its status. An attempt that
-    authored none writes NULL rather than skipping the column: leaving it would report
-    a later attempt's results as the version an earlier, failed one wrote. The
-    measurements are written the same way, but only a success's are kept.
-    """
-    values: dict[str, Any] = {
-        "output_version_id": None if output_version_id is None else str(output_version_id),
-        **_serialize_measurements(measurements if finished else None),
-    }
-    if finished:
-        values["finished_at"] = _build_now_timestamp()
-    connection.execute(
-        RUNS.update()
-        .where(
-            RUNS.c.run_id == select(JOBS.c.run_id).where(JOBS.c.job_id == job_id).scalar_subquery(),
-            RUNS.c.finished_at.is_(None),
-        )
-        .values(**values)
-    )
-
-
-def _serialize_measurements(measurements: RunMeasurements | None) -> dict[str, Any]:
-    if measurements is None:
-        return {"objective": None, "solve_seconds": None}
-    objective = measurements.objective
-    return {
-        "objective": None if objective is None else str(objective),
-        "solve_seconds": measurements.solve_seconds,
-    }
-
-
-def _parse_objective(stored: str | None) -> ExtendedFloat | None:
-    """Stored as ``str`` of a float or a sentinel, both of which ``float`` reads back."""
-    if stored is None:
-        return None
-    return cast(ExtendedFloat, normalise_extended_float(float(stored)))
+    connection.execute(_STATEMENTS.build_job_insert(run_id, job_id))
 
 
 def _advance(connection: Connection, job_id: str, values: dict[str, Any]) -> bool:
-    return bool(
-        connection.execute(
-            JOBS.update()
-            .where(JOBS.c.job_id == job_id, JOBS.c.status.in_(_LIVE_STATUSES))
-            .values(**values)
-        ).rowcount
-    )
-
-
-def _claim_dispatch(connection: Connection, job_id: str, workflow_id: str) -> bool:
-    return bool(
-        connection.execute(
-            JOBS.update()
-            .where(JOBS.c.job_id == job_id, JOBS.c.workflow_id.is_(None))
-            .values(workflow_id=workflow_id)
-        ).rowcount
-    )
-
-
-def _report_refused_dispatch(job: Job) -> RecordResult:
-    logger.info("job %r is already dispatched as workflow %r", job.job_id, job.workflow_id)
-    return RecordResult.DUPLICATE
-
-
-def _report_refused_outcome(job: Job, outcome: Outcome) -> RecordResult:
-    if outcome.status is job.status:
-        return RecordResult.DUPLICATE
-    logger.error(
-        "conflicting outcome for job %r: recorded %s, refused %s",
-        job.job_id,
-        job.status.value,
-        outcome.status.value,
-    )
-    return RecordResult.CONFLICT
-
-
-def _parse_network_columns(network: NetworkRef | None) -> dict[str, str | None]:
-    if network is None:
-        return {"network_project": None, "network_name": None, "network_version_id": None}
-    return {
-        "network_project": network.project,
-        "network_name": network.name,
-        "network_version_id": network.version_id,
-    }
-
-
-def _build_run(row: Row[Any]) -> Run:
-    return Run(
-        run_id=row.run_id,
-        network=_build_network_ref(row),
-        solve_params=json.loads(row.solve_params_json),
-        created_at=row.created_at,
-        finished_at=row.finished_at,
-        output_version_id=(
-            VersionId(row.output_version_id) if row.output_version_id is not None else None
-        ),
-        objective=_parse_objective(row.objective),
-        solve_seconds=row.solve_seconds,
-    )
-
-
-def _build_run_view(row: Row[Any]) -> RunView:
-    attempt = _build_attempt(row, started_at=row.job_started_at, finished_at=row.job_finished_at)
-    return RunView(run=_build_run(row), latest_attempt=attempt)
-
-
-def _build_run_request(row: Row[Any]) -> RunRequest:
-    return RunRequest(
-        network=_build_network_ref(row), solve_params=json.loads(row.solve_params_json)
-    )
-
-
-def _build_network_ref(row: Row[Any]) -> NetworkRef | None:
-    if row.network_project is None:
-        return None
-    return NetworkRef(
-        project=row.network_project,
-        name=row.network_name,
-        version_id=VersionId(row.network_version_id),
-    )
-
-
-def _build_job(row: Row[Any]) -> Job:
-    return _build_attempt(row, started_at=row.started_at, finished_at=row.finished_at)
-
-
-def _build_attempt(row: Row[Any], *, started_at: str | None, finished_at: str | None) -> Job:
-    return Job(
-        job_id=row.job_id,
-        run_id=row.run_id,
-        status=JobStatus(row.status),
-        outcome=_build_outcome(row),
-        started_at=_parse_timestamp(started_at),
-        finished_at=_parse_timestamp(finished_at),
-        workflow_id=row.workflow_id,
-    )
-
-
-def _parse_timestamp(stored: str | None) -> datetime | None:
-    return None if stored is None else datetime.fromisoformat(stored)
-
-
-def _build_outcome(row: Row[Any]) -> Outcome | None:
-    if row.outcome_json is None:
-        return None
-    outcome = parse_model_or_none(Outcome, row.outcome_json, f"job {row.job_id!r}")
-    return outcome if outcome is not None else _build_stand_in_outcome(JobStatus(row.status))
-
-
-def _build_stand_in_outcome(status: JobStatus) -> Outcome | None:
-    """The status column is authoritative: a failed job still reports a failure, while a
-    succeeded one has lost the reference to its results and can report none."""
-    if status is not JobStatus.FAILED:
-        return None
-    return Outcome.build_failure(FailureReason.UNKNOWN, detail=_UNREADABLE_DETAIL)
+    return bool(connection.execute(_STATEMENTS.build_job_advance(job_id, values)).rowcount)

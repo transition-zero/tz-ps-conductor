@@ -454,7 +454,9 @@ class NetworkWarehouse(Protocol):
         names no version of this network. A write that is not a ``SolveResult`` raises
         VersionConflictError when the record moved on while it was being prepared; an
         authored write does not, for the reason above — it keeps its version and leaves
-        the current one where the other writer put it.
+        the current one where the other writer put it. An adapter that keeps its runs in
+        the database that holds its versions raises RunNotFoundError, and writes nothing,
+        when a ``SolveResult`` names a run its run store does not hold.
         """
         ...
 

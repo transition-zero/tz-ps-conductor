@@ -120,7 +120,9 @@ def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
 
 
 @pytest.fixture()
-def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
+def warehouse(
+    postgresql_url: str, tmp_path: Path, record_postgresql_run: Callable[[str], None]
+) -> Iterator[Warehouse]:
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
@@ -131,6 +133,7 @@ def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
     try:
         built.projects.create(ProjectModel(name=KEY.project))
         built.networks.add(_input_network(), "create network")
+        record_postgresql_run(RUN)
         yield built
     finally:
         built.stop()

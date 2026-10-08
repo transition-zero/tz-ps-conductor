@@ -33,7 +33,8 @@ BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"
 EXPANSION = NetworkRef(project="acme", name="expansion", version_id=VersionId("v1"))
 
 # A job names the run it is an attempt at; no adapter checks that the run exists,
-# because SQLite enforces a foreign key only with a per-connection pragma.
+# because SQLite enforces a foreign key only with a per-connection pragma, and PostgreSQL
+# keeps the same contract.
 RUN = "run-1"
 
 
