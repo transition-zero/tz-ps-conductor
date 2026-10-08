@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections import Counter
 from collections.abc import Mapping, Set
 from datetime import datetime
@@ -11,6 +12,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
+    ValidationError,
     computed_field,
     field_serializer,
     field_validator,
@@ -34,6 +36,7 @@ from tz_ps_models.errors import (
     Inconsistency,
     InvalidNetworkValuesError,
     MalformedParameterError,
+    UndeclaredComponentWarning,
 )
 from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
@@ -292,7 +295,7 @@ class NetworkModel(NamedModel):
             if isinstance(c, ComponentModel):
                 components.append(c)
             elif isinstance(c, dict):
-                built = fw.build_component(c)
+                built = _load_component(fw, c)
                 if not isinstance(built, ComponentModel):
                     raise TypeError(
                         f"component factory must return ComponentModel, got {type(built)}"
@@ -907,6 +910,41 @@ def _parameters_without_outputs(
         for parameter in _parameters_of(document)
         if not _names_an_output(framework, parameter)
     ]
+
+
+def _load_component(framework: Framework, raw: dict[str, Any]) -> ComponentModel:
+    """Loading is lenient where building is strict: a part the framework does not declare
+    loads as a generic component, so the rest of the network stays typed and the part is
+    kept on the next save."""
+    try:
+        return framework.build_component(raw)
+    except ValidationError as refusal:
+        undeclared = [error for error in refusal.errors() if error["type"] in _UNDECLARED]
+        if len(undeclared) != len(refusal.errors()):
+            raise
+        # A declared output is not an undeclared attribute: a solved document holding
+        # one in a component body is still an error.
+        declared = framework.find_component_type(str(raw.get("component_type", "")))
+        if declared is not None and any(
+            error["type"] == "extra_forbidden"
+            and declared.is_output_attribute(str(error["loc"][-1]))
+            for error in undeclared
+        ):
+            raise
+    attributes = sorted(
+        str(error["loc"][-1]) for error in undeclared if error["type"] == "extra_forbidden"
+    )
+    where = f" attribute {', '.join(repr(a) for a in attributes)}" if attributes else ""
+    warnings.warn(
+        f"{framework.name} does not declare{where} of {raw.get('component_type')!r} component "
+        f"{raw.get('name')!r}, so it is loaded as a generic component",
+        UndeclaredComponentWarning,
+        stacklevel=2,
+    )
+    return ComponentModel(**raw)
+
+
+_UNDECLARED = frozenset({"union_tag_invalid", "extra_forbidden"})
 
 
 def _raw_components_without_outputs(framework: Framework, raw: Any) -> Any:

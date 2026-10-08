@@ -22,6 +22,9 @@ class UnknownFrameworkError(ModelsError): ...
 class UnsupportedFrameworkWarning(UserWarning): ...
 
 
+class UndeclaredComponentWarning(UserWarning): ...
+
+
 class ValueCountError(ModelsError):
     """A value holds the wrong number of entries.
 
