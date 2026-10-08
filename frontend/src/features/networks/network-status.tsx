@@ -10,7 +10,7 @@ const DOT: Record<Status, string> = {
 };
 
 export function statusLabel(status: Status = "not_run"): string {
-	return status.replace("_", " ");
+	return status.replaceAll("_", " ");
 }
 
 export function NetworkStatus({ status = "not_run" }: { status?: Status }) {

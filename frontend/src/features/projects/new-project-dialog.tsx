@@ -36,7 +36,7 @@ type ProjectField = "name" | "description";
 
 const FIELDS: readonly ProjectField[] = ["name", "description"];
 
-export interface NewProjectDialogProps {
+interface NewProjectDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }

@@ -63,16 +63,8 @@ export function readCompareSearch(
 	return { from: readId(search.from), to: readId(search.to) };
 }
 
-export interface CompareLoad {
+interface CompareLoad {
 	missing?: { title: string; detail: string };
-}
-
-function comparisonOptions(
-	project: string,
-	name: string,
-	search: CompareSearch,
-) {
-	return getCompareNetworkVersionsSuspenseQueryOptions(project, name, search);
 }
 
 export async function loadComparePage(
@@ -103,7 +95,9 @@ export async function loadComparePage(
 		};
 	}
 	try {
-		await queryClient.ensureQueryData(comparisonOptions(project, name, search));
+		await queryClient.ensureQueryData(
+			getCompareNetworkVersionsSuspenseQueryOptions(project, name, search),
+		);
 		return {};
 	} catch (error) {
 		const problem = readProblem(error);
@@ -163,7 +157,7 @@ function Comparison({
 		getGetNetworkSuspenseQueryOptions(project, name),
 	);
 	const { data: comparison } = useSuspenseQuery(
-		comparisonOptions(project, name, search),
+		getCompareNetworkVersionsSuspenseQueryOptions(project, name, search),
 	);
 	const [restoring, setRestoring] = useState(false);
 	const types = useQuery(

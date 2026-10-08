@@ -83,7 +83,7 @@ function defaultPlaceholder(field: FieldDescription): string | undefined {
 		: `default ${String(field.default)}`;
 }
 
-export function defaultLabel(field: FieldDescription): string {
+function defaultLabel(field: FieldDescription): string {
 	return field.default === null || field.default === ""
 		? "Reset to default"
 		: `Reset to default (${String(field.default)})`;

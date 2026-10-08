@@ -240,12 +240,11 @@ export function ComponentTypeGridPage({
 	const startDelete = useCallback(
 		async (chosen: readonly DraftRow[]) => {
 			const base = versionId ?? "";
-			const live = chosen.filter((row) => row.status !== "deleted");
 			const keys = (rows: DraftRow[]): EntryKey[] =>
 				rows.map((row) => ({ type, name: row.key }));
-			const created = keys(live.filter((row) => row.status === "created"));
-			const saved = keys(live.filter((row) => row.status !== "created"));
-			if (live.length === 0) {
+			const created = keys(chosen.filter((row) => row.status === "created"));
+			const saved = keys(chosen.filter((row) => row.status !== "created"));
+			if (chosen.length === 0) {
 				return;
 			}
 			if (saved.length === 0) {

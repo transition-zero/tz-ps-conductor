@@ -19,7 +19,7 @@ import {
 } from "#/ui/components/alert-dialog";
 import { isNetworkQuery } from "./network-query";
 
-export interface DeleteNetworkDialogProps {
+interface DeleteNetworkDialogProps {
 	project: string;
 	name: string;
 	open: boolean;

@@ -45,7 +45,7 @@ export interface IncomingField {
 	portFamily: boolean;
 }
 
-export type RowStatus = "created" | "updated" | "deleted";
+type RowStatus = "created" | "updated" | "deleted";
 
 // `key` is the entry key's name; `saved` is the component as the base version holds
 // it, absent for one the draft creates.
@@ -59,10 +59,6 @@ export interface DraftRow {
 
 export function emptyDraft(baseVersion: string): Draft {
 	return { baseVersion, entries: [] };
-}
-
-export function isEmpty(draft: Draft): boolean {
-	return draft.entries.length === 0;
 }
 
 const sameKey = (a: EntryKey, b: EntryKey) =>

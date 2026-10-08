@@ -25,7 +25,7 @@ import { plural } from "./plural";
 import { problemSlug, readProblem, toastProblem } from "./problem";
 import { removeQueriesUnder } from "./remove-queries-under";
 
-export interface DeleteProjectDialogProps {
+interface DeleteProjectDialogProps {
 	project: string;
 	networkCount?: number;
 	open: boolean;
