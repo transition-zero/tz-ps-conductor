@@ -21,13 +21,13 @@ Every write is one transaction. SQL can search across networks and across versio
 | ACID | A version's metadata, its inputs and its outputs commit or roll back together. |
 | CRUD | PostgreSQL only. DuckDB has no part in create, read, update, delete or list. |
 | Handovers | Unchanged. See section 3 for what a handover is. |
-| History | The backend keeps every version, with its parent, and both parents for a merge. |
+| History | The backend keeps every version, with its parent. |
 | Version key | A network id and a version number that counts up within the network. No uuid. |
 | What a save writes | Only the values that changed. An unchanged value writes nothing. |
 | Inputs and outputs | One table. An output is a parameter like any other, marked `is_output`. |
 | Snapshots | One mechanism for reads. A snapshot lists the live rows of one version. Each network has one current snapshot, updated in place, and keyframes, which are immutable copies of it taken every N changes. |
-| Merge | Computed in the application layer, outside any transaction; the warehouse records the two parents. Needed for CFE and workflows, so it is a later part. |
-| Search | Across networks and across versions, for the searches tz-core serves today. |
+| Merge | Not in the warehouse. Section 6.6 says why it needs nothing from this backend. |
+| Search | One search, across networks and across versions: which versions hold a value. Parity with the searches tz-core serves is not a goal of this epic. |
 | Series rows | Arrays in PostgreSQL. Parquet in the object store through pg_lake is recorded in section 11 as a possible later move. |
 | Archive | By last access, not by age. |
 | Driver | asyncpg, through SQLAlchemy's async engine. The warehouse ports gain an async form; the sync form stays, as a wrapper. |
@@ -46,9 +46,9 @@ Every write is one transaction. SQL can search across networks and across versio
 
 The modules on both sides read and write the parquet with DuckDB, because DuckDB reads and writes parquet well and keeps the numbers out of Python. That stays. For this backend, the same DuckDB session also reads and writes the PostgreSQL tables directly, through DuckDB's `postgres` extension. So a handover goes from parquet to PostgreSQL, or back, with no Python object for any number. Section 8 gives the detail.
 
-**Version.** One saved state of a network. A person's save, a run's save and a merge each create one. A version is identified by its network and a version number, an integer that counts up from 1 within the network. The contract's `VersionId` is that number as text, so a URL shows `7` and not a uuid. A version names its parent. A branch starts when a save names an older parent. A merge version names two parents: the target branch it lands on, and the source branch it brings in. So the versions of a network form a graph that branches and joins and never loops.
+**Version.** One saved state of a network. A person's save and a run's save each create one. A version is identified by its network and a version number, an integer that counts up from 1 within the network. The contract's `VersionId` is that number as text, so a URL shows `7` and not a uuid. A version names its parent. A branch starts when a save names an older parent. So the versions of a network form a tree.
 
-**Ancestor list.** One array column on the version row, `ancestors int[]`. It holds the version's own number, then its parent's, then the grandparent's, to version 1 of the network. For example, version 7 saved on version 5, which was saved on version 2, which was the first version: `{7, 5, 2, 1}`. Every ancestor is in the same network, so the numbers need no network id beside them. The code writes the list once, when it creates the version, by putting the new number in front of the parent's list. A merge version's list is its target parent's list with the new number in front; section 6.6 says why the source's list does not join it. A parent never changes, so the list never changes. One entry is 4 bytes. A version with 500 ancestors holds 2 KB. One column rather than one row for each pair, because a read of the version gets the whole list at once, and a GIN index on the column answers "which versions have X in their list".
+**Ancestor list.** One array column on the version row, `ancestors int[]`. It holds the version's own number, then its parent's, then the grandparent's, to version 1 of the network. For example, version 7 saved on version 5, which was saved on version 2, which was the first version: `{7, 5, 2, 1}`. Every ancestor is in the same network, so the numbers need no network id beside them. The code writes the list once, when it creates the version, by putting the new number in front of the parent's list. A parent never changes, so the list never changes. One entry is 4 bytes. A version with 500 ancestors holds 2 KB. One column rather than one row for each pair, because a read of the version gets the whole list at once, and a GIN index on the column answers "which versions have X in their list".
 
 **Component row.** One row that says "this component exists", with the version that added it: the network, the component type, the name.
 
@@ -84,7 +84,6 @@ erDiagram
     NETWORK ||--o{ VERSION : "has"
     NETWORK |o--o| VERSION : "current version"
     VERSION |o--o{ VERSION : "parent of"
-    VERSION |o--o{ VERSION : "merge parent of"
     VERSION ||--o{ COMPONENT : "added"
     COMPONENT ||--o{ COMPONENT_REMOVAL : "removed by"
     VERSION ||--o{ COMPONENT_REMOVAL : "removed"
@@ -121,11 +120,9 @@ erDiagram
         bigint network_id PK, FK
         int version_number PK "counts up from 1 within the network"
         int parent_version_number FK
-        int merge_parent_version_number FK "the source of a merge, else null"
         int[] ancestors "self first, root last"
         bigint keyframe_snapshot_id FK "nearest keyframe on the ancestor list, self included"
         int changes_since_keyframe
-        bytea bus_set_hash "sha256 of the sorted Bus names"
         text title
         text description
         timestamptz created_at
@@ -163,9 +160,6 @@ erDiagram
         boolean boolean_value
         float8[] curve_x
         float8[] values "one number for each timestep"
-        float8 total "series only"
-        float8 minimum "series only"
-        float8 maximum "series only"
         int added_in FK "version number"
     }
     VALUE_REMOVAL {
@@ -220,11 +214,9 @@ CREATE TABLE version (
   network_id                   bigint NOT NULL REFERENCES network ON DELETE CASCADE,
   version_number               int NOT NULL,
   parent_version_number        int,
-  merge_parent_version_number  int,
   ancestors                    int[] NOT NULL,
   keyframe_snapshot_id         bigint NOT NULL,    -- section 4.3
   changes_since_keyframe       int NOT NULL,
-  bus_set_hash                 bytea NOT NULL,
   title                        text NOT NULL,
   description                  text NOT NULL DEFAULT '',
   created_at                   timestamptz NOT NULL,
@@ -237,8 +229,7 @@ CREATE TABLE version (
   metadata                     jsonb NOT NULL,
   timesteps                    text[] NOT NULL,
   PRIMARY KEY (network_id, version_number),
-  FOREIGN KEY (network_id, parent_version_number) REFERENCES version ON DELETE RESTRICT,
-  FOREIGN KEY (network_id, merge_parent_version_number) REFERENCES version ON DELETE RESTRICT
+  FOREIGN KEY (network_id, parent_version_number) REFERENCES version ON DELETE RESTRICT
 );
 CREATE INDEX ON version USING gin (ancestors);
 ```
@@ -278,16 +269,12 @@ CREATE TABLE value (
   boolean_value   boolean,
   curve_x         float8[],
   values          float8[],
-  total           float8,                     -- series only, computed in the INSERT
-  minimum         float8,
-  maximum         float8,
   added_in        int NOT NULL,
   FOREIGN KEY (network_id, added_in) REFERENCES version ON DELETE CASCADE
 );
 CREATE INDEX ON value (network_id, added_in);
 CREATE INDEX ON value (network_id, component_type, component_name, attribute);
 CREATE INDEX ON value (attribute, number_value);   -- "p_nom above 500", any network, any version
-CREATE INDEX ON value (attribute, maximum);        -- "a load peak above 10 GW"
 
 CREATE TABLE value_removal (
   row_id      bigint NOT NULL REFERENCES value ON DELETE CASCADE,
@@ -412,7 +399,7 @@ The same query, on `component` and `snapshot_component`, gives the live componen
 1. Lock the network row with `SELECT ... FOR UPDATE`, so two saves on one network take their version numbers in turn. The same statement reads `current_version_number`.
 2. Read the parent version's live components and values, as in section 5.
 3. Diff the submitted model against them, value by value. `_diffing.py` diffs components today; the value-level diff is new code.
-4. Insert the version row: `version_number` = the network's highest plus one, `ancestors` = the new number in front of the parent's list, `keyframe_snapshot_id` and `changes_since_keyframe` carried from the parent plus the count of changes the diff found, `bus_set_hash` recomputed when a `Bus` changed, `last_accessed_at` = `created_at`. It goes in before the rows of steps 5 and 6, because their foreign keys on `added_in` and `removed_in` name it.
+4. Insert the version row: `version_number` = the network's highest plus one, `ancestors` = the new number in front of the parent's list, `keyframe_snapshot_id` and `changes_since_keyframe` carried from the parent plus the count of changes the diff found, `last_accessed_at` = `created_at`. It goes in before the rows of steps 5 and 6, because their foreign keys on `added_in` and `removed_in` name it.
 5. For each added or changed value, insert one value row with `added_in` = the new version number. For each added component, one component row.
 6. For each removed or changed value, insert one removal row. For each removed component, one component removal row and one removal row for each of its values.
 7. Run the guard: `UPDATE network SET current_version_number = :new WHERE network_id = :id AND current_version_number = :expected`. `:expected` is the version number that `expected_version_id` names, when the caller gives one. An id that is not the exact text of a version number, such as `01` or `v1`, names no version, so `:expected` is 0, which no version holds, and the guard raises `VersionConflictError`. When the caller gives none, `:expected` is the current version that step 1 read under the lock, so the guard passes. Zero rows raises `VersionConflictError`, and the rollback removes everything above.
@@ -445,7 +432,7 @@ A slice keeps the parent's timesteps at `keep_indices` and cuts every series to 
 1. Lock the network row and read the parent, as steps 1 and 2 of 6.1 do.
 2. Check `keep_indices` against the parent's `timesteps`. An empty list, a list that is not strictly increasing, or an index past the end raises `ValueError`. Nothing is written before this check.
 3. Insert the version row, as step 4 of 6.1 does. `timesteps` holds the parent's labels at the kept indexes. `status` is the caller's, or not run, and `metadata` is empty, because a slice is an edit.
-4. For each of the parent's live input series, insert one value row that holds the kept values, and one removal row for the old row. `total`, `minimum` and `maximum` are computed again from the kept values.
+4. For each of the parent's live input series, insert one value row that holds the kept values, and one removal row for the old row.
 5. Insert one removal row for each of the parent's live output rows.
 6. Steps 7 to 9 of 6.1.
 
@@ -461,23 +448,14 @@ A PostgreSQL array counts from 1 and `keep_indices` counts from 0, so the expres
 
 ### 6.5 Deletes
 
-- `delete_version(V)`: `V` has no children, because `ON DELETE RESTRICT` on both parent columns refuses otherwise, and `V` is not current, because the contract refuses that while other versions exist. `ON DELETE CASCADE` from `version` removes the rows `V` added and the removals `V` made. The code also deletes the keyframe that is exact for `V`, if there is one: no other version points at it, because `V` has no children. There is no garbage job.
+- `delete_version(V)`: `V` has no children, because `ON DELETE RESTRICT` on the parent column refuses otherwise, and `V` is not current, because the contract refuses that while other versions exist. `ON DELETE CASCADE` from `version` removes the rows `V` added and the removals `V` made. The code also deletes the keyframe that is exact for `V`, if there is one: no other version points at it, because `V` has no children. There is no garbage job.
 - `delete(network)`, and a project delete with `cascade`: `ON DELETE CASCADE` from `network`, in one transaction. The snapshots reference `network` with `ON DELETE CASCADE`, so the delete clears them.
 
 ### 6.6 A merge
 
-Merging is needed for CFE and workflows, so it is a later part. This section records what the schema holds for it, so that no earlier part blocks it.
+A merge needs nothing from the warehouse. CFE and workflows need a merge, so a later part builds it in `tz_ps_composer`. That code finds the nearest common ancestor of the two branch tips from the parents that `list_versions` reports. It reads the three versions through `get_version`, merges them value by value, and saves the result as a person's save on the target branch, as 6.1 describes. The guard of section 7, with `expected_version_id` set to the target's tip, refuses the save if that tip moved during the merge.
 
-A merge is computed in the application layer, in `tz_ps_composer`, and not in the warehouse. The code reads the target branch's tip, the source branch's tip and their nearest common ancestor through `get_version`, outside any transaction. The nearest common ancestor is the first number in the target's ancestor list that is also in the source's. The code merges value by value, which gives the three-way result wherever the two branches do not clash, and applies the caller's rule to the two clashes:
-
-| Clash | What the code decides |
-|---|---|
-| Both branches changed the same value | Which of the two values the merge keeps |
-| One branch removed a component, the other changed a value of it | Whether the component stays removed or comes back with the change |
-
-The code then saves the merged model as one write: `update(key, merged, parent_version_id=target_tip, merge_parent_version_id=source_tip, expected_version_id=target_tip)`. The warehouse treats it as a person's save on the target, as 6.1 describes, and records `merge_parent_version_number` on the version row. `VersionInfo` carries the second parent too. If the target's tip moved while the code computed, the guard of section 7 raises `VersionConflictError` and the caller merges again. No transaction stays open during the computation.
-
-The merge version's ancestor list is the target's list with the new number in front. The source's list does not join it: the save already wrote the source's changes as rows of the merge version, and a union would make them live twice. The second parent is history, for `list_versions` and the version graph, and `ON DELETE RESTRICT` on both parent columns makes `delete_version` count a merge child as a derived version.
+The version graph then shows the merge version as a child of the target only. If the graph must also show the source branch, the later part adds one nullable column for the second parent, and a parameter on `update`. The migration needs no backfill, because no earlier version has a second parent.
 
 ## 7. The contract's concurrency rules, and how the schema holds them
 
@@ -506,41 +484,16 @@ Section 3 names the three handovers. Each one crosses between parquet in the obj
 | Handover | Statement, in DuckDB |
 |---|---|
 | The input of a solve, `write_handover` | `COPY (SELECT ... FROM pg.value ...) TO 'series.parquet'`, with the live-row conditions of section 5, plus the topology JSON built from the component rows and the scalar values. |
-| The output of a solve | `INSERT INTO pg.staging_value SELECT ..., list(value ORDER BY timestep_index), sum(value), min(value), max(value) FROM read_parquet('series.parquet') GROUP BY component_type, component_name, attribute` |
+| The output of a solve | `INSERT INTO pg.staging_value SELECT ..., list(value ORDER BY timestep_index) FROM read_parquet('series.parquet') GROUP BY component_type, component_name, attribute` |
 | A person's series write | The same, from the staged parquet. |
 
 The application talks to PostgreSQL through asyncpg, the driver of section 3, and DuckDB talks to it through its own connection. Two connections cannot share one transaction, so the two parquet-to-PostgreSQL crossings go through a staging table. DuckDB loads the rows into `staging_value`, keyed by the attempt id or the staging id, in its own transaction. The application's transaction then moves them with `INSERT ... SELECT` beside the version row and the guard of section 7. A killed process leaves stale staging rows, and the next save for the same key removes them first.
 
 ## 9. Search
 
-### 9.1 The searches tz-core serves
+This epic builds one search: which versions, in any network, hold a value that matches a condition. Parity with the searches tz-core serves is not a goal of this epic. A later part adds each of those searches when a route needs it.
 
-tz-core, the product this replaces, serves these searches through its HTTP routes. In the new model a scenario is a network version, a node is a `Bus`, an edge is a `Line`, `Link` or `Transformer` with `bus0` and `bus1`, a technology is a component type with its `carrier`, and years and day parts are the version's `timesteps`. Rollup and rolldown, geographies, owners, published state and operating modes have no equivalent in the new model, and this design leaves them out.
-
-| tz-core route | The search in the new model |
-|---|---|
-| `parameters/{record_type}`, `template`, `template/schema` | The components of one type in one version, filtered by name and carrier, paged, counted, with their values. |
-| `map` | The buses and edges of one version. |
-| `edges/custom_search` | The edges whose `bus0` and `bus1` are both in a given set of buses. |
-| `calibrated`, `options`, `resolve-from-options` | Versions, across every network, by project, framework, time span, and the exact set of buses. |
-| `results/.../chart` | One output attribute of one version, filtered by component and carrier, cut to a time range, summed by carrier. |
-| `parameters` with `Accept: parquet` | The values of one version as a parquet file. |
-
-The design serves each of these over all versions, not only the current ones.
-
-### 9.2 How each is served, and what its query time grows with
-
-Each entry below names the query and says what its time to answer grows with. The time to answer a query grows with the number of rows the database visits, so each entry states that count. Storage is in section 14.
-
-**The components of one version, filtered and paged.** The read of section 5, with `WHERE component_type = :type`, `ORDER BY name`, `LIMIT` and `OFFSET`. For the current version the rows visited are the live rows of that type. For an older version they are the keyframe's live rows plus at most N changes. In neither case does the time to answer grow with the age of the version or the length of its history.
-
-**The edges between given buses.** The `bus0` and `bus1` value rows with `text_value = ANY(:buses)`, joined to each other on the component. The rows visited are the edges that touch the given buses.
-
-**Versions by project, framework and time span.** Indexed columns on `version` and `network`. The rows visited are the matches.
-
-**Versions by an exact bus set.** One index lookup on `bus_set_hash`.
-
-**Which versions hold a value matching a predicate, across every network and version.** A predicate is a condition on one attribute's value, such as `p_nom > 500` or `carrier = 'gas'`. Section 4.2 gives each attribute value its own row with the value in a typed column, so a predicate is an index condition on that column and not a scan of a JSON document for each component. This is the search that the lineage makes cheap. The predicate runs on the value rows, through the `(attribute, number_value)` index, and finds each distinct row once. A value that changed 300 times is 300 rows. Then the GIN index on `ancestors` maps each row to the versions that hold it: every version of the same network that descends from the version that added it, minus every version that descends from one of its removals.
+A condition applies to one attribute's value, such as `p_nom > 500` or `carrier = 'gas'`. Section 4.2 gives each attribute value its own row with the value in a typed column, so a condition is an index condition on that column and not a scan of a JSON document for each component. The condition runs on the value rows, through the `(attribute, number_value)` index, and finds each distinct row once. A value that changed 300 times is 300 rows. Then the GIN index on `ancestors` maps each row to the versions that hold it: every version of the same network that descends from the version that added it, minus every version that descends from one of its removals.
 
 ```sql
 -- every version, in every network, with a generator above 500 MW
@@ -554,15 +507,7 @@ WHERE x.attribute = 'p_nom' AND x.component_type = 'Generator' AND x.number_valu
   );
 ```
 
-The rows visited are the distinct rows that match the predicate, plus one index lookup for each version in the answer. The time to answer does not grow with the number of versions that exist. A backend that copied every value for each version would run the predicate once for each copy, so there the rows visited would be versions times values. The same query with `attribute = 'p_nom_opt'` searches an output scalar; an output row is a value row.
-
-**A series above a threshold, any version.** The same, through the `(attribute, maximum)` index and the `total`, `minimum` and `maximum` columns. No array is opened.
-
-**A chart of one version with a time range.** `values[start:end]` slices each array, then `unnest` and `sum` by carrier. Here the time to answer grows with the numbers summed, not the rows visited: the components times the timesteps in the range. One week of 1,000 generators is 168,000 numbers, well under a second.
-
-**A full-year comparison across many versions.** The same query without the slice. The numbers summed are versions times components times timesteps: 50 versions of 1,000 generators is 438 million numbers, and arrays cannot do that quickly. This is the one search that section 11 is about.
-
-**Parquet out.** The same statement as the solve's input handover, with the caller's filters in the `WHERE`.
+The rows visited are the distinct rows that match the condition, plus one index lookup for each version in the answer. The time to answer does not grow with the number of versions that exist. A backend that copied every value for each version would test the condition once for each copy, so there the rows visited would be versions times values. The same query with `attribute = 'p_nom_opt'` searches an output scalar; an output row is a value row.
 
 ## 10. Archive
 
@@ -573,8 +518,8 @@ The rows visited are the distinct rows that match the predicate, plus one index 
 **How.**
 
 1. `COPY (SELECT ... FROM value WHERE is_output AND row_id = ANY(:rows)) TO 'gs://bucket/archive/<batch>.parquet'`, through pg_parquet or through DuckDB as in section 8.
-2. One transaction: null the `values` column of those rows and set `archived_in` to the batch name on each. The row stays, so its lineage and its summary columns still answer searches.
-3. A read of one version whose rows are archived restores them with the reverse `COPY` before it answers, and sets `last_accessed_at`, so a version that is read again stays restored. A search never restores: one that needs the numbers of an archived row raises an error that names the archived versions, and the caller restores them first. The HTTP mapping of that error belongs to the part that first reaches the HTTP layer.
+2. One transaction: null the `values` column of those rows and set `archived_in` to the batch name on each. The row stays, so its lineage still answers which versions hold it.
+3. A read of one version whose rows are archived restores them with the reverse `COPY` before it answers, and sets `last_accessed_at`, so a version that is read again stays restored. The search of section 9 reads no series, so it never needs a restore.
 
 Step 1 is outside the transaction, on purpose. A failure between 1 and 2 leaves one unused object, which the next run of the job overwrites.
 
@@ -582,14 +527,13 @@ Step 1 is outside the transaction, on purpose. A failure between 1 and 2 leaves 
 
 | Query | On archived rows |
 |---|---|
-| Which versions hold the row: the lineage search of section 9 | Works. The lineage columns are untouched. |
-| A predicate on a scalar, such as `p_nom_opt > 500` | Works. A scalar is never archived; only a series loses its numbers. |
-| A threshold on a series through `total`, `minimum` or `maximum` | Works. The summary columns stay. |
-| `get_version`, `write_handover`, parquet out, a chart, a full-year comparison | Does not work until the rows are restored. A read of one version restores; a search raises. |
+| Which versions hold the row: the lineage query of section 9 | Works. The lineage columns are untouched. |
+| A condition on a scalar, such as `p_nom_opt > 500` | Works. A scalar is never archived; only a series loses its numbers. |
+| `get_version` and `write_handover` | Restore the rows first, then answer. |
 
 ## 11. Series rows: arrays in PostgreSQL now, parquet as a possible later move
 
-A series row is a value row with `value_kind = 'series'`: its `values` column holds one number for each timestep, 8,760 numbers for an hourly year, about 70 KB. Every other value row holds a scalar, a constant or a curve, and is about 100 bytes. The series rows are therefore almost all of the bytes, and they are the only rows that the full-year comparison, the parquet export and the handovers read in bulk. Where the series rows live is the one storage choice with a real alternative. The decision is option A below, arrays in PostgreSQL. Option B, parquet in the object store through pg_lake, is recorded here as a possible later move, not a planned one: the design allows it, and pg_lake does not look mature yet. The choice applies to input series and output series alike, because the deciding fact is the size of the row, not who wrote it.
+A series row is a value row with `value_kind = 'series'`: its `values` column holds one number for each timestep, 8,760 numbers for an hourly year, about 70 KB. Every other value row holds a scalar, a constant or a curve, and is about 100 bytes. The series rows are therefore almost all of the bytes, and they are the only rows that the handovers read in bulk. Where the series rows live is the one storage choice with a real alternative. The decision is option A below, arrays in PostgreSQL. Option B, parquet in the object store through pg_lake, is recorded here as a possible later move, not a planned one: the design allows it, and pg_lake does not look mature yet. The choice applies to input series and output series alike, because the deciding fact is the size of the row, not who wrote it.
 
 The two options:
 
@@ -604,18 +548,16 @@ Input and output series differ in volume, not in treatment. An input series is s
 |---|---|---|
 | What it needs | Nothing beyond PostgreSQL. | A self-managed PostgreSQL built with the pg_lake extensions, the `pgduck_server` sidecar process, and an S3-compatible store in every environment, including each developer's machine and CI. Cloud SQL cannot run it. |
 | A run's save, and a person's series write | DuckDB reads the handover parquet and inserts array rows: 8,000 rows and 560 MB for a solve, at the sizes of section 14. | One `INSERT ... SELECT` from the handover object, file to file, inside PostgreSQL. |
-| `write_handover` and parquet out | DuckDB reads the arrays over the wire and writes the parquet. | One `COPY ... TO`, file to file. |
-| A chart with a time range | Fast. Sliced arrays. | Fast. |
-| A full-year comparison across many versions | Slow. 438 million numbers unnested for 50 versions. | Fast. DuckDB reads only the columns and the version partitions it needs. |
-| A threshold search on `total`, `minimum` or `maximum` | An index lookup; the rows visited are the matches. | A column scan of every series row, because an Iceberg table has no B-tree index. Columnar, so fast enough, but the rows visited are all series rows. |
+| `write_handover` | DuckDB reads the arrays over the wire and writes the parquet. | One `COPY ... TO`, file to file. |
+| A read of the series of many versions at once | Slow. 50 versions of 1,000 hourly series unnest 438 million numbers. | Fast. DuckDB reads only the columns and the version partitions it needs. |
 | Storage | 560 MB for each solved version as raw floats; PostgreSQL compresses floats poorly. | Parquet compresses smooth series about three to five times. |
-| Archive | Section 10: a job exports and nulls. A search on the numbers of an archived series raises until a restore. | A bucket lifecycle rule moves old files to a colder storage class at the same path. No job, no catalog change. Every query still works on the moved files, slower and with the storage class's retrieval fee. |
+| Archive | Section 10: a job exports and nulls. A read of an archived series restores it first. | A bucket lifecycle rule moves old files to a colder storage class at the same path. No job, no catalog change. Every query still works on the moved files, slower and with the storage class's retrieval fee. |
 | ACID | One table, one transaction, foreign keys throughout. | One transaction, as pg_lake documents: the Iceberg metadata and the catalog commit together, and an abort leaves the new files unreferenced. No foreign key from an Iceberg table, so the code removes a version's series rows in the same transaction as the version. |
 | Risk | None new. | pg_lake has been open source since November 2025, from Crunchy Data's older product. Two processes to operate. The hosting decision in #458 must allow a self-managed PostgreSQL. |
 
 Option A is the decision. It needs nothing beyond PostgreSQL, and the hosting decision in #458 is still open, so nothing yet justifies a custom PostgreSQL in every environment.
 
-Option B stays recorded as a possible later move, not a planned one. pg_lake has been open source only since November 2025 and does not look mature yet. It buys one search, the full-year comparison across many versions, plus cheaper storage, file-to-file handovers and a free archive. It costs the operation of the pg_lake extensions and the `pgduck_server` sidecar everywhere, and a hosting choice that allows them. The move changes this section only: the series rows go to the second physical table, the view keeps the logical `value` table, and sections 4 to 10 hold as written. Two events would reopen the choice: the full-year comparison across many versions becomes a requirement, or the volume of output series makes PostgreSQL storage the main running cost.
+Option B stays recorded as a possible later move, not a planned one. pg_lake has been open source only since November 2025 and does not look mature yet. It buys cheaper storage, file-to-file handovers, a free archive, and fast reads of the series of many versions at once. It costs the operation of the pg_lake extensions and the `pgduck_server` sidecar everywhere, and a hosting choice that allows them. The move changes this section only: the series rows go to the second physical table, the view keeps the logical `value` table, and sections 4 to 10 hold as written. Two events would reopen the choice: a search that reads the series of many versions at once becomes a requirement, or the volume of output series makes PostgreSQL storage the main running cost.
 
 ## 12. Configuration, dependencies, migrations
 
@@ -633,9 +575,7 @@ Option B stays recorded as a possible later move, not a planned one. pg_lake has
 
 **Snapshots.** After every kind of save, the current snapshot equals the lineage read from the nearest keyframe on the current version. A save that makes an older branch current rebuilds it. A run's save that lost the race leaves it unchanged and writes no keyframe. A keyframe written by a save equals the current snapshot at that moment, and a keyframe never changes afterwards: after a thousand later saves, every keyframe still equals the lineage read of the version it is exact for.
 
-**Merge.** In the later part that builds it: each clash of 6.6 is detected and resolved in the application layer; a merge whose target tip moved during the computation raises `VersionConflictError`; `delete_version` refuses either parent of a merge; `list_versions` reports the second parent.
-
-**Archive.** A content read sets `last_accessed_at` at most once a day, and a metadata read never does. The policy picks only rows whose every holding version is past the period. A read of an archived version restores and answers. A search that needs archived numbers raises and names the versions.
+**Archive.** A content read sets `last_accessed_at` at most once a day, and a metadata read never does. The policy picks only rows whose every holding version is past the period. A read of an archived version restores and answers.
 
 **Concurrency.** `test_concurrent_writes.py` runs as is, against real concurrent transactions. Two new tests: a run's save and a person's save that race on the same parent; and two saves that race for the next version number.
 
@@ -648,7 +588,6 @@ Option B stays recorded as a possible later move, not a planned one. pg_lake has
 | The section 9 search with 1 network and with 100 networks of 100 versions each | Grows with the matches, not with the versions: at most ten times, for a hundred times the versions. |
 | A person's save of one attribute, against a network with 10 versions and with 1,000 | Flat. |
 | A run's save of 8,000 output series | Under a fixed budget, measured on the CI runner and recorded in the test. |
-| A time-range chart query of one week against a full-year one | At most one fiftieth of the full year's time. |
 | Database size after 100 solved versions, from `pg_total_relation_size` | Inputs stay under 10 MB; outputs grow linearly and nothing else does. |
 
 They run in a separate job that is not part of the draft guard, because each takes minutes.
@@ -664,7 +603,6 @@ The numbers in this document rest on these estimates, not yet confirmed against 
 | A slice of the time axis | One value row and one removal row for each of the 2,000 input series, and one removal row for each of the parent's 8,000 outputs |
 | A bulk save that changes every value of 10,000 components | About 200,000 rows, and a keyframe of the same size |
 | A run's save | The version row, 8,000 removal rows for the parent's outputs, and 8,000 output rows, 560 MB as raw floats |
-| A merge | As a person's save: the values the merge took from the source, the values it dropped, and one removal row for each live output |
 | A read of the current version | Its live rows, about 200,000, through the current snapshot |
 | A read of any other version | About 200,000 keyframe rows plus at most N changes |
 | 100 solved versions | 56 GB of outputs as arrays; inputs shared, a few hundred MB |
@@ -676,7 +614,6 @@ The numbers in this document rest on these estimates, not yet confirmed against 
 3. `NetworkWarehouse` with lineage reads, the current snapshot and a person's save; no series.
 4. Value rows for series, the handover crossings, a run's save, `write_handover`, `SeriesChange` and `TimestepsChange`.
 5. Keyframes, `delete_version` and the performance tests.
-6. The search queries behind a port, with the summary columns and `bus_set_hash`.
+6. The search of section 9, behind a port.
 7. The archive job.
 8. The run store on PostgreSQL, in the same database and the same Alembic environment.
-9. A merge, when CFE and workflows need it.
