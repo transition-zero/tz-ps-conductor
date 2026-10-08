@@ -85,10 +85,12 @@ export function gridFields(
 	).flatMap((field) => [field, ...(membersByBase.get(field.name) ?? [])]);
 }
 
+// Pass `series` where a series is the field's point, as in a solved grid; elsewhere
+// a field only a series holds is left to the column chooser.
 export function defaultColumns(
 	fields: readonly FieldDescription[],
 	rows: readonly ComponentBody[],
-	series: TypeSeries,
+	series: TypeSeries = {},
 ): Set<string> {
 	return new Set(
 		fields

@@ -166,8 +166,8 @@ export function ComponentTypeGridPage({
 		[description, bodies],
 	);
 	const defaults = useMemo(
-		() => defaultColumns(fields, bodies, series),
-		[fields, bodies, series],
+		() => defaultColumns(fields, bodies),
+		[fields, bodies],
 	);
 	const [visible, choose] = useColumnChoice(framework, type, defaults);
 	const tokens = useMemo(
@@ -365,14 +365,6 @@ export function ComponentTypeGridPage({
 		startDelete,
 	]);
 
-	const addLabel = `Add ${singular(description.component_type)}`;
-	const addButton = (
-		<Button onClick={() => setAdding(true)}>
-			<PlusIcon />
-			{addLabel}
-		</Button>
-	);
-
 	return (
 		<PageBody>
 			<PageHeader>
@@ -391,12 +383,26 @@ export function ComponentTypeGridPage({
 						>
 							{network}
 						</Link>
-						<Badge variant="outline" className="font-mono">
+						<Badge
+							variant="outline"
+							className="font-mono"
+							render={
+								<Link
+									to="/frameworks/$framework/component-types/$type"
+									params={{ framework, type }}
+								/>
+							}
+						>
 							{type}
 						</Badge>
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
-				<PageHeaderActions>{addButton}</PageHeaderActions>
+				<PageHeaderActions>
+					<Button onClick={() => setAdding(true)}>
+						<PlusIcon />
+						Add {singular(description.component_type)}
+					</Button>
+				</PageHeaderActions>
 			</PageHeader>
 			<DataGrid
 				columns={columns}
@@ -427,12 +433,9 @@ export function ComponentTypeGridPage({
 					</>
 				}
 				empty={
-					<div className="flex flex-col items-start gap-3">
-						<p className="text-muted-foreground text-sm">
-							No {type.replaceAll("_", " ")} yet.
-						</p>
-						{addButton}
-					</div>
+					<p className="text-muted-foreground text-sm">
+						No {type.replaceAll("_", " ")} yet.
+					</p>
 				}
 			/>
 			{plan !== undefined && (
@@ -469,7 +472,7 @@ export function ComponentTypeGridPage({
 				type={type}
 				componentType={description.component_type}
 				fields={fields}
-				gridDefaults={defaults}
+				shownColumns={visible}
 				rows={rows}
 				targetsOf={(field) => referenceTargets(field.references, tokens)}
 			/>
