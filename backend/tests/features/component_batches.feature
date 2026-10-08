@@ -146,7 +146,9 @@ Feature: Several component edits in one version
       | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "p_max_pu": [0.5, 0.6]}}      | 422    | invalid-component-attributes | operations[1].p_max_pu     |
       | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "capital_cost": {"0": 0.0, "0.0": 1.0}}} | 422 | invalid-component-attributes | operations[1].capital_cost |
       | {"op": "update", "type": "generators", "name": "gas", "body": {"bus": null}}                           | 422    | invalid-component-attributes | operations[1].bus          |
-      | {"op": "delete", "type": "buses", "name": "b", "body": {}}                                             | 422    | validation-failed            | body.operations.1          |
+      | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "marginal_cost": true}}     | 422    | invalid-component-attributes | operations[1].marginal_cost |
+      | {"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": NaN}}                          | 422    | invalid-component-attributes | operations[1].p_nom        |
+      | {"op": "delete", "type": "buses", "name": "b", "body": {}}                                          | 422    | validation-failed            | body.operations.1          |
 
   Scenario: An empty batch is refused
     Given a running API against an empty warehouse

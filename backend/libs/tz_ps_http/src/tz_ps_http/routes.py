@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import itertools
+import math
 import unicodedata
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -38,6 +39,7 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     ValueKind,
     ValueShapeError,
+    ValueType,
     VersionId,
     VersionInfo,
     list_incoming_references,
@@ -953,6 +955,7 @@ def create_component(
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = spellings.get_component_type_by_url_token(component_type)
     _validate_component_type_matches(declared, body.component_type)
+    _validate_numeric_attributes(network, declared, body.attributes)
     component = _add_component_from_body(network, declared.name, body.name, body.attributes)
     with _validate_if_match(if_match):
         info = network.save(
@@ -1044,6 +1047,7 @@ def update_component(
         _validate_component_type_matches(declared, patch.component_type)
     held = _get_component(network, declared, component_name)
     _validate_no_held_series_named(held, patch.attributes)
+    _validate_numeric_attributes(network, declared, patch.attributes)
     changed, cleared = _split_merge_patch(patch, held)
     updated = network.update_component(held.component_type, held.name, set=changed, clear=cleared)
     version_id = _get_version_id(network)
@@ -1304,6 +1308,7 @@ class _ComponentEdits:
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
             )
+        _validate_numeric_attributes(self._network, declared, body.attributes)
         return _add_component_from_body(
             self._network, declared.name, component_name, body.attributes
         )
@@ -1313,6 +1318,7 @@ class _ComponentEdits:
     ) -> ComponentModel:
         held = _get_component(self._network, declared, component_name)
         _validate_no_held_series_named(held, body.attributes)
+        _validate_numeric_attributes(self._network, declared, body.attributes)
         changed, cleared = _split_merge_patch(body, held)
         return self._network.update_component(
             held.component_type, held.name, set=changed, clear=cleared
@@ -1772,6 +1778,38 @@ def _validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
             + " hold a series",
             failures,
         )
+
+
+def _validate_numeric_attributes(
+    network: Network, declared: ComponentType, attributes: Mapping[str, Any]
+) -> None:
+    """A JSON body can carry a raw ``NaN`` or ``Infinity`` token, which the models read as
+    unset or unbounded; a client sends those as the strings ``"NaN"``, ``"Infinity"`` and
+    ``"-Infinity"``."""
+    numeric = {
+        parameter_type.name
+        for parameter_type in network.framework.list_parameter_types(declared)
+        if parameter_type.value_type in (ValueType.INT, ValueType.FLOAT)
+    }
+    failures = tuple(
+        AttributeFailure(attribute, reason)
+        for attribute, value in attributes.items()
+        if (reason := _find_refusal_of_number(value, is_numeric=attribute in numeric))
+    )
+    if failures:
+        raise InvalidComponentAttributesError(
+            f"invalid attributes for {declared.name}: "
+            + ", ".join(failure.attribute for failure in failures),
+            failures,
+        )
+
+
+def _find_refusal_of_number(value: object, *, is_numeric: bool) -> str | None:
+    if isinstance(value, bool):
+        return "a boolean is not a number" if is_numeric else None
+    if isinstance(value, float) and not math.isfinite(value):
+        return "a number is finite; NaN and the infinities are sent as strings"
+    return None
 
 
 def _validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> None:

@@ -187,6 +187,23 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure lists "body.bus" as the field that failed
     And the network still has its earlier number of versions
 
+  Scenario Outline: A create with <case> in a numeric attribute is refused
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with the raw attributes {"<attribute>": <value>} is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.<attribute>" as the field that failed
+    And the network still has its earlier number of versions
+
+    Examples:
+      | case      | attribute     | value     |
+      | a boolean | marginal_cost | true      |
+      | a boolean | p_nom         | false     |
+      | NaN       | p_nom         | NaN       |
+      | Infinity  | p_nom         | Infinity  |
+      | -Infinity | marginal_cost | -Infinity |
+
   # `unmapped` holds what a framework declares nothing about, and an import fills it.
   # A client that could send it would store unvalidated data under a name nothing
   # declares - the same thing the 422 for an undeclared attribute refuses, reached by

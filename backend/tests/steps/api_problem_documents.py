@@ -575,6 +575,21 @@ def _(problem_context: ProblemContext, name: str, bus: str, attributes: str) -> 
     )
 
 
+@when(
+    parsers.re(
+        r'a generator "(?P<name>[^"]+)" on bus "(?P<bus>[^"]+)" '
+        r"with the raw attributes (?P<attributes>\{.+\}) is posted"
+    )
+)
+def _(problem_context: ProblemContext, name: str, bus: str, attributes: str) -> None:
+    body = f'{{"component_type": "Generator", "name": "{name}", "bus": "{bus}", {attributes[1:]}'
+    problem_context.response = _client(problem_context).post(
+        components_url("generators"),
+        content=body.encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+
+
 @then("the network still has its earlier number of versions")
 def _(problem_context: ProblemContext) -> None:
     assert _count_versions(_client(problem_context)) == problem_context.versions_before
