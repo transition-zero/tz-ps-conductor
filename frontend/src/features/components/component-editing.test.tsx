@@ -383,6 +383,25 @@ test("clicking away from a cell's editor keeps the edit", async () => {
 	).not.toBeInTheDocument();
 });
 
+test("clicking outside the grid closes a reference picker", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	await userEvent.dblClick(await cell("ES1-ccgt", "bus"));
+	await screen.findByRole("combobox", { name: "Find a name for Bus" });
+
+	// Act
+	await userEvent.click(screen.getByRole("heading", { level: 1 }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("combobox", { name: "Find a name for Bus" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(storedDraft()).toBeNull();
+});
+
 test("Escape leaves a cell as it was", async () => {
 	// Arrange
 	arrange();
