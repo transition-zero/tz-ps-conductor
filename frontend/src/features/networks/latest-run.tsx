@@ -1,24 +1,19 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
-import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
 	failureWords,
-	formatElapsed,
 	formatObjective,
-	fullObjective,
 	isInFlight,
 } from "#/features/runs/run-format";
+import { RUN_POLL_MS, RunPill } from "#/features/runs/run-status";
 import type { Run } from "#/sdk/generated/model/run";
-import type { RunStatus } from "#/sdk/generated/model/runStatus";
 import {
 	getGetNetworkQueryKey,
 	getListNetworksQueryKey,
 } from "#/sdk/generated/networks/networks";
 import { getListRunsQueryOptions } from "#/sdk/generated/runs/runs";
-
-const POLL_MS = 5_000;
+import { StatusPill } from "#/ui/components/status";
 
 export function latestRunQueryOptions(project: string, network: string) {
 	return {
@@ -27,74 +22,29 @@ export function latestRunQueryOptions(project: string, network: string) {
 			state,
 		}: {
 			state: { data?: { items: readonly Run[] } };
-		}) => (isInFlight(state.data?.items[0]) ? POLL_MS : false),
+		}) => (isInFlight(state.data?.items[0]) ? RUN_POLL_MS : false),
 	};
 }
 
-const DOT: Record<RunStatus, string> = {
-	queued: "bg-muted-foreground motion-safe:animate-pulse",
-	running: "bg-primary motion-safe:animate-pulse",
-	succeeded: "bg-success",
-	failed: "bg-destructive",
-	cancelled: "bg-muted-foreground",
-};
-
-const PILL =
-	"inline-flex h-6 items-center gap-1.5 rounded-full border bg-background px-2 text-foreground text-xs";
-
-export function Elapsed({ since }: { since: string }) {
-	const [now, setNow] = useState(Date.now);
-	useEffect(() => {
-		const timer = setInterval(() => setNow(Date.now()), 1_000);
-		return () => clearInterval(timer);
-	}, []);
-	return formatElapsed((now - Date.parse(since)) / 1_000);
-}
-
-function describe(run: Run) {
-	switch (run.status) {
-		case "queued":
-			return "Queued";
-		case "running":
-			return (
-				<>
-					Running · <Elapsed since={run.started_at ?? run.submitted_at} />
-				</>
-			);
-		case "succeeded":
-			return run.objective == null
-				? "Succeeded"
-				: `Succeeded · objective ${formatObjective(run.objective)}`;
-		case "failed":
-			return run.failure_reason == null
-				? "Failed"
-				: `Failed · ${failureWords(run.failure_reason)}`;
-		case "cancelled":
-			return "Cancelled";
-	}
-}
-
-const objectiveTitle = (run: Run) =>
-	run.status === "succeeded" && run.objective != null
-		? `Objective ${fullObjective(run.objective)}`
-		: undefined;
-
-export function RunPill({ run }: { run: Run }) {
-	return (
-		<span className={PILL} title={objectiveTitle(run)}>
-			<span className={cn("size-2 rounded-full", DOT[run.status])} />
-			{describe(run)}
-		</span>
+export function recordStartedRun(
+	queryClient: QueryClient,
+	project: string,
+	network: string,
+	run: Run,
+) {
+	queryClient.setQueryData(
+		latestRunQueryOptions(project, network).queryKey,
+		(page) => ({
+			items: [run],
+			total: (page?.total ?? 0) + 1,
+			limit: page?.limit ?? 1,
+			offset: 0,
+		}),
 	);
 }
 
 export function RunStatusUnavailablePill() {
-	return (
-		<span className={PILL}>
-			<span className="size-2 rounded-full bg-muted-foreground/50" />
-			Run status unavailable
-		</span>
-	);
+	return <StatusPill tone="muted">Run status unavailable</StatusPill>;
 }
 
 // A finished run is another version's once the network has moved on: it wrote its
@@ -117,37 +67,18 @@ export function LatestRunPill({
 	run: Run | undefined;
 	changed?: boolean;
 }) {
-	if (run !== undefined && changed && !isInFlight(run)) {
-		return (
-			<Link
-				to="/runs/$id"
-				params={{ id: run.id }}
-				className={cn(PILL, "hover:bg-muted")}
-			>
-				<span className="size-2 rounded-full bg-muted-foreground/50" />
-				Changed since the last run
-			</Link>
-		);
-	}
 	if (run === undefined) {
+		return <StatusPill tone="muted">Not run yet</StatusPill>;
+	}
+	const link = <Link to="/runs/$id" params={{ id: run.id }} />;
+	if (changed && !isInFlight(run)) {
 		return (
-			<span className={PILL}>
-				<span className="size-2 rounded-full bg-muted-foreground/50" />
-				Not run yet
-			</span>
+			<StatusPill tone="muted" className="hover:bg-muted" render={link}>
+				Changed since the last run
+			</StatusPill>
 		);
 	}
-	return (
-		<Link
-			to="/runs/$id"
-			params={{ id: run.id }}
-			className={cn(PILL, "hover:bg-muted")}
-			title={objectiveTitle(run)}
-		>
-			<span className={cn("size-2 rounded-full", DOT[run.status])} />
-			{describe(run)}
-		</Link>
-	);
+	return <RunPill run={run} className="hover:bg-muted" render={link} />;
 }
 
 // A finished run becomes the network's current version, whatever its outcome, so

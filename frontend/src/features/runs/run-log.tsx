@@ -2,15 +2,16 @@ import { CopyIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
-import { Elapsed } from "#/features/networks/latest-run";
 import type { Run } from "#/sdk/generated/model/run";
 import { Button } from "#/ui/components/button";
+import { StatusDot, type Tone } from "#/ui/components/status";
 import {
 	failureWords,
 	formatClock,
 	formatElapsed,
 	formatMoment,
 } from "./run-format";
+import { Elapsed } from "./run-status";
 
 type StepState = "done" | "current" | "pending" | "failed";
 
@@ -21,11 +22,11 @@ interface Step {
 	moment?: string;
 }
 
-const DOT: Record<StepState, string> = {
-	done: "bg-success",
-	current: "bg-primary ring-4 ring-primary/20 motion-safe:animate-pulse",
-	pending: "bg-muted-foreground/30",
-	failed: "bg-destructive",
+const TONE: Record<StepState, Tone> = {
+	done: "success",
+	current: "active",
+	pending: "muted",
+	failed: "danger",
 };
 
 function at(moment: string): Pick<Step, "detail" | "moment"> {
@@ -111,7 +112,14 @@ function Timeline({ run }: { run: Run }) {
 					aria-current={step.state === "current" ? "step" : undefined}
 					className="grid grid-cols-[1rem_8rem_1fr] items-center gap-2 border-b py-2"
 				>
-					<span className={cn("size-2 rounded-full", DOT[step.state])} />
+					<StatusDot
+						tone={TONE[step.state]}
+						pulse={step.state === "current"}
+						className={cn(
+							step.state === "current" && "ring-4 ring-primary/20",
+							step.state === "pending" && "bg-muted-foreground/30",
+						)}
+					/>
 					<span
 						className={cn(step.state === "pending" && "text-muted-foreground")}
 					>

@@ -1,4 +1,3 @@
-import { PlayIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -27,6 +26,7 @@ import {
 } from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
 import { latestRunQueryOptions } from "./latest-run";
+import { RunTrigger } from "./run-trigger";
 
 export function RunNetworkButton({
 	project,
@@ -100,75 +100,25 @@ export function RunNetworkButton({
 		setOpen(dialog);
 	};
 
+	const next =
+		draft === undefined
+			? "confirm"
+			: draft.baseVersion === network.version_id
+				? "save"
+				: "rebase";
 	const current = findVersion(versions.data?.items, network.version_id);
 	const { names: typeNames, tokens } = typeMaps(types.data?.items ?? []);
 
 	return (
 		<>
-			{compact ? (
-				isInFlight(latest) ? (
-					<span
-						role="img"
-						aria-label="Status: running"
-						title="Status: running"
-						className="size-2 shrink-0 rounded-full bg-primary motion-safe:animate-pulse"
-					/>
-				) : (
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						className="group/play"
-						aria-label={`${draft === undefined ? "Run" : "Save and run"} ${network.name}`}
-						title={draft === undefined ? "Run…" : "Save and run…"}
-						disabled={draft !== undefined && types.data === undefined}
-						onClick={() =>
-							openWith(
-								draft === undefined
-									? "confirm"
-									: draft.baseVersion === network.version_id
-										? "save"
-										: "rebase",
-							)
-						}
-					>
-						<PlayIcon
-							weight="fill"
-							className="size-3 text-muted-foreground group-hover/play:text-foreground"
-						/>
-					</Button>
-				)
-			) : isInFlight(latest) ? (
-				<Button size="lg" disabled>
-					Running…
-				</Button>
-			) : draft === undefined ? (
-				<Button
-					size="lg"
-					disabled={network.status === "succeeded"}
-					title={
-						network.status === "succeeded"
-							? "This version is already solved."
-							: undefined
-					}
-					onClick={() => openWith("confirm")}
-				>
-					<PlayIcon weight="fill" />
-					Run…
-				</Button>
-			) : (
-				<Button
-					size="lg"
-					disabled={types.data === undefined}
-					onClick={() =>
-						openWith(
-							draft.baseVersion === network.version_id ? "save" : "rebase",
-						)
-					}
-				>
-					<PlayIcon weight="fill" />
-					Save and run…
-				</Button>
-			)}
+			<RunTrigger
+				network={network}
+				running={isInFlight(latest)}
+				next={next}
+				typesLoaded={types.data !== undefined}
+				compact={compact}
+				onClick={() => openWith(next)}
+			/>
 			{draft !== undefined && types.data !== undefined && (
 				<DraftDialogs
 					project={project}

@@ -6,7 +6,7 @@ import {
 import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { readProblem } from "#/features/forms/problem";
-import { invalidateLanded, RunPill } from "#/features/networks/latest-run";
+import { invalidateLanded } from "#/features/networks/latest-run";
 import { projectLabel } from "#/features/projects/reserved-project";
 import type { MissingRecord } from "#/features/shell/shell-not-found";
 import { VersionName } from "#/features/versions/version-name";
@@ -35,6 +35,7 @@ import {
 	RunResults,
 	solvedFrom,
 } from "./run-results";
+import { RUN_POLL_MS, RunPill } from "./run-status";
 
 type RunTab = "log" | "results";
 
@@ -55,13 +56,11 @@ export function readRunPageSearch(
 	};
 }
 
-const POLL_MS = 5_000;
-
 function runQueryOptions(id: string) {
 	return getGetRunSuspenseQueryOptions(id, {
 		query: {
 			refetchInterval: ({ state }) =>
-				isInFlight(state.data) ? POLL_MS : false,
+				isInFlight(state.data) ? RUN_POLL_MS : false,
 		},
 	});
 }

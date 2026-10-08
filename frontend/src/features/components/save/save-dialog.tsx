@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { FieldMessage } from "#/features/forms/field-message";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { findVersion } from "#/features/versions/version-label";
+import { invalidateAll } from "#/lib/invalidate-all";
 import {
 	editComponents,
 	getListComponentsQueryKey,
@@ -169,17 +170,15 @@ export function SaveVersionDialog({
 		setSettling(true);
 		// Every type, not just those sent: a rename rewrites the saved references to it
 		// in other types, and a cascade removes their components.
-		await Promise.all(
-			[
-				getGetNetworkQueryKey(project, network),
-				getListNetworkVersionsQueryKey(project, network),
-				getListNetworksQueryKey(project),
-				getGetNetworkSeriesIndexQueryKey(project, network),
-				...[...typeNames.keys()].map((type) =>
-					getListComponentsQueryKey(project, network, type),
-				),
-			].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-		);
+		await invalidateAll(queryClient, [
+			getGetNetworkQueryKey(project, network),
+			getListNetworkVersionsQueryKey(project, network),
+			getListNetworksQueryKey(project),
+			getGetNetworkSeriesIndexQueryKey(project, network),
+			...[...typeNames.keys()].map((type) =>
+				getListComponentsQueryKey(project, network, type),
+			),
+		]);
 		if (andRun && run !== undefined) {
 			await run();
 		}

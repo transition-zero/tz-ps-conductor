@@ -16,6 +16,7 @@ import {
 import { isInFlight } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { VersionName } from "#/features/versions/version-name";
+import { invalidateAll } from "#/lib/invalidate-all";
 import type { Run } from "#/sdk/generated/model/run";
 import {
 	getGetNetworkQueryKey,
@@ -46,6 +47,7 @@ import {
 	latestRunQueryOptions,
 	RunStatusUnavailablePill,
 	ranOnAnotherVersion,
+	recordStartedRun,
 } from "./latest-run";
 import { NetworkActions } from "./network-actions";
 import { NetworkComponents } from "./network-components";
@@ -127,10 +129,6 @@ export function NetworkPage({
 		},
 	});
 
-	const invalidate = (queryKeys: readonly (readonly unknown[])[]) =>
-		Promise.all(
-			queryKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-		);
 	const readersOfTheNetwork = [
 		getListNetworkVersionsQueryKey(project, name),
 		getListNetworksQueryKey(project),
@@ -144,7 +142,7 @@ export function NetworkPage({
 				data: { description },
 			});
 			queryClient.setQueryData(networkKey, updated);
-			void invalidate(readersOfTheNetwork);
+			void invalidateAll(queryClient, readersOfTheNetwork);
 			toast.success(`Changed the description of ${name}.`);
 		} catch (error) {
 			const problem = readProblem(error);
@@ -156,7 +154,10 @@ export function NetworkPage({
 					action: {
 						label: "Reload",
 						onClick: () =>
-							void invalidate([networkKey, ...readersOfTheNetwork]),
+							void invalidateAll(queryClient, [
+								networkKey,
+								...readersOfTheNetwork,
+							]),
 					},
 				});
 			} else {
@@ -217,15 +218,7 @@ export function NetworkPage({
 						network={network}
 						latest={latest}
 						onStarted={(run) =>
-							queryClient.setQueryData(
-								latestRunQueryOptions(project, name).queryKey,
-								(page) => ({
-									items: [run],
-									total: (page?.total ?? 0) + 1,
-									limit: page?.limit ?? 1,
-									offset: 0,
-								}),
-							)
+							recordStartedRun(queryClient, project, name, run)
 						}
 					/>
 					<NetworkActions
