@@ -1,4 +1,4 @@
-import { CaretUpDownIcon, PlusIcon } from "@phosphor-icons/react";
+import { PlusIcon } from "@phosphor-icons/react";
 import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
@@ -13,24 +13,17 @@ import {
 	projectLabel,
 	RESERVED_PROJECT,
 } from "#/features/projects/reserved-project";
-import { CRUMB_TRIGGER } from "#/features/shell/crumb-trigger";
 import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
-import { Button } from "#/ui/components/button";
 import {
 	Command,
 	CommandEmpty,
 	CommandGroup,
 	CommandInput,
-	CommandItem,
 	CommandList,
 	CommandSeparator,
 } from "#/ui/components/command";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "#/ui/components/popover";
 import { Skeleton } from "#/ui/components/skeleton";
+import { CrumbPicker, PickerItem } from "./crumb-picker";
 
 export function ProjectPicker({
 	current,
@@ -39,46 +32,22 @@ export function ProjectPicker({
 	current: string;
 	label?: ReactNode;
 }) {
-	const [open, setOpen] = useState(false);
 	const [creating, setCreating] = useState(false);
 	const navigate = useNavigate();
 
-	const pick = (project: string) => {
-		setOpen(false);
-		void navigate({ to: "/projects/$project", params: { project } });
-	};
-
-	const create = () => {
-		setOpen(false);
-		setCreating(true);
-	};
-
 	return (
 		<>
-			<Popover open={open} onOpenChange={setOpen}>
-				<PopoverTrigger
-					render={
-						<Button
-							variant="ghost"
-							size={label === undefined ? "icon-xs" : "sm"}
-							aria-label="Switch project"
-							className={label === undefined ? undefined : CRUMB_TRIGGER}
-						/>
-					}
-				>
-					{label}
-					<CaretUpDownIcon />
-				</PopoverTrigger>
-				<PopoverContent align="start" className="w-64 p-0">
-					<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
-						<ProjectPickerList
-							current={current}
-							onPick={pick}
-							onCreate={create}
-						/>
-					</ProjectsBoundary>
-				</PopoverContent>
-			</Popover>
+			<CrumbPicker label={label} triggerLabel="Switch project">
+				<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
+					<ProjectPickerList
+						current={current}
+						onPick={(project) =>
+							void navigate({ to: "/projects/$project", params: { project } })
+						}
+						onCreate={() => setCreating(true)}
+					/>
+				</ProjectsBoundary>
+			</CrumbPicker>
 			<NewProjectDialog open={creating} onOpenChange={setCreating} />
 		</>
 	);
@@ -113,33 +82,27 @@ function ProjectPickerList({
 				<CommandEmpty>No projects match.</CommandEmpty>
 				<CommandGroup>
 					{names.map((name) => (
-						<CommandItem
+						<PickerItem
 							key={name}
 							value={name}
 							keywords={[projectLabel(name)]}
-							data-checked={name === current}
+							current={name === current}
 							onSelect={() => onPick(name)}
 						>
 							{projectLabel(name)}
-							{name === current && (
-								<>
-									{" "}
-									<span className="sr-only">(current)</span>
-								</>
-							)}
-						</CommandItem>
+						</PickerItem>
 					))}
 				</CommandGroup>
 				<CommandSeparator />
 				<CommandGroup>
-					<CommandItem
+					<PickerItem
 						value="/new"
 						keywords={["New project"]}
 						onSelect={onCreate}
 					>
 						<PlusIcon />
 						New project
-					</CommandItem>
+					</PickerItem>
 				</CommandGroup>
 			</CommandList>
 		</Command>
