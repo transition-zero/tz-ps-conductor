@@ -120,6 +120,7 @@ export function RunNetworkButton({
 					<Button
 						variant="ghost"
 						size="icon-xs"
+						className="group/play"
 						aria-label={`${draft === undefined ? "Run" : "Save and run"} ${network.name}`}
 						title={draft === undefined ? "Run…" : "Save and run…"}
 						disabled={draft !== undefined && types.data === undefined}
@@ -133,7 +134,10 @@ export function RunNetworkButton({
 							)
 						}
 					>
-						<PlayIcon weight="fill" />
+						<PlayIcon
+							weight="fill"
+							className="size-3 text-muted-foreground group-hover/play:text-foreground"
+						/>
 					</Button>
 				)
 			) : isInFlight(latest) ? (
@@ -141,7 +145,16 @@ export function RunNetworkButton({
 					Running…
 				</Button>
 			) : draft === undefined ? (
-				<Button size="lg" onClick={() => openWith("confirm")}>
+				<Button
+					size="lg"
+					disabled={network.status === "succeeded"}
+					title={
+						network.status === "succeeded"
+							? "This version is already solved."
+							: undefined
+					}
+					onClick={() => openWith("confirm")}
+				>
 					<PlayIcon weight="fill" />
 					Run…
 				</Button>

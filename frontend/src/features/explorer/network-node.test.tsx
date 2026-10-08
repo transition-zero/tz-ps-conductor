@@ -284,3 +284,34 @@ test("a network with unsaved changes asks to save them before running", async ()
 		await screen.findByRole("dialog", { name: "Save and run" }),
 	).toBeVisible();
 });
+
+test("a solved network with unsaved changes offers Save and run in its row", async () => {
+	// Arrange
+	arrange({ shown: { ...IBERIA, status: "succeeded" } });
+	localStorage.setItem(
+		"composer.draft.Iberia 2035/iberia-base",
+		JSON.stringify({
+			baseVersion: "iberia-base-v1",
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "ES1-ccgt",
+					patch: { p_nom: 1 },
+					before: { p_nom: 3300 },
+				},
+			],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	expect(
+		await tree().findByRole("button", { name: "Save and run iberia-base" }),
+	).toBeVisible();
+	expect(
+		within(networkRow()).queryByRole("img", { name: "Status: succeeded" }),
+	).toBeNull();
+});
