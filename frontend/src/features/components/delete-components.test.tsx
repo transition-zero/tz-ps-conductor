@@ -328,7 +328,7 @@ test("saving a cascade sends cascade: true and the grid drops the removed rows",
 	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
 	expect(batches).toEqual([
 		{
-			title: "Edit 1 bus",
+			title: "Delete 1 bus",
 			operations: [{ op: "delete", type: "buses", name: "ES3", cascade: true }],
 		},
 	]);
@@ -568,7 +568,7 @@ test("saving after the delete sends no create for the draft's referrer", async (
 	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
 	expect(batches).toEqual([
 		{
-			title: "Edit 1 bus",
+			title: "Delete 1 bus",
 			operations: [{ op: "delete", type: "buses", name: "ES3", cascade: true }],
 		},
 	]);

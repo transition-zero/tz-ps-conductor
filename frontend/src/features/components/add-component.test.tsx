@@ -442,7 +442,7 @@ test("saving sends the create with only the fields set", async () => {
 	// Assert
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]).toEqual({
-		title: "Edit 1 generator",
+		title: "Add 1 generator",
 		operations: [
 			{
 				op: "create",
