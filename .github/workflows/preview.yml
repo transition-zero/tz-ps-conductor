@@ -9,6 +9,12 @@ name: Preview
 # opens the URL in the PR's comment and signs in. IAP uses a Google-managed OAuth client,
 # which serves accounts inside the project's organisation, so the project must be in it.
 #
+# Where it runs: the shared project model-builder-dev, in europe-west4, until #648 moves
+# previews to a project of their own. The deployer's project-level roles/run.admin and
+# roles/iap.admin also reach every other Cloud Run service and IAP setting in that
+# project. A pull_request run uses the PR's own copy of this file, so until #648 anyone
+# who can push a branch here can edit it and act with those roles.
+#
 # Dormant until set up: while any of GCP_PROJECT_ID, GCP_REGION,
 # GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT or PREVIEW_ACCESS_DOMAIN is unset,
 # the plan job names the missing variables in its summary and nothing reaches Google

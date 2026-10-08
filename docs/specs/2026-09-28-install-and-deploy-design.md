@@ -333,6 +333,14 @@ reads the project number from `GCP_WORKLOAD_IDENTITY_PROVIDER`, whose resource n
 starts `projects/PROJECT_NUMBER/`, to name the service agent, and refuses a provider
 that does not.
 
+**Where previews run.** Previews run in the shared project `model-builder-dev`, in
+`europe-west4`, until #648 moves them to a project of their own. The deployer's
+project-level `roles/run.admin` and `roles/iap.admin` also reach every other Cloud Run
+service and IAP setting in `model-builder-dev`. A `pull_request` run uses the PR's own copy
+of `preview.yml`, so until #648 anyone who can push a branch to this repository can edit
+it and act with those roles. The setup commands in the workflow's header keep their
+placeholders, so the move repeats them with the new project.
+
 **Dormant until set up.** The workflow reads five repository variables:
 `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`,
 `GCP_SERVICE_ACCOUNT` and `PREVIEW_ACCESS_DOMAIN`. While any is unset, `plan` names the missing ones in its job
