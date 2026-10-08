@@ -1265,6 +1265,13 @@ lost.
   the outcome is recorded, and only a success stamps `finished_at`; a run whose attempts
   all failed keeps None and reports through its latest attempt. A completion that failed
   before recording is repaired by redelivery.
+- **An attempt keeps its own times.** `mark_running` stamps the job's `started_at` once,
+  so a redelivered start keeps the first, and `record_outcome` stamps the job's
+  `finished_at` on every terminal outcome, a failure included. `/runs` reports the latest
+  attempt's two as the run's `started_at` and `finished_at`, beside the run's `created_at`
+  as `submitted_at`. A run that fails before a solver takes it, such as one whose network
+  record cannot be read or whose solver cannot be resolved, never starts. Revision 0004 copied a succeeded run's `finished_at` onto
+  its succeeded jobs; every other time recorded before it is null.
 - **A run's network names the version it solved.** `RunStore.submit` refuses a
   `NetworkRef` with no `version_id`. Params are stored with the run, so `Network.solve`
   and `Runner.solve` take them typed as JSON.
@@ -1348,6 +1355,13 @@ lost.
   writes them into the output document's `metadata` as `OBJECTIVE` and `SOLVE_TIME`;
   `build_solved_document` copies them, and `build_run_result` reads them back as
   `RunAttribute` values. The runner never reads either off the solve.
+- **A run keeps a copy of both, so a listing reads no version.**
+  `LocalSolveWorker.record_outcome` reads them off the authored version's record
+  (`get_record`, never the model) and passes them to `record_outcome` as
+  `RunMeasurements`, which the run store writes beside `output_version_id` and keeps
+  only for a success. A failed read or conversion costs the measurements, not the
+  outcome. The objective is stored as
+  text, so a non-finite one keeps its `ExtendedFloat` sentinel.
 - **`Project` owns the by-name method; `Network` offers the self-named call over it.**
   `Network.save` delegates to `Project.save_network`, `_save_before_solving` to
   `save_network_version`, and `get_results`/`has_results`/`list_versions`/

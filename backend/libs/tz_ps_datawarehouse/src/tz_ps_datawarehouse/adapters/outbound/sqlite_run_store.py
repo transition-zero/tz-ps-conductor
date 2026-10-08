@@ -9,11 +9,12 @@ import json
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import ColumnElement, Connection, Row, ScalarSelect, Select, func, select
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
+    ExtendedFloat,
     FailureReason,
     Job,
     JobStatus,
@@ -21,10 +22,12 @@ from tz_ps_models import (
     Outcome,
     RecordResult,
     Run,
+    RunMeasurements,
     RunView,
     VersionId,
 )
 from tz_ps_models.run import validate_a_pinned_version
+from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_engine, migrate
@@ -148,16 +151,28 @@ class SqliteRunStore(DurableRunStore):
 
     def mark_running(self, job_id: str) -> JobStatus:
         with self._engine.begin() as connection:
-            if not _advance(connection, job_id, {"status": JobStatus.RUNNING.value}):
+            # A redelivered 'started' must not move the time the job first started.
+            started = func.coalesce(JOBS.c.started_at, _build_now_timestamp())
+            running = {"status": JobStatus.RUNNING.value, "started_at": started}
+            if not _advance(connection, job_id, running):
                 # A late or redelivered 'started' must not resurrect a finished job.
                 return self._get_job(connection, job_id).status
         logger.info("job %r is running", job_id)
         return JobStatus.RUNNING
 
     def record_outcome(
-        self, job_id: str, outcome: Outcome, *, output_version_id: VersionId | None = None
+        self,
+        job_id: str,
+        outcome: Outcome,
+        *,
+        output_version_id: VersionId | None = None,
+        measurements: RunMeasurements | None = None,
     ) -> RecordResult:
-        values = {"status": outcome.status.value, "outcome_json": serialize_model(outcome)}
+        values = {
+            "status": outcome.status.value,
+            "outcome_json": serialize_model(outcome),
+            "finished_at": _build_now_timestamp(),
+        }
         with self._engine.begin() as connection:
             if not _advance(connection, job_id, values):
                 return _report_refused_outcome(self._get_job(connection, job_id), outcome)
@@ -166,6 +181,7 @@ class SqliteRunStore(DurableRunStore):
                 job_id,
                 finished=outcome.is_success,
                 output_version_id=output_version_id,
+                measurements=measurements,
             )
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED
@@ -245,8 +261,9 @@ def _build_latest_job_id_query() -> ScalarSelect[Any]:
 
 
 def _build_runs_with_their_latest_job_query() -> Select[Any]:
-    """Only the job columns ``_build_job`` reads are selected: ``created_at`` and
-    ``sequence`` are named by both tables, and a row cannot answer for two."""
+    """Only the job columns ``_build_attempt`` reads are selected, and the job's times under
+    labels of their own: ``created_at``, ``finished_at`` and ``sequence`` are named by
+    both tables, and a row cannot answer for two."""
     return (
         select(
             RUNS,
@@ -254,6 +271,8 @@ def _build_runs_with_their_latest_job_query() -> Select[Any]:
             _LATEST_JOB.c.status,
             _LATEST_JOB.c.outcome_json,
             _LATEST_JOB.c.workflow_id,
+            _LATEST_JOB.c.started_at.label("job_started_at"),
+            _LATEST_JOB.c.finished_at.label("job_finished_at"),
         )
         # The correlated subquery names JOBS as well, so the left side is stated rather
         # than inferred.
@@ -302,6 +321,8 @@ def _create_job_row(connection: Connection, run_id: str, job_id: str) -> None:
             status=JobStatus.SUBMITTED.value,
             outcome_json=None,
             created_at=_build_now_timestamp(),
+            started_at=None,
+            finished_at=None,
             workflow_id=None,
         )
     )
@@ -313,16 +334,19 @@ def _close_the_run_of_job(
     *,
     finished: bool,
     output_version_id: VersionId | None,
+    measurements: RunMeasurements | None,
 ) -> None:
     """One statement, so the run is stamped in the same transaction as the outcome.
 
     Only a success stamps ``finished_at``, but either outcome names the version it
     authored, because a failed run writes one too to carry its status. An attempt that
     authored none writes NULL rather than skipping the column: leaving it would report
-    a later attempt's results as the version an earlier, failed one wrote.
+    a later attempt's results as the version an earlier, failed one wrote. The
+    measurements are written the same way, but only a success's are kept.
     """
     values: dict[str, Any] = {
-        "output_version_id": None if output_version_id is None else str(output_version_id)
+        "output_version_id": None if output_version_id is None else str(output_version_id),
+        **_serialize_measurements(measurements if finished else None),
     }
     if finished:
         values["finished_at"] = _build_now_timestamp()
@@ -336,7 +360,24 @@ def _close_the_run_of_job(
     )
 
 
-def _advance(connection: Connection, job_id: str, values: dict[str, str | None]) -> bool:
+def _serialize_measurements(measurements: RunMeasurements | None) -> dict[str, Any]:
+    if measurements is None:
+        return {"objective": None, "solve_seconds": None}
+    objective = measurements.objective
+    return {
+        "objective": None if objective is None else str(objective),
+        "solve_seconds": measurements.solve_seconds,
+    }
+
+
+def _parse_objective(stored: str | None) -> ExtendedFloat | None:
+    """Stored as ``str`` of a float or a sentinel, both of which ``float`` reads back."""
+    if stored is None:
+        return None
+    return cast(ExtendedFloat, normalise_extended_float(float(stored)))
+
+
+def _advance(connection: Connection, job_id: str, values: dict[str, Any]) -> bool:
     return bool(
         connection.execute(
             JOBS.update()
@@ -393,11 +434,14 @@ def _build_run(row: Row[Any]) -> Run:
         output_version_id=(
             VersionId(row.output_version_id) if row.output_version_id is not None else None
         ),
+        objective=_parse_objective(row.objective),
+        solve_seconds=row.solve_seconds,
     )
 
 
 def _build_run_view(row: Row[Any]) -> RunView:
-    return RunView(run=_build_run(row), latest_attempt=_build_job(row))
+    attempt = _build_attempt(row, started_at=row.job_started_at, finished_at=row.job_finished_at)
+    return RunView(run=_build_run(row), latest_attempt=attempt)
 
 
 def _build_run_request(row: Row[Any]) -> RunRequest:
@@ -417,13 +461,23 @@ def _build_network_ref(row: Row[Any]) -> NetworkRef | None:
 
 
 def _build_job(row: Row[Any]) -> Job:
+    return _build_attempt(row, started_at=row.started_at, finished_at=row.finished_at)
+
+
+def _build_attempt(row: Row[Any], *, started_at: str | None, finished_at: str | None) -> Job:
     return Job(
         job_id=row.job_id,
         run_id=row.run_id,
         status=JobStatus(row.status),
         outcome=_build_outcome(row),
+        started_at=_parse_timestamp(started_at),
+        finished_at=_parse_timestamp(finished_at),
         workflow_id=row.workflow_id,
     )
+
+
+def _parse_timestamp(stored: str | None) -> datetime | None:
+    return None if stored is None else datetime.fromisoformat(stored)
 
 
 def _build_outcome(row: Row[Any]) -> Outcome | None:

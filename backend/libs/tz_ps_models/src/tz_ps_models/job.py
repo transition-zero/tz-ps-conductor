@@ -3,6 +3,7 @@ vocabulary. These cross the wire, so they are Pydantic models."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from enum import Enum
 
 from pydantic import BaseModel, ConfigDict
@@ -83,6 +84,9 @@ class Job(BaseModel):
     run_id: str
     status: JobStatus
     outcome: Outcome | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    """When the job reached a terminal outcome, whichever it was."""
 
     workflow_id: str | None = None
     """The workflow last dispatched for this job, and None until one is. An executor

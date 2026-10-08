@@ -24,6 +24,7 @@ from tz_ps_models import (
     NetworkRef,
     Outcome,
     RecordResult,
+    RunMeasurements,
     UnpinnedNetworkError,
     VersionId,
 )
@@ -259,6 +260,20 @@ def test_mark_running_advances_a_live_job(run_store: RunStore) -> None:
     assert job.status is JobStatus.RUNNING
 
 
+def test_a_redelivered_start_keeps_the_time_the_job_first_started(run_store: RunStore) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.mark_running(job_id)
+    started_at = run_store.get_job(job_id).started_at
+
+    # Act
+    run_store.mark_running(job_id)
+
+    # Assert
+    assert started_at is not None
+    assert run_store.get_job(job_id).started_at == started_at
+
+
 def test_get_job_raises_for_an_unknown_job(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
         run_store.get_job("nope")
@@ -490,6 +505,23 @@ def test_a_failed_outcome_still_names_the_version_carrying_its_status(
     run = run_store.get(submission.run_id)
     assert run.output_version_id == VersionId("v4")
     assert run.finished_at is None
+
+
+def test_a_failed_outcome_keeps_no_measurements(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest(network=BASELINE))
+
+    # Act
+    run_store.record_outcome(
+        submission.job_id,
+        Outcome.build_failure(FailureReason.INFEASIBLE),
+        output_version_id=VersionId("v4"),
+        measurements=RunMeasurements(objective=1500.0, solve_seconds=2.5),
+    )
+
+    # Assert
+    run = run_store.get(submission.run_id)
+    assert (run.objective, run.solve_seconds) == (None, None)
 
 
 def test_a_run_that_authored_nothing_keeps_no_output_version(run_store: RunStore) -> None:
