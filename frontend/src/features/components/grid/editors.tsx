@@ -137,15 +137,16 @@ function TextEditor({
 		[initial],
 	);
 
-	const submit = () => {
+	const submit = (): boolean => {
 		const checked = check(text);
 		if ("error" in checked) {
 			setError(checked.error);
-			return;
+			return false;
 		}
 		pending.current.settled = true;
 		onCommit(checked.value);
 		close();
+		return true;
 	};
 
 	return (
@@ -167,9 +168,17 @@ function TextEditor({
 					}
 				}}
 				onKeyDown={(event) => {
-					if (event.key === "Enter") {
-						event.preventDefault();
-						submit();
+					if (event.key !== "Enter") {
+						return;
+					}
+					// AG Grid's popup wrapper ends the edit on any Enter that reaches it.
+					if (event.nativeEvent.isComposing) {
+						event.stopPropagation();
+						return;
+					}
+					event.preventDefault();
+					if (!submit()) {
+						event.stopPropagation();
 					}
 				}}
 				style={{ height: Math.max(cell.height, 32) }}
