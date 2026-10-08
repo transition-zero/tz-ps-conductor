@@ -138,6 +138,10 @@ class _NewVersion:
 
 
 class JsonNetworkWarehouse(NetworkWarehouse):
+    @property
+    def keeps_history(self) -> bool:
+        return False
+
     def __init__(
         self,
         root: Path,
@@ -316,6 +320,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
     ) -> VersionInfo:
         validate_update_arguments(content, status, parent_version_id, expected_version_id)
         # The lock _existing holds covers the write as well as the read: without that,

@@ -98,6 +98,7 @@ function arrangeNetwork({ landed }: { landed?: () => boolean } = {}) {
 				version(9, "Edit 1 generator", { version_id: "v-9" }),
 				version(8, "Edit 4 generators", { version_id: "v-8" }),
 			],
+			keeps_history: true,
 		}),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
 		getListFrameworkComponentTypesMockHandler(

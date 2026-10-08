@@ -114,6 +114,12 @@ def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, la
     assert body["parent_version_id"] == versions_context.by_label[label], body
 
 
+@then(parsers.parse('the version body was restored from version "{label}"'))
+def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
+    body: Any = _body(lifecycle_context)
+    assert body["restored_from"] == versions_context.by_label[label], body
+
+
 @then(
     parsers.parse('the current version of network "{network}" of "{project}" is version "{label}"')
 )

@@ -820,7 +820,8 @@ def list_network_versions(
         parent_version_id=None if parent_version_id is None else VersionId(parent_version_id),
     )
     return schemas.NetworkVersionPage(
-        items=[_build_version_resource(version) for version in history]
+        items=[_build_version_resource(version) for version in history],
+        keeps_history=projects.warehouse.networks.keeps_history,
     )
 
 
@@ -873,7 +874,8 @@ def compare_network_versions(
     tags=["networks"],
     description=(
         "Save the version's content as a new version on top of the current one, with its "
-        "results dropped, so the network reports not_run. History is kept."
+        "results dropped, so the network reports not_run. History is kept. Restoring the "
+        "current version writes nothing and answers it, whatever If-Match says."
     ),
 )
 def restore_network_version(
@@ -1008,6 +1010,7 @@ def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:
         created_at=info.created_at,
         parent_version_id=info.parent_version_id,
         authoring_run_id=info.authoring_run_id,
+        restored_from=info.restored_from,
         status=info.status,
     )
 

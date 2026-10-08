@@ -2556,10 +2556,13 @@ export const useDeleteNetworkVersion = <TError = ErrorType<Error>,
 /**
  * Saves the version's content as a new version whose parent is the current
  * version, whichever branch the restored version is on, so history is kept.
- * The new version holds no results and reports `not_run`; `GET …/results`
- * with no `version` answers what it did before, the most recent successful
- * solve. Every number is written again, so a large network takes as long as
- * a save of it.
+ * The new version names the restored one in `restored_from`, holds no
+ * results and reports `not_run`; `GET …/results` with no `version` answers
+ * 409 `network-not-solved` until a later solve succeeds. Every number is
+ * written again, so a large network takes as long as a save of it.
+ *
+ * Restoring the current version writes nothing and answers 200 with it,
+ * whatever `If-Match` says, as a patch that changes nothing does.
  *
  * The body may be left out. A file-backed warehouse keeps one version, so
  * only the current version's id resolves on it.

@@ -274,6 +274,12 @@ class NetworkWarehouse(Protocol):
     ``update`` appends to it.
     """
 
+    @property
+    def keeps_history(self) -> bool:
+        """Whether a write keeps the version it replaces. False on a backend that keeps
+        one version and no genealogy (``NON_VERSIONED``)."""
+        ...
+
     def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
         """Create the first version of a network filed under ``network.project``.
 
@@ -298,6 +304,7 @@ class NetworkWarehouse(Protocol):
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
@@ -359,6 +366,11 @@ class NetworkWarehouse(Protocol):
         ``parent_version_id`` — the Protocol requires it — but does not validate it:
         there is nothing stored to compare it against, so the write proceeds regardless
         and is last-write-wins for that backend.
+
+        ``restored_from`` names the version whose content a restore is writing, and the
+        new version's ``VersionInfo.restored_from`` reports it on every read. It is
+        stored as given, not checked. A backend with no genealogy stores none, as it
+        stores no parent.
 
         A ``SolveResult`` marks a version a run produced. It is written off
         ``parent_version_id``, which must name a real version rather than being left at
