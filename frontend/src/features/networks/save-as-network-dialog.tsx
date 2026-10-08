@@ -5,12 +5,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
-import { ProjectPickerList } from "#/features/explorer/project-picker";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { FieldMessage } from "#/features/forms/field-message";
 import { nameInUse, nameProblem, nextNewName } from "#/features/forms/names";
 import { mapProblem, type ProblemMapping } from "#/features/forms/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
+import { ProjectPickerList } from "#/features/shell/project-picker";
 import type { Network } from "#/sdk/generated/model/network";
 import {
 	getGetNetworkQueryOptions,
