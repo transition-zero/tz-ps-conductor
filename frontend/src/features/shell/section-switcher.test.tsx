@@ -38,10 +38,6 @@ test("the root crumb's switcher offers both sections and opens each", async () =
 		await screen.findByRole("heading", { name: "Frameworks" }),
 	).toBeInTheDocument();
 	expect(router.state.location.pathname).toBe("/frameworks");
-	expect(trail().getByRole("link", { name: "Frameworks" })).toHaveAttribute(
-		"href",
-		"/frameworks",
-	);
 	await waitFor(() =>
 		expect(screen.queryByRole("option")).not.toBeInTheDocument(),
 	);
@@ -59,4 +55,25 @@ test("the root crumb's switcher offers both sections and opens each", async () =
 		await screen.findByRole("heading", { name: "Projects" }),
 	).toBeInTheDocument();
 	expect(router.state.location.pathname).toBe("/projects");
+});
+
+test("on a section's own page, clicking its crumb opens the switcher", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Act
+	await userEvent.click(await trail().findByText("Projects"));
+
+	// Assert
+	expect(await optionNames()).toEqual(["Projects (current)", "Frameworks"]);
+});
+
+test("below a section's page, its crumb links back to it", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/frameworks/PyPSA" });
+
+	// Assert
+	expect(
+		await trail().findByRole("link", { name: "Frameworks" }),
+	).toHaveAttribute("href", "/frameworks");
 });

@@ -1,7 +1,7 @@
 import { CaretUpDownIcon, PlusIcon } from "@phosphor-icons/react";
 import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { NewProjectDialog } from "#/features/projects/new-project-dialog";
 import {
@@ -13,6 +13,7 @@ import {
 	projectLabel,
 	RESERVED_PROJECT,
 } from "#/features/projects/reserved-project";
+import { CRUMB_TRIGGER } from "#/features/shell/crumb-trigger";
 import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import { Button } from "#/ui/components/button";
 import {
@@ -31,7 +32,13 @@ import {
 } from "#/ui/components/popover";
 import { Skeleton } from "#/ui/components/skeleton";
 
-export function ProjectPicker({ current }: { current: string }) {
+export function ProjectPicker({
+	current,
+	label,
+}: {
+	current: string;
+	label?: ReactNode;
+}) {
 	const [open, setOpen] = useState(false);
 	const [creating, setCreating] = useState(false);
 	const navigate = useNavigate();
@@ -53,11 +60,13 @@ export function ProjectPicker({ current }: { current: string }) {
 					render={
 						<Button
 							variant="ghost"
-							size="icon-xs"
+							size={label === undefined ? "icon-xs" : "sm"}
 							aria-label="Switch project"
+							className={label === undefined ? undefined : CRUMB_TRIGGER}
 						/>
 					}
 				>
+					{label}
 					<CaretUpDownIcon />
 				</PopoverTrigger>
 				<PopoverContent align="start" className="w-64 p-0">

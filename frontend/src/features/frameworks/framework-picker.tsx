@@ -1,7 +1,8 @@
 import { CaretUpDownIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import { CRUMB_TRIGGER } from "#/features/shell/crumb-trigger";
 import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import {
@@ -18,13 +19,21 @@ import {
 	PopoverTrigger,
 } from "#/ui/components/popover";
 
-export function FrameworkPicker({ current }: { current: string }) {
+export function FrameworkPicker({
+	current,
+	label,
+}: {
+	current: string;
+	label?: ReactNode;
+}) {
 	const [open, setOpen] = useState(false);
 	const navigate = useNavigate();
 	const { data } = useQuery(getListFrameworksQueryOptions());
 
 	if (data === undefined || data.items.length < 2) {
-		return null;
+		return label === undefined ? null : (
+			<span className="px-2 py-1 text-foreground">{label}</span>
+		);
 	}
 
 	const pick = (framework: string) => {
@@ -38,11 +47,13 @@ export function FrameworkPicker({ current }: { current: string }) {
 				render={
 					<Button
 						variant="ghost"
-						size="icon-xs"
+						size={label === undefined ? "icon-xs" : "sm"}
 						aria-label="Switch framework"
+						className={label === undefined ? undefined : CRUMB_TRIGGER}
 					/>
 				}
 			>
+				{label}
 				<CaretUpDownIcon />
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-64 p-0">
