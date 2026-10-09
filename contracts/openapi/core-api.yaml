@@ -214,10 +214,11 @@ components:
           type: array
           description: |
             Located failures, present on `/problems/validation-failed`,
-            `/problems/invalid-component-attributes` and
-            `/problems/invalid-uploaded-series`. The location is a dotted body
+            `/problems/invalid-component-attributes`,
+            `/problems/invalid-uploaded-series` and
+            `/problems/invalid-network-values`. The location is a dotted body
             field path, or the `ComponentType.name.attribute` identifier of a
-            refused series.
+            refused series or of a value that makes the network invalid.
           items:
             type: object
             required: [location, message]
@@ -359,6 +360,162 @@ components:
         items:
           type: array
           items: {$ref: '#/components/schemas/NetworkVersion'}
+
+    NetworkVersionComparison:
+      type: object
+      required: [from, to, timesteps, description, components, series, summary]
+      description: |
+        What differs between two versions of a network, read from the
+        versions' stored documents. Neither version's results are compared, and
+        no series' values are read.
+      properties:
+        from: {$ref: '#/components/schemas/NetworkVersion'}
+        to: {$ref: '#/components/schemas/NetworkVersion'}
+        timesteps: {$ref: '#/components/schemas/TimestepsComparison'}
+        description: {$ref: '#/components/schemas/DescriptionComparison'}
+        components:
+          type: object
+          description: |
+            Keyed by the component type's url token (`generators`), holding only
+            the types that differ. A component is matched by its type, whatever
+            casing it is stored in, and its name, so a renamed component is one
+            removed and one added. A type the framework does not declare is left
+            out.
+          additionalProperties: {$ref: '#/components/schemas/ComponentTypeComparison'}
+        series: {$ref: '#/components/schemas/SeriesComparison'}
+        summary: {$ref: '#/components/schemas/ComparisonSummary'}
+
+    TimestepsComparison:
+      type: object
+      required: [changed, from, to]
+      properties:
+        changed:
+          type: boolean
+          description: >-
+            Whether the labels differ anywhere, which their count, first and last
+            may not show.
+        from: {$ref: '#/components/schemas/TimestepsSummary'}
+        to: {$ref: '#/components/schemas/TimestepsSummary'}
+
+    TimestepsSummary:
+      type: object
+      required: [count, first, last]
+      properties:
+        count: {type: integer, minimum: 0}
+        first: {type: [string, 'null'], description: Null for a network with no timesteps.}
+        last: {type: [string, 'null'], description: Null for a network with no timesteps.}
+
+    DescriptionComparison:
+      type: object
+      required: [changed, from, to]
+      properties:
+        changed: {type: boolean}
+        from: {type: string}
+        to: {type: string}
+
+    ComponentTypeComparison:
+      type: object
+      required: [added, removed, changed]
+      properties:
+        added:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedComponent'}
+          description: In `to` and not in `from`, by name.
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedComponent'}
+          description: In `from` and not in `to`, by name.
+        changed:
+          type: array
+          items: {$ref: '#/components/schemas/ChangedComponent'}
+          description: In both, with at least one field that differs, by name.
+
+    ComparedComponent:
+      type: object
+      required: [name, body]
+      properties:
+        name: {type: string}
+        body:
+          type: object
+          additionalProperties: true
+          description: >-
+            Each attribute the component sets, as a component read shows it (a
+            curve as a mapping of breakpoint to value), without `name` and
+            `component_type`. No series.
+
+    ChangedComponent:
+      type: object
+      required: [name, fields]
+      properties:
+        name: {type: string}
+        fields:
+          type: array
+          items: {$ref: '#/components/schemas/FieldChange'}
+          description: Each field that differs, by field name.
+
+    FieldChange:
+      type: object
+      required: [field, from, to]
+      description: |
+        One field's value in each version, compared as JSON values: a non-finite
+        value is its `ExtendedFloat` string, and a curve is compared whole. A
+        field the version does not set is `null` there, meaning the framework's
+        default applies.
+      properties:
+        field: {type: string}
+        from: {}
+        to: {}
+
+    SeriesComparison:
+      type: object
+      required: [added, removed, changed]
+      description: |
+        The input series each version holds, matched by component type, component
+        name and attribute and compared by length, never by value. Ordered by
+        type, then component, then attribute.
+      properties:
+        added:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedSeries'}
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedSeries'}
+        changed:
+          type: array
+          items: {$ref: '#/components/schemas/ChangedSeries'}
+          description: Held by both versions, at different lengths.
+
+    ComparedSeries:
+      type: object
+      required: [type, attribute, component, length]
+      properties:
+        type:
+          type: string
+          description: The component type's url token, as in a series item path.
+        attribute: {type: string}
+        component: {type: string}
+        length: {type: integer, minimum: 1}
+
+    ChangedSeries:
+      type: object
+      required: [type, attribute, component, from_length, to_length]
+      properties:
+        type:
+          type: string
+          description: The component type's url token, as in a series item path.
+        attribute: {type: string}
+        component: {type: string}
+        from_length: {type: integer, minimum: 1}
+        to_length: {type: integer, minimum: 1}
+
+    ComparisonSummary:
+      type: object
+      required: [added, removed, changed]
+      description: How many components were added, removed and changed, across every type.
+      properties:
+        added: {type: integer, minimum: 0}
+        removed: {type: integer, minimum: 0}
+        changed: {type: integer, minimum: 0}
 
     NetworkComponents:
       type: object
@@ -2383,6 +2540,67 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/versions:compare:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: compare_network_versions
+      summary: Compare two versions of the network.
+      description: |
+        What differs from one version to another, whichever derives from which:
+        the components added, removed and changed field by field, the time axis,
+        the description, and the input series by identity and length. Each
+        version's results are left out, and no series' values are read, so this
+        is cheap whatever the network's size.
+
+        Comparing a version with itself answers no difference. A file-backed
+        warehouse keeps one version, so only the current version's id resolves
+        on it.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: The version compared from.
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: The version compared to.
+      responses:
+        '200':
+          description: What differs between the two versions.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersionComparison'}
+        '404':
+          description: >-
+            Project, network or either version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `from` or `to` is missing or empty (`validation-failed`), or the
+            network's framework is not registered in this deployment
+            (`unknown-framework`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot read its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/versions/{version_id}:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -2644,7 +2862,10 @@ paths:
             clears a required attribute (`invalid-component-attributes`). The
             network the batch leaves holds a value the framework cannot build a
             model from, or a required reference that names no component
-            (`/problems/invalid-network-values`).
+            (`/problems/invalid-network-values`). A problem of a component
+            an operation wrote is located at `operations[n].<attribute>`, for
+            the last operation that wrote it; every other problem keeps its
+            own `<component_type>.<name>.<attribute>` location.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2812,9 +3033,11 @@ paths:
             A well-formed body whose values the framework cannot build
             a model from is refused here too
             (`/problems/invalid-network-values`), as is a network left with a
-            required reference that names no component, with one `errors`
-            entry per reference, located as
-            `<component_type>.<name>.<attribute>`. An `If-Match` that is not
+            required reference that names no component. The `errors` member
+            holds one entry per problem, located as
+            `<component_type>.<name>.<attribute>`, and `detail` gives the number
+            of problems. A value kind the framework contradicts, a wrong value
+            count and a curve the framework cannot solve are problems as well. An `If-Match` that is not
             one strong entity-tag is refused here too. A piecewise curve must
             not start above 0; one along a fraction of a capacity must
             also reach 1, and that capacity must be a fixed positive

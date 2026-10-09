@@ -146,7 +146,28 @@ Feature: Several component edits in one version
       | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "p_max_pu": [0.5, 0.6]}}      | 422    | invalid-component-attributes | operations[1].p_max_pu     |
       | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "capital_cost": {"0": 0.0, "0.0": 1.0}}} | 422 | invalid-component-attributes | operations[1].capital_cost |
       | {"op": "update", "type": "generators", "name": "gas", "body": {"bus": null}}                           | 422    | invalid-component-attributes | operations[1].bus          |
-      | {"op": "delete", "type": "buses", "name": "b", "body": {}}                                             | 422    | validation-failed            | body.operations.1          |
+      | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "marginal_cost": true}}     | 422    | invalid-component-attributes | operations[1].marginal_cost |
+      | {"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": NaN}}                          | 422    | invalid-component-attributes | operations[1].p_nom        |
+      | {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "capital_cost": {"0": true, "1": 2.0}}} | 422 | invalid-component-attributes | operations[1].capital_cost |
+      | {"op": "update", "type": "generators", "name": "gas", "body": {"capital_cost": {"0": true, "1": 2.0}}}  | 422    | invalid-component-attributes | operations[1].capital_cost |
+      | {"op": "delete", "type": "buses", "name": "b", "body": {}}                                          | 422    | validation-failed            | body.operations.1          |
+
+  Scenario Outline: A batch <op> reports a refused number together with the model's refusals
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "create", "type": "buses", "name": "b"}, <operation>]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates <locations> in that order
+    And the problem detail reads "<detail>"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+    Examples:
+      | op     | operation                                                                                                     | locations                                                         | detail                                                                                                                                                            |
+      | create | {"op": "create", "type": "generators", "name": "g", "body": {"foo": 1, "capital_cost": {"0": true, "1": 2.0}}} | "operations[1].bus", "operations[1].foo", "operations[1].capital_cost" | operations[1]: invalid attributes for Generator 'g': bus - Field required, foo - Extra inputs are not permitted, capital_cost - breakpoint 0: a boolean is not a number |
+      | update | {"op": "update", "type": "generators", "name": "gas", "body": {"foo": 1, "capital_cost": true}}               | "operations[1].foo", "operations[1].capital_cost"                   | operations[1]: invalid attributes for Generator 'gas': foo - Extra inputs are not permitted, capital_cost - a boolean is not a number                                |
 
   Scenario: An empty batch is refused
     Given a running API against an empty warehouse
@@ -174,6 +195,45 @@ Feature: Several component edits in one version
     And the refusal locates "operations[1].bus"
     When network "baseline" of "acme" is fetched
     Then the network body is at version "before"
+
+  Scenario: A curve the batch leaves unsolvable is refused at the operation that wrote it
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b", "p_nom": 100, "marginal_cost": {"0": 0.0, "0.5": 50.0}}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "operations[1].marginal_cost"
+    When network "baseline" of "acme" is fetched
+    Then the network body is at version "before"
+
+  # A location joins type, name and attribute with dots, so a name holding a dot must be
+  # moved by its fields, not by splitting the location.
+  Scenario: A problem of a component with a dot in its name is refused at the operation that wrote it
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "create", "type": "generators", "name": "g.1", "body": {"bus": "b", "p_nom": 100, "marginal_cost": {"0": 0.0, "0.5": 50.0}}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "operations[1].marginal_cost"
+
+  Scenario: A value problem of a component the batch did not write keeps its own location
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    And generator "g" of "acme"/"baseline" holds a marginal_cost curve that does not reach 1
+    When {"operations": [{"op": "create", "type": "buses", "name": "north"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "Generator.g.marginal_cost"
+
+  Scenario: The server log names each problem of a refused batch
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    And the server log is captured at INFO
+    When {"operations": [{"op": "create", "type": "generators", "name": "wind", "body": {"bus": "ghost"}}, {"op": "create", "type": "generators", "name": "solar", "body": {"bus": "shadow"}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the server log names "ghost"
+    And the server log names "shadow"
 
   Scenario: A batch fixes a network whose generator names a missing bus
     Given a running API against an empty warehouse

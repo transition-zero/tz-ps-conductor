@@ -1,0 +1,647 @@
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import { writeDraft } from "#/features/components/draft/store";
+import type { Run } from "#/sdk/generated/model/run";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	network,
+	networkPage,
+	run,
+	runPage,
+	version,
+} from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+
+const PAGE = "/projects/Iberia%202035/networks/iberia-base";
+const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
+const IBERIA = network("Iberia 2035", "iberia-base", { version_id: "v-8" });
+
+const QUEUED = run("r-1", { submitted_at: "2026-10-07T09:00:00Z" });
+const RUNNING = run("r-1", {
+	status: "running",
+	submitted_at: "2026-10-07T09:00:00Z",
+	started_at: "2026-10-07T09:00:00Z",
+});
+const SUCCEEDED = run("r-1", {
+	status: "succeeded",
+	submitted_at: "2026-10-07T09:00:00Z",
+	started_at: "2026-10-07T09:00:00Z",
+	finished_at: "2026-10-07T09:03:00Z",
+	objective: 1_234_000_000,
+	output_version_id: "v-10",
+});
+const FAILED = run("r-1", {
+	status: "failed",
+	submitted_at: "2026-10-07T09:00:00Z",
+	finished_at: "2026-10-07T09:00:05Z",
+	failure_reason: "solver_not_provisioned",
+	error: "HiGHS is not installed",
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+function pollEveryTick() {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	vi.setSystemTime(new Date("2026-10-07T09:02:14Z"));
+}
+
+async function tick(ms = 5_000) {
+	await act(() => vi.advanceTimersByTimeAsync(ms));
+}
+
+// Answers the listing with each page in turn, then the last one for every later read.
+function arrangeRuns(...pages: Run[][]) {
+	const reads: URL[] = [];
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			reads.push(new URL(request.url));
+			const items = pages[Math.min(reads.length - 1, pages.length - 1)] ?? [];
+			return HttpResponse.json(runPage(items));
+		}),
+	);
+	return reads;
+}
+
+function arrangeNetwork({ landed }: { landed?: () => boolean } = {}) {
+	server.use(
+		getGetNetworkMockHandler(() =>
+			landed?.() ? { ...IBERIA, version_id: "v-10" } : IBERIA,
+		),
+		getListNetworksMockHandler(networkPage([IBERIA])),
+		getListNetworkVersionsMockHandler({
+			items: [
+				version(10, "Results of run r-1", { version_id: "v-10" }),
+				version(9, "Edit 1 generator", { version_id: "v-9" }),
+				version(8, "Edit 4 generators", { version_id: "v-8" }),
+			],
+		}),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+	);
+}
+
+interface Posted {
+	path: string;
+	idempotencyKey: string | null;
+}
+
+function arrangeCreate(log: string[] = []) {
+	const posted: Posted[] = [];
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", ({ request }) => {
+			log.push("run");
+			posted.push({
+				path: new URL(request.url).pathname,
+				idempotencyKey: request.headers.get("Idempotency-Key"),
+			});
+			return HttpResponse.json(QUEUED, { status: 202 });
+		}),
+	);
+	return posted;
+}
+
+function pill() {
+	return screen.findByRole("link", {
+		name: /^(Not run yet|Queued|Running|Succeeded|Failed)/,
+	});
+}
+
+test("Run… names the network and its version, posts a run with an Idempotency-Key, and the pill follows it to success, then stops polling", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeNetwork();
+	const posted = arrangeCreate();
+	const reads = arrangeRuns([], [RUNNING], [SUCCEEDED]);
+	await renderWithRouter({ initialLocation: PAGE });
+	expect(await screen.findByText("Not run yet")).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	const confirm = within(
+		await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+	);
+	expect(confirm.getByText(/v8 Edit 4 generators/)).toBeInTheDocument();
+	await userEvent.click(confirm.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(posted).toEqual([
+		{
+			path: "/api/projects/Iberia%202035/networks/iberia-base/runs",
+			idempotencyKey: expect.stringMatching(/.+/),
+		},
+	]);
+	expect(reads[0]?.searchParams.get("project")).toBe("Iberia 2035");
+	expect(reads[0]?.searchParams.get("network")).toBe("iberia-base");
+	expect(reads[0]?.searchParams.get("limit")).toBe("1");
+
+	await tick();
+	expect(await pill()).toHaveTextContent(/^Running · 2m 1\ds/);
+	await tick();
+	expect(await pill()).toHaveTextContent("Succeeded · objective 1.234 × 10⁹");
+	expect(await pill()).toHaveAttribute("title", "Objective 1,234,000,000");
+
+	const settled = reads.length;
+	await tick(20_000);
+	expect(reads).toHaveLength(settled);
+});
+
+test("a double click on Run posts one run", async () => {
+	// Arrange
+	arrangeNetwork();
+	const posted = arrangeCreate();
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	const confirm = within(await screen.findByRole("alertdialog"));
+
+	// Act
+	await userEvent.dblClick(confirm.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(posted).toHaveLength(1);
+});
+
+test("a run the server refuses toasts its detail and leaves the network not run", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			problemResponse(422, "network-not-runnable", "The network has no buses."),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("The network has no buses."),
+	).toBeInTheDocument();
+	expect(screen.getByText("Not run yet")).toBeInTheDocument();
+});
+
+async function confirmRun() {
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+}
+
+function arrangeCreateAnswering(...answers: ("502" | "422" | "202")[]) {
+	const keys: (string | null)[] = [];
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", ({ request }) => {
+			keys.push(request.headers.get("Idempotency-Key"));
+			const answer = answers[Math.min(keys.length - 1, answers.length - 1)];
+			if (answer === "502") {
+				return new HttpResponse(null, { status: 502 });
+			}
+			if (answer === "422") {
+				return problemResponse(422, "network-not-runnable", "No buses.");
+			}
+			return HttpResponse.json(QUEUED, { status: 202 });
+		}),
+	);
+	return keys;
+}
+
+test("a run retried after a post with no answer sends the same key", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const keys = arrangeCreateAnswering("502", "202");
+	await renderWithRouter({ initialLocation: PAGE });
+	await confirmRun();
+
+	// Act
+	await confirmRun();
+
+	// Assert
+	expect(keys).toHaveLength(2);
+	expect(keys[1]).toBe(keys[0]);
+});
+
+test("a run confirmed after the server answered sends a new key", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const keys = arrangeCreateAnswering("422", "202");
+	await renderWithRouter({ initialLocation: PAGE });
+	await confirmRun();
+
+	// Act
+	await confirmRun();
+
+	// Assert
+	expect(keys).toHaveLength(2);
+	expect(keys[1]).not.toBe(keys[0]);
+});
+
+test("a post with no answer re-reads the latest run, so a run the server queued shows", async () => {
+	// Arrange
+	arrangeNetwork();
+	const reads = arrangeRuns([], [QUEUED]);
+	arrangeCreateAnswering("502");
+	await renderWithRouter({ initialLocation: PAGE });
+	expect(await screen.findByText("Not run yet")).toBeInTheDocument();
+
+	// Act
+	await confirmRun();
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Running…" }),
+	).toBeDisabled();
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(reads.length).toBeGreaterThanOrEqual(2);
+});
+
+test("Save and run… saves the draft, then posts the run of the new version", async () => {
+	// Arrange
+	arrangeNetwork();
+	const log: string[] = [];
+	const posted = arrangeCreate(log);
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/components\\:batch", () => {
+			log.push("batch");
+			return HttpResponse.json({
+				version_id: "v-9",
+				components: [],
+				warnings: [],
+				removed: [],
+			});
+		}),
+	);
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({
+			baseVersion: "v-8",
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "ES1-ccgt",
+					patch: { p_nom: 3600 },
+					before: { p_nom: 3300 },
+				},
+			],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and run" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(log).toEqual(["batch", "run"]);
+	expect(posted[0]?.idempotencyKey).toMatch(/.+/);
+	expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+const EDIT = {
+	op: "update",
+	type: "generators",
+	name: "ES1-ccgt",
+	patch: { p_nom: 3600 },
+	before: { p_nom: 3300 },
+} as const;
+
+function arrangeGenerators() {
+	server.use(
+		http.get("*/frameworks/:framework/component-types/:type", () =>
+			HttpResponse.json(
+				componentTypeDescription("Generator", "generators", {
+					fields: [field("p_nom", { display_name: "P Nom", default: 0 })],
+				}),
+			),
+		),
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			HttpResponse.json(
+				componentPage([component("Generator", "ES1-ccgt", { p_nom: 3300 })], {
+					versionId: "v-8",
+				}),
+			),
+		),
+	);
+}
+
+test.each([
+	[
+		"a stale save opens the rebase dialog",
+		problemResponse(412, "precondition-failed", "The network has moved on."),
+		/^Re-apply your changes on/,
+	],
+	[
+		"a failed save shows the error",
+		problemResponse(500, "internal", "The store is unavailable."),
+		"The store is unavailable.",
+	],
+])("Save and run… posts no run when %s", async (_, answer, shown) => {
+	// Arrange
+	arrangeNetwork();
+	arrangeGenerators();
+	const log: string[] = [];
+	arrangeCreate(log);
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/components\\:batch", () => {
+			log.push("batch");
+			return answer;
+		}),
+	);
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({ baseVersion: "v-8", entries: [EDIT] }),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and run" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and run" }));
+
+	// Assert
+	expect(await screen.findByText(shown)).toBeInTheDocument();
+	expect(log).toEqual(["batch"]);
+	expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+});
+
+test("a draft discarded from its dialogs does not reopen them when the next draft arrives", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeGenerators();
+	arrangeRuns([]);
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({ baseVersion: "v-7", entries: [EDIT] }),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard draft" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+	expect(
+		await screen.findByRole("button", { name: "Run…" }),
+	).toBeInTheDocument();
+
+	// Act
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-8",
+			entries: [EDIT],
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a failed read of the latest run says the run status is unavailable", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		http.get("*/runs", () => problemResponse(500, "internal", "Boom.")),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await screen.findByText("Run status unavailable")).toBeInTheDocument();
+});
+
+test("Save only saves the draft without running it", async () => {
+	// Arrange
+	arrangeNetwork();
+	const log: string[] = [];
+	arrangeCreate(log);
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/components\\:batch", () => {
+			log.push("batch");
+			return HttpResponse.json({
+				version_id: "v-9",
+				components: [],
+				warnings: [],
+				removed: [],
+			});
+		}),
+	);
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({
+			baseVersion: "v-8",
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "ES1-ccgt",
+					patch: { p_nom: 3600 },
+					before: { p_nom: 3300 },
+				},
+			],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and run" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save only" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+	expect(log).toEqual(["batch"]);
+});
+
+test("while a run is in flight, Run is disabled", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([RUNNING]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Running…" }),
+	).toBeDisabled();
+	expect(
+		screen.queryByRole("button", { name: "Run…" }),
+	).not.toBeInTheDocument();
+});
+
+test("a run that finishes refreshes the network's version and toasts with a link to the run", async () => {
+	// Arrange
+	pollEveryTick();
+	let landed = false;
+	arrangeNetwork({ landed: () => landed });
+	server.use(
+		http.get("*/runs", () => {
+			const reads = landed ? [SUCCEEDED] : [RUNNING];
+			return HttpResponse.json(runPage(reads));
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	expect(await screen.findByText("Edit 4 generators")).toBeInTheDocument();
+	expect(await pill()).toHaveTextContent("Running");
+
+	// Act
+	landed = true;
+	await tick();
+
+	// Assert
+	expect(await screen.findByText("Results of run r-1")).toBeInTheDocument();
+	const toast = await screen.findByText(
+		"Run finished · objective 1.234 × 10⁹.",
+	);
+	expect(toast).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Open run" })).toBeInTheDocument();
+});
+
+test("a run that fails toasts the reason in words", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeNetwork();
+	arrangeRuns([QUEUED], [FAILED]);
+	await renderWithRouter({ initialLocation: PAGE });
+	expect(await pill()).toHaveTextContent("Queued");
+
+	// Act
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByText("Run failed · solver not provisioned."),
+	).toBeInTheDocument();
+});
+
+test("a failed run's pill shows the reason, links to the run, and an already finished run toasts nothing", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([FAILED]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const link = await pill();
+	expect(link).toHaveTextContent("Failed · solver not provisioned");
+	expect(link).toHaveAttribute("href", "/runs/r-1");
+	expect(screen.queryByText(/^Run failed/)).not.toBeInTheDocument();
+});
+
+test("a non-finite objective is named, not formatted", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([{ ...SUCCEEDED, objective: "-Infinity" }]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Succeeded · objective −∞");
+});
+
+test("the pill's link opens the run's page, under a Runs breadcrumb", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([SUCCEEDED]);
+	server.use(getGetRunMockHandler(SUCCEEDED));
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(await pill());
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Run r-1" }),
+	).toBeInTheDocument();
+	const crumbs = within(screen.getByRole("navigation", { name: "breadcrumb" }));
+	expect(crumbs.getByText("Runs")).toBeInTheDocument();
+	expect(crumbs.getByText("r-1")).toBeInTheDocument();
+});
+
+test("a missing run renders the not-found state naming it", async () => {
+	// Arrange
+	server.use(
+		http.get("*/runs/:id", () =>
+			problemResponse(404, "run-not-found", "no run 'ghost'"),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/runs/ghost" });
+
+	// Assert
+	expect(await screen.findByText("Run not found")).toBeInTheDocument();
+	expect(
+		screen.getByText("ghost", { selector: "[data-slot=empty-description]" }),
+	).toBeInTheDocument();
+});

@@ -33,10 +33,17 @@ import {
 } from "./editors";
 import { isSet, type TypeSeries } from "./grid-fields";
 
-export interface GridContext extends EditContext {
+// What a read-only grid needs: links and series chips, no editing.
+export interface ViewContext {
+	project: string;
+	network: string;
+	type: string;
 	// component_type -> url token
 	tokens: ReadonlyMap<string, string>;
 	series: TypeSeries;
+}
+
+export interface GridContext extends ViewContext, EditContext {
 	revert: (row: DraftRow, field: string) => void;
 	remove: (row: DraftRow) => void;
 	restore: (row: DraftRow) => void;
@@ -46,6 +53,12 @@ export interface GridContext extends EditContext {
 }
 
 const CHANGED = "bg-warning/25";
+
+const OUTPUT = "bg-primary/5";
+
+const isEditing = (
+	context: ViewContext | GridContext,
+): context is GridContext => "edit" in context;
 
 const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
 
@@ -113,10 +126,10 @@ function Revertible({
 	field: string;
 	label: string;
 	numeric: boolean;
-	context: GridContext;
+	context: ViewContext | GridContext;
 	children: ReactNode;
 }) {
-	if (!row.changed.includes(field)) {
+	if (!isEditing(context) || !row.changed.includes(field)) {
 		return children;
 	}
 	return (
@@ -175,9 +188,13 @@ function Refusal({
 	);
 }
 
-function fieldCell(field: FieldDescription, context: GridContext) {
+function fieldCell(
+	field: FieldDescription,
+	context: ViewContext | GridContext,
+) {
 	const target = targetToken(field.references, context.tokens);
 	const pickable =
+		isEditing(context) &&
 		referenceTargets(field.references, context.tokens).length > 0;
 	const editable = editableIn(field, context);
 
@@ -264,6 +281,9 @@ function headerSubtitle(
 	field: FieldDescription,
 	tokens: ReadonlyMap<string, string>,
 ): string | undefined {
+	if (field.is_output) {
+		return field.unit === null ? "output" : `${field.unit} · output`;
+	}
 	if (field.unit !== null) {
 		return field.unit;
 	}
@@ -273,7 +293,9 @@ function headerSubtitle(
 		: `→ ${field.references.component_types[0]}`;
 }
 
-function nameColumn(context: GridContext): DataGridColumn<DraftRow> {
+function nameColumn(
+	context: ViewContext | GridContext,
+): DataGridColumn<DraftRow> {
 	return {
 		colId: "name",
 		headerName: "Name",
@@ -303,8 +325,10 @@ function nameColumn(context: GridContext): DataGridColumn<DraftRow> {
 					"shadow-[inset_3px_0_0_var(--destructive)]",
 			),
 		width: 170,
-		editable: (row) => row.status !== "deleted",
-		editor: nameEditor(context),
+		...(isEditing(context) && {
+			editable: (row: DraftRow) => row.status !== "deleted",
+			editor: nameEditor(context),
+		}),
 	};
 }
 
@@ -329,7 +353,10 @@ function fieldEditor(field: FieldDescription, context: GridContext) {
 }
 
 // A series or a curve is not edited in a cell, nor is a row the draft deletes.
-function editableIn(field: FieldDescription, context: GridContext) {
+function editableIn(
+	field: FieldDescription,
+	context: ViewContext | GridContext,
+) {
 	return (row: DraftRow) => {
 		const value = row.body[field.name];
 		return (
@@ -442,10 +469,11 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 	};
 }
 
+// A ViewContext gives a read-only grid: no editors and no row actions.
 export function componentColumns(
 	fields: readonly FieldDescription[],
 	visible: ReadonlySet<string>,
-	context: GridContext,
+	context: ViewContext | GridContext,
 ): DataGridColumn<DraftRow>[] {
 	return [
 		nameColumn(context),
@@ -475,11 +503,17 @@ export function componentColumns(
 				hide: !visible.has(field.name),
 				width: columnWidth(field, subtitle, context.series),
 				cellClass: (row) =>
-					row?.changed.includes(field.name) ? CHANGED : undefined,
-				editable: editableIn(field, context),
-				editor: fieldEditor(field, context),
+					row?.changed.includes(field.name)
+						? CHANGED
+						: field.is_output
+							? OUTPUT
+							: undefined,
+				...(isEditing(context) && {
+					editable: editableIn(field, context),
+					editor: fieldEditor(field, context),
+				}),
 			};
 		}),
-		actionsColumn(context),
+		...(isEditing(context) ? [actionsColumn(context)] : []),
 	];
 }

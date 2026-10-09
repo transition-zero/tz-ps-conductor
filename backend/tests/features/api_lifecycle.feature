@@ -716,3 +716,10 @@ Feature: Driving a solve over the HTTP API
     And the projects are listed
     Then the API answers 200
     And the project listing reads "Zeta", "_unassigned", "acme"
+
+  Scenario: A network on a framework this deployment lacks is still read
+    Given a running API whose warehouse holds network "legacy" in project "acme" on framework "stub-fw"
+    And framework "stub-fw" is not registered in this deployment
+    When network "legacy" of "acme" is fetched
+    Then the API answers 200
+    And the body names framework "stub-fw"

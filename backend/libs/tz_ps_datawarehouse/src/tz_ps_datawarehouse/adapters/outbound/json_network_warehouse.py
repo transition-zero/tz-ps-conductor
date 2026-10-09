@@ -34,6 +34,7 @@ from uuid import uuid4
 
 from tz_ps_models import (
     NetworkDiff,
+    NetworkDocument,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -469,15 +470,27 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
+        read = self._read_document(key, version_id)
+        logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
+        return SeriesIndex(read.record, read.series)
+
+    def get_document(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkDocument:
+        read = self._read_document(key, version_id)
+        logger.debug("read the document of network %r (project %r)", key.name, key.project)
+        return read
+
+    def _read_document(self, key: NetworkKey, version_id: VersionId | None) -> NetworkDocument:
         with self._hold_existing_record(key) as path:
             record = self._read_record(path)
             if version_id is not None and version_id != record.version.version_id:
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             document = self._build_document(StoredNetwork.payload_in(path), path)
-        held = list_held_series(document)
-        logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
-        return SeriesIndex(
-            record if record.key == key else record.model_copy(update={"key": key}), tuple(held)
+        return NetworkDocument(
+            record if record.key == key else record.model_copy(update={"key": key}),
+            document,
+            tuple(list_held_series(document)),
         )
 
     def _build_document(self, payload: dict[str, Any], path: Path) -> dict[str, Any]:

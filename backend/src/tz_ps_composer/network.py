@@ -1,6 +1,9 @@
-"""Components are validated by the framework when one is registered; when it is not,
-they are built without validation. Solving needs a solver registered for the framework,
-a separate registry; solve() reports its absence as a failed job rather than raising.
+"""A network is built on a registered framework, and imported through a registered name
+or a `Framework` instance used as given. One that is loaded, or imported through an
+instance nothing registers, may name a framework this process lacks, and its later
+components are then built as generic `ComponentModel`s, without the framework's checks.
+Solving needs a solver registered for the framework, a separate registry; solve()
+reports its absence as a failed job rather than raising.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from tz_ps_models import (
     Parameter,
     ReferenceStrength,
     Referrer,
+    UnknownFrameworkError,
     UnresolvedReference,
     VersionId,
     VersionInfo,
@@ -35,10 +39,15 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import ValueKind
-from tz_ps_models.values import build_mapping_failure, is_curve_value
+from tz_ps_models.values import (
+    Refusal,
+    build_written_value,
+    is_indexed_series,
+    is_series_value,
+)
 from tz_ps_runner import Runner, SolveRun
 
-from tz_ps_composer.component_handle import ComponentHandle, build_value_shape_error
+from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
 from tz_ps_composer.dependencies import get_file_loader, get_runner
 from tz_ps_composer.errors import (
     ComponentHasReferrersError,
@@ -63,6 +72,18 @@ def _build_attribute_path(location: tuple[int | str, ...], component_type: str) 
     if parts[:1] == [component_type]:
         parts = parts[1:]
     return ".".join(parts)
+
+
+def _is_failure_for(failure: AttributeFailure, attribute: str) -> bool:
+    # A model-level validator reports at an empty location, so its failure names the
+    # attribute only in the message.
+    return failure.attribute == attribute or (
+        not failure.attribute and repr(attribute) in failure.message
+    )
+
+
+def _build_probe(value: object) -> object:
+    return value if is_series_value(value) else tuple(cast(Iterable[object], value))
 
 
 def _build_row(component: ComponentModel) -> dict[str, object]:
@@ -99,6 +120,25 @@ UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
 
 
+def _get_registered(name: str) -> Framework:
+    """The registered framework, or an UnknownFrameworkError that names the opt-in. Only
+    Python callers get that hint, because an HTTP client cannot call the method."""
+    try:
+        return Framework.get(name)
+    except UnknownFrameworkError as error:
+        raise UnknownFrameworkError(
+            f"{error}; to build a network on a framework Composer does not support, "
+            f"call Framework.register_unsupported({name!r})"
+        ) from None
+
+
+def _validate_registered_instance(framework: Framework) -> None:
+    if _get_registered(framework.name) is not framework:
+        raise UnknownFrameworkError(
+            f"framework {framework.name!r} is not the instance registered under that name"
+        )
+
+
 class Network:
     _model: NetworkModel
 
@@ -115,9 +155,18 @@ class Network:
     _projects: ProjectFactory | None
 
     def __new__(cls, name: str, framework: Framework | str) -> Network:
-        framework = framework if isinstance(framework, str) else framework.name
+        if isinstance(framework, str):
+            _get_registered(framework)
+            framework_name = framework
+        else:
+            _validate_registered_instance(framework)
+            framework_name = framework.name
+        return cls._build_around(NetworkModel(name=name, framework_name=framework_name))
+
+    @classmethod
+    def _build_around(cls, model: NetworkModel) -> Network:
         new_self = super().__new__(cls)
-        new_self._model = NetworkModel(name=name, framework_name=framework)
+        new_self._model = model
         new_self._version_info = None
         new_self._saved_document = ""
         new_self._projects = None
@@ -131,12 +180,15 @@ class Network:
 
     @classmethod
     def import_network(cls, framework: Framework | str, network: Any) -> Network:
-        """Import a Network model via a framework."""
-        framework = Framework.get(framework) if isinstance(framework, str) else framework
+        """Import a Network model via a framework.
+
+        A name must be registered. An instance is used as given, registered or not, so the
+        network's later edits build generic components and its `framework` raises
+        UnknownFrameworkError when the instance is not registered.
+        """
+        framework = _get_registered(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network)
-        result = Network(name=inner_model.name, framework=inner_model.framework_name)
-        result._model = inner_model
-        return result
+        return cls._build_around(inner_model)
 
     @classmethod
     def load_network_file(cls, framework: Framework | str, path: Path | str) -> Network:
@@ -146,6 +198,8 @@ class Network:
         import. Its name is used only to find the reader, because that is resolved by
         entry point rather than from the object.
         """
+        if isinstance(framework, str):
+            _get_registered(framework)
         name = framework if isinstance(framework, str) else framework.name
         return cls.import_network(framework, get_file_loader(name)(path))
 
@@ -153,13 +207,23 @@ class Network:
     def parse_model(cls, obj: Any) -> Network:
         """Load a Network model from the given object."""
         inner_model = NetworkModel.model_validate(obj)
-        result = Network(name=inner_model.name, framework=inner_model.framework_name)
-        result._model = inner_model
-        return result
+        return cls._build_around(inner_model)
 
     def model_dump(self) -> dict[str, Any]:
         """Dump this Network model into a dictionary."""
         return self._model.model_dump()
+
+    def validate(self) -> None:
+        """Raise InvalidNetworkValuesError listing every problem, or return if there is none.
+
+        Checks that each required reference names a component the network holds, that
+        each series holds one value per timestep and each constant one, that each
+        value's kind matches what the framework declares, and that each curve can be
+        solved. For a loaded network whose framework is not registered, it checks only
+        the counts and the one curve rule that needs no framework: that a curve does not
+        start above 0.
+        """
+        self._model.validate_values()
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
@@ -171,12 +235,10 @@ class Network:
         ``expected_version_id``, the save lands only while that version is still the
         current one, and raises VersionConflictError otherwise. Raises
         ProjectNotFoundError if self.project doesn't name an existing,
-        created project. A network is validated before it is stored, so a
-        parameter whose kind contradicts the framework raises ValueKindError, a
-        wrong value count raises ValueCountError, and a required reference naming
-        no component raises InvalidNetworkValuesError.
+        created project. A network is validated before it is stored, so a problem
+        ``validate`` reports raises InvalidNetworkValuesError.
         """
-        self._model.validate_values()
+        self.validate()
         project = self.project
         return project.save_network(
             self, title=title, description=description, expected_version_id=expected_version_id
@@ -368,6 +430,9 @@ class Network:
     @framework_name.setter
     def framework_name(self, framework_name: str) -> None:
         """Set the framework name."""
+        if not isinstance(framework_name, str):
+            raise TypeError(f"framework_name must be a str, not {type(framework_name)}")
+        _get_registered(framework_name)
         self._model.framework_name = framework_name
 
     @property
@@ -378,6 +443,9 @@ class Network:
     @framework.setter
     def framework(self, framework: Framework) -> None:
         """Set the framework via a Framework model."""
+        # A non-Framework is left to the model's setter, which raises TypeError for it.
+        if isinstance(framework, Framework):
+            _validate_registered_instance(framework)
         self._model.framework = framework
 
     @property
@@ -401,8 +469,18 @@ class Network:
             }
 
             if len(non_none_attributes) != len(meta):
-                list_keys = ", ".join(k for k in non_none_attributes if k not in meta)
-                raise InvalidComponentAttributesError("Invalid component attributes: " + list_keys)
+                refused = [k for k in non_none_attributes if k not in meta]
+                # A failure per attribute, as a framework gives, so that a refused series is
+                # reported for being one rather than for its length.
+                raise InvalidComponentAttributesError(
+                    "Invalid component attributes: " + ", ".join(refused),
+                    tuple(
+                        AttributeFailure(
+                            key, "is not metadata, the only value a generic component holds"
+                        )
+                        for key in refused
+                    ),
+                )
 
             component = ComponentModel(component_type=component_type, name=name, **meta)
         return component
@@ -570,10 +648,54 @@ class Network:
         reserved = [key for key in NOT_ATTRIBUTES if key in attributes]
         if reserved:
             raise TypeError(f"{', '.join(reserved)} cannot be given as an attribute")
-        curves = [build_mapping_failure(k) for k, v in attributes.items() if is_curve_value(v)]
-        if curves:
-            raise build_value_shape_error(first, name, curves)
-        return self._build_component(first, name, attributes)
+        refusals: list[Refusal] = []
+        written: dict[str, object] = {}
+        for attribute, value in attributes.items():
+            outcome = build_written_value(value, attribute, self.timesteps)
+            if isinstance(outcome, Refusal):
+                refusals.append(outcome)
+            else:
+                written[attribute] = outcome.value
+        if refusals:
+            raise self._build_refusal_error(first, name, attributes, written, refusals)
+        return self._build_component(first, name, written)
+
+    def _build_refusal_error(
+        self,
+        component_type: str,
+        name: str,
+        attributes: dict[str, object],
+        written: dict[str, object],
+        refusals: list[Refusal],
+    ) -> Exception:
+        # Each refused series is built as a tuple, so that an attribute which takes no
+        # series, or that does not exist, is refused for that rather than for the
+        # series' length or index. Any other refused value, such as a curve or a
+        # DataFrame, is not built, and its refusal is kept, as ComponentHandle.set keeps it.
+        probes = {
+            r.failure.attribute: _build_probe(attributes[r.failure.attribute])
+            for r in refusals
+            if is_series_value(attributes[r.failure.attribute])
+            or is_indexed_series(attributes[r.failure.attribute])
+        }
+        try:
+            self._build_component(component_type, name, {**written, **probes})
+        except InvalidComponentAttributesError as error:
+            refusals = [
+                r
+                for r in refusals
+                if r.failure.attribute not in probes
+                or not any(_is_failure_for(f, r.failure.attribute) for f in error.failures)
+            ]
+            if not refusals:
+                return error
+            kept = [r.failure.attribute for r in refusals]
+            refusals += [
+                Refusal(failure)
+                for failure in error.failures
+                if not any(_is_failure_for(failure, attribute) for attribute in kept)
+            ]
+        return build_refusal_error(component_type, name, refusals)
 
     def update_component(
         self,
@@ -907,8 +1029,9 @@ class Network:
         JSON can. ``idempotency_key`` makes a retried submission return the first run
         instead of solving again; unlike a solve failure it does raise,
         IdempotencyConflictError, when the key was used for another request. It also
-        validates the network before anything is submitted, as save does."""
-        self._model.validate_values()
+        validates the network before anything is submitted, so a problem
+        ``validate`` reports raises InvalidNetworkValuesError."""
+        self.validate()
         if self.version is None or self._model.model_dump_json() != self._saved_document:
             self._save_before_solving()
         resolved = runner or get_runner()

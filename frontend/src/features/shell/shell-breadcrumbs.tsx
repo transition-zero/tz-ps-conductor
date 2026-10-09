@@ -17,7 +17,7 @@ import { SECTIONS, sectionOf } from "./section";
 import { SectionSwitcher } from "./section-switcher";
 
 export function ShellBreadcrumbs() {
-	const { project, name, framework, type } = useParams({ strict: false });
+	const { project, name, framework, type, id } = useParams({ strict: false });
 	const section = sectionOf(useLocation({ select: (l) => l.pathname }));
 	const root =
 		SECTIONS.find((entry) => entry.section === section) ?? SECTIONS[0];
@@ -26,11 +26,23 @@ export function ShellBreadcrumbs() {
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 text-sm">
 				<BreadcrumbItem>
-					<BreadcrumbLink render={<Link to={root.to} />}>
-						{root.label}
-					</BreadcrumbLink>
+					{id === undefined ? (
+						<BreadcrumbLink render={<Link to={root.to} />}>
+							{root.label}
+						</BreadcrumbLink>
+					) : (
+						<BreadcrumbPage className="px-2 py-1">Runs</BreadcrumbPage>
+					)}
 					<SectionSwitcher current={section} />
 				</BreadcrumbItem>
+				{id !== undefined && (
+					<>
+						<BreadcrumbSeparator>/</BreadcrumbSeparator>
+						<BreadcrumbItem>
+							<BreadcrumbPage className="px-2 py-1">{id}</BreadcrumbPage>
+						</BreadcrumbItem>
+					</>
+				)}
 				{framework !== undefined && (
 					<>
 						<BreadcrumbSeparator>/</BreadcrumbSeparator>

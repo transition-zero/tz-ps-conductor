@@ -7,7 +7,11 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentModel
-from tz_ps_models.errors import BreakpointOrderError, UnknownFrameworkError
+from tz_ps_models.errors import (
+    BreakpointOrderError,
+    MalformedParameterError,
+    UnknownFrameworkError,
+)
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import Parameter, ParameterType, ValueKind, ValueType
@@ -312,3 +316,10 @@ class TestACurve:
                 x_values=(0.0, 1.0),
                 values=(0.1, 0.2),
             )
+
+
+def test_a_constant_carrying_x_values_is_refused_as_malformed() -> None:
+    with pytest.raises(ValidationError, match="p_nom") as caught:
+        Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, x_values=(0.0,), values=(1.0,))
+
+    assert isinstance(caught.value.errors()[0]["ctx"]["error"], MalformedParameterError)

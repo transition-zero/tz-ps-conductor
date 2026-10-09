@@ -47,6 +47,7 @@ from tz_ps_composer.series_patch import (
 )
 from tz_ps_composer.series_read import NetworkSeriesRead, build_selection
 from tz_ps_composer.timestep_slices import build_kept_indices
+from tz_ps_composer.version_comparison import VersionComparison, build_version_comparison
 
 
 class Project:
@@ -179,6 +180,16 @@ class Project:
             run_id=run_id,
             parent_version_id=parent_version_id,
         )
+
+    def compare_versions(
+        self, name: str, from_version_id: VersionId, to_version_id: VersionId
+    ) -> VersionComparison:
+        """Any two versions of the network, whichever derives from which. Neither is
+        loaded as a model, and no series' values are read."""
+        key = NetworkKey(project=self.name, name=name)
+        before = self._warehouse.networks.get_document(key, version_id=from_version_id)
+        after = self._warehouse.networks.get_document(key, version_id=to_version_id)
+        return build_version_comparison(before, after)
 
     def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)

@@ -16,7 +16,7 @@ import {
 } from "#/ui/components/empty";
 
 export interface MissingRecord {
-	kind: "project" | "network";
+	kind: "project" | "network" | "run";
 	name: string;
 }
 
@@ -25,7 +25,9 @@ function isMissingRecord(data: unknown): data is MissingRecord {
 		typeof data === "object" &&
 		data !== null &&
 		"kind" in data &&
-		(data.kind === "project" || data.kind === "network") &&
+		(data.kind === "project" ||
+			data.kind === "network" ||
+			data.kind === "run") &&
 		"name" in data &&
 		typeof data.name === "string"
 	);
@@ -49,6 +51,7 @@ export function notFoundFrom(
 const TITLES = {
 	project: "Project not found",
 	network: "Network not found",
+	run: "Run not found",
 } as const;
 
 export function ShellNotFound({ data }: NotFoundRouteProps) {

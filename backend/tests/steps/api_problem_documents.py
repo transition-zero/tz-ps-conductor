@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import errno
 import json
+import logging
 from collections.abc import Callable, Generator
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from tz_ps_http.routes import get_warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
     UNASSIGNED_PROJECT_TOKEN,
+    ComponentModel,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -50,6 +52,8 @@ from tests.steps.api_client import (
     store_dispatch_network,
 )
 from tz_ps_composer import get_runner, get_warehouse
+from tz_ps_composer.network import Network
+from tz_ps_composer.project import Project
 
 _UNMAPPED = "an unmapped failure"
 
@@ -469,6 +473,48 @@ def _(problem_context: ProblemContext, case: str) -> None:
     problem_context.response = _REQUEST_BY_CASE[case](_client(problem_context))
 
 
+@given(
+    parsers.parse(
+        "a running API against a warehouse holding a PyPSA network whose stored document "
+        'holds component "{name}" of type "{component_type}"'
+    )
+)
+def _(
+    problem_context: ProblemContext,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    component_type: str,
+) -> None:
+    problem_context.client = build_client_on(problem_context.stack, monkeypatch, "git-backed")
+    network = Network(name=NETWORK, framework="pypsa")
+    network.add_component("Bus", "a")
+    network.components = [
+        *network.components,
+        ComponentModel.model_validate({"component_type": component_type, "name": name, "bus": "a"}),
+    ]
+    Project.create(PROJECT).save_network(network, title="with an undeclared part")
+
+
+@when("the components of the network holding the undeclared part are read")
+def _(problem_context: ProblemContext) -> None:
+    problem_context.response = get(
+        _client(problem_context), f"{network_url(PROJECT, NETWORK)}/components"
+    )
+
+
+@then(parsers.parse("the read of the stored network answers {status:d}"))
+def _(problem_context: ProblemContext, status: int) -> None:
+    assert problem_context.response is not None
+    assert problem_context.response.status_code == status, _body(problem_context)
+
+
+@when(parsers.parse('a network on framework "{framework}" is created'))
+def _(problem_context: ProblemContext, framework: str) -> None:
+    client = _client(problem_context)
+    create_project(client)
+    problem_context.response = create_network(client, framework=framework)
+
+
 @then(parsers.parse("the failure is {status:d}"))
 def _(problem_context: ProblemContext, status: int) -> None:
     assert problem_context.response is not None
@@ -524,6 +570,19 @@ def _(problem_context: ProblemContext, locations: str) -> None:
     assert all(error["message"] for error in errors)
 
 
+@then(parsers.parse("the failure lists {locations} in that order"))
+def _(problem_context: ProblemContext, locations: str) -> None:
+    expected = [location.strip().strip('"') for location in locations.split(",")]
+    errors = _body(problem_context)["errors"]
+    assert [error["location"] for error in errors] == expected, errors
+    assert all(error["message"] for error in errors)
+
+
+@then(parsers.parse('the failure detail reads "{detail}"'))
+def _(problem_context: ProblemContext, detail: str) -> None:
+    assert _body(problem_context)["detail"] == detail, _body(problem_context)["detail"]
+
+
 @then("the failure detail names no exception")
 def _(problem_context: ProblemContext) -> None:
     assert "host that does not exist" not in _body(problem_context)["detail"]
@@ -575,6 +634,101 @@ def _(problem_context: ProblemContext, name: str, bus: str, attributes: str) -> 
     )
 
 
+@when(
+    parsers.re(
+        r'a generator "(?P<name>[^"]+)" on bus "(?P<bus>[^"]+)" '
+        r"with the raw attributes (?P<attributes>\{.+\}) is posted"
+    )
+)
+def _(problem_context: ProblemContext, name: str, bus: str, attributes: str) -> None:
+    body = f'{{"component_type": "Generator", "name": "{name}", "bus": "{bus}", {attributes[1:]}'
+    problem_context.response = _client(problem_context).post(
+        components_url("generators"),
+        content=body.encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+
+
+@when(parsers.re(r"the generator body (?P<body>\{.+\}) is posted"))
+def _(problem_context: ProblemContext, body: str) -> None:
+    problem_context.response = _client(problem_context).post(
+        components_url("generators"),
+        content=body.encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+
+
 @then("the network still has its earlier number of versions")
 def _(problem_context: ProblemContext) -> None:
     assert _count_versions(_client(problem_context)) == problem_context.versions_before
+
+
+@when(parsers.parse('a generator "{name}" on bus "{bus}" is created'))
+def _(problem_context: ProblemContext, name: str, bus: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("generators"),
+        {"component_type": "Generator", "name": name, "bus": bus},
+    )
+
+
+@when(parsers.parse('a link "{name}" on buses "{bus0}" and "{bus1}" is created'))
+def _(problem_context: ProblemContext, name: str, bus0: str, bus1: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("links"),
+        {"component_type": "Link", "name": name, "bus0": bus0, "bus1": bus1},
+    )
+
+
+@when(
+    parsers.re(
+        r'a generator "(?P<name>[^"]+)" on bus "(?P<bus>[^"]+)" with a p_nom of (?P<p_nom>\d+) '
+        r"and a marginal_cost curve of (?P<curve>\{.+\}) is created$"
+    )
+)
+def _(problem_context: ProblemContext, name: str, bus: str, p_nom: str, curve: str) -> None:
+    problem_context.response = post(
+        _client(problem_context),
+        components_url("generators"),
+        {
+            "component_type": "Generator",
+            "name": name,
+            "bus": bus,
+            "p_nom": int(p_nom),
+            "marginal_cost": json.loads(curve),
+        },
+    )
+
+
+@given("the server log is captured at INFO")
+def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
+    # configure_logging stops its packages' records reaching the root logger, where
+    # caplog listens, so the handler goes on the logger that writes the line.
+    logger = logging.getLogger("tz_ps_http.app")
+    level = logger.level
+    logger.addHandler(caplog.handler)
+    logger.setLevel(logging.INFO)
+
+    def restore() -> None:
+        logger.removeHandler(caplog.handler)
+        logger.setLevel(level)
+
+    request.addfinalizer(restore)
+
+
+@then(parsers.parse('the server log names "{text}"'))
+def _(caplog: pytest.LogCaptureFixture, text: str) -> None:
+    assert any(text in record.getMessage() for record in caplog.records)
+
+
+@then(parsers.parse('the failure message for "{location}" names "{text}"'))
+def _(problem_context: ProblemContext, location: str, text: str) -> None:
+    (error,) = [e for e in _body(problem_context)["errors"] if e["location"] == location]
+    assert text in error["message"]
+
+
+@then(parsers.re(r"the failure detail gives (?P<count>\d+) problems?$"))
+def _(problem_context: ProblemContext, count: str) -> None:
+    noun = "problem" if count == "1" else "problems"
+    assert _body(problem_context)["detail"] == f"the network holds {count} {noun}"

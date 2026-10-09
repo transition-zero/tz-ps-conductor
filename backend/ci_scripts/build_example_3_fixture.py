@@ -1,4 +1,4 @@
-"""Rebuild the committed NetCDF fixture holding PyPSA's example-3.
+"""Rebuild the committed fixtures for PyPSA's example-3: a NetCDF network and a solar CSV.
 
 The model is PyPSA's Quickstart 3 (Investments & Storage): a data centre in Seville over
 a year of hourly snapshots, with solar and battery capacity to be chosen. It stands in
@@ -17,9 +17,10 @@ instead - a daily sun-up curve under a seasonal envelope - so the fixture is rep
 offline and does not depend on a third party staying up. The structure and the annualised
 costs are example-3's own.
 
-The model is reproducible; the bytes are not. NetCDF records when it was written, so a
-re-run produces a different file holding the same network. Run this when the model has to
-change, not to check it still works, or the diff is 130 KB of nothing.
+The network's model is reproducible; its bytes are not. NetCDF records when it was
+written, so a re-run produces a different file holding the same network. Run this when
+the model has to change, not to check it still works, or the diff is 130 KB of nothing.
+The solar CSV is reproducible byte for byte.
 """
 
 from __future__ import annotations
@@ -32,7 +33,9 @@ import pandas as pd
 import pypsa
 from pypsa.costs import annuity
 
-OUTPUT = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "example_3.nc"
+FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
+OUTPUT = FIXTURES / "example_3.nc"
+SOLAR_OUTPUT = FIXTURES / "example_3_solar.csv"
 
 HOURS = 8760
 YEAR = "2011"
@@ -73,10 +76,19 @@ def build() -> pypsa.Network:
     return network
 
 
+def write_solar_series() -> None:
+    hours = pd.date_range(f"{YEAR}-01-01", periods=HOURS, freq="h")
+    series = pd.Series(solar_profile(hours), index=hours, name="solar")
+    series.index.name = "snapshot"
+    series.to_csv(SOLAR_OUTPUT)
+
+
 def main() -> int:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     build().export_to_netcdf(str(OUTPUT))
+    write_solar_series()
     print(f"wrote {OUTPUT} with pypsa=={pypsa.__version__} ({OUTPUT.stat().st_size} bytes)")
+    print(f"wrote {SOLAR_OUTPUT}")
     return 0
 
 

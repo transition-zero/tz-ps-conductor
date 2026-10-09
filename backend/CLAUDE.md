@@ -183,6 +183,32 @@ repeated here.
   stored loads with its series intact, every component degrades to a generic
   `ComponentModel`, `validate_values` stops checking value kinds, and a later series
   write is refused as not series-capable without naming the framework as the cause.
+- **A network is strict when it is built or imported, and lenient when it is loaded.**
+  `Network(name, framework)`, `net.framework_name = ...` and `net.framework = ...` raise
+  `UnknownFrameworkError` for a framework nothing registers. A `Framework` instance is
+  checked against the registry, so an instance that is not the registered one is refused
+  even when its name is registered. A mistyped name then fails at that line.
+  `import_network` and `load_network_file` refuse an unregistered name the same way. Given
+  a `Framework` instance, `import_network` uses it as given, registered or not. When it is
+  not registered, the network's later edits build generic components and its `framework`
+  raises `UnknownFrameworkError`. `parse_model`, `Project.get_network` and every warehouse
+  read load a stored network on whatever framework it names, without checking it. If the
+  framework is not registered, its components are generic `ComponentModel`s. A saved
+  network therefore stays readable on a host without its framework. `Network(...)` checks
+  the name, then calls the private `Network._build_around(model)`, which does no check.
+  `import_network` and `parse_model` call it directly, and `Project.get_network` uses
+  `parse_model`. A test that needs a name no framework package owns registers a stub with
+  the `register_stub_framework` fixture in `tests/conftest.py`. It reaches generic
+  components by loading a network through `parse_model`.
+  To build a network on a framework Composer does not support, call
+  `Framework.register_unsupported(name)` first. It warns once with
+  `UnsupportedFrameworkWarning`, and the network then holds generic `ComponentModel`s with
+  no kind checks, and any attribute may hold a series. An HTTP client has no such opt-in,
+  so the HTTP refusal does not name it.
+  A load is also lenient about a part a registered framework does not declare. A component
+  of an undeclared type, or one holding an undeclared attribute, loads as a generic
+  `ComponentModel` and warns with `UndeclaredComponentWarning`. The rest of the network
+  stays typed, and the part is kept on the next save. Building such a part is still refused.
 - **Every registry read discovers first, through a setting the composer installs.**
   `tz_ps_models` sits below every framework and does not load entry points itself
   (`tests/test_framework_discovery.py` checks it), so `Framework.set_discovery` holds a
@@ -382,10 +408,15 @@ repeated here.
   `_PROBLEM_BY_ERROR`, never `ValueError` itself:** `ComposerError`, `ModelsError` and
   pydantic's `ValidationError` all descend from it.
 - **A body the models accept whose network the framework cannot build is 422
-  `invalid-network-values`.** `validate_values` runs at save, so a well-formed component
-  can still be refused: `ValueKindError`, `ValueCountError`, or a piecewise curve the
-  framework cannot build. All map to the one problem type; the cause is named per value
-  in `detail`.
+  `invalid-network-values`, and it lists every problem.** `validate_values` runs at save,
+  so a well-formed component can still be refused: a wrong value count, a kind the
+  framework contradicts, a curve the framework cannot build, or a required reference that
+  names nothing. Its `detail` gives the count, and its `errors` member holds one entry per
+  problem, located as the problem is. The log line gives every message, through
+  `Problem.log_detail`, because `detail` does not. A batch moves each problem of a
+  component one of its operations wrote to `operations[n].<attribute>`, the last operation
+  that wrote it, and leaves every other problem at its own location. A count refused at
+  the add is `ValueCountError`, located as `body.<attribute>`, such as `body.p_max_pu`.
 - **A route documents its errors with `build_problem_responses(...)`,** which emits a
   `$ref` into `components/schemas`. FastAPI files a schema there only when a route names
   it as `model`, under the route's own media type, so `build_app` wraps `app.openapi()`
@@ -501,17 +532,14 @@ repeated here.
   `component-not-found`, an undeclared type 422 `unknown-component-type`, a network whose
   framework is not registered 422 `unknown-framework`, and a missing
   `type` or `name` 422 `validation-failed` at `query.<param>`.
-- **Every save checks the references of the whole network, in Python as over HTTP.**
-  `NetworkModel.validate_values`, which save and solve call, raises
-  `InvalidNetworkValuesError` for each `required` reference that names no component held,
-  422 `invalid-network-values` with one `errors` entry per reference located as
-  `Generator.g.bus`. An unrelated edit to a network already holding one is refused too.
-  An `advisory` one is saved: `Network.list_unresolved_references` answers it, and every
-  component write lists the network's in `ComponentWrite.warnings` as
-  `unresolved-advisory-reference`. Not checked: a reference with no `strength` and an empty
-  value. An `also_catalogue` field (Line and Transformer `type`) is satisfied by a component
-  of its target type or by a name in `Framework.list_standard_types` for that type. Adding
-  a component never checks, so a network may be built in any order.
+- **A required reference that names nothing is refused at save, in Python as over HTTP.**
+  An unrelated edit to a network already holding one is refused too. An `advisory` one is
+  saved: `Network.list_unresolved_references` answers it, and every component write lists
+  the network's in `ComponentWrite.warnings` as `unresolved-advisory-reference`. Not
+  checked: a reference with no `strength` and an empty value. An `also_catalogue` field
+  (Line and Transformer `type`) is satisfied by a component of its target type or by a name
+  in `Framework.list_standard_types` for that type. Adding a component never checks, so a
+  network may be built in any order.
 - **Several component edits land as one version through `POST …/components:batch`.**
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
   token and `body` the item route's body (a create's attributes, an update's merge
@@ -666,6 +694,18 @@ repeated here.
   must not extract a series or decode a partition to answer it.**
   `tests/test_series_index.py` refuses `duckdb.connect`, `StoredSeries.read` and
   `_git.extract_series` while it lists.
+- **`GET …/versions:compare?from=&to=` compares two versions off their stored documents.**
+  `Project.compare_versions` reads each with `NetworkWarehouse.get_document` and strips
+  outputs with `document_without_results`, so neither version's model is built and no
+  partition is read; `tests/test_version_comparison.py` refuses both. Components match by
+  url token (a stored casing folded through `ComponentTypeSpellings`) and name, so a
+  rename is one removed and one added. Each version is read through its own framework,
+  since a save may change it, and a type that framework does not declare is left out, as
+  the series index leaves it. A changed field takes the union of both bodies' keys and
+  compares JSON text, never `==` (`1` is not `true`), with an unset field `null`. A
+  constant or curve held as a parameter is a field value, a curve as `{x: y}` as a read
+  shows it. Series compare by identity and length only. An id the network does not hold
+  is 404 `version-not-found`, so a file-backed warehouse resolves only its current one.
 - **One series is addressed as `…/series/{type}/{attribute}/{component_name:name_path}`,**
   the component name last for the reason a component's is, so an attribute holding
   brackets and a name holding `@` or `/` are both reachable. `GET` answers
@@ -743,10 +783,24 @@ repeated here.
   no way to unset an attribute at all. `_build_document_without_dropped` drops the
   component's own field as well as the parameter, so the stored document cannot carry both
   either.
-- **A series holds one value per timestep, a constant exactly one, and a parameter's
-  kind must match what its framework declares.** `NetworkModel.validate_values()` checks
-  all three, called explicitly and by save and solve — not when a parameter is attached,
-  because a component cannot see the network's timesteps.
+- **A network check finds every problem, then raises once.**
+  `NetworkModel.validate_values()`, which `Network.validate()`, `save` and `solve` call,
+  checks each value's kind and count, each curve's rules and each required reference. It
+  raises one `InvalidNetworkValuesError` holding every problem in `problems`. A reference
+  that names nothing is an `UnresolvedReference`; every other problem is an
+  `Inconsistency`. Every problem carries `component_type`, `name` and `attribute` as
+  fields, and `location` (`Generator.wind.bus`) and `message`. Read the three fields and
+  do not split `location`: a component name may hold a `.`. The problems are sorted by
+  component type, name and attribute, and problems at one location keep the order the
+  checks ran, so a network gives the same list in memory and after a load. A check that
+  others depend on reports alone: a curve on an attribute that takes none runs no other
+  curve rule, and a kind the framework contradicts is not counted. The error refuses an
+  empty list, and `__reduce__` rebuilds it from the list, because `Exception` rebuilds
+  itself from its message. A constant or series that carries x values is a
+  `MalformedParameterError`. An advisory reference is not a problem. A parameter attached
+  to a component is not checked, because a component cannot see the network's timesteps.
+  The keyword form of an add and `ComponentHandle.set` check a count at the call once the
+  timesteps are known, and a pandas `Series` must be indexed by those timesteps in order.
 - **No framework default is resolved or stored.** A component holding nothing, or a
   non-numeric value, for an attribute reads as `None`. `ParameterType.default`
   describes what the framework fills, for a client to show; nothing resolves it into
@@ -787,7 +841,7 @@ repeated here.
   takes a curve while typed `float`), read through `curve_fields` / `can_hold_curve`,
   which a multi-port model overrides. `ParameterType.curve` describes the same capability
   for a client, with the axis `x` its breakpoints measure; no write path reads it.
-  `validate_values` skips a curve: `SeriesSupport.NONE`
+  `validate_values` checks a curve by its own rules, not by kind: `SeriesSupport.NONE`
   resolves to `CONSTANT`, which would refuse every curve. See
   `docs/specs/2026-09-11-piecewise-curves-design.md`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**
@@ -908,11 +962,13 @@ repeated here.
   lifecycle transition is the exception: `mark_running` and `record_outcome` report a
   `RecordResult` disposition instead of raising, because a redelivered event is normal.
 - **A read answers in one call what the caller needs, and there is one read per
-  shape.** `NetworkWarehouse` reads a network three ways: `get_version` (the model with
+  shape.** `NetworkWarehouse` reads a network four ways: `get_version` (the model with
   its `VersionInfo`, as `NetworkVersion`), `get_record` (everything the stored document
   says about one version, at `version_id` or current, without the values it holds —
   **an implementer may not build a `NetworkModel` or touch a partition to answer it**),
-  and `list_records` for those across a project. There is no plain `get`. An adapter
+  `get_document` (that version's stored document as written, with its record and the
+  series `get_series_index` lists, on the same terms), and `list_records` for those
+  across a project. There is no plain `get`. An adapter
   wanting the model alone internally uses a private helper. `list` walks keys only,
   because a `NetworkRecord` costs more git calls.
 - **Versions are listed through one method with filters.** `list_versions` on

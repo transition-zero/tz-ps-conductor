@@ -186,13 +186,14 @@ def test_frameworks_are_discovered_once_however_many_lookups_follow() -> None:
 
         _use_frameworks(_Plugin("counted", lambda: _counted))
         from tz_ps_composer import Network
+        from tz_ps_models.framework import Framework
 
         for index in range(3):
             network = Network(name=f"c{index}", framework="counted")
             assert network.has_registered_framework is True
             assert network.framework.name == "counted"
-        for index in range(2):
-            assert Network(name=f"a{index}", framework="acme-fw").has_registered_framework is False
+        for _ in range(2):
+            assert Framework.is_registered("acme-fw") is False
         assert len(calls) == 1, calls
         """
     )
@@ -370,9 +371,16 @@ def test_the_composer_works_with_no_framework_installed(tmp_path: Path) -> None:
         sys.meta_path.insert(0, _Uninstalled())
         _use_frameworks()
         from tz_ps_composer import Network
-        from tz_ps_models import ComponentModel
+        from tz_ps_models import ComponentModel, NetworkModel
+        from tz_ps_models.errors import UnknownFrameworkError
 
-        network = Network(name="n", framework="pypsa")
+        try:
+            Network(name="n", framework="pypsa")
+        except UnknownFrameworkError:
+            pass
+        else:
+            raise AssertionError("a network was built on a framework nothing registers")
+        network = Network.parse_model(NetworkModel(name="n", framework_name="pypsa"))
         assert network.has_registered_framework is False
         wind = network.add_component("Generator", "wind", p_nom=100.0).find_component(
             "Generator", "wind"
@@ -380,7 +388,9 @@ def test_the_composer_works_with_no_framework_installed(tmp_path: Path) -> None:
         assert type(wind) is ComponentModel, type(wind)
         assert wind.component_type == "Generator"
         assert wind.metadata["p_nom"] == 100.0
-        Network(name="m", framework="pypsa").add_component("Bus", "zone_1")
+        Network.parse_model(NetworkModel(name="m", framework_name="pypsa")).add_component(
+            "Bus", "zone_1"
+        )
         """,
         config=_logging_to(log_file),
     )
@@ -496,15 +506,21 @@ def test_a_registry_read_with_a_bad_config_still_finds_an_installed_framework(
     )
 
 
-def test_an_unknown_framework_name_answers_as_it_does_today() -> None:
+def test_a_loaded_network_on_an_unknown_framework_builds_generic_components() -> None:
     _in_a_fresh_process(
         """
         from tz_ps_composer import InvalidComponentAttributesError, Network
-        from tz_ps_models import ComponentModel
+        from tz_ps_models import ComponentModel, NetworkModel
         from tz_ps_models.errors import UnknownFrameworkError
 
         _assert_no_framework_imported()
-        network = Network(name="n", framework="acme-fw")
+        try:
+            Network(name="n", framework="acme-fw")
+        except UnknownFrameworkError:
+            pass
+        else:
+            raise AssertionError("a network was built on a framework nothing registers")
+        network = Network.parse_model(NetworkModel(name="n", framework_name="acme-fw"))
         assert network.has_registered_framework is False
         try:
             network.framework

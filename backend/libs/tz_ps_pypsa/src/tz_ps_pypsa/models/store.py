@@ -11,6 +11,7 @@ from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models.values import CurvePoints
 
 
 class Store(ComponentModel):
@@ -159,7 +160,7 @@ class Store(ComponentModel):
         description="Sign denoting orientation of the energy variable (`e`).",
         json_schema_extra={"registry_default": 1},
     )
-    marginal_cost: float | Sequence[ExtendedFloat] | Mapping[float, float] | None = Field(
+    marginal_cost: float | Sequence[ExtendedFloat] | CurvePoints | None = Field(
         default=None,
         description=(
             "Marginal cost of net dispatch of 1 MWh (positive `p` incurs cost; "
@@ -184,7 +185,7 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    capital_cost: float | Mapping[float, float] | None = Field(
+    capital_cost: float | CurvePoints | None = Field(
         default=None,
         description=(
             "Fixed period costs of extending `e_nom` by 1 MWh (e.g. annuitized "
