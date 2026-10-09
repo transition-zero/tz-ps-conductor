@@ -151,7 +151,7 @@ export function ProjectPage({ project }: { project: string }) {
 								value={project}
 								label="Name"
 								commit={rename}
-								className="font-medium text-foreground text-xl @md/main:text-2xl"
+								className="text-[length:inherit] text-foreground"
 							/>
 						)}
 					</PageHeaderTitle>
