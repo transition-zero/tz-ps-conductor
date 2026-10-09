@@ -6,7 +6,9 @@ import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { ComponentVersionGrid } from "#/features/components/component-version-grid";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
-import { readProblem } from "#/features/projects/problem";
+import { readProblem } from "#/features/forms/problem";
+import { findVersion, versionLabel } from "#/features/versions/version-label";
+import { formatCount } from "#/lib/format-number";
 import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
@@ -59,8 +61,6 @@ export function solvedFrom(run: Run): Solved | undefined {
 
 // Above this many values (timesteps × components) the download asks first.
 const LARGE_DOWNLOAD = 5_000_000;
-
-const COUNT = new Intl.NumberFormat("en-GB");
 
 function solvedNetworkQueryOptions(solved: Solved) {
 	return getGetNetworkQueryOptions(solved.project, solved.network, {
@@ -191,7 +191,7 @@ export function DownloadResults({ run, solved }: { run: Run; solved: Solved }) {
 					<AlertDialogHeader>
 						<AlertDialogTitle>Download the results?</AlertDialogTitle>
 						<AlertDialogDescription>
-							This download holds about {COUNT.format(values ?? 0)} values and
+							This download holds about {formatCount(values ?? 0)} values and
 							may take a while.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
@@ -205,14 +205,12 @@ export function DownloadResults({ run, solved }: { run: Run; solved: Solved }) {
 	);
 }
 
-function versionLabel(
+function versionOrId(
 	versions: readonly NetworkVersion[] | undefined,
 	id: string,
 ): string {
-	const version = versions?.find((item) => item.version_id === id);
-	return version === undefined
-		? id
-		: `v${version.version_number} ${version.title}`;
+	const version = findVersion(versions, id);
+	return version === undefined ? id : versionLabel(version);
 }
 
 function ResultCard({
@@ -283,7 +281,7 @@ function TypeRail({
 					>
 						<span>{item.component_type}</span>
 						<span className="text-muted-foreground text-xs tabular-nums">
-							{COUNT.format(counts[item.url_token] ?? 0)}
+							{formatCount(counts[item.url_token] ?? 0)}
 						</span>
 					</Link>
 				))}
@@ -359,12 +357,12 @@ export function RunResults({
 								params={{ project: solved.project, name: solved.network }}
 								className="text-primary hover:underline dark:text-foreground"
 							>
-								{versionLabel(versions.data?.items, solved.version)}
+								{versionOrId(versions.data?.items, solved.version)}
 							</Link>
 							{run.network?.version_id != null && (
 								<span className="text-muted-foreground">
 									Solved from{" "}
-									{versionLabel(versions.data?.items, run.network.version_id)}
+									{versionOrId(versions.data?.items, run.network.version_id)}
 								</span>
 							)}
 						</>

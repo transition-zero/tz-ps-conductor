@@ -8,10 +8,12 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, useState } from "react";
-import { displayValue } from "#/features/components/grid/values";
-import { problemSlug, readProblem } from "#/features/projects/problem";
+import { displayValue } from "#/features/components/format-value";
+import { typeMaps, typeNameOf } from "#/features/components/type-label";
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { shortId } from "#/lib/short-id";
 import type { ComponentTypeComparison } from "#/sdk/generated/model/componentTypeComparison";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { NetworkVersionComparison } from "#/sdk/generated/model/networkVersionComparison";
@@ -63,16 +65,8 @@ export function readCompareSearch(
 	return { from: readId(search.from), to: readId(search.to) };
 }
 
-export interface CompareLoad {
+interface CompareLoad {
 	missing?: { title: string; detail: string };
-}
-
-function comparisonOptions(
-	project: string,
-	name: string,
-	search: CompareSearch,
-) {
-	return getCompareNetworkVersionsSuspenseQueryOptions(project, name, search);
 }
 
 export async function loadComparePage(
@@ -103,7 +97,9 @@ export async function loadComparePage(
 		};
 	}
 	try {
-		await queryClient.ensureQueryData(comparisonOptions(project, name, search));
+		await queryClient.ensureQueryData(
+			getCompareNetworkVersionsSuspenseQueryOptions(project, name, search),
+		);
 		return {};
 	} catch (error) {
 		const problem = readProblem(error);
@@ -163,15 +159,14 @@ function Comparison({
 		getGetNetworkSuspenseQueryOptions(project, name),
 	);
 	const { data: comparison } = useSuspenseQuery(
-		comparisonOptions(project, name, search),
+		getCompareNetworkVersionsSuspenseQueryOptions(project, name, search),
 	);
 	const [restoring, setRestoring] = useState(false);
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
-	const typeName = (token: string) =>
-		types.data?.items.find((item) => item.url_token === token)
-			?.component_type ?? token;
+	const { names } = typeMaps(types.data?.items ?? []);
+	const typeName = (token: string) => typeNameOf(names, token);
 	const tokens = Object.keys(comparison.components);
 	const descriptions = useQueries({
 		queries: tokens.map((token) =>
@@ -319,7 +314,7 @@ function VersionCard({
 			<p className="text-muted-foreground text-xs tabular-nums">
 				{formatMoment(version.created_at)} ·{" "}
 				<span className="font-mono" title={version.version_id}>
-					{version.version_id.slice(0, 8)}
+					{shortId(version.version_id)}
 				</span>
 			</p>
 		</article>

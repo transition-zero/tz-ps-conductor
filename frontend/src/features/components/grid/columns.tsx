@@ -24,6 +24,7 @@ import {
 } from "#/ui/components/tooltip";
 import type { DraftRow } from "../draft/draft";
 import { refusalAt, useComponentsEditor } from "../editor-context";
+import { displayValue } from "../format-value";
 import {
 	type EditContext,
 	nameEditor,
@@ -31,8 +32,7 @@ import {
 	referenceEditor,
 	valueEditor,
 } from "./editors";
-import { isSet, type TypeSeries } from "./grid-fields";
-import { displayValue } from "./values";
+import { isNumeric, isSet, type TypeSeries } from "./grid-fields";
 
 // What a read-only grid needs: links and series chips, no editing.
 export interface ViewContext {
@@ -60,9 +60,6 @@ const OUTPUT = "bg-primary/5";
 const isEditing = (
 	context: ViewContext | GridContext,
 ): context is GridContext => "edit" in context;
-
-const isNumeric = (field: FieldDescription) =>
-	field.value_type === "float" || field.value_type === "int";
 
 function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
 	if (draftRow === undefined) {

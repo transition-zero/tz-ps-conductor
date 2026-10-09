@@ -2,8 +2,9 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import { invalidateLanded } from "#/features/networks/latest-run";
-import { problemSlug, readProblem } from "#/features/projects/problem";
+import { invalidateAll } from "#/lib/invalidate-all";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
 	getGetNetworkQueryKey,
@@ -14,6 +15,7 @@ import {
 	useRestoreNetworkVersion,
 } from "#/sdk/generated/networks/networks";
 import { getListRunsQueryKey } from "#/sdk/generated/runs/runs";
+import { Alert } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -26,6 +28,7 @@ import {
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
 import { Textarea } from "#/ui/components/textarea";
+import { findVersion } from "./version-label";
 
 const STALE =
 	"Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it.";
@@ -59,9 +62,7 @@ export function RestoreVersionDialog({
 	const { data: versions } = useSuspenseQuery(
 		getListNetworkVersionsSuspenseQueryOptions(project, name),
 	);
-	const current = versions.items.find(
-		(item) => item.version_id === network.version_id,
-	);
+	const current = findVersion(versions.items, network.version_id);
 	const [title, setTitle] = useState(() => defaultTitle(version));
 	const [description, setDescription] = useState("");
 	const [problem, setProblem] = useState<string>();
@@ -109,12 +110,10 @@ export function RestoreVersionDialog({
 			const slug = refusal === undefined ? undefined : problemSlug(refusal);
 			if (slug === "precondition-failed" || slug === "version-conflict") {
 				setSettling(true);
-				await Promise.all(
-					[
-						getGetNetworkQueryKey(project, name),
-						getListNetworkVersionsQueryKey(project, name),
-					].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-				);
+				await invalidateAll(queryClient, [
+					getGetNetworkQueryKey(project, name),
+					getListNetworkVersionsQueryKey(project, name),
+				]);
 				setSettling(false);
 				setProblem(STALE);
 				return;
@@ -159,12 +158,9 @@ export function RestoreVersionDialog({
 					</DialogDescription>
 				</DialogHeader>
 				{problem !== undefined && (
-					<p
-						role="alert"
-						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
-					>
-						{problem}
-					</p>
+					<Alert variant="destructive">
+						<p>{problem}</p>
+					</Alert>
 				)}
 				<div className="flex flex-col gap-1.5">
 					<Label htmlFor="restore-title">Title</Label>

@@ -32,6 +32,7 @@ import {
 	useComponentRows,
 } from "../rows/component-rows";
 import { useDraft } from "../use-draft";
+import { isNumeric } from "./grid-fields";
 import { nameProblem, namesInUse, parseValue } from "./values";
 
 export interface NetworkScope {
@@ -83,7 +84,7 @@ function defaultPlaceholder(field: FieldDescription): string | undefined {
 		: `default ${String(field.default)}`;
 }
 
-export function defaultLabel(field: FieldDescription): string {
+function defaultLabel(field: FieldDescription): string {
 	return field.default === null || field.default === ""
 		? "Reset to default"
 		: `Reset to default (${String(field.default)})`;
@@ -246,7 +247,7 @@ export function valueEditor(field: FieldDescription, context: EditContext) {
 				label={field.display_name}
 				initial={asText(row.body[field.name])}
 				placeholder={defaultPlaceholder(field)}
-				numeric={field.value_type === "int" || field.value_type === "float"}
+				numeric={isNumeric(field)}
 				cell={cell}
 				check={(text) => parseValue(field, text)}
 				onCommit={(value) => context.edit(row, field.name, value)}

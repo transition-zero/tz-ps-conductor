@@ -918,9 +918,6 @@ test("the network page shows the draft bar with the change count when the networ
 	expect(
 		within(bar).getByRole("button", { name: "Discard" }),
 	).toBeInTheDocument();
-	expect(
-		within(bar).getByRole("button", { name: "Review changes" }),
-	).toBeInTheDocument();
 });
 
 test("the network page shows no draft bar without a draft", async () => {

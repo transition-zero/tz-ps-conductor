@@ -8,11 +8,13 @@ import { useDraft } from "#/features/components/use-draft";
 import {
 	invalidateLanded,
 	latestRunQueryOptions,
+	recordStartedRun,
 } from "#/features/networks/latest-run";
 import { NetworkActions } from "#/features/networks/network-actions";
-import { StatusDot } from "#/features/networks/network-status";
+import { NetworkStatusDot } from "#/features/networks/network-status";
 import { RunNetworkButton } from "#/features/networks/run-network";
 import { isInFlight } from "#/features/runs/run-format";
+import { formatCount, plural } from "#/lib/format-number";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
@@ -84,7 +86,7 @@ export function NetworkNode({
 					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
 				<span className="shrink-0 ps-1 text-muted-foreground text-xs tabular-nums">
-					{COUNT.format(total)}
+					{formatCount(total)}
 					<span className="sr-only">
 						{total === 1 ? " component" : " components"}
 					</span>
@@ -132,8 +134,6 @@ export function NetworkNode({
 
 const NO_CHANGES: ReadonlyMap<string, number> = new Map();
 
-const COUNT = new Intl.NumberFormat("en-GB");
-
 // The latest run is read only once a run starts here, or while a read another page
 // made shows one in flight, so a tree of many networks makes no request per row.
 function NetworkRunState({
@@ -146,9 +146,8 @@ function NetworkRunState({
 	const queryClient = useQueryClient();
 	const draft = useDraft(project, network.name);
 	const [started, setStarted] = useState(false);
-	const options = latestRunQueryOptions(project, network.name);
 	const latest = useQuery({
-		...options,
+		...latestRunQueryOptions(project, network.name),
 		enabled: (query) => started || isInFlight(query.state.data?.items[0]),
 	}).data?.items[0];
 	const flying = useRef(false);
@@ -165,7 +164,7 @@ function NetworkRunState({
 		draft === undefined &&
 		!isInFlight(latest)
 	) {
-		return <StatusDot status={network.status} />;
+		return <NetworkStatusDot status={network.status} />;
 	}
 	return (
 		<RunNetworkButton
@@ -174,12 +173,7 @@ function NetworkRunState({
 			network={network}
 			latest={latest}
 			onStarted={(run) => {
-				queryClient.setQueryData(options.queryKey, (page) => ({
-					items: [run],
-					total: (page?.total ?? 0) + 1,
-					limit: page?.limit ?? 1,
-					offset: 0,
-				}));
+				recordStartedRun(queryClient, project, network.name, run);
 				setStarted(true);
 			}}
 		/>
@@ -262,7 +256,7 @@ function TypeItems({
 						onClick={() => setUnfolded(true)}
 						className="px-2 py-1 text-muted-foreground text-xs hover:text-foreground"
 					>
-						+ {folded.length} empty {folded.length === 1 ? "type" : "types"}
+						+ {plural(folded.length, "empty type")}
 					</button>
 				</SidebarMenuSubItem>
 			)}

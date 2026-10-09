@@ -7,6 +7,7 @@ import {
 	type DataGridColumn,
 } from "#/lib/data-grid";
 import { formatDate } from "#/lib/format-date";
+import { plural } from "#/lib/format-number";
 import type { Project } from "#/sdk/generated/model/project";
 import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
@@ -25,7 +26,6 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { NewProjectButton } from "./new-project-dialog";
-import { plural } from "./plural";
 import { FIRST_PROJECTS_PAGE, laterProjectPages } from "./project-pages";
 import { isReservedProject, projectLabel } from "./reserved-project";
 

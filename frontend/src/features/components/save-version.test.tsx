@@ -323,6 +323,41 @@ test("a refused save marks the cell with the server's message and keeps the draf
 	).toHaveLength(2);
 });
 
+test("a save refused at a location by type and name names its row and offers Go to cell", async () => {
+	// Arrange
+	arrange(() =>
+		problemResponse(
+			422,
+			"invalid-component-attributes",
+			"the component's attributes are not valid",
+			{
+				errors: [
+					{
+						location: "Generator.ES1-ccgt.p_nom",
+						message: "Input should be greater than or equal to 0",
+					},
+				],
+			},
+		),
+	);
+	storeDraft([updateCcgt(-900)]);
+	await renderGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	const alert = await dialog.findByRole("alert");
+
+	// Assert
+	expect(alert).toHaveTextContent("Generator ES1-ccgt");
+	expect(alert).toHaveTextContent(
+		"p_nom: Input should be greater than or equal to 0",
+	);
+	expect(
+		dialog.getByRole("button", { name: "Go to cell" }),
+	).toBeInTheDocument();
+});
+
 test("editing a refused cell clears its mark", async () => {
 	// Arrange
 	arrange(() =>
@@ -493,7 +528,7 @@ test("a refusal of the title beside refused changes shows under Title", async ()
 	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
-	await dialog.findByRole("alert");
+	await dialog.findAllByRole("alert");
 	expect(
 		dialog.getByText("String should have at most 200 characters"),
 	).toBeInTheDocument();
@@ -658,17 +693,12 @@ test("a second Save before the first is answered sends nothing more", async () =
 	).not.toBeInTheDocument();
 });
 
-test("Review changes lists each change, and its Revert takes it out of the draft", async () => {
+test("the save dialog lists each change, and its Revert takes it out of the draft", async () => {
 	// Arrange
 	arrange(() => written());
 	storeDraft([updateCcgt(3450), RENAME]);
 	await renderGrid();
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Review changes" }),
-	);
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Save a new version" }),
-	);
+	const dialog = await openSave();
 	const changes = within(dialog.getByRole("region", { name: "Changes" }));
 	expect(
 		changes.getAllByRole("listitem").map((item) => item.textContent),

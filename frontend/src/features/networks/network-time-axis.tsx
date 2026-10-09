@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
+import { formatCount } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesIndex";
 import { getGetNetworkSeriesIndexQueryOptions } from "#/sdk/generated/networks/networks";
@@ -36,9 +37,7 @@ export function NetworkTimeAxis({ network }: { network: Network }) {
 				{timesteps.length > 0 && (
 					<>
 						<dt className="text-muted-foreground">Timesteps</dt>
-						<dd className="tabular-nums">
-							{timesteps.length.toLocaleString("en-GB")}
-						</dd>
+						<dd className="tabular-nums">{formatCount(timesteps.length)}</dd>
 						<dt className="text-muted-foreground">First</dt>
 						<dd className="font-mono">{timesteps[0]}</dd>
 						<dt className="text-muted-foreground">Last</dt>
@@ -54,7 +53,7 @@ export function NetworkTimeAxis({ network }: { network: Network }) {
 					) : seriesCount(index.data) === 0 ? (
 						"None"
 					) : (
-						`${seriesCount(index.data).toLocaleString("en-GB")} held`
+						`${formatCount(seriesCount(index.data))} held`
 					)}
 				</dd>
 			</dl>

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
+import { findVersion } from "#/features/versions/version-label";
 import {
 	getGetNetworkQueryOptions,
 	getListNetworkVersionsQueryKey,
@@ -9,9 +10,11 @@ import {
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
+import { changesLabel } from "./change-list";
 import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
-import { changesLabel, type DraftDialog, DraftDialogs } from "./draft-dialogs";
+import { type DraftDialog, DraftDialogs } from "./draft-dialogs";
+import { typeMaps, typeNameOf } from "./type-label";
 import { useDraft } from "./use-draft";
 
 export function DraftBar({
@@ -42,8 +45,7 @@ export function DraftBar({
 		enabled: stale,
 	});
 	const numberOf = (id: string | undefined) =>
-		versions.data?.items.find((version) => version.version_id === id)
-			?.version_number;
+		findVersion(versions.data?.items, id)?.version_number;
 	const targetNumber = numberOf(target);
 	const listed = versions.data !== undefined;
 	useEffect(() => {
@@ -65,11 +67,9 @@ export function DraftBar({
 	}
 	const baseNumber = numberOf(draft.baseVersion);
 	const ready = framework !== undefined && types.data !== undefined;
-	const names = new Map(
-		types.data?.items.map((type) => [type.url_token, type.component_type]),
-	);
+	const maps = typeMaps(types.data?.items ?? []);
 	const byType = [...typeCounts(draft)]
-		.map(([type, count]) => `${names.get(type) ?? type} ×${count}`)
+		.map(([type, count]) => `${typeNameOf(maps.names, type)} ×${count}`)
 		.join(" · ");
 	const count = draft.entries.length;
 
@@ -116,13 +116,6 @@ export function DraftBar({
 				</>
 			)}
 			<div className="ms-auto flex items-center gap-2">
-				<Button
-					variant="outline"
-					size="sm"
-					onClick={() => setOpen(stale ? "rebase" : "save")}
-				>
-					Review changes
-				</Button>
 				<Button variant="outline" size="sm" onClick={() => setOpen("discard")}>
 					Discard
 				</Button>
@@ -139,7 +132,7 @@ export function DraftBar({
 				network={network}
 				framework={framework ?? ""}
 				draft={draft}
-				typeNames={names}
+				types={maps}
 				open={ready || open === "discard" ? open : undefined}
 				onOpenChange={setOpen}
 				onRefused={onRefused}

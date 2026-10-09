@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { VersionName } from "#/features/versions/version-name";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -17,7 +18,6 @@ import {
 } from "#/ui/components/empty";
 import { NetworkActions } from "./network-actions";
 import { NetworkStatus, statusLabel } from "./network-status";
-import { NetworkVersion } from "./network-version";
 import { NewNetworkButton } from "./new-network-dialog";
 
 function NameCell({ data }: DataGridCellProps<Network>) {
@@ -70,7 +70,7 @@ const COLUMNS: DataGridColumn<Network>[] = [
 		colId: "version",
 		headerName: "Version",
 		cellRenderer: ({ data }: DataGridCellProps<Network>) =>
-			data ? <NetworkVersion network={data} /> : null,
+			data ? <VersionName network={data} link /> : null,
 		sortable: false,
 		flex: 1,
 	},

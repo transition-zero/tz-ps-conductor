@@ -1,0 +1,74 @@
+import type { useRender } from "@base-ui/react/use-render";
+import { useEffect, useState } from "react";
+import type { Run } from "#/sdk/generated/model/run";
+import type { RunStatus } from "#/sdk/generated/model/runStatus";
+import { StatusPill, type Tone } from "#/ui/components/status";
+import {
+	failureWords,
+	formatElapsed,
+	formatObjective,
+	fullObjective,
+	isInFlight,
+} from "./run-format";
+
+export const RUN_POLL_MS = 5_000;
+
+const TONE: Record<RunStatus, Tone> = {
+	queued: "neutral",
+	running: "active",
+	succeeded: "success",
+	failed: "danger",
+	cancelled: "neutral",
+};
+
+export function Elapsed({ since }: { since: string }) {
+	const [now, setNow] = useState(Date.now);
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), 1_000);
+		return () => clearInterval(timer);
+	}, []);
+	return formatElapsed((now - Date.parse(since)) / 1_000);
+}
+
+function describe(run: Run) {
+	switch (run.status) {
+		case "queued":
+			return "Queued";
+		case "running":
+			return (
+				<>
+					Running · <Elapsed since={run.started_at ?? run.submitted_at} />
+				</>
+			);
+		case "succeeded":
+			return run.objective == null
+				? "Succeeded"
+				: `Succeeded · objective ${formatObjective(run.objective)}`;
+		case "failed":
+			return run.failure_reason == null
+				? "Failed"
+				: `Failed · ${failureWords(run.failure_reason)}`;
+		case "cancelled":
+			return "Cancelled";
+	}
+}
+
+export function RunPill({
+	run,
+	...props
+}: Omit<useRender.ComponentProps<"span">, "children"> & { run: Run }) {
+	return (
+		<StatusPill
+			tone={TONE[run.status]}
+			pulse={isInFlight(run)}
+			title={
+				run.status === "succeeded" && run.objective != null
+					? `Objective ${fullObjective(run.objective)}`
+					: undefined
+			}
+			{...props}
+		>
+			{describe(run)}
+		</StatusPill>
+	);
+}

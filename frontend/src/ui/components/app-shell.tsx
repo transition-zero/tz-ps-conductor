@@ -1,5 +1,5 @@
 // Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md. The
-// resizable rail, header row and content panel Scenario Builder's shell composes.
+// resizable rail, header row and content panel Composer's shell composes.
 // `shadcn add` never touches it.
 import { SidebarSimpleIcon } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";

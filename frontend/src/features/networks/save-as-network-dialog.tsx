@@ -7,9 +7,9 @@ import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { ProjectPickerList } from "#/features/explorer/project-picker";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
-import { FieldMessage } from "#/features/projects/field-message";
-import { nameInUse, nameProblem, nextNewName } from "#/features/projects/names";
-import { mapProblem, type ProblemMapping } from "#/features/projects/problem";
+import { FieldMessage } from "#/features/forms/field-message";
+import { nameInUse, nameProblem, nextNewName } from "#/features/forms/names";
+import { mapProblem, type ProblemMapping } from "#/features/forms/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import type { Network } from "#/sdk/generated/model/network";
 import {

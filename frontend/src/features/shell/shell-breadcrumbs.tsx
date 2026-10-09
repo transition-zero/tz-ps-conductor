@@ -5,6 +5,7 @@ import {
 	useMatchRoute,
 	useParams,
 } from "@tanstack/react-router";
+import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { ProjectPicker } from "#/features/explorer/project-picker";
 import { FrameworkPicker } from "#/features/frameworks/framework-picker";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -201,10 +202,7 @@ function TypeLabel({
 	const { data } = useQuery(
 		getListFrameworkComponentTypesQueryOptions(framework),
 	);
-	return (
-		data?.items.find((item) => item.url_token === urlToken)?.component_type ??
-		urlToken
-	);
+	return typeNameOf(typeMaps(data?.items ?? []).names, urlToken);
 }
 
 function NetworkTypeLabel({

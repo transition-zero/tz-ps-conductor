@@ -8,7 +8,7 @@ import {
 import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { readProblem } from "#/features/projects/problem";
+import { readProblem } from "#/features/forms/problem";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
 import {
@@ -54,17 +54,13 @@ import { readDraft, updateDraft } from "./draft/store";
 import { useComponentsEditor } from "./editor-context";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import { componentColumns, referenceTargets } from "./grid/columns";
-import {
-	defaultColumns,
-	gridFields,
-	type TypeSeries,
-} from "./grid/grid-fields";
+import { defaultColumns, gridFields, NO_SERIES } from "./grid/grid-fields";
 import { incomingFields } from "./incoming";
 import {
 	componentRowsQueryOptions,
 	useComponentRows,
 } from "./rows/component-rows";
-import { singular } from "./type-label";
+import { singular, typeLabel, typeMaps } from "./type-label";
 import { useDraft } from "./use-draft";
 
 // `add` opens the Add sheet once the page shows, as a link from elsewhere asks.
@@ -109,8 +105,6 @@ export async function loadComponentTypeGridPage(
 		throw notFoundFrom(error, { project, network });
 	}
 }
-
-const NO_SERIES: TypeSeries = {};
 
 const NONE: string[] = [];
 
@@ -184,9 +178,8 @@ export function ComponentTypeGridPage({
 		[fields, bodies],
 	);
 	const [visible, choose] = useColumnChoice(framework, type, defaults);
-	const tokens = useMemo(
-		() =>
-			new Map(types.items.map((item) => [item.component_type, item.url_token])),
+	const { names: typeNames, tokens } = useMemo(
+		() => typeMaps(types.items),
 		[types],
 	);
 	const [adding, setAdding] = useState(add);
@@ -220,11 +213,6 @@ export function ComponentTypeGridPage({
 		[draft, pending, versionId],
 	);
 	const [reading, setReading] = useState(false);
-	const typeNames = useMemo(
-		() =>
-			new Map(types.items.map((item) => [item.url_token, item.component_type])),
-		[types],
-	);
 	const { clearRefusal, focus } = useComponentsEditor();
 	const focusCell = useMemo(
 		() =>
@@ -240,12 +228,11 @@ export function ComponentTypeGridPage({
 	const startDelete = useCallback(
 		async (chosen: readonly DraftRow[]) => {
 			const base = versionId ?? "";
-			const live = chosen.filter((row) => row.status !== "deleted");
 			const keys = (rows: DraftRow[]): EntryKey[] =>
 				rows.map((row) => ({ type, name: row.key }));
-			const created = keys(live.filter((row) => row.status === "created"));
-			const saved = keys(live.filter((row) => row.status !== "created"));
-			if (live.length === 0) {
+			const created = keys(chosen.filter((row) => row.status === "created"));
+			const saved = keys(chosen.filter((row) => row.status !== "created"));
+			if (chosen.length === 0) {
 				return;
 			}
 			if (saved.length === 0) {
@@ -448,7 +435,7 @@ export function ComponentTypeGridPage({
 				}
 				empty={
 					<p className="text-muted-foreground text-sm">
-						No {type.replaceAll("_", " ")} yet.
+						No {typeLabel(type)} yet.
 					</p>
 				}
 			/>

@@ -18,11 +18,11 @@ import { componentColumns } from "./grid/columns";
 import {
 	defaultColumns,
 	gridFields,
+	NO_SERIES,
 	type TypeSeries,
 } from "./grid/grid-fields";
 import { componentRowsQueryOptions } from "./rows/component-rows";
-
-const NO_SERIES: TypeSeries = {};
+import { typeLabel, typeMaps } from "./type-label";
 
 const rowId = (row: DraftRow) => row.key;
 
@@ -138,14 +138,8 @@ export function ComponentVersionGrid({
 		defaults,
 		"solved",
 	);
-	const tokens = useMemo(
-		() =>
-			new Map(
-				(types.data?.items ?? []).map((item) => [
-					item.component_type,
-					item.url_token,
-				]),
-			),
+	const { tokens } = useMemo(
+		() => typeMaps(types.data?.items ?? []),
 		[types.data],
 	);
 	const columns = useMemo(
@@ -183,7 +177,7 @@ export function ComponentVersionGrid({
 			}
 			empty={
 				<p className="text-muted-foreground text-sm">
-					No {type.replaceAll("_", " ")} in this version.
+					No {typeLabel(type)} in this version.
 				</p>
 			}
 		/>

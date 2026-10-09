@@ -2,6 +2,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import {
+	problemSlug,
+	readProblem,
+	toastProblem,
+} from "#/features/forms/problem";
+import { plural } from "#/lib/format-number";
 import type { DeleteProjectParams } from "#/sdk/generated/model/deleteProjectParams";
 import {
 	getDeleteProjectMutationKey,
@@ -21,11 +27,9 @@ import {
 } from "#/ui/components/alert-dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
-import { plural } from "./plural";
-import { problemSlug, readProblem, toastProblem } from "./problem";
 import { removeQueriesUnder } from "./remove-queries-under";
 
-export interface DeleteProjectDialogProps {
+interface DeleteProjectDialogProps {
 	project: string;
 	networkCount?: number;
 	open: boolean;

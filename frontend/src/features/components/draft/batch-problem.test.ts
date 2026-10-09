@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Problem } from "#/features/projects/problem";
+import type { Problem } from "#/features/forms/problem";
 import { component } from "#/test/fixtures";
 import { mapBatchProblem } from "./batch-problem";
 import { editField, emptyDraft, renameComponent } from "./draft";
@@ -56,7 +56,7 @@ test("an error at an operation's attribute marks that entry's cell with the serv
 	expect(mapped).toEqual({
 		refusals: [
 			{
-				location: "operations[1].p_nom",
+				operation: 1,
 				entry: { type: "generators", name: "ES1-ccgt" },
 				field: "p_nom",
 				message: "Input should be greater than or equal to 0",
@@ -83,13 +83,13 @@ test("a location by type and name finds the entry under its new name, the name h
 	// Assert
 	expect(mapped.refusals).toEqual([
 		{
-			location: "Bus.ES3.north.carrier",
+			operation: undefined,
 			entry: { type: "buses", name: "ES3" },
 			field: "carrier",
 			message: "names no Carrier",
 		},
 		{
-			location: "Generator.ES2-ccgt.bus",
+			operation: undefined,
 			entry: { type: "generators", name: "ES2-ccgt" },
 			field: "bus",
 			message: "names no Bus",
@@ -112,7 +112,7 @@ test("a detail naming an operation, with no errors, marks the entry without a ce
 	expect(mapped).toEqual({
 		refusals: [
 			{
-				location: "operations[0]",
+				operation: 0,
 				entry: { type: "buses", name: "ES3" },
 				field: undefined,
 				message: "operations[0]: no Bus named ES3",
@@ -145,7 +145,7 @@ test("the title's refusal goes to the title, and what names no entry to the form
 		form: "not a strong entity-tag",
 		refusals: [
 			{
-				location: "body.operations.1",
+				operation: 1,
 				entry: { type: "generators", name: "ES1-ccgt" },
 				field: undefined,
 				message: "a delete carries no body",
