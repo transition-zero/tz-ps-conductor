@@ -356,6 +356,12 @@ repeated here.
 - **Nothing below the composition root reads config.** The root reads it and hands
   values down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
   `SolverDependencies`.
+- **`http_server.max_import_bytes`** (default 1 GiB, at least 1) is the largest file
+  `POST …/networks:import` takes. The route reads it through the FastAPI dependency
+  `read_max_import_bytes` and passes it to `NetworkImports.submit` as `max_bytes`
+  (delegated, #325); `ImportStagingSpace` counts the bytes as it writes them. The
+  frontend's `MAX_IMPORT_BYTES` repeats the default, so a raised limit reaches only an
+  API client.
 - **DuckDB always gets a memory cap.** Left alone its `memory_limit` is about 80% of the
   machine, so a query over a year of hourly results grows until the OS kills the
   process. The warehouse's cap is `StorageConfig.duckdb_memory_limit_bytes`, travelling
@@ -768,6 +774,31 @@ repeated here.
   string, because the sentinel is another package's guarantee. Component types are read
   through the framework the `RunResult` names, so a deployment no longer registering it
   still reports the objective and snapshots. The outputs mapping is keyed by url token.
+- **`POST /projects/{project}/networks:import` takes a network file as a job and answers
+  202 `NetworkImport` with a `Location` of `/api/imports/{id}`.** The body is
+  `multipart/form-data` with one file part, `file`, which must carry a `filename`; any
+  other part is skipped. `name`, `framework`, `title` and `description` travel in the
+  query, and a description left out or blank is the request note. Before a byte is
+  staged, `NetworkImports.submit` refuses an unregistered framework or one with no file
+  reader (422 `unknown-framework`), a missing project (404 `project-not-found`) and a name
+  the project holds (409 `network-exists`). A file over `max_import_bytes` is 413
+  `file-too-large` and leaves nothing staged; a body that is not a form is 415
+  `unsupported-media-type`; a missing `file` part is 422 at `body.file`. A file the
+  framework cannot read is not refused here: the import fails in the job.
+  - **The route parses the form itself** (`tz_ps_http.multipart.open_file_part`, over
+    `python_multipart.MultipartParser`) rather than through `UploadFile` (delegated,
+    #325). Starlette's parser spools the whole file to the system temp directory before
+    the route runs, so the size limit could not stop it and the file would land outside
+    the storage root. `open_file_part` reads the body up to the file part's headers, so
+    the project, name and framework are checked after those headers arrive, and the limit
+    counts the file's bytes, not `Content-Length`. The request body is declared by hand
+    in `openapi_extra`, as `update_network_series`' is.
+  - **`GET /imports/{id}`** answers the record: `status` (`queued`, `running`,
+    `succeeded`, `failed`), the request's fields, `submitted_at`, `started_at`,
+    `finished_at`, `error`, `failure_reason`, `load_failure_reason`, `warnings` (always a
+    list) and `network`. `network` is the `Network` at the version the import wrote, and
+    `null` until it succeeds, or once that version or network is renamed or deleted. An
+    unknown id is 404 `import-not-found`.
 
 ### Domain model
 
@@ -1353,6 +1384,16 @@ lost.
   `_sqlite_records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
   it absent. The status column is authoritative: a FAILED row still reports a failure
   (`UNKNOWN`, fixed wording) and a SUCCEEDED row reports no outcome.
+- **An import's record is the `imports` table in `jobs.sqlite`, behind its own
+  `ImportStore` port** in `tz_ps_datawarehouse` (delegated, #325), with
+  `SqliteImportStore` built by `build_import_store(storage)` and reached through
+  `get_import_store()`. It is not a run: a run solves a stored version, and an import has
+  none until it ends. Revisions 0006 (the table), 0007 (dispatch, times and outcome) and
+  0008 (`warnings`, JSON text) are its migrations; 0006's `down_revision` is 0004, so
+  whichever of it and the solver log's 0005 lands second re-points it. Its writes are
+  guarded as the run store's are: `record_dispatch` claims with `workflow_id IS NULL`,
+  `mark_running` keeps the first `started_at` and never reopens a finished import, and
+  `record_outcome` never replaces an outcome.
 
 ### Runs & durability
 
@@ -1434,8 +1475,11 @@ lost.
   recovers a workflow only when its application version matches; `runtime.py` pins it so
   an unrelated edit does not strand in-flight jobs. Recovery replays by step position and
   deserializes the recorded arguments, so adding, removing or reordering a step or a
-  parameter of `solve_durably` without a bump replays into the wrong step or raises
-  `TypeError`. `mark_stranded_jobs_failed` fails whatever a bump strands.
+  parameter of `solve_durably` or `import_durably` without a bump replays into the wrong
+  step or raises `TypeError`. A change to a type a step returns needs one too, because
+  DBOS replays the recorded value: `ImportOutcome` gaining `warnings` was the bump to 8.
+  `mark_stranded_jobs_failed` fails whatever a bump strands of the solves; nothing yet
+  sweeps a stranded import.
 - **The retry loop lives in the workflow body, not in the step.** Each attempt is a
   separate step, so the attempt count survives a restart. **Do not turn on
   `retries_allowed`:** it is an in-process count that neither survives a restart nor
@@ -1447,6 +1491,54 @@ lost.
   worker reads it through `JobLifecycle.get_run_of_job`.
 - **The worker picks its solver from `get_record`, never from `get_version`,** so no
   input number becomes a Python object in this process.
+
+### Network file imports
+
+- **An import is a durable job of its own, not a run.** `NetworkImports`
+  (`tz_ps_composer.network_imports`) stages the file, records the request with the
+  `ImportStore`, and hands the id to an `ImportExecutor`. `ImportExecutor.submit_import`
+  is a port of its own in `tz_ps_ports`, beside `Executor` (delegated, #325), because a
+  solve-only executor owes an import nothing; `DbosImportExecutor` claims the import with
+  `record_dispatch` and enqueues `import_durably` on the `tz-ps-import` queue, whose
+  `worker_concurrency` is the solve queue's, so an import never waits behind a long
+  solve. An executor that raises fails the import at once with `dispatch-error`, so the
+  POST can answer 202 already `failed`.
+- **`import_durably(import_id)` is three steps: `_mark_import_running`,
+  `_import_staged_file`, `_record_import_outcome`.** It takes the id alone, so a replay
+  reads the request and the staged file again. The steps call an `ImportSteps`
+  (`tz_ps_ports`), which `NetworkImports` satisfies (delegated, #325);
+  `_build_import_steps()` in `dependencies.py` builds it, importing `NetworkImports` inside
+  the function because `project.py` imports `dependencies.py`. `DurableRuntime.imports` is
+  optional (delegated, #325), and an import recovered into a runtime without one raises
+  `ImportStepsNotBoundError`.
+- **The staged file waits under `<root>/imports/<uuid>.nc`** (`ImportStagingSpace`,
+  `IMPORT_STAGING_DIRECTORY`), not the object store, because the reader opens a path,
+  and not the system temp directory, which may be small or the container layer.
+  `record_outcome` records first and then discards the file, success or failure. Nothing
+  yet sweeps a file whose request was never recorded (a kill between the two).
+- **`import_staged_file` reports a failure, never raises it,** or the import would stay
+  `running`. `Project.import_network` loads the file, sets the network's name to the
+  requested one (never the name inside the file) and saves version 1, titled
+  `Import <file_name>` unless the request has a title. `_REASON_BY_ERROR` maps the error,
+  first match winning: `NetworkLoadError` is `network-file-unreadable` with its
+  `LoadFailureReason` as `load_failure_reason`; `NetworkAlreadyExistsError`
+  `network-exists` (another write took the name while the import waited);
+  `ProjectNotFoundError` `project-not-found`; `InvalidNetworkValuesError`
+  `invalid-network-values`; a leftover `ValueError` or `TypeError`
+  `network-file-unreadable` (a file that reads but cannot be modelled). Anything else is
+  `unknown` with a fixed detail, and the log holds the cause. `ImportFailureReason`
+  spells each as the problem slug a refusal at submit uses. The `error` text is the
+  reader's own, with the staged path replaced by the uploaded file name.
+- **A reader reports what it could not carry over by logging, with a location.** It logs
+  at WARNING or above with `extra=NetworkFileWarning.build_log_extra(component_type,
+  name, attribute)` (delegated, #325); a record without that extra is not reported.
+  `import_staged_file` captures those records on its own thread, through
+  `logging_config.add_log_handler` (delegated, #325), which attaches a handler to the root
+  and to each package logger `configure_logging` stopped propagating; a root-only handler
+  would see nothing from `tz_ps_pypsa`. Each becomes a `WriteWarning` of type
+  `network-file-warning`, located as `Type.name.attribute` with the framework's type
+  name, on a failed import too. An INFO record, such as an empty unnamed row, is not
+  reported. A new reader warning must pass the extra, or the import does not report it.
 
 ### Results
 
