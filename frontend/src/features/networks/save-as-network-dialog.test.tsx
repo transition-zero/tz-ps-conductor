@@ -385,6 +385,43 @@ test("the project control is a combobox that reads out the chosen project", asyn
 	).toHaveTextContent(SOURCE);
 });
 
+test("a server refusal of the name clears when another project is chosen", async () => {
+	// Arrange
+	iberia();
+	server.use(
+		http.post("*/projects/:project/networks/:name\\:copy", () =>
+			problemResponse(
+				409,
+				"network-exists",
+				"A network named iberia-base 3 already exists.",
+			),
+		),
+	);
+	const dialog = await openSaveAs();
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 3"),
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await within(dialog).findByText(
+		"A network named iberia-base 3 already exists.",
+	);
+
+	// Act
+	await chooseProject(dialog, OTHER);
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base"),
+	);
+	expect(
+		within(dialog).queryByText("A network named iberia-base 3 already exists."),
+	).not.toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
+		"aria-invalid",
+		"false",
+	);
+});
+
 test("the dialog stays open until a copy in flight settles", async () => {
 	// Arrange
 	const state = iberia();

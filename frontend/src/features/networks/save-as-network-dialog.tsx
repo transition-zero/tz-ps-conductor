@@ -274,6 +274,7 @@ function SaveAsNetworkForm({
 												onPick={(picked) => {
 													setPicking(false);
 													clearRefusal("project");
+													clearRefusal("name");
 													field.handleChange(picked);
 												}}
 											/>
