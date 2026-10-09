@@ -19,8 +19,8 @@ class FrameworkNotFoundError(HttpError):
 
 
 class ComponentTypeNotFoundError(HttpError):
-    """A component type read by its path found none. One a body or a filter names is
-    ``UnknownComponentTypeError`` instead."""
+    """A component type read by its ``/frameworks/…`` path found none. One named anywhere
+    else, a ``/projects/…`` path included, is ``UnknownComponentTypeError`` instead."""
 
 
 class UnreportableObjectiveError(HttpError):
