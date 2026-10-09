@@ -11,7 +11,7 @@ import os
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -1095,6 +1095,10 @@ def _write_tree_entry_by_entry(root: Path, entries: Mapping[str, str]) -> str:
         return _run_git(root, "write-tree", environment=environment).strip()
 
 
+def _write_objects_one_by_one(root: Path, paths: Sequence[Path]) -> list[str]:
+    return [_run_git(root, "hash-object", "-w", "--", str(path)).strip() for path in paths]
+
+
 class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
     """A different tree for the same content would read as a new version's change and
     store every partition again."""
@@ -1127,6 +1131,7 @@ class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
         network = self._network_with_partitions()
         with monkeypatch.context() as entry_by_entry:
             entry_by_entry.setattr(_git, "write_tree", _write_tree_entry_by_entry)
+            entry_by_entry.setattr(_git, "write_objects_from_files", _write_objects_one_by_one)
             expected = self._stored_tree(tmp_path / "entry-by-entry", network)
 
         # Act

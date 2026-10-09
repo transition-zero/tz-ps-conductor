@@ -28,7 +28,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -341,8 +341,19 @@ def write_object(root: Path, data: bytes) -> str:
     return _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
 
 
-def write_object_from_file(root: Path, path: Path) -> str:
-    return _run_git(["hash-object", "-w", "--", str(path)], cwd=root).decode().strip()
+def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
+    """One ``hash-object`` for every path, answering in the order given. ``--no-filters``
+    stores each file's own bytes whatever ``core.autocrlf`` says."""
+    for path in paths:
+        if not path.is_absolute() or any(character in str(path) for character in "\n\r"):
+            raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
+    listing = "".join(f"{path}\n" for path in paths)
+    output = _run_git(
+        ["hash-object", "-w", "--no-filters", "--stdin-paths"],
+        cwd=root,
+        input_bytes=listing.encode("utf-8"),
+    )
+    return output.decode().split()
 
 
 def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
@@ -375,8 +386,9 @@ def write_network_tree(
     why `NetworkModel` orders its components and `indent=2` stays.
     """
     content = json.dumps(version_to_write.document, indent=2) + "\n"
-    entries = {f"{name_segment}.json": write_object(root, content.encode("utf-8"))}
     with tempfile.TemporaryDirectory() as scratch:
+        document = Path(scratch) / f"{name_segment}.json"
+        document.write_bytes(content.encode("utf-8"))
         dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
         dataset.write(
             version_to_write.rows,
@@ -387,15 +399,13 @@ def write_network_tree(
                 kept_timesteps,
             ),
         )
-        entries.update(
-            {
-                f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}": write_object_from_file(
-                    root, file
-                )
-                for file in dataset.list_files()
-            }
-        )
-        return write_tree(root, entries)
+        partitions = dataset.list_files()
+        names = [
+            f"{name_segment}.json",
+            *(f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions),
+        ]
+        blobs = write_objects_from_files(root, [document, *partitions])
+        return write_tree(root, dict(zip(names, blobs, strict=True)))
 
 
 def write_tree(root: Path, entries: Mapping[str, str]) -> str:
