@@ -356,6 +356,12 @@ repeated here.
 - **Nothing below the composition root reads config.** The root reads it and hands
   values down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
   `SolverDependencies`.
+- **The solver log's settings are in `durable`** (`DurableConfig`): `log_head_lines`
+  (1,000) and `log_tail_lines` (9,000) reach the run store as one `LogCap`
+  (`tz_ps_datawarehouse`), through `DurableConfig.log_cap` and
+  `build_run_store(storage, log_cap)`; `log_poll_seconds` (1.0) reaches the solver as
+  `SolverDependencies.log_poll_seconds`, because it is fixed at creation as `SolveLimits`
+  is (both delegated, #717). Neither goes on `StorageConfig`, `SolveRequest` or the sink.
 - **DuckDB always gets a memory cap.** Left alone its `memory_limit` is about 80% of the
   machine, so a query over a year of hourly results grows until the OS kills the
   process. The warehouse's cap is `StorageConfig.duckdb_memory_limit_bytes`, travelling
@@ -768,6 +774,19 @@ repeated here.
   string, because the sentinel is another package's guarantee. Component types are read
   through the framework the `RunResult` names, so a deployment no longer registering it
   still reports the objective and snapshots. The outputs mapping is keyed by url token.
+- **`GET /runs/{id}/log` pages by a cursor, not an offset.** `after` (from 0) is the `seq`
+  of the last line read and answers the first `limit` lines past it; with no `after` it
+  answers the last `limit` lines. `limit` is 1 to 10,000, default 1,000, not `PageLimit`:
+  10,000 is the default cap of one attempt, so a download takes about one read. The
+  `RunLogPage` answers `lines`, `next_after` (the last line's `seq`, else the `after`
+  sent, else `null`), `complete` (the run has ended and the page reaches its last line,
+  so a full page read from a cursor is never complete) and `attempt` (`{job_id,
+  attempt}`, or `null` before the first line). A client that sees `attempt` change drops
+  the lines it read. **The route reads the run's status before the log**, because an
+  attempt writes its last line before it ends; read after, a line could slip between.
+  The route calls `runner.runs.read_log` directly. The line's wire schema is the domain
+  `RunLogLine` (delegated, #717), so a change to that model changes the body. An unknown
+  run is 404 `run-not-found`.
 
 ### Domain model
 
@@ -1353,6 +1372,21 @@ lost.
   `_sqlite_records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
   it absent. The status column is authoritative: a FAILED row still reports a failure
   (`UNKNOWN`, fixed wording) and a SUCCEEDED row reports no outcome.
+- **The solver log is rows of `run_log_lines`, written by `RunStore.append_log(job_id,
+  attempt, lines)` and read by `RunStore.read_log(run_id, *, after=, limit, attempt=)`.**
+  Its line types (`LogLine`, `RunLogLine`, `LogSource`, `JobAttempt`, `RunLog`) live in
+  `tz_ps_models.run_log`, because the solver sink in `tz_ps_ports` needs `LogLine` too
+  (delegated, #717).
+  - `seq` is one sequence over the whole table, never per attempt, so a cursor runs on
+    across a restart and a new attempt without meeting a number it already passed.
+  - `read_log` with no `attempt` reads the attempt that wrote the run's most recent line,
+    so a retry shows the previous attempt until its own first line. An unknown run raises
+    `RunNotFoundError`; an unknown job on a write, `UnknownJobError`.
+  - A marker is a line with the source `composer`, not a field: one where the cap
+    dropped lines (counting them in its `dropped` column), and one when `restart_log`
+    dropped a recovered attempt's lines. `restart_log` writes nothing for an attempt with
+    no lines, so a caller may call it before every attempt's first write. The cap counts
+    every line except the drop marker.
 
 ### Runs & durability
 
@@ -1447,6 +1481,14 @@ lost.
   worker reads it through `JobLifecycle.get_run_of_job`.
 - **The worker picks its solver from `get_record`, never from `get_version`,** so no
   input number becomes a Python object in this process.
+- **The worker keeps a solve's output through `RunLogWriter`** (`tz_ps_runner.worker`:
+  `append_log`, `restart_log`), which `RunStore` satisfies: `Runner` hands the worker its
+  own `run_store`. The log methods are not on `JobLifecycle` (delegated, #717). Per
+  attempt it calls `restart_log` before the solve, every time, so a recovered attempt that
+  writes nothing still loses its stale lines, and it hands the solver a `SolverLog` that
+  writes to that (job, attempt). A failed log write is a warning, never a failed solve.
+  The capture sits inside `_solve_once`, so it changed no step and needs no
+  `APPLICATION_VERSION` bump.
 
 ### Results
 
@@ -1593,6 +1635,16 @@ DuckDB binds that solver alone.
   of `tz_ps_runner` must never need a solver's memory limit. `SolveLimits` names a
   memory budget and a spill directory, not DuckDB; `spill_directory` is local scratch,
   never a storage address.
+- **A solver reports its output to `SolveRequest.log`, a `SolverLog`,** whose default
+  discards. An implementer of `SolverLog.write` must accept a call from any thread and
+  must not raise; a solver may ignore the sink. The PyPSA solver passes `log_fn` a file
+  under `<spill_directory>/solver-logs/` (the system temp directory with no
+  `SolveLimits`), reads it every `log_poll_seconds` on a thread, and routes the `pypsa`
+  and `linopy` records to the solve that made them through a contextvar, not a thread
+  filter (delegated, #717), lowering those loggers to INFO while any solve runs. **Do not
+  pass `log_to_console=False`:** the owner chose to keep HiGHS on the server's console.
+  HiGHS writes from C to file descriptor 1, so never redirect it to capture the output;
+  that would take every concurrent solve's and the server's own.
 - **A solver writes status `succeeded` and no other.** A failed solve raises and writes
   no handover (`SolveAttempt.handover = None`); the runner then writes the failed
   attempt's version as `update` with content None and a status. The runner must not

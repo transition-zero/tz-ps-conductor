@@ -264,3 +264,48 @@ data-loading rules prefer generated builders over hand-written accumulation.
 4. #721 Show the solver's output live on the Log tab
 5. #722 Preview the live log when hovering over a running run's pill
 6. #723 Document the solver log
+
+## As built
+
+### Decided during the build
+
+The stack was built unattended. These conventions were taken on the owner's behalf and
+wait for the owner's confirmation:
+
+10. **The cap reaches the store as a `LogCap` (#718).** `DurableConfig.log_cap` builds it
+    and the composition root passes it to `build_run_store`, as `DuckdbLimits` travels. Not
+    a `log` section, and not `StorageConfig`.
+11. **The line types live in `tz_ps_models.run_log` (#718),** because the solver sink in
+    `tz_ps_ports` and the run store both need `LogLine`.
+12. **The tail interval is `SolverDependencies.log_poll_seconds` (#719),** filled from
+    `DurableConfig.log_poll_seconds`: a setting fixed at creation, like `SolveLimits`.
+13. **A contextvar keeps concurrent solves' pypsa and linopy records apart (#719),** not
+    a thread filter.
+14. **The worker writes through `RunLogWriter` in `tz_ps_runner.worker` (#719),** which
+    `RunStore` satisfies; `JobLifecycle` gains no log methods.
+15. **The line on the wire is the domain `RunLogLine` (#720),** not a copy in
+    `tz_ps_http.schemas`.
+
+### Where the build differs from the plan above
+
+- **`RunStore` is `tz_ps_datawarehouse`'s,** so its log methods are there, not in
+  `tz_ps_ports`.
+- **A marker is a line with a fourth source, `composer`,** for the cap and for a restart.
+  `restart_log` writes one only when it dropped lines, and the worker calls it before
+  every attempt, not only on recovery.
+- **`seq` is one sequence over the whole table,** and the latest attempt is the one that
+  wrote the run's most recent line, so a retry shows the previous attempt until it writes.
+- **The scratch file is `<spill_directory>/solver-logs/<random>.log`,** not
+  `<scratch>/<job>/<attempt>.log`, because `SolveRequest` carries no job or attempt. The
+  solver deletes it when the solve ends; the worker does not.
+- **While a solve runs, the `pypsa` and `linopy` loggers are lowered to INFO,** or the
+  records that frame the output are never made.
+- **`GET /runs/{id}/log` also answers `attempt` (`{job_id, attempt}`, nullable).** `limit`
+  is 1 to 10,000, default 1,000. `complete` needs the run ended and, from a cursor, a short
+  page. `next_after` echoes `after` when the page is empty. There is no `attempt`
+  parameter, so Download reads the latest attempt from `after=0`.
+- **The Log tab keeps at most 1,000 pages** (`maxPages`) with `staleTime: Infinity`. Copy
+  copies the lines shown; Download saves every line's text, in pages of 10,000.
+- **The hover preview is `PreviewedRunPill`,** on an in-flight run's pill on the network
+  page and the run page: Base UI's preview card, opened after 600 ms by hover or focus,
+  showing the last 20 lines, and reading the log only while open.

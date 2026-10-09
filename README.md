@@ -61,8 +61,9 @@ Everything is kept under `~/tz-ps-composer`:
 | --- | --- |
 | `projects/` | The current version of each project and its networks, one directory per record. |
 | `.git/` | Every version of each of them. |
-| `state/` | The run and job records, and the checkpoints that resume a solve after a restart. |
+| `state/` | The run and job records, each run's solver log, and the checkpoints that resume a solve after a restart. |
 | `objects/` | What a solve reads and writes while it runs. |
+| `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
 | `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
 | `config.json` | Optional, and never written by Composer. See [Configuration](backend/README.md#configuration). |
 
@@ -196,7 +197,9 @@ that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
 anything non-empty runs `tz-ps-composer seed` before `serve`; seeding is safe to repeat
 on the same storage. The image ships its own config, `deploy/config.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
-console and to `/data/logs/tz-ps-composer.log`. To change the config, for example to the
+console and to `/data/logs/tz-ps-composer.log`. The solver's output also reaches the
+console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
+change the config, for example to the
 non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
