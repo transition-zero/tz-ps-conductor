@@ -12,11 +12,9 @@ import {
 } from "#/features/runs/run-format";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunStatus } from "#/sdk/generated/model/runStatus";
-import {
-	getGetNetworkQueryKey,
-	getListNetworksQueryKey,
-} from "#/sdk/generated/networks/networks";
+import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 import { getListRunsQueryOptions } from "#/sdk/generated/runs/runs";
+import { isNetworkQuery } from "./network-query";
 
 const POLL_MS = 5_000;
 
@@ -157,11 +155,9 @@ export function invalidateLanded(
 	project: string,
 	network: string,
 ): Promise<unknown> {
-	const [root] = getGetNetworkQueryKey(project, network);
 	return Promise.all([
 		queryClient.invalidateQueries({
-			predicate: ({ queryKey: [key] }) =>
-				key === root || (typeof key === "string" && key.startsWith(`${root}/`)),
+			predicate: ({ queryKey }) => isNetworkQuery(queryKey, project, network),
 		}),
 		queryClient.invalidateQueries({
 			queryKey: getListNetworksQueryKey(project),
