@@ -7,9 +7,11 @@ from a non-tip ancestor, and history surviving that).
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +50,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkStatus,
+    Parameter,
     ProjectModel,
     RunAttempt,
     VersionId,
@@ -1065,6 +1068,74 @@ class TestAVersionIsStoredDeterministically:
         )
 
         assert first == second
+
+
+def _run_git(root: Path, *args: str, environment: dict[str, str] | None = None) -> str:
+    return subprocess.run(
+        ["git", *args],
+        cwd=root,
+        env=None if environment is None else {**os.environ, **environment},
+        capture_output=True,
+        check=True,
+    ).stdout.decode()
+
+
+def _write_tree_entry_by_entry(root: Path, entries: Mapping[str, str]) -> str:
+    with tempfile.TemporaryDirectory() as scratch:
+        environment = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
+        for name, blob_sha in sorted(entries.items()):
+            _run_git(
+                root,
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"100644,{blob_sha},{name}",
+                environment=environment,
+            )
+        return _run_git(root, "write-tree", environment=environment).strip()
+
+
+class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
+    """A different tree for the same content would read as a new version's change and
+    store every partition again."""
+
+    @staticmethod
+    def _network_with_partitions() -> NetworkModel:
+        network = _network()
+        network.timesteps = ("t1", "t2", "t3")
+        for component_type in ("Generator", "Load", "StorageUnit"):
+            component = _component("c", component_type)
+            network.add_or_replace(component)
+            for offset, attribute in enumerate(("p", "q", "p_set")):
+                component.set_parameter(
+                    Parameter(attribute=attribute, values=(1.0, 2.0, float(offset))),
+                    check_capability=False,
+                )
+        return network
+
+    @staticmethod
+    def _stored_tree(root: Path, network: NetworkModel) -> str:
+        warehouse = GitJsonNetworkWarehouse(root, max_inline_length=2)
+        GitJsonProjectWarehouse(root, warehouse).create(ProjectModel(name=network.project_name))
+        written = warehouse.add(network, title="first")
+        return _run_git(root, "rev-parse", f"{written.version_id}^{{tree}}").strip()
+
+    def test_the_same_network_stores_the_same_tree(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        network = self._network_with_partitions()
+        with monkeypatch.context() as entry_by_entry:
+            entry_by_entry.setattr(_git, "write_tree", _write_tree_entry_by_entry)
+            expected = self._stored_tree(tmp_path / "entry-by-entry", network)
+
+        # Act
+        batched = self._stored_tree(tmp_path / "batched", network)
+
+        # Assert
+        assert batched == expected
+        held = _run_git(tmp_path / "batched", "ls-tree", "-r", "--name-only", batched)
+        assert len(held.splitlines()) == 1 + 9
 
 
 def test_a_project_record_takes_both_stamps_from_its_commits(tmp_path: Path) -> None:

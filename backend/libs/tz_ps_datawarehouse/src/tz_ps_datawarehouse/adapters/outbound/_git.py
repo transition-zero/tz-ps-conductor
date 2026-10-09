@@ -402,16 +402,17 @@ def write_tree(root: Path, entries: Mapping[str, str]) -> str:
     """The scratch ``GIT_INDEX_FILE`` is what keeps the repository's real index
     untouched."""
     for name in entries:
-        if any(character in name for character in ("\n", "\r", "\t")):
+        if any(character in name for character in ("\n", "\r", "\t", "\0")):
             raise ValueError(f"{name!r} is not a valid git tree entry name")
+    listing = "".join(f"100644 {blob_sha}\t{name}\0" for name, blob_sha in sorted(entries.items()))
     with tempfile.TemporaryDirectory() as scratch:
         environment = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
-        for name, blob_sha in sorted(entries.items()):
-            _run_git(
-                ["update-index", "--add", "--cacheinfo", f"100644,{blob_sha},{name}"],
-                cwd=root,
-                environment=environment,
-            )
+        _run_git(
+            ["update-index", "-z", "--index-info"],
+            cwd=root,
+            input_bytes=listing.encode("utf-8"),
+            environment=environment,
+        )
         return _run_git(["write-tree"], cwd=root, environment=environment).decode().strip()
 
 

@@ -176,9 +176,10 @@ class TestWriteTree:
         listed = _git._run_git(["ls-tree", "-r", "--name-only", tree_sha], cwd=repo).decode()
         assert sorted(listed.split()) == ["a/b.parquet", "a/c.parquet"]
 
-    def test_a_name_git_cannot_carry_is_refused(self, repo: Path) -> None:
+    @pytest.mark.parametrize("character", ["\n", "\0"])
+    def test_a_name_git_cannot_carry_is_refused(self, repo: Path, character: str) -> None:
         with pytest.raises(ValueError, match="tree entry name"):
-            _git.write_tree(repo, {"bad\nname.json": _git.write_object(repo, b"{}")})
+            _git.write_tree(repo, {f"bad{character}name.json": _git.write_object(repo, b"{}")})
 
 
 class TestTreeAndCommitPlumbing:
