@@ -114,6 +114,7 @@ class _SupersededNetworks:
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
     ) -> VersionInfo:
         raise VersionConflictError(key, VersionId("the-version-read"), VersionId("the-version-now"))
 

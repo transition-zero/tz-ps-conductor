@@ -12,11 +12,9 @@ import {
 } from "#/features/runs/run-format";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunStatus } from "#/sdk/generated/model/runStatus";
-import {
-	getGetNetworkQueryKey,
-	getListNetworksQueryKey,
-} from "#/sdk/generated/networks/networks";
+import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 import { getListRunsQueryOptions } from "#/sdk/generated/runs/runs";
+import { isNetworkQuery } from "./network-query";
 
 const POLL_MS = 5_000;
 
@@ -97,7 +95,38 @@ export function RunStatusUnavailablePill() {
 	);
 }
 
-export function LatestRunPill({ run }: { run: Run | undefined }) {
+// A finished run is another version's once the network has moved on: it wrote its
+// results onto a version, or was submitted for one, that is no longer current.
+export function ranOnAnotherVersion(
+	run: Run,
+	versionId: string | null | undefined,
+): boolean {
+	if (isInFlight(run)) {
+		return false;
+	}
+	const ran = run.output_version_id ?? run.network?.version_id;
+	return ran != null && ran !== versionId;
+}
+
+export function LatestRunPill({
+	run,
+	changed = false,
+}: {
+	run: Run | undefined;
+	changed?: boolean;
+}) {
+	if (run !== undefined && changed && !isInFlight(run)) {
+		return (
+			<Link
+				to="/runs/$id"
+				params={{ id: run.id }}
+				className={cn(PILL, "hover:bg-muted")}
+			>
+				<span className="size-2 rounded-full bg-muted-foreground/50" />
+				Changed since the last run
+			</Link>
+		);
+	}
 	if (run === undefined) {
 		return (
 			<span className={PILL}>
@@ -125,15 +154,15 @@ export function invalidateLanded(
 	queryClient: QueryClient,
 	project: string,
 	network: string,
-) {
-	const [root] = getGetNetworkQueryKey(project, network);
-	void queryClient.invalidateQueries({
-		predicate: ({ queryKey: [key] }) =>
-			key === root || (typeof key === "string" && key.startsWith(`${root}/`)),
-	});
-	void queryClient.invalidateQueries({
-		queryKey: getListNetworksQueryKey(project),
-	});
+): Promise<unknown> {
+	return Promise.all([
+		queryClient.invalidateQueries({
+			predicate: ({ queryKey }) => isNetworkQuery(queryKey, project, network),
+		}),
+		queryClient.invalidateQueries({
+			queryKey: getListNetworksQueryKey(project),
+		}),
+	]);
 }
 
 export function announceLanding(
@@ -143,7 +172,7 @@ export function announceLanding(
 	network: string,
 	run: Run,
 ) {
-	invalidateLanded(queryClient, project, network);
+	void invalidateLanded(queryClient, project, network);
 	const action = { label: "Open run", onClick: () => openRun(run.id) };
 	if (run.status === "succeeded") {
 		toast.success(

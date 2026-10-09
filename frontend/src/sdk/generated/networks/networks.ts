@@ -75,6 +75,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CompareNetworkVersionsParams,
   Error,
   GetNetworkParams,
   GetNetworkResultsParams,
@@ -92,10 +93,12 @@ import type {
   NetworkTimesteps,
   NetworkUpdate,
   NetworkVersion,
+  NetworkVersionComparison,
   NetworkVersionPage,
   SeriesPatch,
   SeriesValues,
-  TimestepsSlice
+  TimestepsSlice,
+  VersionRestore
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -2079,6 +2082,203 @@ export function useListNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof
 
 
 
+export const getCompareNetworkVersionsUrl = (project: string,
+    name: string,
+    params: CompareNetworkVersionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/versions:compare?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/versions:compare`
+}
+
+/**
+ * What differs from one version to another, whichever derives from which:
+ * the components added, removed and changed field by field, the time axis,
+ * the description, and the input series by identity and length. Each
+ * version's results are left out, and no series' values are read, so this
+ * is cheap whatever the network's size.
+ *
+ * Comparing a version with itself answers no difference. A file-backed
+ * warehouse keeps one version, so only the current version's id resolves
+ * on it.
+ * @summary Compare two versions of the network.
+ */
+export const compareNetworkVersions = async (project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersionComparison> => {
+
+  return customFetch<NetworkVersionComparison>(getCompareNetworkVersionsUrl(project,name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getCompareNetworkVersionsQueryKey = (project: string,
+    name: string,
+    params?: CompareNetworkVersionsParams,) => {
+    return [
+    `/projects/${project}/networks/${name}/versions:compare`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getCompareNetworkVersionsQueryOptions = <TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCompareNetworkVersionsQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof compareNetworkVersions>>> = ({ signal }) => compareNetworkVersions(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type CompareNetworkVersionsQueryResult = NonNullable<Awaited<ReturnType<typeof compareNetworkVersions>>>
+export type CompareNetworkVersionsQueryError = ErrorType<Error>
+
+
+export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof compareNetworkVersions>>,
+          TError,
+          Awaited<ReturnType<typeof compareNetworkVersions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof compareNetworkVersions>>,
+          TError,
+          Awaited<ReturnType<typeof compareNetworkVersions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Compare two versions of the network.
+ */
+
+export function useCompareNetworkVersions<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getCompareNetworkVersionsQueryOptions(project,name,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getCompareNetworkVersionsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCompareNetworkVersionsQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof compareNetworkVersions>>> = ({ signal }) => compareNetworkVersions(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type CompareNetworkVersionsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof compareNetworkVersions>>>
+export type CompareNetworkVersionsSuspenseQueryError = ErrorType<Error>
+
+
+export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Compare two versions of the network.
+ */
+
+export function useCompareNetworkVersionsSuspense<TData = Awaited<ReturnType<typeof compareNetworkVersions>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: CompareNetworkVersionsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof compareNetworkVersions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getCompareNetworkVersionsSuspenseQueryOptions(project,name,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getGetNetworkVersionUrl = (project: string,
     name: string,
     versionId: string,) => {
@@ -2342,6 +2542,110 @@ export const useDeleteNetworkVersion = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getDeleteNetworkVersionMutationOptions(options), queryClient);
+    }
+    export const getRestoreNetworkVersionUrl = (project: string,
+    name: string,
+    versionId: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/versions/${encodeURIComponent(String(versionId))}:restore`
+}
+
+/**
+ * Saves the version's content as a new version whose parent is the current
+ * version, whichever branch the restored version is on, so history is kept.
+ * The new version names the restored one in `restored_from`, holds no
+ * results and reports `not_run`; `GET …/results` with no `version` answers
+ * 409 `network-not-solved` until a later solve succeeds. Every number is
+ * written again, so a large network takes as long as a save of it.
+ *
+ * Restoring the current version writes nothing and answers 200 with it,
+ * whatever `If-Match` says, as a patch that changes nothing does.
+ *
+ * The body may be left out. A file-backed warehouse keeps one version, so
+ * only the current version's id resolves on it.
+ * @summary Restore an earlier version of the network as a new version.
+ */
+export const restoreNetworkVersion = async (project: string,
+    name: string,
+    versionId: string,
+    versionRestore?: VersionRestore, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NetworkVersion>(getRestoreNetworkVersionUrl(project,name,versionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(versionRestore)
+  }
+);}
+
+
+
+
+
+export const getRestoreNetworkVersionMutationKey = () => ['restoreNetworkVersion'] as const;
+
+export const getRestoreNetworkVersionMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreNetworkVersion>>, TError,RestoreNetworkVersionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof restoreNetworkVersion>>, TError,RestoreNetworkVersionMutationVariables, TContext> => {
+
+const mutationKey = getRestoreNetworkVersionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof restoreNetworkVersion>>, RestoreNetworkVersionMutationVariables> = (props) => {
+          const {project,name,versionId,data} = props ?? {};
+
+          return  restoreNetworkVersion(project,name,versionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RestoreNetworkVersionMutationResult = NonNullable<Awaited<ReturnType<typeof restoreNetworkVersion>>>
+    export type RestoreNetworkVersionMutationBody = VersionRestore | undefined
+    export type RestoreNetworkVersionMutationError = ErrorType<Error>
+    export type RestoreNetworkVersionMutationVariables = {project: string;name: string;versionId: string;data?: VersionRestore}
+
+    /**
+ * @summary Restore an earlier version of the network as a new version.
+ */
+export const useRestoreNetworkVersion = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreNetworkVersion>>, TError,RestoreNetworkVersionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof restoreNetworkVersion>>,
+        TError,
+        RestoreNetworkVersionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRestoreNetworkVersionMutationOptions(options), queryClient);
     }
     export const getGetNetworkResultsUrl = (project: string,
     name: string,

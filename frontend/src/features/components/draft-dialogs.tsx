@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -8,6 +9,7 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "#/ui/components/alert-dialog";
+import { changeDetails, OP_BADGE } from "./change-details";
 import type { BatchRefusal } from "./draft/batch-problem";
 import type { Draft } from "./draft/draft";
 import { writeDraft } from "./draft/store";
@@ -79,7 +81,7 @@ export function DraftDialogs({
 				open={open === "discard"}
 				onOpenChange={(next) => onOpenChange(next ? "discard" : undefined)}
 			>
-				<AlertDialogContent>
+				<AlertDialogContent className="data-[size=default]:sm:max-w-xl">
 					<AlertDialogHeader>
 						<AlertDialogTitle>Discard the draft?</AlertDialogTitle>
 						<AlertDialogDescription>
@@ -87,6 +89,34 @@ export function DraftDialogs({
 							The saved version stays as it is.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
+					<ul
+						aria-label="Changes to discard"
+						className="max-h-64 divide-y overflow-auto rounded-md border"
+					>
+						{draft.entries.map((entry) => (
+							<li
+								key={`${entry.type}/${entry.name}`}
+								className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
+							>
+								<span
+									className={cn(
+										"rounded px-1.5 py-0.5 font-medium text-xs",
+										OP_BADGE[entry.op],
+									)}
+								>
+									{entry.op}
+								</span>
+								<span className="shrink-0 font-mono">
+									{typeNames.get(entry.type) ?? entry.type} {entry.name}
+								</span>
+								<span className="min-w-0 flex-1 break-words text-muted-foreground">
+									{entry.op === "delete" && entry.referrers.length > 0
+										? `and ${entry.referrers.length} ${entry.referrers.length === 1 ? "referrer" : "referrers"}`
+										: changeDetails(entry)}
+								</span>
+							</li>
+						))}
+					</ul>
 					<AlertDialogFooter>
 						<AlertDialogCancel>Keep editing</AlertDialogCancel>
 						<AlertDialogAction

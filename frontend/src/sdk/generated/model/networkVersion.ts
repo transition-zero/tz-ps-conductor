@@ -69,6 +69,11 @@ export interface NetworkVersion {
      * @nullable
      */
   authoring_run_id?: string | null;
+  /**
+     * The version a restore copied this one's content from, or null where nothing was restored. A file-backed warehouse records none.
+     * @nullable
+     */
+  restored_from?: string | null;
   /** What the solve that wrote this version made of it. */
   status?: NetworkVersionStatus;
 }

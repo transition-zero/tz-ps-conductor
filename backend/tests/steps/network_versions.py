@@ -194,6 +194,12 @@ def _(lifecycle_context: LifecycleContext, count: int) -> None:
     assert len(_listed_ids(lifecycle_context)) == count, _body(lifecycle_context)
 
 
+@then(parsers.parse("the version listing says history is kept: {kept}"))
+def _(lifecycle_context: LifecycleContext, kept: str) -> None:
+    body: Any = _body(lifecycle_context)
+    assert body["keeps_history"] is {"yes": True, "no": False}[kept], body
+
+
 @then(parsers.parse('the version listing does not name version "{label}"'))
 def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
     assert versions_context.by_label[label] not in _listed_ids(lifecycle_context)

@@ -34,7 +34,7 @@ function iberiaWithBase() {
 		getListNetworksMockHandler(() =>
 			networkPage(state.deleted ? [other] : [base, other]),
 		),
-		getListNetworkVersionsMockHandler({ items: [] }),
+		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
 		getDeleteNetworkMockHandler(() => {
 			state.deleted = true;
 		}),

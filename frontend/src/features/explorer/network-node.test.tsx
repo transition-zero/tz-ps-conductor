@@ -1,3 +1,4 @@
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import {
@@ -20,8 +21,17 @@ import {
 	networkPage,
 	project,
 	projectPage,
+	run,
+	runPage,
 } from "#/test/fixtures";
-import { act, renderWithRouter, userEvent, within } from "#/test/render";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const PYPSA_TYPES = componentTypeSummaryPage([
@@ -36,13 +46,19 @@ const IBERIA = network("Iberia 2035", "iberia-base", {
 	component_counts: { buses: 412, generators: 60, carriers: 9 },
 });
 
-function arrange({ onTypes }: { onTypes?: () => void } = {}) {
+function arrange({
+	onTypes,
+	shown = IBERIA,
+}: {
+	onTypes?: () => void;
+	shown?: typeof IBERIA;
+} = {}) {
 	server.use(
 		getListProjectsMockHandler(
 			projectPage([project("_unassigned"), project("Iberia 2035")]),
 		),
-		getListNetworksMockHandler(networkPage([IBERIA])),
-		getGetNetworkMockHandler(IBERIA),
+		getListNetworksMockHandler(networkPage([shown])),
+		getGetNetworkMockHandler(shown),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-1", series: {} }),
 		getListFrameworkComponentTypesMockHandler(() => {
 			onTypes?.();
@@ -172,9 +188,7 @@ test("a network's types load only once it is expanded", async () => {
 			requests += 1;
 		},
 	});
-	await renderWithRouter({
-		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
-	});
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 	await tree().findByRole("link", { name: "iberia-base" });
 	expect(requests).toBe(0);
 
@@ -188,8 +202,144 @@ test("a network's types load only once it is expanded", async () => {
 		await tree().findByRole("link", { name: /^Generator/ }),
 	).toBeInTheDocument();
 	expect(requests).toBe(1);
-	expect(tree().getByRole("link", { name: "iberia-base" })).toHaveAttribute(
-		"aria-current",
-		"page",
+});
+
+function networkRow() {
+	return tree()
+		.getByRole("link", { name: /^iberia-base/ })
+		.closest("li") as HTMLElement;
+}
+
+test("a network's row shows its component count and its status", async () => {
+	// Arrange
+	arrange({ shown: { ...IBERIA, status: "succeeded" } });
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	await tree().findByRole("link", { name: /^iberia-base/ });
+
+	// Assert
+	const row = within(networkRow());
+	expect(row.getByText("481")).toBeVisible();
+	expect(row.getByRole("img", { name: "Status: succeeded" })).toBeVisible();
+	expect(row.queryByRole("button", { name: "Run iberia-base" })).toBeNull();
+});
+
+test("a network that has not run has a play button, which asks before running", async () => {
+	// Arrange
+	arrange();
+	const posted: string[] = [];
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", ({ params }) => {
+			posted.push(String(params.name));
+			return HttpResponse.json(run("r-1"), { status: 202 });
+		}),
 	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(
+		await tree().findByRole("button", { name: "Run iberia-base" }),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+		).getByRole("button", { name: "Run" }),
+	);
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(posted).toEqual(["iberia-base"]);
+});
+
+test("a network with unsaved changes asks to save them before running", async () => {
+	// Arrange
+	arrange();
+	localStorage.setItem(
+		"composer.draft.Iberia 2035/iberia-base",
+		JSON.stringify({
+			baseVersion: "iberia-base-v1",
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "ES1-ccgt",
+					patch: { p_nom: 1 },
+					before: { p_nom: 3300 },
+				},
+			],
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	const play = await tree().findByRole("button", {
+		name: "Save and run iberia-base",
+	});
+	await waitFor(() => expect(play).toBeEnabled());
+
+	// Act
+	await userEvent.click(play);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Save and run" }),
+	).toBeVisible();
+});
+
+test("a solved network with unsaved changes offers Save and run in its row", async () => {
+	// Arrange
+	arrange({ shown: { ...IBERIA, status: "succeeded" } });
+	localStorage.setItem(
+		"composer.draft.Iberia 2035/iberia-base",
+		JSON.stringify({
+			baseVersion: "iberia-base-v1",
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "ES1-ccgt",
+					patch: { p_nom: 1 },
+					before: { p_nom: 3300 },
+				},
+			],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	expect(
+		await tree().findByRole("button", { name: "Save and run iberia-base" }),
+	).toBeVisible();
+	expect(
+		within(networkRow()).queryByRole("img", { name: "Status: succeeded" }),
+	).toBeNull();
+});
+
+test("a run started from the row reads queued until it starts running", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			HttpResponse.json(run("r-1"), { status: 202 }),
+		),
+		http.get("*/runs", () => HttpResponse.json(runPage([run("r-1")]))),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(
+		await tree().findByRole("button", { name: "Run iberia-base" }),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+		).getByRole("button", { name: "Run" }),
+	);
+
+	// Assert
+	expect(
+		await within(networkRow()).findByRole("img", { name: "Status: queued" }),
+	).toBeVisible();
 });

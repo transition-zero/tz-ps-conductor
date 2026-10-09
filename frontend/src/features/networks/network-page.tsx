@@ -23,6 +23,7 @@ import {
 	updateNetwork,
 	useUpdateNetwork,
 } from "#/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { EditableText } from "#/ui/components/editable-text";
@@ -40,8 +41,10 @@ import {
 	LatestRunPill,
 	latestRunQueryOptions,
 	RunStatusUnavailablePill,
+	ranOnAnotherVersion,
 } from "./latest-run";
 import { NetworkActions } from "./network-actions";
+import { NetworkComponents } from "./network-components";
 import { NetworkTimeAxis } from "./network-time-axis";
 import { NetworkVersion } from "./network-version";
 import { RunNetworkButton } from "./run-network";
@@ -52,8 +55,11 @@ export async function loadNetworkPage(
 	name: string,
 ): Promise<void> {
 	try {
-		await queryClient.ensureQueryData(
+		const { framework } = await queryClient.ensureQueryData(
 			getGetNetworkSuspenseQueryOptions(project, name),
+		);
+		void queryClient.prefetchQuery(
+			getListFrameworkComponentTypesQueryOptions(framework),
 		);
 		void queryClient.prefetchQuery(
 			getListNetworkVersionsQueryOptions(project, name),
@@ -80,8 +86,8 @@ export function NetworkPage({
 	);
 	const networkKey = getGetNetworkQueryKey(project, name);
 	const navigate = useNavigate();
-	const draft = useDraft(project, name);
 	const latestRuns = useQuery(latestRunQueryOptions(project, name));
+	const draft = useDraft(project, name);
 	const latest = latestRuns.data?.items[0];
 	// A toast is for a landing seen happen here, not for a run that had already
 	// finished when the page opened.
@@ -194,7 +200,14 @@ export function NetworkPage({
 							) : latestRuns.isError ? (
 								<RunStatusUnavailablePill />
 							) : (
-								<LatestRunPill run={latest} />
+								<LatestRunPill
+									run={latest}
+									changed={
+										draft !== undefined ||
+										(latest !== undefined &&
+											ranOnAnotherVersion(latest, network.version_id))
+									}
+								/>
 							)}
 						</PageHeaderSubtitle>
 						<PageHeaderSubtitle>
@@ -239,6 +252,7 @@ export function NetworkPage({
 						/>
 					</PageHeaderActions>
 				</PageHeader>
+				<NetworkComponents network={network} />
 				<NetworkTimeAxis network={network} />
 			</PageBody>
 		</div>

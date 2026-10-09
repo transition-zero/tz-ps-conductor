@@ -6,7 +6,9 @@ import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
+	DropdownMenuGroup,
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/ui/components/dropdown-menu";
@@ -90,6 +92,18 @@ export function ColumnChooser({
 		onChange(next);
 	};
 
+	const required = fields.filter((field) => field.required === true);
+	const others = fields.filter((field) => field.required !== true);
+	const item = (field: FieldDescription) => (
+		<DropdownMenuCheckboxItem
+			key={field.name}
+			checked={visible.has(field.name)}
+			onCheckedChange={(checked) => toggle(field.name, checked)}
+		>
+			{field.display_name}
+		</DropdownMenuCheckboxItem>
+	);
+
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
@@ -101,15 +115,16 @@ export function ColumnChooser({
 					Default columns
 				</DropdownMenuItem>
 				<DropdownMenuSeparator />
-				{fields.map((field) => (
-					<DropdownMenuCheckboxItem
-						key={field.name}
-						checked={visible.has(field.name)}
-						onCheckedChange={(checked) => toggle(field.name, checked)}
-					>
-						{field.display_name}
-					</DropdownMenuCheckboxItem>
-				))}
+				{required.length > 0 && (
+					<>
+						<DropdownMenuGroup>
+							<DropdownMenuLabel>Required</DropdownMenuLabel>
+							{required.map(item)}
+						</DropdownMenuGroup>
+						<DropdownMenuSeparator />
+					</>
+				)}
+				{others.map(item)}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

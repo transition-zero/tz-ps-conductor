@@ -1,4 +1,5 @@
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import { formatNumber } from "../change-details";
 import type { DraftRow } from "../draft/draft";
 
 const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
@@ -111,4 +112,14 @@ export function nextFreeName(base: string, names: Iterable<string>): string {
 		}
 	}
 	return `${base} ${highest + 1}`;
+}
+
+export function displayValue(value: unknown): string {
+	if (typeof value === "number") {
+		return formatNumber(value);
+	}
+	if (typeof value === "object" && value !== null) {
+		return `curve · ${Object.keys(value).length} points`;
+	}
+	return String(value);
 }
