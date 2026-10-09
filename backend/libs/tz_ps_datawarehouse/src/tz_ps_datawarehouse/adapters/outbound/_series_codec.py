@@ -323,9 +323,12 @@ class StoredSeries:
     ) -> None:
         connection.execute(f"CREATE TABLE series ({_build_column_declarations()})")
         if rows:
-            connection.executemany(
-                f"INSERT INTO series VALUES ({', '.join('?' * len(SERIES_COLUMNS))})",
-                list(rows),
+            # Not executemany: it runs a statement per row, which is minutes for an hourly
+            # year of a few dozen series.
+            unnested = ", ".join(f"unnest(?::{_COLUMN_TYPES[name]}[])" for name in SERIES_COLUMNS)
+            connection.execute(
+                f"INSERT INTO series SELECT {unnested}",
+                [list(column) for column in zip(*rows, strict=True)],
             )
 
     def read(self) -> Iterator[Row]:
