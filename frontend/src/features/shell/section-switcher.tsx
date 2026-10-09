@@ -33,7 +33,8 @@ export function SectionSwitcher({
 					<Button
 						variant="ghost"
 						size={label === undefined ? "icon-xs" : "sm"}
-						aria-label="Switch section"
+						aria-label={label === undefined ? "Switch section" : undefined}
+						aria-current={label === undefined ? undefined : "page"}
 						className={label === undefined ? undefined : CRUMB_TRIGGER}
 					/>
 				}

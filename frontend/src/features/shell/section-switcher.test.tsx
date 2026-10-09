@@ -27,7 +27,7 @@ test("the root crumb's switcher offers both sections and opens each", async () =
 
 	// Act
 	await userEvent.click(
-		await trail().findByRole("button", { name: "Switch section" }),
+		await trail().findByRole("button", { name: "Projects" }),
 	);
 	const fromProjects = await optionNames();
 	await userEvent.click(screen.getByRole("option", { name: "Frameworks" }));
@@ -43,9 +43,7 @@ test("the root crumb's switcher offers both sections and opens each", async () =
 	);
 
 	// Act
-	await userEvent.click(
-		trail().getByRole("button", { name: "Switch section" }),
-	);
+	await userEvent.click(trail().getByRole("button", { name: "Frameworks" }));
 	const fromFrameworks = await optionNames();
 	await userEvent.click(screen.getByRole("option", { name: "Projects" }));
 

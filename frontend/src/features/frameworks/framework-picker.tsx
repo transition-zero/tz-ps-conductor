@@ -32,7 +32,9 @@ export function FrameworkPicker({
 
 	if (data === undefined || data.items.length < 2) {
 		return label === undefined ? null : (
-			<span className="px-2 py-1 text-foreground">{label}</span>
+			<span aria-current="page" className="px-2 py-1 text-foreground">
+				{label}
+			</span>
 		);
 	}
 
@@ -48,7 +50,8 @@ export function FrameworkPicker({
 					<Button
 						variant="ghost"
 						size={label === undefined ? "icon-xs" : "sm"}
-						aria-label="Switch framework"
+						aria-label={label === undefined ? "Switch framework" : undefined}
+						aria-current={label === undefined ? undefined : "page"}
 						className={label === undefined ? undefined : CRUMB_TRIGGER}
 					/>
 				}

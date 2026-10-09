@@ -72,7 +72,7 @@ test("with one framework installed the framework crumb has no picker", async () 
 	await screen.findByRole("heading", { name: "PyPSA" });
 	await trail().findByText("PyPSA");
 	expect(
-		trail().queryByRole("button", { name: "Switch framework" }),
+		trail().queryByRole("button", { name: "PyPSA" }),
 	).not.toBeInTheDocument();
 });
 
@@ -91,9 +91,7 @@ test("with more than one framework the picker lists them and opens the one picke
 	});
 
 	// Act
-	await userEvent.click(
-		await trail().findByRole("button", { name: "Switch framework" }),
-	);
+	await userEvent.click(await trail().findByRole("button", { name: "PyPSA" }));
 	const options = (await screen.findAllByRole("option")).map(
 		(option) => option.textContent,
 	);

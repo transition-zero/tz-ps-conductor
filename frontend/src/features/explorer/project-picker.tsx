@@ -61,7 +61,8 @@ export function ProjectPicker({
 						<Button
 							variant="ghost"
 							size={label === undefined ? "icon-xs" : "sm"}
-							aria-label="Switch project"
+							aria-label={label === undefined ? "Switch project" : undefined}
+							aria-current={label === undefined ? undefined : "page"}
 							className={label === undefined ? undefined : CRUMB_TRIGGER}
 						/>
 					}
