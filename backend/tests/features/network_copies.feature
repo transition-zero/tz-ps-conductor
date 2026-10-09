@@ -1,9 +1,10 @@
 # Bound to tests/steps/network_copies.py and run by tests/test_features.py.
 #
-# The baseline network is created with three timesteps, given the dispatch components one
-# request each, and then given a load and a generator series, so it holds five versions:
-# the create, the bus, the generator, the load and the series. Version 4 holds every
-# component and no series, which tells a copy at it from a copy at the current version.
+# The baseline network is created with three timesteps and a description, given the
+# dispatch components one request each, and then given a load and a generator series, so
+# it holds five versions: the create, the bus, the generator, the load and the series.
+# Version 4 holds every component and no series, which tells a copy at it from a copy at
+# the current version.
 
 Feature: Copying a network under a new name
 
