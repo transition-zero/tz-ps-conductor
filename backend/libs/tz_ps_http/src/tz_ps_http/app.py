@@ -70,6 +70,8 @@ from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
     ComponentTypeMismatchError,
+    ComponentTypeNotFoundError,
+    FrameworkNotFoundError,
     PreconditionFailedError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
@@ -318,6 +320,10 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ComponentNotFoundError: Problem(404, "component-not-found", "Component not found"),
     SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
+    FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
+    ComponentTypeNotFoundError: Problem(
+        404, "component-type-not-found", "Component type not found"
+    ),
     DuplicateComponentError: Problem(409, "component-exists", "Component already exists"),
     ComponentHasReferrersError: Problem(
         409,

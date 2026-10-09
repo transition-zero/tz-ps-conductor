@@ -340,6 +340,32 @@ test("a series cell sorts with the empty cells, not by the scalar it hides", asy
 	).toBe("0");
 });
 
+test("a network on a framework this deployment lacks says its error, not that the project is missing", async () => {
+	// Arrange
+	arrange();
+	const iberia = network("Iberia 2035", "iberia-base", {
+		framework: "calliope",
+	});
+	server.use(
+		getGetNetworkMockHandler(iberia),
+		getListNetworksMockHandler(networkPage([iberia])),
+		http.get("*/frameworks/:framework/component-types", () =>
+			problemResponse(404, "framework-not-found", "no framework 'calliope'"),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+
+	// Assert
+	expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+	expect(screen.getByText("no framework 'calliope'")).toBeInTheDocument();
+	expect(screen.queryByText("Project not found")).not.toBeInTheDocument();
+});
+
 test("a series index that cannot be read is said, not shown as no series", async () => {
 	// Arrange
 	arrange();

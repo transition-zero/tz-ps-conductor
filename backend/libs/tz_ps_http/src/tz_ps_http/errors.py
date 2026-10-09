@@ -13,6 +13,17 @@ class ComponentTypeMismatchError(HttpError):
     """
 
 
+class FrameworkNotFoundError(HttpError):
+    """A framework missing from a ``/frameworks/…`` path. One named anywhere else (a
+    body, a filter, or a ``/projects/…`` path) is ``UnknownFrameworkError`` instead."""
+
+
+class ComponentTypeNotFoundError(HttpError):
+    """A component type missing from a ``/frameworks/…`` path. One named anywhere else
+    (a body, a filter, or a ``/projects/…`` path) is ``UnknownComponentTypeError``
+    instead."""
+
+
 class UnreportableObjectiveError(HttpError):
     """The run finished, but its objective is not a number the response can carry.
 
