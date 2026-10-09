@@ -223,6 +223,46 @@ test("expanding a project loads its networks once and shows the count", async ()
 	expect(requests).toBe(1);
 });
 
+test("expanding a project with no networks says so", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		getListNetworksMockHandler(networkPage([])),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	const item = await projectItem("Sandbox");
+
+	// Act
+	await userEvent.click(tree().getByRole("button", { name: "Expand Sandbox" }));
+
+	// Assert
+	expect(await item.findByText("No networks.")).toBeInTheDocument();
+});
+
+test("expanding a project whose networks cannot be listed says so", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		http.get("*/projects/:project/networks", () =>
+			HttpResponse.json({}, { status: 500 }),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	const item = await projectItem("Sandbox");
+
+	// Act
+	await userEvent.click(tree().getByRole("button", { name: "Expand Sandbox" }));
+
+	// Assert
+	expect(
+		await item.findByText("Networks could not be loaded."),
+	).toBeInTheDocument();
+});
+
 test("while the first page loads the rail shows skeleton rows", async () => {
 	// Arrange
 	let release = () => {};
