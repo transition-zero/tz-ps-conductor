@@ -96,17 +96,17 @@ def build_version_comparison(before: NetworkDocument, after: NetworkDocument) ->
         from_record=before.record,
         to_record=after.record,
         components=_compare_components(
-            _list_component_bodies(before.document, before_spellings),
-            _list_component_bodies(after.document, after_spellings),
+            _build_component_bodies(before.document, before_spellings),
+            _build_component_bodies(after.document, after_spellings),
         ),
         series=_compare_series(
-            _list_series_lengths(before.series, before_spellings),
-            _list_series_lengths(after.series, after_spellings),
+            _build_series_lengths(before.series, before_spellings),
+            _build_series_lengths(after.series, after_spellings),
         ),
     )
 
 
-def _list_component_bodies(
+def _build_component_bodies(
     document: Mapping[str, Any], spellings: ComponentTypeSpellings
 ) -> _BodiesByType:
     inputs = document_without_results(document)
@@ -120,11 +120,11 @@ def _list_component_bodies(
                 if attribute not in _IDENTITY_KEYS and value is not None
             }
     for parameter in inputs.get("parameters", []):
-        _add_explicit_value(bodies, parameter, spellings)
+        _set_explicit_value(bodies, parameter, spellings)
     return bodies
 
 
-def _add_explicit_value(
+def _set_explicit_value(
     bodies: _BodiesByType,
     parameter: Mapping[str, Any],
     spellings: ComponentTypeSpellings,
@@ -146,7 +146,7 @@ def _add_explicit_value(
     )
 
 
-def _list_series_lengths(
+def _build_series_lengths(
     held: Iterable[HeldSeries], spellings: ComponentTypeSpellings
 ) -> dict[SeriesItem, int]:
     lengths: dict[SeriesItem, int] = {}
