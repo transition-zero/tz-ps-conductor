@@ -37,9 +37,10 @@ export function ImportedSummary({ network }: { network: Network }) {
 		return null;
 	}
 	const { names } = typeMaps(types.data?.items ?? []);
-	const counts = Object.entries(imported.network.component_counts ?? {}).filter(
-		([, count]) => count > 0,
-	);
+	const counts = Object.entries(imported.network.component_counts ?? {})
+		.filter(([, count]) => count > 0)
+		.map(([token, count]) => ({ type: typeNameOf(names, token), count }))
+		.sort((a, b) => a.type.localeCompare(b.type));
 	const { warnings } = imported;
 
 	const dismiss = () =>
@@ -56,21 +57,21 @@ export function ImportedSummary({ network }: { network: Network }) {
 			<AlertTitle id={titleId}>Imported {imported.file_name}</AlertTitle>
 			<AlertDescription className="flex flex-col gap-2 text-muted-foreground">
 				<ul className="flex flex-wrap gap-x-4 gap-y-1">
-					{counts.map(([token, count]) => (
-						<li key={token} className="flex gap-1.5">
-							<span>{typeNameOf(names, token)}</span>
+					{counts.map(({ type, count }) => (
+						<li key={type} className="flex gap-1.5">
+							<span>{type}</span>
 							<span className="text-foreground tabular-nums">
 								{formatCount(count)}
 							</span>
 						</li>
 					))}
 				</ul>
-				<p>{axisLine(imported.network.timesteps ?? [])}</p>
+				<div>{axisLine(imported.network.timesteps ?? [])}</div>
 				{warnings.length === 0 ? (
-					<p>No warnings</p>
+					<div>No warnings</div>
 				) : (
 					<div>
-						<p>{plural(warnings.length, "warning")}</p>
+						<div>{plural(warnings.length, "warning")}</div>
 						<ul className="list-disc ps-4">
 							{warnings.map((warning) => (
 								<li key={`${warning.location}-${warning.message}`}>
