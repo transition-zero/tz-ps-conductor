@@ -1,6 +1,6 @@
 Owner: @jdunkerley
 
-The design was settled on epic #633.
+The design was settled on epic #633. Decision 14 and the follow-up issues were added here after it, on 2026-10-08, and the epic does not carry them.
 
 > **How this was decided.** On 2026-10-07 the owner asked, before going to bed, for "a design and initial implementation for viewing the version history of networks and allowing comparison between 2 points in the version tree… [and] copy an old version to latest… keeping a log of all decisions taken". The owner answered five questions (Decisions 1–5). Claude took Decisions 6–13 under that instruction; the owner confirmed all eight on 2026-10-08, and decided Decision 14 the same day. Sub-issues are not created until the owner adds `epic:approved`. The work proceeds as stacked draft PRs titled `ISSUE <this>: … (part n)`, on top of the run epic's stack (#619, top PR #632).
 

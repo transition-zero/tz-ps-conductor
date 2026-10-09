@@ -119,10 +119,9 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str, count: in
     assert response.status_code == 200, response.json()
 
 
-@when(parsers.parse('network "{network}" of "{project}" is saved with components typed {types}'))
-def _(network: str, project: str, types: str) -> None:
-    """Below HTTP, because no route stores a type in a spelling the framework does not
-    declare, which an imported document can hold."""
+def _save_below_http(
+    network: str, project: str, types: str, timesteps: tuple[str, ...] = ()
+) -> None:
     saved = NetworkModel(name=network, project_name=project, framework_name=FRAMEWORK)
     saved.set_components(
         [
@@ -130,7 +129,28 @@ def _(network: str, project: str, types: str) -> None:
             for index, component_type in enumerate(types.split(","))
         ]
     )
+    saved.timesteps = timesteps
     get_warehouse().networks.update(NetworkKey(project=project, name=network), saved, "save")
+
+
+@when(parsers.parse('network "{network}" of "{project}" is saved with components typed {types}'))
+def _(network: str, project: str, types: str) -> None:
+    """Below HTTP, because no route stores a type in a spelling the framework does not
+    declare, which an imported document can hold."""
+    _save_below_http(network, project, types)
+
+
+@when(
+    parsers.parse(
+        'network "{network}" of "{project}" is saved over the timesteps {labels} '
+        "with components typed {types}"
+    )
+)
+def _(network: str, project: str, types: str, labels: str) -> None:
+    """Below HTTP, because no route relabels a timestep in place."""
+    _save_below_http(
+        network, project, types, tuple(label.strip().strip('"') for label in labels.split(","))
+    )
 
 
 @when("reading a series' values is refused from here on")

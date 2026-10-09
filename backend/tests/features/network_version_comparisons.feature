@@ -3,8 +3,9 @@
 # network_component_counts.py and network_timestep_slices.py, and run by
 # tests/test_features.py.
 #
-# A comparison is read off the two versions' stored documents, so no scenario builds a
-# network model after its versions are written, and none reads a series' values.
+# A comparison is read off the two versions' stored documents. The first scenario and the
+# series one refuse to build a network model or read a series' values once their versions
+# are written.
 
 Feature: Comparing two versions of a network
 
@@ -190,6 +191,29 @@ Feature: Comparing two versions of a network
       """
       {}
       """
+    And the comparison counts 0 added, 0 removed and 0 changed
+
+  Scenario: A timestep relabelled in the middle of the time axis is a change
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline" stored with components typed Bus
+    When network "baseline" of "acme" is saved over the timesteps "t0", "t1", "t2" with components typed Bus
+    And the current version of network "baseline" of "acme" is remembered as "before"
+    And network "baseline" of "acme" is saved over the timesteps "t0", "noon", "t2" with components typed Bus
+    And the current version of network "baseline" of "acme" is remembered as "after"
+    And versions "before" and "after" of network "baseline" of "acme" are compared
+    Then the API answers 200
+    And the comparison of the timesteps is
+      """
+      {
+        "changed": true,
+        "from": {"count": 3, "first": "t0", "last": "t2"},
+        "to": {"count": 3, "first": "t0", "last": "t2"}
+      }
+      """
+    And the comparison of the components is
+      """
+      {}
+      """
 
   Scenario: A changed description is compared
     Given a running API against an empty git-backed warehouse
@@ -256,7 +280,7 @@ Feature: Comparing two versions of a network
       | git-backed  |
       | file-backed |
 
-  Scenario Outline: A version id the network does not hold is refused on a <backend> warehouse
+  Scenario Outline: A comparison naming a version the network does not hold is refused on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "current"
