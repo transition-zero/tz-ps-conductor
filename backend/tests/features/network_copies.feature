@@ -102,6 +102,14 @@ Feature: Copying a network under a new name
     Then the first listed version is titled "Copy of baseline v5"
     And the first listed version is described by its request note
 
+  Scenario: A blank description sent leaves the copy's first version described by its request note
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
+    When network "baseline" of "acme" is copied with {"name": "scenario-a", "description": " "}
+    Then the API answers 201
+    When every version of network "scenario-a" of "acme" is listed
+    Then the first listed version is described by its request note
+
   Scenario: The copy's first version takes the title and description sent
     Given a running API against an empty git-backed warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
