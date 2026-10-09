@@ -28,6 +28,7 @@ from typing import Any, Protocol
 
 from tz_ps_models import (
     NetworkDiff,
+    NetworkDocument,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -450,6 +451,21 @@ class NetworkWarehouse(Protocol):
         implementer must not build a ``NetworkModel``, extract a series or decode a
         partition. It lists the series ``write_input_series`` would copy, and no other:
         no output a solve wrote, no constant and no curve.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def get_document(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkDocument:
+        """One stored version's document as written, with that version's record and the
+        input series it holds, read in one step.
+
+        An implementer must not build a ``NetworkModel``, extract a series or decode a
+        partition: a caller comparing two versions of a network holding a year of series
+        must pay for neither's numbers. ``series`` lists what ``get_series_index`` would.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.

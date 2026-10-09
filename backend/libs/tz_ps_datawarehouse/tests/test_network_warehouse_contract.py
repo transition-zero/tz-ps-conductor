@@ -33,12 +33,14 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     ExtendedFloat,
+    HeldSeries,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     Parameter,
     ProjectModel,
     RunAttempt,
+    SeriesIdentity,
     VersionId,
     VersionInfo,
 )
@@ -110,6 +112,18 @@ def _with_a_long_series(length: int) -> NetworkModel:
     )
     network.status = NetworkStatus.SUCCEEDED
     network.metadata = {"objective": 1234.5}
+    return network
+
+
+def _with_an_input_series(length: int) -> NetworkModel:
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(length))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(
+        Parameter(attribute="p_max_pu", values=tuple(0.5 for _ in range(length))),
+        check_capability=False,
+    )
     return network
 
 
@@ -815,6 +829,87 @@ class TestGetRecord:
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
             networks.get_record(KEY)
+
+
+class TestGetDocument:
+    """A comparison reads two versions of a network that may each hold a year of series,
+    so the document is answered as stored, with no model built and no partition read."""
+
+    def test_it_answers_the_stored_components_with_the_record(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.update(KEY, _with_components(("Bus", "north"), ("bus", "south")), "add")
+
+        # Act
+        read = stored.get_document(KEY)
+
+        # Assert
+        assert read.record == stored.get_record(KEY)
+        assert [
+            (component["component_type"], component["name"])
+            for component in read.document["components"]
+        ] == [("Bus", "north"), ("bus", "south")]
+
+    def test_a_long_series_is_listed_by_its_length_with_no_partition_read_or_model_built(
+        self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        stored.update(KEY, _with_an_input_series(length), "add a long series")
+
+        def _refuse(*args: object, **kwargs: object) -> None:
+            raise AssertionError("a document read must decode no partition and build no model")
+
+        monkeypatch.setattr(_series_codec, "_open_connection", _refuse)
+        monkeypatch.setattr(NetworkModel, "model_validate", _refuse)
+
+        # Act
+        read = stored.get_document(KEY)
+
+        # Assert
+        assert read.series == (HeldSeries(SeriesIdentity("Generator", "gas", "p_max_pu"), length),)
+
+    def test_a_named_version_is_read(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        first = stored.get_record(KEY).version.version_id
+        stored.update(KEY, _with_components(("Bus", "north")), "add")
+        wanted = first if keeps_every_version else stored.get_record(KEY).version.version_id
+
+        # Act
+        read = stored.get_document(KEY, version_id=wanted)
+
+        # Assert
+        assert read.record.version.version_id == wanted
+        assert len(read.document.get("components", [])) == (0 if keeps_every_version else 1)
+
+    def test_a_version_no_longer_current_resolves_only_where_every_version_is_kept(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        first = stored.get_record(KEY).version.version_id
+        stored.update(KEY, _with_components(("Bus", "north")), "add")
+
+        # Act
+        if not keeps_every_version:
+            with pytest.raises(VersionNotFoundError):
+                stored.get_document(KEY, version_id=first)
+            return
+        read = stored.get_document(KEY, version_id=first)
+
+        # Assert
+        assert read.record.version.version_id == first
+
+    @pytest.mark.parametrize("version_id", ["nope", "nul\x00byte"])
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse, version_id: str) -> None:
+        with pytest.raises(VersionNotFoundError):
+            stored.get_document(KEY, version_id=VersionId(version_id))
+
+    def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            networks.get_document(KEY)
 
 
 class TestAdd:
