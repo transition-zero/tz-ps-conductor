@@ -94,14 +94,12 @@ export function ProjectPage({ project }: { project: string }) {
 		if (name === project) {
 			return;
 		}
-		const refused = nameRefusal(
-			name,
-			otherNames,
-			"project",
-			projectNameProblem,
-		);
-		if (refused !== undefined) {
-			const message = refused.endsWith(".") ? refused : `${refused}.`;
+		const problem = projectNameProblem(name);
+		const message =
+			problem === undefined
+				? nameRefusal(name, otherNames, "project")
+				: `${problem}.`;
+		if (message !== undefined) {
 			toast.error(message);
 			throw new Error(message);
 		}
