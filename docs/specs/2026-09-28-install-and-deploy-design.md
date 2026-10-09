@@ -346,8 +346,9 @@ not do this, because the plan script can switch off the steps after it in its ow
 The project's Terraform, in `transition-zero/scenario-builder-infra`, owns a shared
 Workload Identity pool named `github`. Previews use a pool of their own, `tz-ps-composer`,
 made by the header's commands and outside that Terraform, whose provider admits only
-`preview.yml`, on a pull request ref or on `main`. A PR closed by merging runs on its base
-branch, so without `main` every merged PR's teardown is refused. The setup commands keep their placeholders, so the
+`preview.yml`, on a pull request ref or on a branch. A PR closed by merging runs on its base
+branch, which for a stacked PR is a feature branch, so without branches that PR's
+teardown is refused. The setup commands keep their placeholders, so the
 move repeats them with the new project and deletes the pool with no change to that
 repository.
 
@@ -446,8 +447,8 @@ Google Workspace domain whose accounts open previews:
    `tz-ps-composer` for `https://token.actions.githubusercontent.com`, mapping
    `attribute.repository` and accepting only `assertion.repository ==
    'transition-zero/tz-ps-composer'` with an `assertion.job_workflow_ref` that starts
-   `transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/pull/` or equals
-   `transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/heads/main`.
+   `transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/pull/` or
+   `transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/heads/`.
 4. Create two service accounts: `tz-ps-composer-deployer`, which the workflow
    impersonates, and `tz-ps-composer-preview`, which the service runs as and which
    holds no role.
