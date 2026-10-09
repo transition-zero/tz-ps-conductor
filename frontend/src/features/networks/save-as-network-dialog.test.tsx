@@ -372,6 +372,19 @@ test.each([
 	},
 );
 
+test("the project control is a combobox that reads out the chosen project", async () => {
+	// Arrange
+	iberia();
+
+	// Act
+	const dialog = await openSaveAs();
+
+	// Assert
+	expect(
+		within(dialog).getByRole("combobox", { name: "Project" }),
+	).toHaveTextContent(SOURCE);
+});
+
 test("the dialog stays open until a copy in flight settles", async () => {
 	// Arrange
 	const state = iberia();

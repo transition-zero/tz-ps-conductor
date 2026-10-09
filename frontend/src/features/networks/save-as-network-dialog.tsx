@@ -247,6 +247,7 @@ function SaveAsNetworkForm({
 								<FieldLabel htmlFor="save-as-project">Project</FieldLabel>
 								<Popover open={picking} onOpenChange={setPicking}>
 									<PopoverTrigger
+										role="combobox"
 										render={
 											<Button
 												id="save-as-project"
