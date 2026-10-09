@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { type Node, type Program, parseSync, visitorKeys } from "oxc-parser";
 
 const LAYERS = ["ui", "sdk", "lib", "features", "routes", "test"] as const;
 
@@ -69,6 +69,17 @@ interface Reference {
 	specifier: string;
 	line: number;
 }
+
+interface Source {
+	program: Program;
+	text: string;
+}
+
+type Enter = (
+	node: Node,
+	key: string | undefined,
+	ancestors: readonly Node[],
+) => boolean;
 
 interface Alias {
 	prefix: string;
@@ -259,12 +270,10 @@ function isUiCliPath(segments: string[]) {
 }
 
 function readAliases(root: string): Alias[] {
-	const path = join(root, "tsconfig.json");
-	const { config, error } = ts.readConfigFile(path, ts.sys.readFile);
-	if (error) {
-		throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
-	}
-	const paths: Record<string, string[]> = config?.compilerOptions?.paths ?? {};
+	const config = readJsonc(join(root, "tsconfig.json")) as
+		| { compilerOptions?: { paths?: Record<string, string[]> } }
+		| undefined;
+	const paths = config?.compilerOptions?.paths ?? {};
 	return Object.entries(paths).flatMap(([key, [first]]) => {
 		if (first === undefined) {
 			return [];
@@ -278,6 +287,43 @@ function readAliases(root: string): Alias[] {
 			},
 		];
 	});
+}
+
+// JSONC's comments and trailing commas are legal in a JavaScript expression. The
+// newline keeps a closing line comment from swallowing the parenthesis.
+function readJsonc(file: string): unknown {
+	const { program, errors } = parseSync(
+		file,
+		`(${readFileSync(file, "utf8")}\n)`,
+		{ lang: "js", preserveParens: false },
+	);
+	const [statement] = program.body;
+	if (errors.length > 0 || statement?.type !== "ExpressionStatement") {
+		throw new Error(`${file}: ${errors[0]?.message ?? "not JSON"}`);
+	}
+	return jsonValue(statement.expression, file);
+}
+
+function jsonValue(node: Node | null, file: string): unknown {
+	switch (node?.type) {
+		case "Literal":
+			return node.value;
+		case "ArrayExpression":
+			return node.elements.map((element) => jsonValue(element, file));
+		case "ObjectExpression":
+			return Object.fromEntries(
+				node.properties.map((property) => {
+					const name =
+						property.type === "Property" ? propertyName(property) : undefined;
+					if (property.type !== "Property" || name === undefined) {
+						throw new Error(`${file}: not JSON`);
+					}
+					return [name, jsonValue(property.value, file)];
+				}),
+			);
+		default:
+			throw new Error(`${file}: not JSON`);
+	}
 }
 
 function resolveSpecifier(
@@ -306,196 +352,289 @@ function isPackage(specifier: string, packages: string[]) {
 	);
 }
 
-function parse(file: string) {
-	const kind = /x$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-	return ts.createSourceFile(
-		file,
-		readFileSync(file, "utf8"),
-		ts.ScriptTarget.Latest,
-		true,
-		kind,
-	);
+function parse(file: string): Source {
+	const text = readFileSync(file, "utf8");
+	const { program, errors } = parseSync(file, text, {
+		lang: /x$/.test(file) ? "tsx" : "ts",
+	});
+	if (errors.length > 0) {
+		throw new Error(`${file}: ${errors[0]?.message}`);
+	}
+	return { program, text };
 }
 
-function references(source: ts.SourceFile): Reference[] {
+function traverse(
+	node: Node,
+	enter: Enter,
+	key?: string,
+	ancestors: Node[] = [],
+) {
+	if (!enter(node, key, ancestors)) {
+		return;
+	}
+	ancestors.push(node);
+	for (const childKey of visitorKeys[node.type] ?? []) {
+		const child = (node as unknown as Record<string, unknown>)[childKey];
+		for (const each of Array.isArray(child) ? child : [child]) {
+			if (isNode(each)) {
+				traverse(each, enter, childKey, ancestors);
+			}
+		}
+	}
+	ancestors.pop();
+}
+
+function isNode(value: unknown): value is Node {
+	return typeof value === "object" && value !== null && "type" in value;
+}
+
+function references({ program, text }: Source): Reference[] {
 	const found: Reference[] = [];
-	const add = (node: ts.Node | undefined) => {
-		if (node && ts.isStringLiteralLike(node)) {
-			found.push({ specifier: node.text, line: lineOf(source, node) });
+	const add = (node: Node | null | undefined) => {
+		const specifier = stringValue(node);
+		if (node && specifier !== undefined) {
+			found.push({ specifier, line: lineOf(text, node) });
 		}
 	};
 
-	const visit = (node: ts.Node) => {
-		if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-			add(node.moduleSpecifier);
-		} else if (
-			ts.isImportEqualsDeclaration(node) &&
-			ts.isExternalModuleReference(node.moduleReference)
-		) {
-			add(node.moduleReference.expression);
-		} else if (
-			ts.isImportTypeNode(node) &&
-			ts.isLiteralTypeNode(node.argument)
-		) {
-			add(node.argument.literal);
-		} else if (ts.isCallExpression(node) && takesModulePath(node)) {
-			add(node.arguments[0]);
-		} else if (ts.isCallExpression(node) && isImportMetaGlob(node)) {
-			const [argument] = node.arguments;
-			const patterns =
-				argument && ts.isArrayLiteralExpression(argument)
-					? argument.elements
-					: [argument];
-			for (const pattern of patterns) {
-				add(pattern);
-			}
+	traverse(program, (node) => {
+		switch (node.type) {
+			case "ImportDeclaration":
+			case "ExportNamedDeclaration":
+			case "ExportAllDeclaration":
+			case "ImportExpression":
+			case "TSImportType":
+				add(node.source);
+				break;
+			case "TSExternalModuleReference":
+				add(node.expression);
+				break;
+			case "CallExpression":
+				if (takesModulePath(node.callee)) {
+					add(node.arguments[0]);
+				} else if (isImportMetaGlob(node.callee)) {
+					const [argument] = node.arguments;
+					const patterns =
+						argument?.type === "ArrayExpression"
+							? argument.elements
+							: [argument];
+					for (const pattern of patterns) {
+						add(pattern);
+					}
+				}
+				break;
 		}
-		ts.forEachChild(node, visit);
-	};
-	visit(source);
+		return true;
+	});
 	return found;
 }
 
-function isImportMetaGlob(call: ts.CallExpression) {
-	const callee = call.expression;
+function isImportMetaGlob(callee: Node) {
 	return (
-		ts.isPropertyAccessExpression(callee) &&
-		callee.name.text === "glob" &&
-		ts.isMetaProperty(callee.expression) &&
-		callee.expression.keywordToken === ts.SyntaxKind.ImportKeyword
+		callee.type === "MemberExpression" &&
+		!callee.computed &&
+		callee.property.type === "Identifier" &&
+		callee.property.name === "glob" &&
+		callee.object.type === "MetaProperty" &&
+		callee.object.meta.name === "import"
 	);
 }
 
-function takesModulePath(call: ts.CallExpression) {
-	const callee = call.expression;
-	if (callee.kind === ts.SyntaxKind.ImportKeyword) {
-		return true;
-	}
-	if (ts.isIdentifier(callee)) {
-		return callee.text === "require";
+function takesModulePath(callee: Node) {
+	if (callee.type === "Identifier") {
+		return callee.name === "require";
 	}
 	return (
-		ts.isPropertyAccessExpression(callee) &&
-		ts.isIdentifier(callee.expression) &&
-		callee.expression.text === "vi" &&
-		VITEST_PATH_METHODS.has(callee.name.text)
+		callee.type === "MemberExpression" &&
+		!callee.computed &&
+		callee.object.type === "Identifier" &&
+		callee.object.name === "vi" &&
+		callee.property.type === "Identifier" &&
+		VITEST_PATH_METHODS.has(callee.property.name)
 	);
 }
 
-function requestName(node: ts.Node): string | undefined {
-	if (ts.isIdentifier(node)) {
-		return namesValue(node) ? node.text : undefined;
+function requestName(
+	node: Node,
+	key: string | undefined,
+	ancestors: readonly Node[],
+): string | undefined {
+	if (node.type === "Identifier") {
+		return namesValue(key, ancestors) ? node.name : undefined;
 	}
 	if (
-		(ts.isPropertyAccessExpression(node) ||
-			ts.isElementAccessExpression(node)) &&
-		ts.isIdentifier(node.expression) &&
-		GLOBAL_OBJECTS.includes(node.expression.text)
+		node.type === "MemberExpression" &&
+		node.object.type === "Identifier" &&
+		GLOBAL_OBJECTS.includes(node.object.name)
 	) {
-		if (ts.isPropertyAccessExpression(node)) {
-			return node.name.text;
+		if (node.computed) {
+			return stringValue(node.property);
 		}
-		if (ts.isStringLiteralLike(node.argumentExpression)) {
-			return node.argumentExpression.text;
-		}
+		return node.property.type === "Identifier" ? node.property.name : undefined;
 	}
+	const pattern = ancestors.at(-1);
+	const declarator = ancestors.at(-2);
 	if (
-		ts.isBindingElement(node) &&
-		ts.isObjectBindingPattern(node.parent) &&
-		destructuresGlobalObject(node.parent.parent)
+		node.type === "Property" &&
+		pattern?.type === "ObjectPattern" &&
+		declarator?.type === "VariableDeclarator" &&
+		declarator.init?.type === "Identifier" &&
+		GLOBAL_OBJECTS.includes(declarator.init.name)
 	) {
-		return propertyName(
-			node.propertyName ?? (ts.isIdentifier(node.name) ? node.name : undefined),
-		);
+		return propertyName(node);
 	}
 	return undefined;
 }
 
-function destructuresGlobalObject(declaration: ts.Node) {
-	return (
-		ts.isVariableDeclaration(declaration) &&
-		declaration.initializer !== undefined &&
-		ts.isIdentifier(declaration.initializer) &&
-		GLOBAL_OBJECTS.includes(declaration.initializer.text)
-	);
+// An identifier under one of these keys declares or names something; it reads no value.
+const NAMING_KEYS: Record<string, readonly string[]> = {
+	VariableDeclarator: ["id"],
+	FunctionDeclaration: ["id", "params"],
+	FunctionExpression: ["id", "params"],
+	ArrowFunctionExpression: ["params"],
+	ClassDeclaration: ["id"],
+	ClassExpression: ["id"],
+	CatchClause: ["param"],
+	ArrayPattern: ["elements"],
+	AssignmentPattern: ["left"],
+	RestElement: ["argument"],
+	ImportSpecifier: ["imported", "local"],
+	ImportDefaultSpecifier: ["local"],
+	ImportNamespaceSpecifier: ["local"],
+	ExportSpecifier: ["local", "exported"],
+	ExportAllDeclaration: ["exported"],
+	LabeledStatement: ["label"],
+	BreakStatement: ["label"],
+	ContinueStatement: ["label"],
+	MetaProperty: ["meta", "property"],
+	TSEnumMember: ["id"],
+	TSModuleDeclaration: ["id"],
+	TSImportEqualsDeclaration: ["id"],
+	TSParameterProperty: ["parameter"],
+};
+
+const KEYED_MEMBERS = new Set([
+	"MemberExpression",
+	"Property",
+	"MethodDefinition",
+	"PropertyDefinition",
+	"AccessorProperty",
+]);
+
+// `{ fetch }` in an object literal names a property and reads the variable: its
+// `value` is a value, while in a pattern the same `value` is a binding.
+function namesValue(key: string | undefined, ancestors: readonly Node[]) {
+	const parent = ancestors.at(-1);
+	if (parent === undefined || key === undefined) {
+		return true;
+	}
+	if (
+		KEYED_MEMBERS.has(parent.type) &&
+		"computed" in parent &&
+		!parent.computed &&
+		(key === "key" || key === "property")
+	) {
+		return false;
+	}
+	if (
+		parent.type === "Property" &&
+		ancestors.at(-2)?.type === "ObjectPattern"
+	) {
+		return key !== "value";
+	}
+	return !NAMING_KEYS[parent.type]?.includes(key);
 }
 
-// `{ fetch }` names a declared property and reads the variable, so it is a value.
-function namesValue(identifier: ts.Identifier) {
-	const parent = identifier.parent as ts.Node & {
-		name?: ts.Node;
-		propertyName?: ts.Node;
-	};
-	return (
-		ts.isShorthandPropertyAssignment(parent) ||
-		(parent.name !== identifier && parent.propertyName !== identifier)
-	);
-}
+// The TypeScript nodes that carry a runtime value. Every other `TS*` node is a type.
+const TS_VALUE_NODES = new Set([
+	"TSAsExpression",
+	"TSSatisfiesExpression",
+	"TSNonNullExpression",
+	"TSTypeAssertion",
+	"TSInstantiationExpression",
+	"TSEnumDeclaration",
+	"TSEnumBody",
+	"TSEnumMember",
+	"TSModuleDeclaration",
+	"TSModuleBlock",
+	"TSExportAssignment",
+	"TSParameterProperty",
+]);
 
-function requestGlobals(source: ts.SourceFile): Reference[] {
+function requestGlobals({ program, text }: Source): Reference[] {
 	const found: Reference[] = [];
-	const visit = (node: ts.Node) => {
-		if (ts.isTypeNode(node)) {
-			return;
+	traverse(program, (node, key, ancestors) => {
+		if (node.type.startsWith("TS") && !TS_VALUE_NODES.has(node.type)) {
+			return false;
 		}
-		const name = requestName(node);
+		const name = requestName(node, key, ancestors);
 		if (name !== undefined && UI_REQUEST_GLOBALS.includes(name)) {
-			found.push({ specifier: name, line: lineOf(source, node) });
-			return;
+			found.push({ specifier: name, line: lineOf(text, node) });
+			return false;
 		}
-		ts.forEachChild(node, visit);
-	};
-	visit(source);
+		return true;
+	});
 	return found;
 }
 
-function listensWithUnhandledError(source: ts.SourceFile) {
-	const listens: ts.CallExpression[] = [];
-	const visit = (node: ts.Node) => {
+function listensWithUnhandledError({ program }: Source) {
+	const options: (Node | undefined)[] = [];
+	traverse(program, (node) => {
 		if (
-			ts.isCallExpression(node) &&
-			ts.isPropertyAccessExpression(node.expression) &&
-			ts.isIdentifier(node.expression.expression) &&
-			node.expression.expression.text === "server" &&
-			node.expression.name.text === "listen"
+			node.type === "CallExpression" &&
+			node.callee.type === "MemberExpression" &&
+			!node.callee.computed &&
+			node.callee.object.type === "Identifier" &&
+			node.callee.object.name === "server" &&
+			node.callee.property.type === "Identifier" &&
+			node.callee.property.name === "listen"
 		) {
-			listens.push(node);
+			options.push(node.arguments[0]);
 		}
-		ts.forEachChild(node, visit);
-	};
-	visit(source);
-	return listens.length > 0 && listens.every(setsUnhandledRequestToError);
+		return true;
+	});
+	return options.length > 0 && options.every(setsUnhandledRequestToError);
 }
 
-function setsUnhandledRequestToError(listen: ts.CallExpression) {
-	const [options] = listen.arguments;
-	if (options === undefined || !ts.isObjectLiteralExpression(options)) {
+function setsUnhandledRequestToError(options: Node | undefined) {
+	if (options?.type !== "ObjectExpression") {
 		return false;
 	}
 	let effective: string | undefined;
 	for (const property of options.properties) {
-		if (ts.isSpreadAssignment(property)) {
+		if (property.type === "SpreadElement") {
 			effective = undefined;
-		} else if (propertyName(property.name) === "onUnhandledRequest") {
+		} else if (propertyName(property) === "onUnhandledRequest") {
 			effective =
-				ts.isPropertyAssignment(property) &&
-				ts.isStringLiteralLike(property.initializer)
-					? property.initializer.text
-					: undefined;
+				property.method || property.shorthand
+					? undefined
+					: stringValue(property.value);
 		}
 	}
 	return effective === "error";
 }
 
-function propertyName(name: ts.PropertyName | undefined) {
-	return name !== undefined &&
-		(ts.isIdentifier(name) || ts.isStringLiteralLike(name))
-		? name.text
-		: undefined;
+function propertyName(property: Extract<Node, { type: "Property" }>) {
+	if (property.computed) {
+		return undefined;
+	}
+	return property.key.type === "Identifier"
+		? property.key.name
+		: stringValue(property.key);
 }
 
-function lineOf(source: ts.SourceFile, node: ts.Node) {
-	return source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+function stringValue(node: Node | null | undefined) {
+	if (node?.type === "Literal") {
+		return typeof node.value === "string" ? node.value : undefined;
+	}
+	if (node?.type === "TemplateLiteral" && node.expressions.length === 0) {
+		return node.quasis[0]?.value.cooked ?? undefined;
+	}
+	return undefined;
+}
+
+function lineOf(text: string, node: Node) {
+	return text.slice(0, node.start).split("\n").length;
 }
 
 function walk(dir: string): string[] {

@@ -16,8 +16,8 @@ type Tree = Record<string, string | null>;
 const CLEAN: Tree = {
 	"tsconfig.json": `{
 		/* comments are legal in tsconfig */
-		"compilerOptions": { "paths": { "#/*": ["./src/*"], "@/*": ["./src/*"] } }
-	}`,
+		"compilerOptions": { "paths": { "#/*": ["./src/*"], "@/*": ["./src/*",], }, },
+	} // and so are trailing commas`,
 	"package.json": JSON.stringify({
 		dependencies: {
 			react: "^19.2.0",
