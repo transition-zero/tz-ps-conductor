@@ -29,14 +29,7 @@ import {
 	projectPage,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
-import {
-	fireEvent,
-	renderWithRouter,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "#/test/render";
+import { fireEvent, screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
 import { draftKey } from "./draft/store";
 
@@ -918,11 +911,7 @@ test("storage that throws does not stop an edit joining the draft", async () => 
 		}
 		setItem.call(this, key, value);
 	});
-	await renderWithRouter({
-		initialLocation:
-			"/projects/Iberia%202035/networks/iberia-base/components/lines",
-	});
-	await screen.findByRole("heading", { level: 1 });
+	await renderComponentGrid("lines");
 
 	// Act
 	await userEvent.dblClick(await cell("L1", "type"));

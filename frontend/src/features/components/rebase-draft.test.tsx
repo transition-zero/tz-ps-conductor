@@ -23,7 +23,7 @@ import {
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import { screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
 import { draftKey } from "./draft/store";
 
@@ -340,11 +340,7 @@ test("a failed registry read at save time says so and leaves the dialog usable",
 		body: component("Generator", "ES1-ccgt", { p_nom: 100 }),
 	};
 	storeDraft([create]);
-	await renderWithRouter({
-		initialLocation:
-			"/projects/Iberia%202035/networks/iberia-base/components/buses",
-	});
-	await screen.findByRole("heading", { level: 1 });
+	await renderComponentGrid("buses");
 	const dialog = await openRebase();
 	await userEvent.click(dialog.getByRole("button", { name: "Use this name" }));
 
@@ -452,11 +448,7 @@ test("an entry another tab adds while re-applying stops the save", async () => {
 		}),
 	);
 	storeDraft([create]);
-	await renderWithRouter({
-		initialLocation:
-			"/projects/Iberia%202035/networks/iberia-base/components/buses",
-	});
-	await screen.findByRole("heading", { level: 1 });
+	await renderComponentGrid("buses");
 	const dialog = await openRebase();
 	await userEvent.click(dialog.getByRole("button", { name: "Use this name" }));
 	saving = true;
@@ -512,11 +504,7 @@ test("while re-applying the dialog shows no close button", async () => {
 		),
 	);
 	storeDraft([create]);
-	await renderWithRouter({
-		initialLocation:
-			"/projects/Iberia%202035/networks/iberia-base/components/buses",
-	});
-	await screen.findByRole("heading", { level: 1 });
+	await renderComponentGrid("buses");
 	const dialog = await openRebase();
 	await userEvent.click(dialog.getByRole("button", { name: "Use this name" }));
 	expect(dialog.getByRole("button", { name: "Close" })).toBeInTheDocument();
