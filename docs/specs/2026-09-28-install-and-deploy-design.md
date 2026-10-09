@@ -441,9 +441,11 @@ Google Workspace domain whose accounts open previews:
    service starts from, and delete other versions older than 7 days. A teardown
    already deletes a closed PR's images; the policy bounds what open PRs accumulate,
    since an image of about 460 MB passes the 0.5 GB free tier.
-3. Create the Workload Identity pool `github` and its OIDC provider `tz-ps-composer`
-   for `https://token.actions.githubusercontent.com`, mapping `attribute.repository` and
-   accepting only `assertion.repository == 'transition-zero/tz-ps-composer'`.
+3. Create the Workload Identity pool `tz-ps-composer` and its OIDC provider
+   `tz-ps-composer` for `https://token.actions.githubusercontent.com`, mapping
+   `attribute.repository` and accepting only `assertion.repository ==
+   'transition-zero/tz-ps-composer'` with an `assertion.job_workflow_ref` that starts
+   `transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/pull/`.
 4. Create two service accounts: `tz-ps-composer-deployer`, which the workflow
    impersonates, and `tz-ps-composer-preview`, which the service runs as and which
    holds no role.
