@@ -134,8 +134,8 @@ const NO_CHANGES: ReadonlyMap<string, number> = new Map();
 
 const COUNT = new Intl.NumberFormat("en-GB");
 
-// The latest run is read only once a run starts here, or when another page has
-// already read it, so a tree of many networks makes no request per row.
+// The latest run is read only once a run starts here, or while a read another page
+// made shows one in flight, so a tree of many networks makes no request per row.
 function NetworkRunState({
 	project,
 	network,
@@ -147,7 +147,10 @@ function NetworkRunState({
 	const draft = useDraft(project, network.name);
 	const [started, setStarted] = useState(false);
 	const options = latestRunQueryOptions(project, network.name);
-	const latest = useQuery({ ...options, enabled: started }).data?.items[0];
+	const latest = useQuery({
+		...options,
+		enabled: (query) => started || isInFlight(query.state.data?.items[0]),
+	}).data?.items[0];
 	const flying = useRef(false);
 	useEffect(() => {
 		const before = flying.current;

@@ -8,8 +8,10 @@ import {
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+import { tree } from "#/test/explorer";
 import {
 	component,
 	componentPage,
@@ -19,6 +21,8 @@ import {
 	field,
 	network,
 	networkPage,
+	project,
+	projectPage,
 	run,
 	runPage,
 	version,
@@ -710,4 +714,42 @@ test("a version saved after a run says it changed since the run, and can run", a
 		await screen.findByRole("link", { name: "Changed since the last run" }),
 	).toBeVisible();
 	expect(screen.getByRole("button", { name: "Run…" })).toBeEnabled();
+});
+
+test("a run left in flight on the network page keeps polling from the tree until it lands", async () => {
+	// Arrange
+	pollEveryTick();
+	let landed = false;
+	arrangeNetwork({ landed: () => landed });
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		http.get("*/runs", () =>
+			HttpResponse.json(runPage(landed ? [SUCCEEDED] : [RUNNING])),
+		),
+	);
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	expect(await pill()).toHaveTextContent("Running");
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project",
+			params: { project: "Iberia 2035" },
+		}),
+	);
+	await screen.findByRole("heading", { level: 1, name: "Iberia 2035" });
+	expect(
+		tree().getByRole("img", { name: "Status: running" }),
+	).toBeInTheDocument();
+
+	// Act
+	landed = true;
+	await tick();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			tree().queryByRole("img", { name: "Status: running" }),
+		).not.toBeInTheDocument(),
+	);
 });
