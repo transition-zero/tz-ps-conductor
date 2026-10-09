@@ -61,6 +61,7 @@ function warehouse(networks: Record<string, Network[]>): Warehouse {
 		}),
 		getListNetworkVersionsMockHandler({
 			items: [version(6, "Baseline"), version(7, "Battery cost -18%")],
+			keeps_history: true,
 		}),
 	);
 	return state;
@@ -455,6 +456,7 @@ test("a copied network's page says where it was copied from, linking to the sour
 				}),
 				version(2, "Edited", { version_id: "c-2" }),
 			],
+			keeps_history: true,
 		}),
 		getGetNetworkVersionMockHandler(({ params }) =>
 			params.project === SOURCE &&
@@ -498,6 +500,7 @@ test("a copy whose source version cannot be read names it by its short id", asyn
 					},
 				}),
 			],
+			keeps_history: true,
 		}),
 		http.get("*/projects/:project/networks/:name/versions/:versionId", () =>
 			problemResponse(404, "network-not-found", "no network 'gone'"),
@@ -526,6 +529,7 @@ test("a network that was not copied shows no lineage", async () => {
 				version(6, "Baseline", { copied_from: null }),
 				version(7, "Battery cost -18%"),
 			],
+			keeps_history: true,
 		}),
 	);
 

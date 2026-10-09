@@ -62,7 +62,7 @@ export interface AddComponentProps {
 	type: string;
 	componentType: string;
 	fields: readonly FieldDescription[];
-	gridDefaults: ReadonlySet<string>;
+	shownColumns: ReadonlySet<string>;
 	rows: readonly DraftRow[];
 	targetsOf: (field: FieldDescription) => ReferenceTarget[];
 	incoming: readonly IncomingField[];
@@ -155,7 +155,7 @@ function AddComponentForm({
 	type,
 	componentType,
 	fields,
-	gridDefaults,
+	shownColumns,
 	rows,
 	targetsOf,
 	incoming,
@@ -198,7 +198,7 @@ function AddComponentForm({
 		fields.some(
 			(field) =>
 				field.required !== true &&
-				!gridDefaults.has(field.name) &&
+				!shownColumns.has(field.name) &&
 				field.name in texts,
 		),
 	);
@@ -209,10 +209,10 @@ function AddComponentForm({
 
 	const required = inputs.filter((field) => field.required === true);
 	const usual = inputs.filter(
-		(field) => field.required !== true && gridDefaults.has(field.name),
+		(field) => field.required !== true && shownColumns.has(field.name),
 	);
 	const others = inputs.filter(
-		(field) => field.required !== true && !gridDefaults.has(field.name),
+		(field) => field.required !== true && !shownColumns.has(field.name),
 	);
 
 	const trimmed = name.trim();

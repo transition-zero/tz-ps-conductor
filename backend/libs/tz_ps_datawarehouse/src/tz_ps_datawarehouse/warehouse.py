@@ -29,6 +29,7 @@ from typing import Any, Protocol
 from tz_ps_models import (
     CopiedFrom,
     NetworkDiff,
+    NetworkDocument,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -274,6 +275,12 @@ class NetworkWarehouse(Protocol):
     ``update`` appends to it.
     """
 
+    @property
+    def keeps_history(self) -> bool:
+        """Whether a write keeps the version it replaces. False on a backend that keeps
+        one version and no genealogy (``NON_VERSIONED``)."""
+        ...
+
     def add(
         self,
         network: NetworkModel,
@@ -308,6 +315,7 @@ class NetworkWarehouse(Protocol):
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
@@ -369,6 +377,11 @@ class NetworkWarehouse(Protocol):
         ``parent_version_id`` — the Protocol requires it — but does not validate it:
         there is nothing stored to compare it against, so the write proceeds regardless
         and is last-write-wins for that backend.
+
+        ``restored_from`` names the version whose content a restore is writing, and the
+        new version's ``VersionInfo.restored_from`` reports it on every read. It is
+        stored as given, not checked. A backend with no genealogy stores none, as it
+        stores no parent.
 
         A ``SolveResult`` marks a version a run produced. It is written off
         ``parent_version_id``, which must name a real version rather than being left at
@@ -461,6 +474,21 @@ class NetworkWarehouse(Protocol):
         implementer must not build a ``NetworkModel``, extract a series or decode a
         partition. It lists the series ``write_input_series`` would copy, and no other:
         no output a solve wrote, no constant and no curve.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def get_document(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkDocument:
+        """One stored version's document as written, with that version's record and the
+        input series it holds, read in one step.
+
+        An implementer must not build a ``NetworkModel``, extract a series or decode a
+        partition: a caller comparing two versions of a network holding a year of series
+        must pay for neither's numbers. ``series`` lists what ``get_series_index`` would.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.

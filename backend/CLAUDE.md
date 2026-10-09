@@ -677,11 +677,15 @@ repeated here.
   `version-conflict` rather than a cut at the wrong positions.
   A network holding no series goes the same way. `Network.slice_timesteps` is the
   in-memory twin, and makes a Python float per number.
-- **Results stop at an axis change.** `Project.get_results(name)` with neither `run_id`
-  nor `parent_version_id` raises `NetworkNotSolvedError` when the latest succeeded version
-  holds other timesteps than the current version, so `GET …/results` answers 409 after a
-  slice until the network is solved again, however it was edited since; `?version=` still
-  reads the earlier results.
+- **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
+  neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
+  `has_results(name)` answers `False`, when the latest succeeded version holds other
+  timesteps than the current version, or when a version marked `restored_from` lies between them, so
+  `GET …/results` answers 409 after a slice or a restore until the network is solved
+  again, however it was edited since; `?version=` still reads the earlier results. "Between"
+  is the walk from current back to the nearest version the solve derives from (the solve
+  itself, or where their branches meet), so a restore a later solve built on does not
+  count, even once that solve is overtaken. A narrowed read is unchanged.
 - **`GET …/series` reads a network's input series in the shape `PATCH` takes,** with
   `timesteps` and `version_id` beside them and the version as the `ETag`. No component body
   carries one. `?type=&attribute=&component=` narrow it, each repeatable, ANDed; a `type`
@@ -709,6 +713,33 @@ repeated here.
   must not extract a series or decode a partition to answer it.**
   `tests/test_series_index.py` refuses `duckdb.connect`, `StoredSeries.read` and
   `_git.extract_series` while it lists.
+- **`GET …/versions:compare?from=&to=` compares two versions off their stored documents.**
+  `Project.compare_versions` reads each with `NetworkWarehouse.get_document` and strips
+  outputs with `document_without_results`, so neither version's model is built and no
+  partition is read; `tests/test_version_comparison.py` refuses both. Components match by
+  url token (a stored casing folded through `ComponentTypeSpellings`) and name, so a
+  rename is one removed and one added. Each version is read through its own framework,
+  since a save may change it, and a type that framework does not declare is left out, as
+  the series index leaves it. A changed field takes the union of both bodies' keys and
+  compares JSON text, never `==` (`1` is not `true`), with an unset field `null`. A
+  constant or curve held as a parameter is a field value, a curve as `{x: y}` as a read
+  shows it. Series compare by identity and length only. An id the network does not hold
+  is 404 `version-not-found`, so a file-backed warehouse resolves only its current one.
+- **`POST …/versions/{version_id}:restore` saves an old version's content on top of the
+  current one.** `Project.restore_version` loads that version's model, drops its results
+  with `clear_results`, and writes it with `parent_version_id=VersionId.LATEST`, so the
+  new version is a child of the current one whichever branch the old one is on. **Never
+  save the loaded `Network` instead:** it carries the old version as its own, so the save
+  would branch off it, numbered beside the versions that followed. The new version reports
+  `not_run` and carries `restored_from`, passed to `NetworkWarehouse.update`, so an
+  unversioned `GET …/results` answers 409 until a later solve succeeds (above). It takes
+  `If-Match` as every write does, and answers 200 `NetworkVersion` with the ETag.
+  Restoring the current version writes nothing and answers it, whatever `If-Match` says,
+  as a no-op patch does. The optional body's `title` follows the batch's rules
+  (`VersionTitle`); left out it is `Restore v<number>: <title>`, built in the composer, and
+  a description left out or blank is the request note. Every number is read and written
+  again, so a restore costs what a save of the network costs. An id the network does not
+  hold is 404 `version-not-found`.
 - **One series is addressed as `…/series/{type}/{attribute}/{component_name:name_path}`,**
   the component name last for the reason a component's is, so an attribute holding
   brackets and a name holding `@` or `/` are both reachable. `GET` answers
@@ -965,11 +996,13 @@ repeated here.
   lifecycle transition is the exception: `mark_running` and `record_outcome` report a
   `RecordResult` disposition instead of raising, because a redelivered event is normal.
 - **A read answers in one call what the caller needs, and there is one read per
-  shape.** `NetworkWarehouse` reads a network three ways: `get_version` (the model with
+  shape.** `NetworkWarehouse` reads a network four ways: `get_version` (the model with
   its `VersionInfo`, as `NetworkVersion`), `get_record` (everything the stored document
   says about one version, at `version_id` or current, without the values it holds —
   **an implementer may not build a `NetworkModel` or touch a partition to answer it**),
-  and `list_records` for those across a project. There is no plain `get`. An adapter
+  `get_document` (that version's stored document as written, with its record and the
+  series `get_series_index` lists, on the same terms), and `list_records` for those
+  across a project. There is no plain `get`. An adapter
   wanting the model alone internally uses a private helper. `list` walks keys only,
   because a `NetworkRecord` costs more git calls.
 - **Versions are listed through one method with filters.** `list_versions` on
@@ -1031,6 +1064,9 @@ repeated here.
   The git adapter claims a ref for the attempt and writes an `Authoring-Attempt` commit
   trailer; the trailer keeps two attempts that fail the same way in the same second as
   two commits.
+- **A restore is marked on the version it writes.** `VersionInfo.restored_from` (git: a
+  `Restored-From` trailer, absent for any other write) names the version copied;
+  `update(restored_from=...)` is how a writer passes it, and the JSON adapter stores none.
 - **The run-to-version edge is held on both sides.** `VersionInfo.authoring_run_id`
   (git: an `Authoring-Run` trailer, absent for a person's save) and
   `Run.output_version_id`, written in the same statement as `finished_at` and recorded
@@ -1043,9 +1079,11 @@ repeated here.
   built from a commit, so a later version of the copy names none. It is not rewritten
   when the source's project is renamed or the source deleted, so it can name a version
   no read reaches.
-- **A `NON_VERSIONED` backend keeps one version and no genealogy.** It accepts
-  a `SolveResult`, `parent_version_id`, `title`, `description` and `copied_from` because
-  the Protocol requires them, and stores none; its answer names no run and no parent, a replay
+- **A `NON_VERSIONED` backend keeps one version and no genealogy,** and
+  `NetworkWarehouse.keeps_history` says so (git True, JSON False), which the versions
+  listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
+  `title`, `description`, `restored_from` and `copied_from` because the Protocol requires
+  them, and stores none; its answer names no run and no parent, a replay
   rewrites the one version, and `update()` is last-write-wins: a solve that raced an
   edit overwrites it. A person's save that names an `expected_version_id` is checked
   against the record's `version_id` under the record lock, and refused when another
@@ -1697,6 +1735,7 @@ JSON key all stay until a decision moves them.
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
 | `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
+| `copy_` | Write a new record from an existing one, under a new identity | raises when the source is absent or the target exists | moving a record, which is `rename_` |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |

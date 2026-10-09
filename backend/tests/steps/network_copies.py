@@ -9,12 +9,13 @@ from typing import Any
 from pytest_bdd import given, parsers, then, when
 
 from tests.steps.api_client import (
+    FRAMEWORK,
     JSON_MEDIA_TYPE,
     add_dispatch_components,
-    create_network,
     create_project,
     get,
     network_url,
+    networks_url,
     patch_bytes,
     post,
 )
@@ -68,7 +69,17 @@ def _listed(context: LifecycleContext) -> list[Any]:
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     client = _client(lifecycle_context)
     assert create_project(client, project).status_code == 201
-    assert create_network(client, project, network, timesteps=_TIMESTEPS).status_code == 201
+    created = post(
+        client,
+        networks_url(project),
+        {
+            "name": network,
+            "framework": FRAMEWORK,
+            "timesteps": list(_TIMESTEPS),
+            "description": "The source's own description",
+        },
+    )
+    assert created.status_code == 201, created.json()
     assert [r.status_code for r in add_dispatch_components(client, project, network)] == [201] * 3
     written = patch_bytes(
         client,

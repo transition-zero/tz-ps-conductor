@@ -171,6 +171,7 @@ function arrangeNetwork({
 					}),
 					version(9, "Edit 3 generators", { version_id: "v-9" }),
 				],
+				keeps_history: true,
 			};
 		}),
 		getListFrameworkComponentTypesMockHandler(

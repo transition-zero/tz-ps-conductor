@@ -1,7 +1,13 @@
 import { expect, test } from "vitest";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { project, projectPage } from "#/test/fixtures";
-import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 function threeProjects() {
@@ -20,7 +26,7 @@ test("typing in the project crumb's picker filters the projects", async () => {
 	// Arrange
 	threeProjects();
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
-	await userEvent.click(screen.getByRole("button", { name: "Switch project" }));
+	await userEvent.click(screen.getByRole("button", { name: "Iberia 2035" }));
 
 	// Act
 	await userEvent.type(
@@ -44,7 +50,7 @@ test("picking a project in the picker opens it", async () => {
 	// Arrange
 	threeProjects();
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
-	await userEvent.click(screen.getByRole("button", { name: "Switch project" }));
+	await userEvent.click(screen.getByRole("button", { name: "Iberia 2035" }));
 
 	// Act
 	await userEvent.click(
@@ -68,7 +74,7 @@ test("the picker marks the current project", async () => {
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Switch project" }));
+	await userEvent.click(screen.getByRole("button", { name: "Iberia 2035" }));
 
 	// Assert
 	expect(
@@ -89,7 +95,7 @@ test("the picker lists the reserved project as <No Project>", async () => {
 	await renderWithRouter({ initialLocation: "/projects/Acme" });
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Switch project" }));
+	await userEvent.click(screen.getByRole("button", { name: "Acme" }));
 
 	// Assert
 	const options = await screen.findAllByRole("option");
@@ -110,7 +116,7 @@ test("the picker's New project item opens the New project dialog", async () => {
 	await renderWithRouter({ initialLocation: "/projects/Acme" });
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Switch project" }));
+	await userEvent.click(screen.getByRole("button", { name: "Acme" }));
 	await userEvent.click(
 		await screen.findByRole("option", { name: "New project" }),
 	);
@@ -120,4 +126,22 @@ test("the picker's New project item opens the New project dialog", async () => {
 		await screen.findByRole("dialog", { name: "New project" }),
 	).toBeInTheDocument();
 	expect(screen.queryByRole("option")).not.toBeInTheDocument();
+});
+
+test("on a project's page, clicking its crumb opens the picker", async () => {
+	// Arrange
+	threeProjects();
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(
+		await within(
+			screen.getByRole("navigation", { name: "breadcrumb" }),
+		).findByText("Iberia 2035"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("combobox", { name: "Filter projects" }),
+	).toBeInTheDocument();
 });

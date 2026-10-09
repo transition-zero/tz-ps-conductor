@@ -348,6 +348,11 @@ components:
           description: >-
             The run that wrote this version, or null where a person saved it. A
             run's results are the version it authored.
+        restored_from:
+          type: [string, 'null']
+          description: >-
+            The version a restore copied this one's content from, or null where
+            nothing was restored. A file-backed warehouse records none.
         status:
           type: string
           enum: [not_run, succeeded, failed, invalid, infeasible]
@@ -373,11 +378,172 @@ components:
 
     NetworkVersionPage:
       type: object
-      required: [items]
+      required: [items, keeps_history]
       properties:
         items:
           type: array
           items: {$ref: '#/components/schemas/NetworkVersion'}
+        keeps_history:
+          type: boolean
+          description: >-
+            Whether the storage keeps a version a write replaces. False on a
+            file-backed warehouse, which lists one version with no parent.
+
+    NetworkVersionComparison:
+      type: object
+      required: [from, to, timesteps, description, components, series, summary]
+      description: |
+        What differs between two versions of a network, read from the
+        versions' stored documents. Neither version's results are compared, and
+        no series' values are read.
+      properties:
+        from: {$ref: '#/components/schemas/NetworkVersion'}
+        to: {$ref: '#/components/schemas/NetworkVersion'}
+        timesteps: {$ref: '#/components/schemas/TimestepsComparison'}
+        description: {$ref: '#/components/schemas/DescriptionComparison'}
+        components:
+          type: object
+          description: |
+            Keyed by the component type's url token (`generators`), holding only
+            the types that differ. A component is matched by its type, whatever
+            casing it is stored in, and its name, so a renamed component is one
+            removed and one added. A type the framework does not declare is left
+            out.
+          additionalProperties: {$ref: '#/components/schemas/ComponentTypeComparison'}
+        series: {$ref: '#/components/schemas/SeriesComparison'}
+        summary: {$ref: '#/components/schemas/ComparisonSummary'}
+
+    TimestepsComparison:
+      type: object
+      required: [changed, from, to]
+      properties:
+        changed:
+          type: boolean
+          description: >-
+            Whether the labels differ anywhere, which their count, first and last
+            may not show.
+        from: {$ref: '#/components/schemas/TimestepsSummary'}
+        to: {$ref: '#/components/schemas/TimestepsSummary'}
+
+    TimestepsSummary:
+      type: object
+      required: [count, first, last]
+      properties:
+        count: {type: integer, minimum: 0}
+        first: {type: [string, 'null'], description: Null for a network with no timesteps.}
+        last: {type: [string, 'null'], description: Null for a network with no timesteps.}
+
+    DescriptionComparison:
+      type: object
+      required: [changed, from, to]
+      properties:
+        changed: {type: boolean}
+        from: {type: string}
+        to: {type: string}
+
+    ComponentTypeComparison:
+      type: object
+      required: [added, removed, changed]
+      properties:
+        added:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedComponent'}
+          description: In `to` and not in `from`, by name.
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedComponent'}
+          description: In `from` and not in `to`, by name.
+        changed:
+          type: array
+          items: {$ref: '#/components/schemas/ChangedComponent'}
+          description: In both, with at least one field that differs, by name.
+
+    ComparedComponent:
+      type: object
+      required: [name, body]
+      properties:
+        name: {type: string}
+        body:
+          type: object
+          additionalProperties: true
+          description: >-
+            Each attribute the component sets, as a component read shows it (a
+            curve as a mapping of breakpoint to value), without `name` and
+            `component_type`. No series.
+
+    ChangedComponent:
+      type: object
+      required: [name, fields]
+      properties:
+        name: {type: string}
+        fields:
+          type: array
+          items: {$ref: '#/components/schemas/FieldChange'}
+          description: Each field that differs, by field name.
+
+    FieldChange:
+      type: object
+      required: [field, from, to]
+      description: |
+        One field's value in each version, compared as JSON values: a non-finite
+        value is its `ExtendedFloat` string, and a curve is compared whole. A
+        field the version does not set is `null` there, meaning the framework's
+        default applies.
+      properties:
+        field: {type: string}
+        from: {}
+        to: {}
+
+    SeriesComparison:
+      type: object
+      required: [added, removed, changed]
+      description: |
+        The input series each version holds, matched by component type, component
+        name and attribute and compared by length, never by value. Ordered by
+        type, then component, then attribute.
+      properties:
+        added:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedSeries'}
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedSeries'}
+        changed:
+          type: array
+          items: {$ref: '#/components/schemas/ChangedSeries'}
+          description: Held by both versions, at different lengths.
+
+    ComparedSeries:
+      type: object
+      required: [type, attribute, component, length]
+      properties:
+        type:
+          type: string
+          description: The component type's url token, as in a series item path.
+        attribute: {type: string}
+        component: {type: string}
+        length: {type: integer, minimum: 1}
+
+    ChangedSeries:
+      type: object
+      required: [type, attribute, component, from_length, to_length]
+      properties:
+        type:
+          type: string
+          description: The component type's url token, as in a series item path.
+        attribute: {type: string}
+        component: {type: string}
+        from_length: {type: integer, minimum: 1}
+        to_length: {type: integer, minimum: 1}
+
+    ComparisonSummary:
+      type: object
+      required: [added, removed, changed]
+      description: How many components were added, removed and changed, across every type.
+      properties:
+        added: {type: integer, minimum: 0}
+        removed: {type: integer, minimum: 0}
+        changed: {type: integer, minimum: 0}
 
     NetworkComponents:
       type: object
@@ -612,6 +778,25 @@ components:
           description: |
             The labels of the timesteps to keep, each on the network's axis, distinct,
             and in the axis order. Every other timestep is dropped.
+
+    VersionRestore:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The restored version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title names the version restored, as
+            `Restore v5: add generators gas`.
+        description:
+          type: string
+          description: >-
+            The restored version's description. Left out or blank, the description
+            is the request's note, `request urn:uuid:<id>`.
 
     NetworkPage:
       type: object
@@ -2501,6 +2686,67 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/versions:compare:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: compare_network_versions
+      summary: Compare two versions of the network.
+      description: |
+        What differs from one version to another, whichever derives from which:
+        the components added, removed and changed field by field, the time axis,
+        the description, and the input series by identity and length. Each
+        version's results are left out, and no series' values are read, so this
+        is cheap whatever the network's size.
+
+        Comparing a version with itself answers no difference. A file-backed
+        warehouse keeps one version, so only the current version's id resolves
+        on it.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: The version compared from.
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: The version compared to.
+      responses:
+        '200':
+          description: What differs between the two versions.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersionComparison'}
+        '404':
+          description: >-
+            Project, network or either version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `from` or `to` is missing or empty (`validation-failed`), or the
+            network's framework is not registered in this deployment
+            (`unknown-framework`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot read its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/versions/{version_id}:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -2560,6 +2806,83 @@ paths:
             `delete_network` removes instead; its current one
             (`current-version`); or another version derives from it
             (`version-has-derived-versions`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/versions/{version_id}:restore:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+      - $ref: '#/components/parameters/VersionId'
+    post:
+      tags: [networks]
+      operationId: restore_network_version
+      summary: Restore an earlier version of the network as a new version.
+      description: |
+        Saves the version's content as a new version whose parent is the current
+        version, whichever branch the restored version is on, so history is kept.
+        The new version names the restored one in `restored_from`, holds no
+        results and reports `not_run`; `GET …/results` with no `version` answers
+        409 `network-not-solved` until a later solve succeeds. Every number is
+        written again, so a large network takes as long as a save of it.
+
+        Restoring the current version writes nothing and answers 200 with it,
+        whatever `If-Match` says, as a patch that changes nothing does.
+
+        The body may be left out. A file-backed warehouse keeps one version, so
+        only the current version's id resolves on it.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VersionRestore'}
+      responses:
+        '200':
+          description: The new version, or the current one when that was restored.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: >-
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error (`validation-failed`): the title is blank or holds a line
+            break, located at `body.title`, or the body names another field; or the
+            `If-Match` is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2806,7 +3129,8 @@ paths:
           description: |
             The version carries no results (`/problems/network-not-solved`). With no
             `version`, the most recent solve does not count once the time axis has
-            changed since it, as a slice changes it, so a sliced network answers this
+            changed since it, as a slice changes it, or once a restore lies between it
+            and the current version, so a sliced or restored network answers this
             until it is solved again.
           content:
             application/problem+json:

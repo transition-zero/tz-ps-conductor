@@ -21,3 +21,15 @@ export function NetworkStatus({ status = "not_run" }: { status?: Status }) {
 		</span>
 	);
 }
+
+export function StatusDot({ status = "not_run" }: { status?: Status }) {
+	const label = `Status: ${statusLabel(status)}`;
+	return (
+		<span
+			role="img"
+			aria-label={label}
+			title={label}
+			className={cn("size-2 shrink-0 rounded-full", DOT[status])}
+		/>
+	);
+}
