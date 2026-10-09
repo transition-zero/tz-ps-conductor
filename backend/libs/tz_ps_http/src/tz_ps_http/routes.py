@@ -30,6 +30,7 @@ from tz_ps_models import (
     HeldSeries,
     InvalidNetworkValuesError,
     Job,
+    JobAttempt,
     JobStatus,
     NetworkRecord,
     NetworkRef,
@@ -151,6 +152,8 @@ RunIdSegment = Annotated[str, Path(alias="id")]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]
 RunFilterQuery = Annotated[str | None, Query(min_length=1)]
+RunLogAfter = Annotated[int | None, Query(ge=0)]
+RunLogLimit = Annotated[int, Query(ge=1, le=10_000)]
 
 
 class _NamePathConvertor(PathConvertor):
@@ -2233,6 +2236,40 @@ def _build_run_filter(project: str | None, network: str | None) -> RunFilter:
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     return _build_run_resource(runner.get_run(run_id), runner.get_latest_job(run_id))
+
+
+@router.get(
+    "/runs/{id}/log",
+    operation_id="get_run_log",
+    response_model=schemas.RunLogPage,
+    responses=schemas.build_problem_responses(404, 422),
+    tags=["runs"],
+)
+def get_run_log(
+    run_id: RunIdSegment,
+    runner: RunnerDep,
+    after: RunLogAfter = None,
+    limit: RunLogLimit = 1000,
+) -> schemas.RunLogPage:
+    # Read before the log: an attempt writes its last line before it ends, so a run that
+    # had ended by now has nothing left to write. Read after, a line could slip between.
+    has_ended = runner.get_latest_job(run_id).status in _ENDED_STATUSES
+    log = runner.runs.read_log(run_id, after=after, limit=limit)
+    return schemas.RunLogPage(
+        lines=log.lines,
+        next_after=log.lines[-1].seq if log.lines else after,
+        complete=has_ended and (after is None or len(log.lines) < limit),
+        attempt=_build_log_attempt(log.attempt),
+    )
+
+
+_ENDED_STATUSES = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED})
+
+
+def _build_log_attempt(attempt: JobAttempt | None) -> schemas.RunLogAttempt | None:
+    if attempt is None:
+        return None
+    return schemas.RunLogAttempt(job_id=attempt.job_id, attempt=attempt.attempt)
 
 
 @router.get(

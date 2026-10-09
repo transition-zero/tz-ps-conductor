@@ -23,6 +23,7 @@ from tz_ps_models import (
     NetworkStatus,
     ReferenceKind,
     ReferenceStrength,
+    RunLogLine,
     SeriesSupport,
     ValueType,
     validate_addressable_name,
@@ -537,6 +538,18 @@ class RunPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class RunLogAttempt(BaseModel):
+    job_id: str
+    attempt: int
+
+
+class RunLogPage(BaseModel):
+    lines: list[RunLogLine]
+    next_after: int | None
+    complete: bool
+    attempt: RunLogAttempt | None
 
 
 SeriesByComponent = dict[str, list[float]]
