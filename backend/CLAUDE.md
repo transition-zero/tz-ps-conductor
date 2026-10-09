@@ -662,10 +662,10 @@ repeated here.
   `version-conflict` rather than a cut at the wrong positions.
   A network holding no series goes the same way. `Network.slice_timesteps` is the
   in-memory twin, and makes a Python float per number.
-- **Results stop at an axis change and at a restore.** `Project.get_results(name)` and
-  `has_results(name)` with neither `run_id` nor `parent_version_id` raise
-  `NetworkNotSolvedError` when the latest succeeded version holds other timesteps than the
-  current version, or when a version marked `restored_from` lies between them, so
+- **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
+  neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
+  `has_results(name)` answers `False`, when the latest succeeded version holds other
+  timesteps than the current version, or when a version marked `restored_from` lies between them, so
   `GET …/results` answers 409 after a slice or a restore until the network is solved
   again, however it was edited since; `?version=` still reads the earlier results. "Between"
   is the walk from current back to the nearest version the solve derives from (the solve
