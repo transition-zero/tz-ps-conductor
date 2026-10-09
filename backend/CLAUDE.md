@@ -1738,12 +1738,14 @@ JSON key all stay until a decision moves them.
 | `save_` | Write the whole current state of a record | creates it | a change to one field, which is `update_` |
 | `write_` | Persist bytes or an object to a named place | no absent case | an in-memory change, which is `set_` |
 | `add_` | Attach a new member to a container that exists | raises on duplicate | creating the container |
+| `append_` | Write new members after the last one of an ordered, stored sequence | raises when the sequence's owner is absent | a member that must be unique, which is `add_` |
 | `set_` | Replace the value of a named slot, in memory | writes it anyway | storage |
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
 | `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 | `copy_` | Write a new record from an existing one, under a new identity | raises when the source is absent or the target exists | moving a record, which is `rename_` |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
+| `restart_` | Drop what a stored sequence holds so far, so that its writer can write it again from the start | raises when the sequence's owner is absent; an empty sequence stays empty | removing the owner, which is `delete_` |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |
 | `record_` | Write a fact about work that already ran | reports a disposition | a path where a repeat is a fault |

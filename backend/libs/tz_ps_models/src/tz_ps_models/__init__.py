@@ -73,6 +73,7 @@ from tz_ps_models.references import (
     list_unresolved_references,
 )
 from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunMeasurements, RunView
+from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
@@ -168,6 +169,11 @@ __all__ = [
     "RunAttempt",
     "RunMeasurements",
     "RunView",
+    "JobAttempt",
+    "LogLine",
+    "LogSource",
+    "RunLog",
+    "RunLogLine",
     "NetworkRef",
     "is_writable_outside_a_solve",
     "get_series_fields",

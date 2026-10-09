@@ -4,6 +4,7 @@ future driver-backed backend cannot leak into a contract import."""
 from __future__ import annotations
 
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.run_store import DurableRunStore
 from tz_ps_datawarehouse.warehouse import Warehouse
 
@@ -14,10 +15,10 @@ def build_warehouse(storage: StorageConfig) -> Warehouse:
     return _build_non_versioned_warehouse(storage)
 
 
-def build_run_store(storage: StorageConfig) -> DurableRunStore:
+def build_run_store(storage: StorageConfig, log_cap: LogCap | None = None) -> DurableRunStore:
     from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 
-    return SqliteRunStore(storage.jobs_url)
+    return SqliteRunStore(storage.jobs_url, log_cap if log_cap is not None else LogCap())
 
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
