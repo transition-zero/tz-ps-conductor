@@ -23,6 +23,7 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { compareLink } from "./compare-sections";
 import { buildHistory, type HistoryRow } from "./history";
 import { HistoryGutter } from "./history-gutter";
 import { RestoreVersionDialog } from "./restore-dialog";
@@ -67,11 +68,7 @@ export function VersionsPage({
 	const current = history.rows.find((row) => row.current);
 
 	const compare = (from: string, to: string) =>
-		void navigate({
-			to: "/projects/$project/networks/$name/versions/compare",
-			params: { project, name },
-			search: { from, to },
-		});
+		void navigate(compareLink(project, name, { from, to }));
 	const compareSelected = () => {
 		const [newer, older] = history.rows
 			.filter((row) => selected.includes(row.version.version_id))
