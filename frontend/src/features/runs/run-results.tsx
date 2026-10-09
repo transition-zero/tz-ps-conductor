@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { ComponentVersionGrid } from "#/features/components/component-version-grid";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
+import { heldTypes } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
 import { formatCount } from "#/lib/format-number";
@@ -37,6 +38,7 @@ import {
 } from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
 import { Card, CardContent, CardHeader } from "#/ui/components/card";
+import { SectionLabel } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { formatObjective, formatSolveTime, fullObjective } from "./run-format";
 
@@ -74,7 +76,7 @@ function solvedTypes(
 	type: string | undefined,
 ) {
 	const counts = network.component_counts ?? {};
-	const held = types.items.filter((item) => (counts[item.url_token] ?? 0) > 0);
+	const held = heldTypes(types.items, counts);
 	const current =
 		held.find((item) => item.url_token === type)?.url_token ??
 		held[0]?.url_token;
@@ -264,9 +266,7 @@ function TypeRail({
 				aria-label="Solved components"
 				className="flex flex-col gap-0.5 overflow-auto border-e p-2 text-sm"
 			>
-				<h2 className="px-2 py-1 text-muted-foreground text-xs uppercase tracking-wide">
-					Solved components
-				</h2>
+				<SectionLabel className="px-2 py-1">Solved components</SectionLabel>
 				{held.map((item) => (
 					<Link
 						key={item.url_token}
@@ -355,7 +355,7 @@ export function RunResults({
 							<Link
 								to="/projects/$project/networks/$name"
 								params={{ project: solved.project, name: solved.network }}
-								className="text-primary hover:underline dark:text-foreground"
+								className="text-link"
 							>
 								{versionOrId(versions.data?.items, solved.version)}
 							</Link>
