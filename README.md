@@ -61,9 +61,10 @@ Everything is kept under `~/tz-ps-composer`:
 | --- | --- |
 | `projects/` | The current version of each project and its networks, one directory per record. |
 | `.git/` | Every version of each of them. |
-| `state/` | The run and job records, each run's solver log, and the checkpoints that resume a solve after a restart. |
+| `state/` | The run, job and import records, each run's solver log, and the checkpoints that resume a solve or an import after a restart. |
 | `objects/` | What a solve reads and writes while it runs. |
 | `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
+| `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
 | `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
 | `config.json` | Optional, and never written by Composer. See [Configuration](backend/README.md#configuration). |
 
@@ -180,7 +181,8 @@ docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-
 owner (`--user "$(id -u):$(id -g)"`, which runs it as root when that owner is root);
 otherwise it stops at start with a permission error
 naming the folder. It holds the git-versioned warehouse, the run store, the
-object store and the logs (`/data/logs`), so a container can be replaced and started
+object store, the uploaded files waiting to be imported (`/data/imports`) and the logs
+(`/data/logs`), so a container can be replaced and started
 again on the same storage. Without a mount, Docker makes an anonymous volume, which
 `--rm` deletes with the container.
 
@@ -203,6 +205,42 @@ change the config, for example to the
 non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
+
+### Import a network file
+
+To load a PyPSA NetCDF (`.nc`) file, open a project, select **New network**, then
+**Load a model**. Choose the file, set the name and the framework, and select **Import
+model**. The network opens with an **Imported** summary: the component counts, the time
+axis, and any warnings from the reader. The file becomes version 1 of a new network.
+
+An import is a job. The API accepts the file, stores it in the `imports/` directory
+under the storage root (`/data/imports/` in Docker), and answers before it reads the
+file. The import then runs in the background. If you close the dialog, the import
+continues, and a message tells you when it ends. If the server stops, the import
+starts again from the stored file when the server starts again. The file is deleted
+when the import ends, whether it succeeded or failed.
+
+The server refuses a file larger than `http_server.max_import_bytes`, with 413
+`file-too-large`. The default is 1 GiB (1073741824 bytes). To change the limit, set it in
+the config, for example `{"http_server": {"max_import_bytes": 2147483648}}`. The app does
+not send a file larger than 1 GiB, whatever the server's limit is, so a larger file goes
+through the API only.
+
+The same import through the API, with the container above and its `sample` project:
+
+```bash
+curl -s -F file=@backend/tests/fixtures/example_3.nc \
+  'localhost:8080/api/projects/sample/networks:import?name=example_3&framework=pypsa'
+curl -s localhost:8080/api/imports/<id>    # repeat until "status" is "succeeded" or "failed"
+```
+
+The upload answers 202 with the import's `id`, and a `Location` header that points to
+`/api/imports/<id>`. The project, the name and the framework are checked before the file
+is stored: a missing project is 404, a name that is in use is 409, and a framework that
+cannot read files is 422. A file that the framework cannot read does not fail the
+upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
+`network-file-unreadable` with the reader's `error`. When the import succeeds,
+`network` holds the new network and `warnings` holds the reader's warnings.
 
 ## Previews
 

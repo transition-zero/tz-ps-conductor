@@ -375,3 +375,89 @@ table takes the next free number when it is built.
 4. #728 Report what the import did
 5. #729 Load a model from the New network dialog
 6. #730 Document importing locally and in Docker
+
+## As built
+
+### Decided during the build
+
+The stack was built unattended. These conventions were taken on the owner's behalf and
+wait for the owner's confirmation:
+
+13. **The route parses the form itself (#726),** through python-multipart's
+    `MultipartParser` in `tz_ps_http.multipart`, not FastAPI's `UploadFile`. Starlette
+    spools the whole file to the system temp directory before the route runs, which would
+    defeat decisions 5 and 7. The body is declared by hand in `openapi_extra`.
+14. **`ImportStore` is a storage contract in `tz_ps_datawarehouse`, beside `RunStore`, and
+    `NetworkImports` in `tz_ps_composer` puts the project, the store, the staging space
+    and the executor together (#726),** not methods on `Project` or `ProjectFactory`.
+15. **`http_server.max_import_bytes` is read per request by the FastAPI dependency
+    `read_max_import_bytes` (#726),** not passed into `build_app` as `allowed_origins` is.
+16. **`ImportExecutor.submit_import` is a port of its own beside `Executor` (#727),** so a
+    solve-only executor carries no import method. The composition root wires two
+    executors.
+17. **`NetworkImports` is the `ImportSteps` the workflow calls (#727),** as
+    `LocalSolveWorker` is the `SolveSteps`. The composition root imports it inside
+    `_build_import_steps()`, because `project.py` imports `dependencies.py`.
+18. **`DurableRuntime.imports` is optional (#727).** An import recovered into a runtime
+    without it raises `ImportStepsNotBoundError`.
+19. **A reader reports a warning by logging it with
+    `extra=NetworkFileWarning.build_log_extra(...)` (#728).** A record without the extra is
+    not reported. Not taken: every WARNING on the thread, or a warning channel on the
+    `FileLoader` port.
+20. **`add_log_handler` lives in `logging_config` (#728),** and attaches to the root and to
+    each package logger `configure_logging` stopped propagating.
+21. **Four of #729's choices are written into `frontend/CLAUDE.md` as conventions (#730):**
+    a long job is polled by a plain loop over the generated call, not `useQuery`; an import
+    that ends after its dialog closed is announced by a toast; a one-off landing summary
+    travels in router state (`HistoryState.imported`); `src/test/setup.ts` swaps jsdom's
+    `FormData` for Node's.
+
+### Where the build differs from the plan above
+
+- **Rung 0 has no timing guard.** A wall-clock bound in CI is flaky; #732 records the
+  timings instead (40 × 8760 from 53.8 s to about 3 s; the 200-generator file from 332 s
+  to 13.3 s). `_create_wanted_table` and `_create_kept_timesteps_table` still use
+  `executemany`.
+- **The upload answers 202 `NetworkImport` with `Location: /api/imports/{id}`,** not 201
+  with an `ETag` as decision 3 first said, because the import is a job (decision 6).
+- **The `file` part must carry a `filename`, and other parts are skipped.** The body is read
+  up to the file part's headers before the project, the name and the framework are
+  checked, so a form with no `file` part is 422 even when the name is taken.
+- **The limit counts the file's bytes as they stream, with no `Content-Length` check,** so
+  a browser sees the 413 only after it has sent the limit's worth. The app therefore
+  refuses a file over 1 GiB before it sends it (`MAX_IMPORT_BYTES`), which also caps the
+  app at 1 GiB when a deployment raises the server's limit.
+- **The staged file is `<root>/imports/<uuid>.nc`** (`ImportStagingSpace`), not a
+  `tempfile` under `<root>/tmp` deleted in a `finally`: it must outlive the request. The
+  workflow's last step records the outcome and then deletes it. Nothing sweeps a file left
+  by a kill between staging and recording.
+- **`unknown-framework` at submit also covers a framework with no file reader.** In the
+  job, `ImportFailureReason` is `network-file-unreadable`, `network-exists`,
+  `project-not-found`, `invalid-network-values`, `dispatch-error` or `unknown`, spelt as
+  problem slugs. A `LoadFailureReason` travels as the import's `load_failure_reason`, not
+  as a problem's `reason` member. A file that reads but cannot be modelled is a leftover
+  `ValueError` or `TypeError`, not a new typed error, so a reader bug raising either reads
+  as an unreadable file. `error` is the reader's own text with the staged path replaced by
+  the file's name; the app shows its own words above it (`importFailureWords`).
+- **Warnings are captured in `NetworkImports.import_staged_file`, around
+  `Project.import_network`,** which returns a `VersionInfo` and no warnings. Only WARNING
+  and above on the importing thread are captured, so an empty unnamed row (INFO) is not
+  reported. A failed import keeps the warnings logged before it failed. Each is a
+  `WriteWarning` of type `network-file-warning` at `Type.name.attribute`, with the
+  framework's type name. #145's reporting criterion is met for whatever a reader logs;
+  #145 stays open.
+- **Imports run on their own queue, `tz-ps-import`,** at the solve queue's
+  `worker_concurrency`. `APPLICATION_VERSION` went to 7 for the workflow and to 8 for
+  `ImportOutcome.warnings`. The record's migrations are 0006, 0007 and 0008, with 0006 on
+  0004 until #718's 0005 lands; whichever lands second re-points its `down_revision`.
+- **No sweep fails a stranded import.** An import a later version bump strands stays
+  `running`, and its file stays. A kill between the warehouse write and the step's
+  checkpoint replays as `network-exists`, although the network landed.
+- **`GET /imports/{id}` answers the network at the recorded version under the requested
+  name,** so `network` is `null` once the network is renamed or deleted. There is no
+  listing of imports.
+- **The app:** the upload holds the dialog, and only the poll (every 2 s) continues once
+  the footer's "Continue in background" closes it. A name another write took while the
+  import waited goes back on the name field with the next free name filled in.
+  `mapProblem` strips `query.` as well as `body.`. The summary sorts the counts by type
+  name.
