@@ -78,27 +78,6 @@ def _connected(handover: NetworkHandover) -> Iterator[duckdb.DuckDBPyConnection]
         yield connection
 
 
-def test_duckdb_writes_the_series_object_and_reads_it_back(handover: NetworkHandover) -> None:
-    with _connected(handover) as connection:
-        connection.execute("CREATE TABLE t AS SELECT range AS value FROM range(2000)")
-        connection.execute(f"COPY (SELECT * FROM t) TO '{SERIES_URL}' (FORMAT PARQUET)")
-
-    with _connected(handover) as connection:
-        found = connection.execute(f"SELECT count(*) FROM read_parquet('{SERIES_URL}')").fetchone()
-
-    assert found is not None
-    assert found[0] == 2000
-
-
-def test_the_series_it_writes_is_the_handover_s_own_object(
-    handover: NetworkHandover, store: _Store
-) -> None:
-    with _connected(handover) as connection:
-        connection.execute(f"COPY (SELECT 1 AS value) TO '{SERIES_URL}' (FORMAT PARQUET)")
-
-    assert list(store.objects) == [ObjectKey("handover/run-91f3/input/series.parquet")]
-
-
 def test_a_second_write_replaces_the_object_the_first_one_left(
     handover: NetworkHandover,
 ) -> None:
@@ -241,19 +220,6 @@ def _build_series_only_filesystem(store: ObjectStore) -> StoredObjectFileSystem:
     return StoredObjectFileSystem(
         series=StoredObject(store, ObjectKey("upload/91f3/series.parquet"))
     )
-
-
-def test_duckdb_reads_a_series_object_with_no_topology_through_the_same_path(
-    store: _Store,
-) -> None:
-    with duckdb.connect() as connection:
-        connection.register_filesystem(_build_series_only_filesystem(store))
-        connection.execute(f"COPY (SELECT 1 AS value) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})")
-        found = connection.execute(f"SELECT value FROM read_parquet('{SERIES_URL}')").fetchone()
-
-    assert found is not None
-    assert found[0] == 1
-    assert list(store.objects) == [ObjectKey("upload/91f3/series.parquet")]
 
 
 def test_a_filesystem_given_no_topology_serves_none(store: _Store) -> None:

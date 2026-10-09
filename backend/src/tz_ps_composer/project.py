@@ -48,6 +48,7 @@ from tz_ps_composer.series_patch import (
 )
 from tz_ps_composer.series_read import NetworkSeriesRead, build_selection
 from tz_ps_composer.timestep_slices import build_kept_indices
+from tz_ps_composer.version_comparison import VersionComparison, build_version_comparison
 
 
 class Project:
@@ -181,6 +182,54 @@ class Project:
             parent_version_id=parent_version_id,
         )
 
+    def compare_versions(
+        self, name: str, from_version_id: VersionId, to_version_id: VersionId
+    ) -> VersionComparison:
+        """Any two versions of the network, whichever derives from which. Neither is
+        loaded as a model, and no series' values are read."""
+        key = NetworkKey(project=self.name, name=name)
+        before = self._warehouse.networks.get_document(key, version_id=from_version_id)
+        after = self._warehouse.networks.get_document(key, version_id=to_version_id)
+        return build_version_comparison(before, after)
+
+    def restore_version(
+        self,
+        name: str,
+        version_id: VersionId,
+        *,
+        title: str | None = None,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """A new version on top of the current one, holding ``version_id``'s content with
+        its results dropped, so the network reports ``not_run``, and marked as restored
+        from it. ``title`` defaults to ``Restore v<number>: <title>``. Every number of the
+        version is read and written again.
+
+        Restoring the current version writes nothing and answers it, whatever
+        ``expected_version_id`` says.
+
+        Raises VersionNotFoundError for an id the network does not hold, and
+        VersionConflictError when the current version is not ``expected_version_id``.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        current = self._warehouse.networks.get_record(key).version
+        if version_id == current.version_id:
+            return current
+        restored = self._warehouse.networks.get_version(key, version_id=version_id)
+        restored.network.clear_results()
+        return self._warehouse.networks.update(
+            key,
+            restored.network,
+            title or _build_restore_title(restored.version),
+            description=description,
+            # The current version, not the restored one: a save onto the version read
+            # would branch off it, numbered beside the versions that followed it.
+            parent_version_id=VersionId.LATEST,
+            expected_version_id=expected_version_id,
+            restored_from=restored.version.version_id,
+        )
+
     def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
         return self._build_network(self._warehouse.networks.get_version(key, version_id=version_id))
@@ -246,7 +295,8 @@ class Project:
         version in particular with ``get_network(name, version_id=...)``.
 
         Unnarrowed, the search answers nothing once the time axis has changed since that
-        solve, as a slice changes it: those results are not on the network's axis. They
+        solve, as a slice changes it, or once a restore lies between that solve and the
+        current version: those results are not for the network as it now stands. They
         stay readable with ``get_network(name, version_id=...)``.
 
         Raises NetworkNotSolvedError when nothing answers.
@@ -289,17 +339,31 @@ class Project:
             newest = self.list_versions(name)[-1]
             raise NetworkNotSolvedError(self.name, name, newest.status.value)
         if run_id is None and parent_version_id is None:
-            self._validate_results_on_the_current_axis(name, found[-1])
+            self._validate_results_still_current(name, found[-1])
         return found[-1]
 
-    def _validate_results_on_the_current_axis(self, name: str, solved: VersionInfo) -> None:
+    def _validate_results_still_current(self, name: str, solved: VersionInfo) -> None:
         current = self.get_network_record(name)
         if current.version.version_id == solved.version_id:
             return
         if self.get_network_record(name, version_id=solved.version_id).timesteps != (
             current.timesteps
-        ):
+        ) or self._has_restore_since(name, current.version.version_id, solved.version_id):
             raise NetworkNotSolvedError(self.name, name, current.version.status.value)
+
+    def _has_restore_since(self, name: str, current_id: VersionId, solved_id: VersionId) -> bool:
+        """Walks back from the current version to the nearest version the solve derives
+        from: the solve itself when current descends from it, else where their branches
+        meet. A restore on that walk stands between the two; one the solve built on, at
+        or below the meeting point, does not."""
+        versions = {version.version_id: version for version in self.list_versions(name)}
+        solved_line = set(_iterate_ancestry(versions, solved_id))
+        for version_id in _iterate_ancestry(versions, current_id):
+            if version_id in solved_line:
+                return False
+            if versions[version_id].restored_from is not None:
+                return True
+        return False
 
     def write_series(
         self,
@@ -672,6 +736,19 @@ class Project:
             parent_version_id=parent_version_id,
             expected_version_id=expected_version_id,
         )
+
+
+def _iterate_ancestry(
+    versions: dict[VersionId, VersionInfo], version_id: VersionId | None
+) -> Iterator[VersionId]:
+    while version_id is not None and version_id in versions:
+        yield version_id
+        version_id = versions[version_id].parent_version_id
+
+
+def _build_restore_title(restored: VersionInfo) -> str:
+    restoring = f"Restore v{restored.version_number}"
+    return f"{restoring}: {restored.title}" if restored.title else restoring
 
 
 @dataclass(frozen=True)

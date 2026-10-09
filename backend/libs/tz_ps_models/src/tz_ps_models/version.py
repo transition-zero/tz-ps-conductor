@@ -60,6 +60,10 @@ class VersionInfo(BaseModel):
     authoring_run_id: str | None = None
     """The run that wrote this version, or None when a person saved it."""
 
+    restored_from: VersionId | None = None
+    """The version a restore copied this one's content from; None for every other write,
+    and always None on a backend that keeps no genealogy."""
+
     copied_from: CopiedFrom | None = None
     """Set on a copy's first version alone, and only by a backend that keeps genealogy."""
 

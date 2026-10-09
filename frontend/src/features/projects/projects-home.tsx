@@ -90,6 +90,8 @@ const COLUMNS: DataGridColumn<Project>[] = [
 
 const projectId = (project: Project) => project.name;
 
+const isReserved = (project: Project) => isReservedProject(project.name);
+
 export function ProjectsHome() {
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
@@ -132,6 +134,7 @@ export function ProjectsHome() {
 					columns={COLUMNS}
 					rows={projects}
 					rowId={projectId}
+					first={isReserved}
 					filterPlaceholder="Filter…"
 					summary={plural(
 						projects.filter((project) => !isReservedProject(project.name))

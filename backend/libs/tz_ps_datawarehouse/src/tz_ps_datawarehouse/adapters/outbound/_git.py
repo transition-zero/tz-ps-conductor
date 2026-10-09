@@ -79,6 +79,9 @@ _AUTHORING_ATTEMPT_TRAILER = "Authoring-Attempt"
 """Which attempt at that run wrote it. Part of the commit's identity, so two attempts
 that fail the same way in the same second are still two versions rather than one sha."""
 
+_RESTORED_FROM_TRAILER = "Restored-From"
+"""Absent on a version no restore wrote."""
+
 _STATUS_TRAILER = "Status"
 
 _COPIED_FROM_PROJECT_TRAILER = "Copied-From-Project"
@@ -159,6 +162,7 @@ def commit_tree(
     status: str = _DEFAULT_STATUS,
     authoring_attempt_id: str | None = None,
     copied_from: CopiedFrom | None = None,
+    restored_from: str | None = None,
 ) -> str:
     return _commit_tree(
         root,
@@ -171,6 +175,7 @@ def commit_tree(
         status=status,
         authoring_attempt_id=authoring_attempt_id,
         copied_from=copied_from,
+        restored_from=restored_from,
     )
 
 
@@ -409,6 +414,7 @@ def _build_message(
     written_at: datetime,
     authoring_attempt_id: str | None = None,
     copied_from: CopiedFrom | None = None,
+    restored_from: str | None = None,
 ) -> str:
     parts = [title]
     if description:
@@ -423,6 +429,8 @@ def _build_message(
         parts.append(f"{_COPIED_FROM_PROJECT_TRAILER}: {copied_from.project}")
         parts.append(f"{_COPIED_FROM_NETWORK_TRAILER}: {copied_from.network}")
         parts.append(f"{_COPIED_FROM_VERSION_TRAILER}: {copied_from.version_id}")
+    if restored_from is not None:
+        parts.append(f"{_RESTORED_FROM_TRAILER}: {restored_from}")
     parts.append(f"{_STATUS_TRAILER}: {status}")
     parts.append(f"{_WRITTEN_AT_TRAILER}: {written_at.isoformat()}")
     parts.append(f"{_VERSION_NUMBER_TRAILER}: {version_number}")
@@ -441,6 +449,7 @@ def _commit_tree(
     status: str = _DEFAULT_STATUS,
     authoring_attempt_id: str | None = None,
     copied_from: CopiedFrom | None = None,
+    restored_from: str | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
@@ -457,6 +466,7 @@ def _commit_tree(
         pinned or datetime.now(UTC),
         authoring_attempt_id,
         copied_from,
+        restored_from,
     )
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
@@ -493,6 +503,7 @@ class CommitMetadata:
     status: str
     authoring_attempt_id: str | None
     copied_from: CopiedFrom | None = None
+    restored_from: str | None = None
 
 
 def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
@@ -518,6 +529,7 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
         status=parsed.status,
         authoring_attempt_id=parsed.authoring_attempt_id,
         copied_from=parsed.copied_from,
+        restored_from=parsed.restored_from,
     )
 
 
@@ -531,6 +543,7 @@ class _ParsedMessage:
     written_at: datetime | None = None
     authoring_attempt_id: str | None = None
     copied_from: CopiedFrom | None = None
+    restored_from: str | None = None
 
 
 def _parse_message(message: str) -> _ParsedMessage:
@@ -542,11 +555,20 @@ def _parse_message(message: str) -> _ParsedMessage:
     status = trailers.get(_STATUS_TRAILER, _DEFAULT_STATUS)
     written_at = _parse_written_at(trailers.get(_WRITTEN_AT_TRAILER))
     copied_from = _parse_copied_from(trailers)
+    restored_from = trailers.get(_RESTORED_FROM_TRAILER)
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
         return _ParsedMessage(
-            "", "", version_number, authoring_run_id, status, written_at, attempt_id, copied_from
+            "",
+            "",
+            version_number,
+            authoring_run_id,
+            status,
+            written_at,
+            attempt_id,
+            copied_from,
+            restored_from,
         )
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
@@ -560,6 +582,7 @@ def _parse_message(message: str) -> _ParsedMessage:
         written_at,
         attempt_id,
         copied_from,
+        restored_from,
     )
 
 
@@ -606,6 +629,7 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
         _VERSION_NUMBER_TRAILER,
         _AUTHORING_RUN_TRAILER,
         _AUTHORING_ATTEMPT_TRAILER,
+        _RESTORED_FROM_TRAILER,
         _STATUS_TRAILER,
         _WRITTEN_AT_TRAILER,
         _COPIED_FROM_PROJECT_TRAILER,

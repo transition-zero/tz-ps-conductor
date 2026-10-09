@@ -97,7 +97,38 @@ export function RunStatusUnavailablePill() {
 	);
 }
 
-export function LatestRunPill({ run }: { run: Run | undefined }) {
+// A finished run is another version's once the network has moved on: it wrote its
+// results onto a version, or was submitted for one, that is no longer current.
+export function ranOnAnotherVersion(
+	run: Run,
+	versionId: string | null | undefined,
+): boolean {
+	if (isInFlight(run)) {
+		return false;
+	}
+	const ran = run.output_version_id ?? run.network?.version_id;
+	return ran != null && ran !== versionId;
+}
+
+export function LatestRunPill({
+	run,
+	changed = false,
+}: {
+	run: Run | undefined;
+	changed?: boolean;
+}) {
+	if (run !== undefined && changed && !isInFlight(run)) {
+		return (
+			<Link
+				to="/runs/$id"
+				params={{ id: run.id }}
+				className={cn(PILL, "hover:bg-muted")}
+			>
+				<span className="size-2 rounded-full bg-muted-foreground/50" />
+				Changed since the last run
+			</Link>
+		);
+	}
 	if (run === undefined) {
 		return (
 			<span className={PILL}>
@@ -125,15 +156,17 @@ export function invalidateLanded(
 	queryClient: QueryClient,
 	project: string,
 	network: string,
-) {
+): Promise<unknown> {
 	const [root] = getGetNetworkQueryKey(project, network);
-	void queryClient.invalidateQueries({
-		predicate: ({ queryKey: [key] }) =>
-			key === root || (typeof key === "string" && key.startsWith(`${root}/`)),
-	});
-	void queryClient.invalidateQueries({
-		queryKey: getListNetworksQueryKey(project),
-	});
+	return Promise.all([
+		queryClient.invalidateQueries({
+			predicate: ({ queryKey: [key] }) =>
+				key === root || (typeof key === "string" && key.startsWith(`${root}/`)),
+		}),
+		queryClient.invalidateQueries({
+			queryKey: getListNetworksQueryKey(project),
+		}),
+	]);
 }
 
 export function announceLanding(
@@ -143,7 +176,7 @@ export function announceLanding(
 	network: string,
 	run: Run,
 ) {
-	invalidateLanded(queryClient, project, network);
+	void invalidateLanded(queryClient, project, network);
 	const action = { label: "Open run", onClick: () => openRun(run.id) };
 	if (run.status === "succeeded") {
 		toast.success(
