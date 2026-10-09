@@ -33,7 +33,6 @@ from tz_ps_models import (
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueCountError,
-    ValueKindError,
     ValueShapeError,
 )
 from tz_ps_runner import RunNotFinishedError
@@ -253,10 +252,14 @@ def _build_refused_timesteps(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
-def _build_unresolved_references(exc: Exception) -> dict[str, Any]:
+def _build_invalid_network_values_detail(exc: Exception) -> str:
+    return cast(InvalidNetworkValuesError, exc).summary
+
+
+def _build_network_values_problems(exc: Exception) -> dict[str, Any]:
     errors = [
-        LocatedError(location=unresolved.location, message=unresolved.message)
-        for unresolved in cast(InvalidNetworkValuesError, exc).unresolved
+        LocatedError(location=problem.location, message=problem.message)
+        for problem in cast(InvalidNetworkValuesError, exc).problems
     ]
     return {"errors": [error.model_dump() for error in errors]}
 
@@ -276,16 +279,21 @@ class Problem:
     title: str
     detail: Callable[[Exception], str] = field(default=_build_detail)
     members: Callable[[Exception], dict[str, Any]] = field(default=_build_no_members)
+    log_detail: Callable[[Exception], str] | None = None
+    """The log line's text where ``detail`` is too short for an operator to act on."""
 
     def build_handler(self) -> ExceptionHandler:
         async def handle(request: Request, exc: Exception) -> JSONResponse:
-            return self.respond(request, self.detail(exc), **self.members(exc))
+            logged = None if self.log_detail is None else self.log_detail(exc)
+            return self.respond(request, self.detail(exc), logged=logged, **self.members(exc))
 
         return handle
 
-    def respond(self, request: Request, detail: str, **members: Any) -> JSONResponse:
+    def respond(
+        self, request: Request, detail: str, *, logged: str | None = None, **members: Any
+    ) -> JSONResponse:
         correlation_id = get_correlation_id(request)
-        self.log(detail, correlation_id)
+        self.log(detail if logged is None else logged, correlation_id)
         return self.build_document(detail, correlation_id, **members)
 
     def log(self, detail: str, correlation_id: str) -> None:
@@ -388,7 +396,6 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, a curve it cannot build a model from, or a
     # required reference naming nothing. Reported per value, so all share one type.
-    ValueKindError: Problem(422, "invalid-network-values", "Invalid network values"),
     ValueCountError: Problem(
         422,
         "invalid-network-values",
@@ -399,7 +406,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         422,
         "invalid-network-values",
         "Invalid network values",
-        members=_build_unresolved_references,
+        _build_invalid_network_values_detail,
+        _build_network_values_problems,
+        log_detail=str,
     ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
     CorruptRecordError: Problem(
@@ -462,7 +471,8 @@ async def _handle_refused_batch(request: Request, exc: Exception) -> JSONRespons
         detail = f"{refused.operation}: {detail}"
     if errors:
         members["errors"] = errors
-    return problem.respond(request, detail, **members)
+    logged = None if problem.log_detail is None else problem.log_detail(refused.cause)
+    return problem.respond(request, detail, logged=logged, **members)
 
 
 def _relocate(location: str, refused: BatchRefusedError) -> str:

@@ -55,4 +55,6 @@ import type { NetworkVersion } from './networkVersion.ts';
 
 export interface NetworkVersionPage {
   items: NetworkVersion[];
+  /** Whether the storage keeps a version a write replaces. False on a file-backed warehouse, which lists one version with no parent. */
+  keeps_history: boolean;
 }

@@ -121,7 +121,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 		const before = seen.current;
 		seen.current = run;
 		if (run.network != null && isInFlight(before) && !isInFlight(run)) {
-			invalidateLanded(queryClient, run.network.project, run.network.name);
+			void invalidateLanded(queryClient, run.network.project, run.network.name);
 		}
 	}, [run, queryClient]);
 

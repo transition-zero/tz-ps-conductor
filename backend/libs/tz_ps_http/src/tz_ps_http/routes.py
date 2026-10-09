@@ -67,6 +67,12 @@ from tz_ps_composer import (
 from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.version_comparison import (
+    ComparedComponent,
+    ComparedSeries,
+    SeriesComparison,
+    VersionComparison,
+)
 from tz_ps_http import schemas
 from tz_ps_http.correlation import get_correlation_id
 from tz_ps_http.errors import (
@@ -817,7 +823,8 @@ def list_network_versions(
         parent_version_id=None if parent_version_id is None else VersionId(parent_version_id),
     )
     return schemas.NetworkVersionPage(
-        items=[_build_version_resource(version) for version in history]
+        items=[_build_version_resource(version) for version in history],
+        keeps_history=projects.warehouse.networks.keeps_history,
     )
 
 
@@ -834,6 +841,150 @@ def get_network_version(
     holder = projects.get(project)
     record = holder.get_network_record(name, version_id=VersionId(version_id))
     return _build_version_resource(record.version)
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/versions:compare",
+    operation_id="compare_network_versions",
+    response_model=schemas.NetworkVersionComparison,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "What differs between two versions of the network, whichever derives from which: "
+        "components added, removed and changed field by field, the time axis, the "
+        "description, and the input series by identity and length. No series' values "
+        "are read."
+    ),
+)
+def compare_network_versions(
+    project: ProjectSegment,
+    name: str,
+    projects: ProjectsDep,
+    from_version: Annotated[str, Query(alias="from", min_length=1)],
+    to_version: Annotated[str, Query(alias="to", min_length=1)],
+) -> schemas.NetworkVersionComparison:
+    comparison = projects.get(project).compare_versions(
+        name, VersionId(from_version), VersionId(to_version)
+    )
+    return _build_comparison_resource(comparison)
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/versions/{version_id}:restore",
+    operation_id="restore_network_version",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Save the version's content as a new version on top of the current one, with its "
+        "results dropped, so the network reports not_run. History is kept. Restoring the "
+        "current version writes nothing and answers it, whatever If-Match says."
+    ),
+)
+def restore_network_version(
+    project: ProjectSegment,
+    name: str,
+    version_id: str,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    body: Annotated[schemas.VersionRestore | None, RequestBody()] = None,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    restore = body or schemas.VersionRestore()
+    with _validate_if_match(if_match):
+        info = projects.get(project).restore_version(
+            name,
+            VersionId(version_id),
+            title=restore.title,
+            description=_build_version_description(restore.description, request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+def _build_comparison_resource(comparison: VersionComparison) -> schemas.NetworkVersionComparison:
+    components = {
+        token: schemas.ComponentTypeComparison(
+            added=[_build_compared_component(component) for component in compared.added],
+            removed=[_build_compared_component(component) for component in compared.removed],
+            changed=[
+                schemas.ChangedComponent(
+                    name=component.name,
+                    fields=[
+                        schemas.FieldChange(
+                            field=change.field,
+                            from_value=change.from_value,
+                            to_value=change.to_value,
+                        )
+                        for change in component.fields
+                    ],
+                )
+                for component in compared.changed
+            ],
+        )
+        for token, compared in comparison.components.items()
+    }
+    return schemas.NetworkVersionComparison(
+        from_version=_build_version_resource(comparison.from_record.version),
+        to_version=_build_version_resource(comparison.to_record.version),
+        timesteps=schemas.TimestepsComparison(
+            changed=comparison.has_changed_timesteps,
+            from_timesteps=_build_timesteps_summary(comparison.from_record.timesteps),
+            to_timesteps=_build_timesteps_summary(comparison.to_record.timesteps),
+        ),
+        description=schemas.DescriptionComparison(
+            changed=comparison.has_changed_description,
+            from_description=comparison.from_record.description,
+            to_description=comparison.to_record.description,
+        ),
+        components=components,
+        series=_build_series_comparison(comparison.series),
+        summary=schemas.ComparisonSummary(
+            added=sum(len(compared.added) for compared in components.values()),
+            removed=sum(len(compared.removed) for compared in components.values()),
+            changed=sum(len(compared.changed) for compared in components.values()),
+        ),
+    )
+
+
+def _build_compared_component(component: ComparedComponent) -> schemas.ComparedComponent:
+    return schemas.ComparedComponent(name=component.name, body=dict(component.body))
+
+
+def _build_timesteps_summary(timesteps: tuple[str, ...]) -> schemas.TimestepsSummary:
+    return schemas.TimestepsSummary(
+        count=len(timesteps),
+        first=timesteps[0] if timesteps else None,
+        last=timesteps[-1] if timesteps else None,
+    )
+
+
+def _build_series_comparison(series: SeriesComparison) -> schemas.SeriesComparison:
+    return schemas.SeriesComparison(
+        added=[_build_compared_series(compared) for compared in series.added],
+        removed=[_build_compared_series(compared) for compared in series.removed],
+        changed=[
+            schemas.ChangedSeries(
+                type=changed.item.url_token,
+                attribute=changed.item.attribute,
+                component=changed.item.component_name,
+                from_length=changed.from_length,
+                to_length=changed.to_length,
+            )
+            for changed in series.changed
+        ],
+    )
+
+
+def _build_compared_series(compared: ComparedSeries) -> schemas.ComparedSeries:
+    return schemas.ComparedSeries(
+        type=compared.item.url_token,
+        attribute=compared.item.attribute,
+        component=compared.item.component_name,
+        length=compared.length,
+    )
 
 
 @router.delete(
@@ -862,6 +1013,7 @@ def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:
         created_at=info.created_at,
         parent_version_id=info.parent_version_id,
         authoring_run_id=info.authoring_run_id,
+        restored_from=info.restored_from,
         status=info.status,
     )
 
@@ -1239,10 +1391,10 @@ def edit_components(
         edits.validate_no_required_referrers()
     version_id = _get_version_id(network)
     if edits.has_changed:
-        with _validate_if_match(if_match), _locate_unresolved_references(edits.written_by):
+        with _validate_if_match(if_match), _locate_network_values_problems(edits.written_by):
             version_id = network.save(
                 title=_build_batch_title(batch),
-                description=_build_batch_description(batch, request),
+                description=_build_version_description(batch.description, request),
                 expected_version_id=if_match,
             ).version_id
     _set_etag(response, version_id)
@@ -1261,9 +1413,9 @@ def _build_batch_title(batch: schemas.ComponentBatch) -> str:
     return f"edit {count} component{'' if count == 1 else 's'}"
 
 
-def _build_batch_description(batch: schemas.ComponentBatch, request: Request) -> str:
-    if batch.description and batch.description.strip():
-        return batch.description
+def _build_version_description(description: str | None, request: Request) -> str:
+    if description and description.strip():
+        return description
     return _build_request_note(request)
 
 
@@ -1400,15 +1552,18 @@ def _refuse_a_stale_read_before_a_refusal(
 
 
 @contextmanager
-def _locate_unresolved_references(written_by: Mapping[tuple[str, str], int]) -> Iterator[None]:
-    """A reference held by a component no operation wrote keeps its own location."""
+def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -> Iterator[None]:
+    """A problem held by a component no operation wrote keeps its own location.
+
+    Reads the three fields of each problem: a component name may hold a ``.``, so the
+    location cannot be split back into its parts."""
     try:
         yield
     except InvalidNetworkValuesError as refused:
         relocated = {
-            unresolved.location: f"operations[{index}].{unresolved.attribute}"
-            for unresolved in refused.unresolved
-            if (index := written_by.get((unresolved.component_type, unresolved.name))) is not None
+            problem.location: f"operations[{index}].{problem.attribute}"
+            for problem in refused.problems
+            if (index := written_by.get((problem.component_type, problem.name))) is not None
         }
         raise BatchRefusedError(refused, relocated=relocated) from refused
 

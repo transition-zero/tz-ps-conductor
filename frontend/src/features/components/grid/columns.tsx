@@ -32,6 +32,7 @@ import {
 	valueEditor,
 } from "./editors";
 import { isSet, type TypeSeries } from "./grid-fields";
+import { displayValue } from "./values";
 
 // What a read-only grid needs: links and series chips, no editing.
 export interface ViewContext {
@@ -60,20 +61,8 @@ const isEditing = (
 	context: ViewContext | GridContext,
 ): context is GridContext => "edit" in context;
 
-const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
-
 const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
-
-function display(value: unknown): string {
-	if (typeof value === "number") {
-		return NUMBER.format(value);
-	}
-	if (typeof value === "object" && value !== null) {
-		return `curve · ${Object.keys(value).length} points`;
-	}
-	return String(value);
-}
 
 function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
 	if (draftRow === undefined) {
@@ -89,7 +78,7 @@ function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
 			? Number(value)
 			: null;
 	}
-	return typeof value === "object" ? display(value) : String(value);
+	return typeof value === "object" ? displayValue(value) : String(value);
 }
 
 function timestepsOf(
@@ -100,8 +89,7 @@ function timestepsOf(
 	return key === undefined ? undefined : series[field.name]?.[key];
 }
 
-const seriesChip = (timesteps: number) =>
-	`series · ${NUMBER.format(timesteps)}`;
+const seriesChip = (timesteps: number) => `series · ${displayValue(timesteps)}`;
 
 function targetToken(
 	reference: FieldReference | null,
@@ -253,11 +241,11 @@ function fieldCell(
 				<span className="text-muted-foreground">—</span>
 			) : (
 				<span className="text-muted-foreground italic">
-					{display(field.default)}
+					{displayValue(field.default)}
 				</span>
 			);
 		}
-		const value = display(data[field.name]);
+		const value = displayValue(data[field.name]);
 		if (target === undefined) {
 			return <span>{value}</span>;
 		}

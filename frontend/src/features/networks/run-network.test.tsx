@@ -8,8 +8,10 @@ import {
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+import { tree } from "#/test/explorer";
 import {
 	component,
 	componentPage,
@@ -19,6 +21,8 @@ import {
 	field,
 	network,
 	networkPage,
+	project,
+	projectPage,
 	run,
 	runPage,
 	version,
@@ -98,6 +102,7 @@ function arrangeNetwork({ landed }: { landed?: () => boolean } = {}) {
 				version(9, "Edit 1 generator", { version_id: "v-9" }),
 				version(8, "Edit 4 generators", { version_id: "v-8" }),
 			],
+			keeps_history: true,
 		}),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
 		getListFrameworkComponentTypesMockHandler(
@@ -137,8 +142,8 @@ function pill() {
 test("Run… names the network and its version, posts a run with an Idempotency-Key, and the pill follows it to success, then stops polling", async () => {
 	// Arrange
 	pollEveryTick();
-	arrangeNetwork();
 	const posted = arrangeCreate();
+	arrangeNetwork({ landed: () => posted.length > 0 });
 	const reads = arrangeRuns([], [RUNNING], [SUCCEEDED]);
 	await renderWithRouter({ initialLocation: PAGE });
 	expect(await screen.findByText("Not run yet")).toBeInTheDocument();
@@ -599,7 +604,7 @@ test("a failed run's pill shows the reason, links to the run, and an already fin
 
 test("a non-finite objective is named, not formatted", async () => {
 	// Arrange
-	arrangeNetwork();
+	arrangeNetwork({ landed: () => true });
 	arrangeRuns([{ ...SUCCEEDED, objective: "-Infinity" }]);
 
 	// Act
@@ -611,7 +616,7 @@ test("a non-finite objective is named, not formatted", async () => {
 
 test("the pill's link opens the run's page, under a Runs breadcrumb", async () => {
 	// Arrange
-	arrangeNetwork();
+	arrangeNetwork({ landed: () => true });
 	arrangeRuns([SUCCEEDED]);
 	server.use(getGetRunMockHandler(SUCCEEDED));
 	await renderWithRouter({ initialLocation: PAGE });
@@ -661,4 +666,107 @@ test("a 404 that is not about the run shows the error, not that the run is missi
 	expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
 	expect(screen.getByText("no route for this path")).toBeInTheDocument();
 	expect(screen.queryByText("Run not found")).not.toBeInTheDocument();
+});
+
+const SOLVED = { ...IBERIA, version_id: "v-10", status: "succeeded" as const };
+
+test("a solved version with no changes cannot be run again", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler(SOLVED));
+	arrangeRuns([SUCCEEDED]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await pill()).toHaveTextContent(/^Succeeded/);
+	expect(screen.getByRole("button", { name: "Run…" })).toBeDisabled();
+});
+
+test("unsaved changes to a solved version say it changed since the run, and offer Save and run", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler(SOLVED));
+	arrangeRuns([SUCCEEDED]);
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({
+			baseVersion: "v-10",
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "ES1-ccgt",
+					patch: { p_nom: 1 },
+					before: { p_nom: 3300 },
+				},
+			],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Changed since the last run" }),
+	).toHaveAttribute("href", "/runs/r-1");
+	expect(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	).toBeEnabled();
+});
+
+test("a version saved after a run says it changed since the run, and can run", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...IBERIA, version_id: "v-11" }));
+	arrangeRuns([SUCCEEDED]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Changed since the last run" }),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Run…" })).toBeEnabled();
+});
+
+test("a run left in flight on the network page keeps polling from the tree until it lands", async () => {
+	// Arrange
+	pollEveryTick();
+	let landed = false;
+	arrangeNetwork({ landed: () => landed });
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		http.get("*/runs", () =>
+			HttpResponse.json(runPage(landed ? [SUCCEEDED] : [RUNNING])),
+		),
+	);
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	expect(await pill()).toHaveTextContent("Running");
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project",
+			params: { project: "Iberia 2035" },
+		}),
+	);
+	await screen.findByRole("heading", { level: 1, name: "Iberia 2035" });
+	expect(
+		tree().getByRole("img", { name: "Status: running" }),
+	).toBeInTheDocument();
+
+	// Act
+	landed = true;
+	await tick();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			tree().queryByRole("img", { name: "Status: running" }),
+		).not.toBeInTheDocument(),
+	);
 });

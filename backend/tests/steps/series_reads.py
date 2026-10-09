@@ -199,6 +199,18 @@ def _(
     assert _find_values(lifecycle_context, kind, name, attribute) == [value]
 
 
+@then(parsers.parse('the read gives {kind} "{name}" a {attribute} of {first:g} then {second:g}'))
+def _(
+    lifecycle_context: LifecycleContext,
+    kind: str,
+    name: str,
+    attribute: str,
+    first: float,
+    second: float,
+) -> None:
+    assert _find_values(lifecycle_context, kind, name, attribute) == [first, second]
+
+
 def _assert_names_version(context: LifecycleContext, version_id: str) -> None:
     assert context.response is not None
     assert _body(context)["version_id"] == version_id, _body(context)

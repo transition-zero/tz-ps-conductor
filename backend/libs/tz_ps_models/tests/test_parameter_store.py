@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel
 from tz_ps_models.component import ComponentType
-from tz_ps_models.errors import ValueKindError
+from tz_ps_models.errors import InvalidNetworkValuesError
 from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
@@ -1127,7 +1127,7 @@ class TestACurveThatMayNotChangeSign:
         self._network((0.0, -0.3, -0.6)).validate_values()
 
     def test_a_curve_that_crosses_zero_is_refused(self) -> None:
-        with pytest.raises(ValueKindError, match="one sign"):
+        with pytest.raises(InvalidNetworkValuesError, match="one sign"):
             self._network((-0.2, 0.0, 0.6)).validate_values()
 
 
@@ -1154,13 +1154,13 @@ class TestACurveOnAnAttributeThatTakesNone:
 
     def test_a_curve_on_an_attribute_the_type_does_not_declare_is_refused(self) -> None:
         # _Absolute declares capital_cost and nothing else.
-        with pytest.raises(ValueKindError, match="not curve-capable"):
+        with pytest.raises(InvalidNetworkValuesError, match="not curve-capable"):
             self._network(_Absolute(name="solar", component_type="Generator")).validate_values()
 
     def test_a_known_type_that_declares_no_curve_refuses_one(self) -> None:
         # _Gen is a framework's own model and declares no curve. That is an
         # answer, not a silence: it knows it takes none.
-        with pytest.raises(ValueKindError, match="not curve-capable"):
+        with pytest.raises(InvalidNetworkValuesError, match="not curve-capable"):
             self._network(_Gen(name="solar", component_type="Generator")).validate_values()
 
     def test_a_component_the_framework_does_not_describe_is_left_alone(self) -> None:
@@ -1196,7 +1196,7 @@ class TestACurveOnAnAbsoluteAxis:
         self._network((0.0, 500.0)).validate_values()
 
     def test_a_curve_starting_above_zero_is_refused(self) -> None:
-        with pytest.raises(ValueKindError, match="must start at 0"):
+        with pytest.raises(InvalidNetworkValuesError, match="must start at 0"):
             self._network((100.0, 500.0)).validate_values()
 
     def test_it_is_not_measured_against_a_capacity(self) -> None:
@@ -1234,11 +1234,11 @@ class TestACurveOnAPerUnitAxis:
         # A per-unit axis runs from none of the capacity to all of it. A curve
         # ending at 0.5 silently caps the component at half its capacity, which
         # the framework refuses when the network is rebuilt.
-        with pytest.raises(ValueKindError, match="must reach 1"):
+        with pytest.raises(InvalidNetworkValuesError, match="must reach 1"):
             self._network(x_values=(0.0, 0.5), p_nom=100.0).validate_values()
 
     def test_a_curve_that_does_not_start_at_zero_is_refused(self) -> None:
-        with pytest.raises(ValueKindError, match="must start at 0"):
+        with pytest.raises(InvalidNetworkValuesError, match="must start at 0"):
             self._network(x_values=(0.5, 1.0), p_nom=100.0).validate_values()
 
     def test_a_curve_reaching_past_the_full_capacity_validates(self) -> None:
@@ -1263,7 +1263,7 @@ class TestACurveOnAPerUnitAxis:
         network.validate_values()
 
     def test_an_extendable_component_is_refused(self) -> None:
-        with pytest.raises(ValueKindError, match="fixed"):
+        with pytest.raises(InvalidNetworkValuesError, match="fixed"):
             self._network(p_nom=100.0, p_nom_extendable=True).validate_values()
 
     def test_an_extendable_flag_held_as_a_constant_is_refused(self) -> None:
@@ -1276,13 +1276,13 @@ class TestACurveOnAPerUnitAxis:
             Parameter(attribute="p_nom_extendable", value_kind=ValueKind.CONSTANT, values=(1.0,))
         )
 
-        with pytest.raises(ValueKindError, match="fixed"):
+        with pytest.raises(InvalidNetworkValuesError, match="fixed"):
             network.validate_values()
 
     def test_a_zero_capacity_is_refused(self) -> None:
-        with pytest.raises(ValueKindError, match="p_nom"):
+        with pytest.raises(InvalidNetworkValuesError, match="p_nom"):
             self._network(p_nom=0.0).validate_values()
 
     def test_a_missing_capacity_is_refused(self) -> None:
-        with pytest.raises(ValueKindError, match="p_nom"):
+        with pytest.raises(InvalidNetworkValuesError, match="p_nom"):
             self._network().validate_values()

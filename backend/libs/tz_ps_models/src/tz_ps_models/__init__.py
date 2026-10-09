@@ -10,6 +10,7 @@ from tz_ps_models.config import Config
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
+    Inconsistency,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
     MalformedParameterError,
@@ -21,7 +22,6 @@ from tz_ps_models.errors import (
     UnpinnedNetworkError,
     UnsupportedFrameworkWarning,
     ValueCountError,
-    ValueKindError,
     ValueShapeError,
 )
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
@@ -34,6 +34,7 @@ from tz_ps_models.job import (
 )
 from tz_ps_models.network import (
     NetworkDiff,
+    NetworkDocument,
     NetworkKey,
     NetworkMetadata,
     NetworkModel,
@@ -100,6 +101,7 @@ __all__ = [
     "NetworkDiff",
     "NetworkMetadata",
     "NetworkRecord",
+    "NetworkDocument",
     "NetworkVersion",
     "normalise_timesteps",
     "document_without_results",
@@ -117,6 +119,7 @@ __all__ = [
     "CurveSupport",
     "FieldReference",
     "AttachedComponentRenameError",
+    "Inconsistency",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "MalformedParameterError",
@@ -128,7 +131,6 @@ __all__ = [
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",
-    "ValueKindError",
     "ValueShapeError",
     "AttributeFailure",
     "Parameter",

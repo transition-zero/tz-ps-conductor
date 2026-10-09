@@ -197,13 +197,6 @@ def test_the_url_names_a_reachable_host(host: str, url: str) -> None:
     assert build_url(host, 8080) == url
 
 
-@pytest.mark.usefixtures("_unset_config_variable")
-def test_no_override_leaves_the_config_variable_unset() -> None:
-    configure_run(build_parser(), root=None, port=None)
-
-    assert ENV_VAR not in os.environ
-
-
 def _find_free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))

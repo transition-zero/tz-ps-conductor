@@ -221,11 +221,13 @@ class NetworkVersion(BaseModel):
     created_at: datetime
     parent_version_id: str | None = None
     authoring_run_id: str | None = None
+    restored_from: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
 
 
 class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
+    keeps_history: bool
 
 
 ComponentsByType = dict[str, list[ComponentBody]]
@@ -334,12 +336,20 @@ def _validate_not_blank(text: str) -> str:
     return text
 
 
+VersionTitle = Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)]
+"""One line, because a version keeps only the first line of its title."""
+
+
 class ComponentBatch(BaseModel):
     operations: list[ComponentOperation] = Field(min_length=1)
-    title: (
-        Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)] | None
-    ) = None
-    """One line, because a version keeps only the first line of its title."""
+    title: VersionTitle | None = None
+    description: str | None = None
+
+
+class VersionRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: VersionTitle | None = None
     description: str | None = None
 
 
@@ -543,6 +553,90 @@ SeriesLengthsByType = dict[str, dict[str, dict[str, int]]]
 class NetworkSeriesIndex(BaseModel):
     version_id: str
     series: SeriesLengthsByType
+
+
+class TimestepsSummary(BaseModel):
+    count: int
+    first: str | None
+    last: str | None
+
+
+# `from` is a Python keyword, so each field holding it, and its `to`, is named apart and
+# published under its alias.
+class TimestepsComparison(BaseModel):
+    changed: bool
+    """Whether the labels differ anywhere, which their count, first and last may not show."""
+
+    from_timesteps: TimestepsSummary = Field(serialization_alias="from")
+    to_timesteps: TimestepsSummary = Field(serialization_alias="to")
+
+
+class DescriptionComparison(BaseModel):
+    changed: bool
+    from_description: str = Field(serialization_alias="from")
+    to_description: str = Field(serialization_alias="to")
+
+
+class ComparedComponent(BaseModel):
+    name: str
+    body: ComponentBody
+
+
+class FieldChange(BaseModel):
+    field: str
+    from_value: Any = Field(serialization_alias="from")
+    to_value: Any = Field(serialization_alias="to")
+
+
+class ChangedComponent(BaseModel):
+    name: str
+    fields: list[FieldChange]
+
+
+class ComponentTypeComparison(BaseModel):
+    added: list[ComparedComponent]
+    removed: list[ComparedComponent]
+    changed: list[ChangedComponent]
+
+
+class ComparedSeries(BaseModel):
+    type: str
+    """The url token, as in an item route's path."""
+
+    attribute: str
+    component: str
+    length: int
+
+
+class ChangedSeries(BaseModel):
+    type: str
+    attribute: str
+    component: str
+    from_length: int
+    to_length: int
+
+
+class SeriesComparison(BaseModel):
+    added: list[ComparedSeries]
+    removed: list[ComparedSeries]
+    changed: list[ChangedSeries]
+
+
+class ComparisonSummary(BaseModel):
+    added: int
+    removed: int
+    changed: int
+
+
+class NetworkVersionComparison(BaseModel):
+    from_version: NetworkVersion = Field(serialization_alias="from")
+    to_version: NetworkVersion = Field(serialization_alias="to")
+    timesteps: TimestepsComparison
+    description: DescriptionComparison
+    components: dict[str, ComponentTypeComparison]
+    series: SeriesComparison
+    summary: ComparisonSummary
+    """Components only, across every type."""
 
 
 # Never validated: `update_network_series` reads its body as bytes. It exists so the
