@@ -1,8 +1,10 @@
 import { CaretDownIcon } from "@phosphor-icons/react";
+import { useQueries } from "@tanstack/react-query";
 import { cn } from "cn";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { FieldMessage } from "#/features/forms/field-message";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import { Field, FieldGroup, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
@@ -44,18 +46,20 @@ import {
 import { updateDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import {
-	type NetworkScope,
-	ReferenceCommand,
-	type ReferenceTarget,
-	useListedNames,
-} from "../grid/editors";
-import {
 	nameProblem,
 	namesInUse,
 	nextFreeName,
 	parseValue,
 } from "../grid/values";
+import {
+	listedNames,
+	type NetworkScope,
+	ReferenceCommand,
+	type ReferenceTarget,
+} from "../reference-command";
+import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular } from "../type-label";
+import { useDraft } from "../use-draft";
 
 export interface AddComponentProps {
 	scope: NetworkScope;
@@ -573,10 +577,26 @@ function ReferenceInput({
 }) {
 	const [open, setOpen] = useState(false);
 	const strength = field.references?.strength ?? null;
-	const listed = useListedNames(
-		scope,
+	const draft = useDraft(scope.project, scope.network);
+	const rows = useQueries({
+		queries: targets.map((target) =>
+			componentRowsQueryOptions(scope.project, scope.network, target.token),
+		),
+	});
+	const standard = useQueries({
+		queries: (field.references?.also_catalogue === true ? targets : []).map(
+			(target) =>
+				getListFrameworkStandardTypesQueryOptions(
+					scope.framework,
+					target.token,
+				),
+		),
+	});
+	const listed = listedNames(
+		draft,
 		targets,
-		field.references?.also_catalogue === true,
+		rows.map((query) => query.data),
+		standard.map((query) => query.data),
 	);
 	const names = describeTargets(targets);
 
