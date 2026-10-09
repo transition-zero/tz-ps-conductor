@@ -366,8 +366,8 @@ fields in their declared order.
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
 | The old route is gone | Conformance: `/component-types` is in neither the contract nor the app. |
-| Frameworks are listed | BDD: PyPSA is listed with version `1.3.0` and a revision; `GET /frameworks/pypsa` matches case-insensitively; an unknown framework answers 422 `unknown-framework`. |
-| Types and fields are described | BDD, on the Generator detail: `bus` is required and refers to Bus (`required`); `p_nom` has unit `MW` and default `0`; `p_max_pu` has series support `optional`; `p` is an output; `marginal_cost` has a curve with x `p_pu`, scaled by `p_nom`. An unknown type answers 422. |
+| Frameworks are listed | BDD: PyPSA is listed with version `1.3.0` and a revision; `GET /frameworks/pypsa` matches case-insensitively; an unknown framework answers 404 `framework-not-found`. |
+| Types and fields are described | BDD, on the Generator detail: `bus` is required and refers to Bus (`required`); `p_nom` has unit `MW` and default `0`; `p_max_pu` has series support `optional`; `p` is an output; `marginal_cost` has a curve with x `p_pu`, scaled by `p_nom`. An unknown type answers 404 `component-type-not-found`. |
 | References are declared both ways | BDD: Bus `referenced_by` includes `Generator.bus` and `Line.bus0`. A generator test: every `bus*` and `carrier` string input has a table entry, and every target type exists. |
 | It revalidates cheaply | BDD: a repeat GET with `If-None-Match` answers 304. |
 | The contract and the routes agree | `api_contract_conformance.feature` (existing, in both directions). |

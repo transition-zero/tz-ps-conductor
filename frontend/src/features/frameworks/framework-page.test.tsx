@@ -1,3 +1,4 @@
+import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import {
@@ -9,6 +10,7 @@ import {
 	componentTypeSummaryPage,
 	framework,
 } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, within } from "#/test/render";
 import { server } from "#/test/server";
 
@@ -48,4 +50,25 @@ test("the framework page lists its component types, each linking to its page", a
 	expect(
 		within(screen.getByTestId(gridTestId.rowNode("buses"))).getByRole("link"),
 	).toHaveAttribute("href", "/frameworks/PyPSA/component-types/buses");
+});
+
+test("a framework this deployment lacks renders the not-found state naming it", async () => {
+	// Arrange
+	const missing = () =>
+		problemResponse(404, "framework-not-found", "no framework 'calliope'");
+	server.use(
+		http.get("*/frameworks/:framework", missing),
+		http.get("*/frameworks/:framework/component-types", missing),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/frameworks/calliope" });
+
+	// Assert
+	expect(await screen.findByText("Framework not found")).toBeInTheDocument();
+	expect(
+		screen.getByText("calliope", {
+			selector: "[data-slot=empty-description]",
+		}),
+	).toBeInTheDocument();
 });
