@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.convertors import PathConvertor, register_url_convertor
-from tz_ps_datawarehouse import RunFilter, VersionConflictError, Warehouse
+from tz_ps_datawarehouse import ImportStore, RunFilter, VersionConflictError, Warehouse
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
@@ -32,6 +32,7 @@ from tz_ps_models import (
     Job,
     JobAttempt,
     JobStatus,
+    NetworkImport,
     NetworkRecord,
     NetworkRef,
     NetworkStatus,
@@ -56,12 +57,17 @@ from tz_ps_runner.fold import build_run_result
 from tz_ps_composer import (
     ComponentNotFoundError,
     DuplicateComponentError,
+    ImportStagingSpace,
     InvalidComponentAttributesError,
     Network,
+    NetworkImports,
     Project,
     ProjectFactory,
     SeriesItem,
     SeriesStagingSpace,
+    get_config,
+    get_import_staging_space,
+    get_import_store,
     get_runner,
     get_series_staging_space,
     get_warehouse,
@@ -76,6 +82,7 @@ from tz_ps_composer.version_comparison import (
     VersionComparison,
 )
 from tz_ps_http import schemas
+from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import get_correlation_id
 from tz_ps_http.errors import (
     BatchRefusedError,
@@ -86,6 +93,7 @@ from tz_ps_http.errors import (
     PreconditionFailedError,
     UnsupportedMediaTypeError,
 )
+from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
 from tz_ps_http.results import build_outputs, get_objective
 
 
@@ -99,6 +107,18 @@ def get_warehouse_dependency() -> Warehouse:
 
 def get_series_staging_space_dependency() -> SeriesStagingSpace:
     return get_series_staging_space()
+
+
+def get_import_store_dependency() -> ImportStore:
+    return get_import_store()
+
+
+def get_import_staging_space_dependency() -> ImportStagingSpace:
+    return get_import_staging_space()
+
+
+def read_max_import_bytes() -> int:
+    return get_config(HttpServerConfig).max_import_bytes
 
 
 def parse_version_query(version: str | None = Query(default=None)) -> VersionId | None:
@@ -136,6 +156,18 @@ def build_projects_dependency(
 
 
 ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]
+ImportStoreDep = Annotated[ImportStore, Depends(get_import_store_dependency)]
+ImportStagingSpaceDep = Annotated[ImportStagingSpace, Depends(get_import_staging_space_dependency)]
+
+
+def build_network_imports_dependency(
+    projects: ProjectsDep, store: ImportStoreDep, staging: ImportStagingSpaceDep
+) -> NetworkImports:
+    return NetworkImports(projects, store, staging)
+
+
+NetworkImportsDep = Annotated[NetworkImports, Depends(build_network_imports_dependency)]
+MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]
@@ -149,6 +181,7 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 ComponentTypeSegment = Annotated[str, Path(alias="type")]
 ComponentNameSegment = Annotated[str, Path(min_length=1)]
 RunIdSegment = Annotated[str, Path(alias="id")]
+ImportIdSegment = Annotated[str, Path(alias="id")]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]
 RunFilterQuery = Annotated[str | None, Query(min_length=1)]
@@ -2153,6 +2186,101 @@ def _build_component_body(
     exactly."""
     declared = spellings.get_declared_type(component.component_type)
     return {**component.serialize_write_body(), "component_type": declared.name}
+
+
+# -- imports -----------------------------------------------------------------
+
+IMPORT_FILE_PART = "file"
+
+
+@router.post(
+    "/projects/{project}/networks:import",
+    operation_id="import_network",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.NetworkImport,
+    responses=schemas.build_problem_responses(404, 409, 413, 415, 422, 503),
+    tags=["imports"],
+    description=(
+        "Upload a network file to import as version 1 of a new network. The file is the "
+        "form's one part; the network's name, framework, title and description travel in "
+        "the query. The import is queued and runs as a job: poll the Location until it "
+        "ends. A missing project, a name the project holds and a framework this "
+        "deployment cannot read are refused before the file is kept, as is a file over "
+        "the server's size limit."
+    ),
+    # Stated here because the route reads the form as it streams rather than through
+    # FastAPI, which would leave nothing to describe it from.
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                FORM_MEDIA_TYPE: {
+                    "schema": {
+                        "type": "object",
+                        "required": [IMPORT_FILE_PART],
+                        "properties": {
+                            IMPORT_FILE_PART: {"type": "string", "format": "binary"},
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
+async def import_network(
+    project: ProjectSegment,
+    name: Annotated[schemas.AddressableName, Query()],
+    framework: Annotated[schemas.TrimmedName, Query()],
+    request: Request,
+    response: Response,
+    imports: NetworkImportsDep,
+    max_bytes: MaxImportBytes,
+    title: Annotated[schemas.VersionTitle | None, Query()] = None,
+    description: Annotated[str | None, Query()] = None,
+) -> schemas.NetworkImport:
+    _validate_media_type(request, FORM_MEDIA_TYPE)
+    body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
+
+    def submit() -> NetworkImport:
+        part = open_file_part(body, request.headers["content-type"], IMPORT_FILE_PART)
+        return imports.submit(
+            project,
+            name,
+            part.chunks,
+            framework=framework,
+            file_name=part.file_name,
+            max_bytes=max_bytes,
+            title=title,
+            description=description,
+        )
+
+    submitted = await asyncio.to_thread(submit)
+    response.headers["Location"] = _build_path("imports", submitted.import_id)
+    return _build_import_resource(submitted)
+
+
+@router.get(
+    "/imports/{id}",
+    operation_id="get_import",
+    response_model=schemas.NetworkImport,
+    responses=schemas.build_problem_responses(404),
+    tags=["imports"],
+)
+def get_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schemas.NetworkImport:
+    return _build_import_resource(imports.get(import_id))
+
+
+def _build_import_resource(submitted: NetworkImport) -> schemas.NetworkImport:
+    request = submitted.request
+    return schemas.NetworkImport(
+        id=submitted.import_id,
+        status=submitted.status,
+        project=serialize_project_name(request.project),
+        name=request.name,
+        framework=request.framework,
+        file_name=request.file_name,
+        submitted_at=submitted.created_at,
+    )
 
 
 # -- runs --------------------------------------------------------------------
