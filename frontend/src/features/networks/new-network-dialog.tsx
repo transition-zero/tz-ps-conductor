@@ -390,7 +390,9 @@ function NewNetworkForm({
 					<AlertDescription>
 						<p>{importFailureWords(failed)}</p>
 						{failed.error != null && (
-							<p className="break-words font-mono text-xs">{failed.error}</p>
+							<p className="break-words font-mono text-muted-foreground text-xs">
+								{failed.error}
+							</p>
 						)}
 					</AlertDescription>
 				</Alert>
