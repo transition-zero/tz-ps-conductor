@@ -12,6 +12,7 @@ test("a count is grouped in thousands", () => {
 	expect(shown).toBe("1,234,567");
 });
 
+// Arrange
 test.each([
 	[1, "network", undefined, "1 network"],
 	[0, "network", undefined, "0 networks"],
