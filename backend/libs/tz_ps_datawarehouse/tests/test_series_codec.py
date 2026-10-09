@@ -226,6 +226,27 @@ class TestTheRoundTripAnAdapterMakes:
         assert by_attribute["p"] == list(_long())
         assert by_attribute["p_max_pu"] == [0.1, 0.2, 0.3]
 
+    def test_every_row_of_several_series_is_written_as_given(self, dataset: StoredSeries) -> None:
+        # Arrange
+        rows: list[Row] = [
+            (component_type, component_name, attribute, index, (index + 1) / 7 - offset)
+            for offset, (component_type, component_name, attribute) in enumerate(
+                [
+                    ("Generator", "gas", "p_max_pu"),
+                    ("Generator", "wind", "p_max_pu"),
+                    ("Generator", "gas", "marginal_cost"),
+                    ("Load", "city", "p_set"),
+                ]
+            )
+            for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        ]
+
+        # Act
+        written = _write_then_read(dataset, rows)
+
+        # Assert
+        assert sorted(written) == sorted(rows)
+
     def test_a_read_longer_than_one_chunk_comes_back_whole(self, dataset: StoredSeries) -> None:
         """The read fetches a chunk at a time rather than the whole result, so nothing
         may depend on one fetch holding every row."""
