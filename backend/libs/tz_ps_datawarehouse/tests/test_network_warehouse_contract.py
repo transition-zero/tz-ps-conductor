@@ -32,6 +32,7 @@ from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    CopiedFrom,
     ExtendedFloat,
     HeldSeries,
     NetworkKey,
@@ -1331,3 +1332,89 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
                 status=NetworkStatus.FAILED,
                 parent_version_id=VersionId("v1"),
             )
+
+
+class TestACopyNamesItsSource:
+    """A backend keeping genealogy records the source on the copy's first version; the
+    one keeping none stores nothing, as it stores no parent."""
+
+    def _copied(
+        self, stored: NetworkWarehouse, projects: ProjectWarehouse, source: CopiedFrom
+    ) -> VersionInfo:
+        if not projects.exists("branch"):
+            projects.create(ProjectModel(name="branch"))
+        copy = NetworkModel(project_name="branch", name="copy", framework_name="pypsa")
+        return stored.add(copy, "Copy of baseline v1", copied_from=source)
+
+    def _source(self, stored: NetworkWarehouse, project: str = KEY.project) -> CopiedFrom:
+        return CopiedFrom(
+            project=project, network=KEY.name, version_id=stored.get_version(KEY).version.version_id
+        )
+
+    def test_the_first_version_names_the_version_it_was_copied_from(
+        self, stored: NetworkWarehouse, projects: ProjectWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        source = self._source(stored)
+
+        # Act
+        info = self._copied(stored, projects, source)
+
+        # Assert
+        assert info.copied_from == (source if keeps_every_version else None)
+
+    def test_every_read_of_the_first_version_names_its_source(
+        self, stored: NetworkWarehouse, projects: ProjectWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        source = self._source(stored)
+        info = self._copied(stored, projects, source)
+        copy = NetworkKey(project="branch", name="copy")
+
+        # Act
+        read = (
+            stored.get_version(copy).version,
+            stored.get_version(copy, version_id=info.version_id).version,
+            stored.get_record(copy).version,
+            stored.list_versions(copy)[0],
+        )
+
+        # Assert
+        expected = source if keeps_every_version else None
+        assert [version.copied_from for version in read] == [expected] * 4
+
+    @pytest.mark.parametrize("project", ["", "north & south", "été"])
+    def test_a_source_project_reads_back_as_written(
+        self,
+        stored: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        keeps_every_version: bool,
+        project: str,
+    ) -> None:
+        # Arrange
+        source = CopiedFrom(project=project, network="a:b c", version_id=VersionId("abc123"))
+
+        # Act
+        info = self._copied(stored, projects, source)
+
+        # Assert
+        read = stored.get_version(NetworkKey(project="branch", name="copy")).version
+        expected = source if keeps_every_version else None
+        assert (info.copied_from, read.copied_from) == (expected, expected)
+
+    def test_a_later_version_of_the_copy_names_no_source(
+        self, stored: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        self._copied(stored, projects, self._source(stored))
+        copy = NetworkKey(project="branch", name="copy")
+
+        # Act
+        later = stored.update(copy, stored.get_version(copy).network, "add wind")
+
+        # Assert
+        assert later.copied_from is None
+        assert stored.list_versions(copy)[-1].copied_from is None
+
+    def test_a_network_created_without_a_source_names_none(self, stored: NetworkWarehouse) -> None:
+        assert stored.get_version(KEY).version.copied_from is None

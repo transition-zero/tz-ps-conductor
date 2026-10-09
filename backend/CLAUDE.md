@@ -620,6 +620,21 @@ repeated here.
   compares under the same lock or ref transaction as the write. A project or network
   `DELETE` takes no `If-Match`, because its storage takes no guard. A component
   `DELETE` is a network update, so it takes one as every other component write does.
+- **`POST …/networks/{name}:copy` writes one version of a network as the first version of
+  a new one,** in the source's project unless the body's `project` names another
+  (`_unassigned` included), at the current version unless `version_id` names another.
+  `Project.copy_network` loads that version with `get_version`, clears its results, sets
+  the new name and project on the model and `add`s it, so every number is read and
+  written, and `add` refuses a name the destination holds (409 `network-exists`) and a
+  missing destination (404 `project-not-found`). It answers 201 `Network` with a
+  `Location`, as `create_network` does, and takes no `If-Match`, since the source is not
+  written. The first version is titled `Copy of <network> v<n>` unless a `title` is sent,
+  under the batch's title rules, and a description left out or blank is the request note.
+  The verb follows `{name}` in the same segment, unlike `timesteps:slice`, and a network
+  name may hold `:`: Starlette's `[^/]+` backtracks to the last `:copy`, so
+  `a:copy:copy` copies `a:copy`. A `GET` of a network named `x:copy` still reaches it,
+  because only a `POST` is routed here. On a file-backed warehouse only the current
+  version can be copied; an older id is 404 `version-not-found`.
 - **A network's description is a field of `NetworkModel`, so a change saves a version.**
   `PATCH …/networks/{name}` takes `{"description": …}` alone and titles its version
   `change description`. It compares against `get_network_record` first, and a
@@ -1063,11 +1078,19 @@ repeated here.
   (git: an `Authoring-Run` trailer, absent for a person's save) and
   `Run.output_version_id`, written in the same statement as `finished_at` and recorded
   for a failed run too. Without the second, naming a run's results is a history scan.
+- **A copy's first version names its source,** `VersionInfo.copied_from`
+  (`CopiedFrom {project, network, version_id}`), passed to `NetworkWarehouse.add` as
+  `copied_from`. Git writes it as three trailers on that commit alone
+  (`Copied-From-Project`, empty for the unassigned project, `Copied-From-Network`,
+  `Copied-From-Version`), read back by `_git._parse_message` wherever a `VersionInfo` is
+  built from a commit, so a later version of the copy names none. It is not rewritten
+  when the source's project is renamed or the source deleted, so it can name a version
+  no read reaches.
 - **A `NON_VERSIONED` backend keeps one version and no genealogy,** and
   `NetworkWarehouse.keeps_history` says so (git True, JSON False), which the versions
   listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
-  `title`, `description` and `restored_from` because the Protocol requires them, and
-  stores none; its answer names no run and no parent, a replay
+  `title`, `description`, `restored_from` and `copied_from` because the Protocol requires
+  them, and stores none; its answer names no run and no parent, a replay
   rewrites the one version, and `update()` is last-write-wins: a solve that raced an
   edit overwrites it. A person's save that names an `expected_version_id` is checked
   against the record's `version_id` under the record lock, and refused when another
@@ -1163,8 +1186,8 @@ repeated here.
 
 The git adapter commits the `NetworkModel` document alone, split by the same series
 codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`,
-`description`, `version_number`, `parent_version_id`) lives in commit trailers and the
-commit graph.
+`description`, `version_number`, `parent_version_id`, `copied_from`) lives in commit
+trailers and the commit graph.
 
 - **A write guards on the old value, not on a read.** It passes the expected old sha to
   `git update-ref --stdin`, then re-reads the ref to tell a lost update from git
@@ -1719,6 +1742,7 @@ JSON key all stay until a decision moves them.
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
 | `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
+| `copy_` | Write a new record from an existing one, under a new identity | raises when the source is absent or the target exists | moving a record, which is `rename_` |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |

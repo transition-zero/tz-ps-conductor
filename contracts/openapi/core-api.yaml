@@ -357,6 +357,24 @@ components:
           type: string
           enum: [not_run, succeeded, failed, invalid, infeasible]
           description: What the solve that wrote this version made of it.
+        copied_from:
+          oneOf:
+            - $ref: '#/components/schemas/CopiedFrom'
+            - type: 'null'
+          description: >-
+            The version this network was copied from, on the first version of a copy
+            alone; null on every other version. A file-backed warehouse keeps no
+            genealogy and reports null.
+
+    CopiedFrom:
+      type: object
+      required: [project, network, version_id]
+      properties:
+        project:
+          type: string
+          description: The source's project, `_unassigned` for the reserved project.
+        network: {type: string}
+        version_id: {type: string}
 
     NetworkVersionPage:
       type: object
@@ -694,6 +712,39 @@ components:
             solve runs against the one its framework invents, and no series can
             be uploaded for it.
         description: {type: string, default: ''}
+
+    NetworkCopy:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The new network's name, under the rules a created network's name follows.
+        project:
+          type: string
+          minLength: 1
+          description: >-
+            The project the copy goes into, `_unassigned` for the reserved project.
+            Left out, the source's project.
+        version_id:
+          type: string
+          minLength: 1
+          description: The version to copy. Left out, the current version.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The copy's first version's title. A blank title, or one with a line break,
+            is rejected with 422. Left out, the title names the source, as
+            `Copy of baseline v5`.
+        description:
+          type: string
+          description: >-
+            The copy's first version's description. Left out or blank, the description
+            is the request's note, `request urn:uuid:<id>`.
 
     NetworkUpdate:
       type: object
@@ -1859,6 +1910,72 @@ paths:
           description: Deleted.
         '404':
           description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}:copy:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: copy_network
+      summary: Copy a network under a new name.
+      description: |
+        Writes one version of the network, the current one unless `version_id` names
+        another, as the first version of a new network, in this project unless
+        `project` names another. The copy holds no results and reports `not_run`, and
+        its first version names the source as `copied_from`. The source is not
+        written. A file-backed warehouse holds only the current version, so it copies
+        only that one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkCopy'}
+      responses:
+        '201':
+          description: |
+            Created. Location header points at the new network. The body reports the
+            copy's current version as the response is built.
+          headers:
+            Location:
+              schema: {type: string}
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Network'}
+        '404':
+          description: |
+            The source's project, the network or the version, or the destination
+            project, was not found (`project-not-found`, `network-not-found`,
+            `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A network of that name already exists in the destination project
+            (`network-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error (`validation-failed`): the name is missing or cannot be
+            addressed, the title is blank or holds a line break, or the body names
+            another field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

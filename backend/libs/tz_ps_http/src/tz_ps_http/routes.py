@@ -22,6 +22,7 @@ from tz_ps_models import (
     AttributeFailure,
     ComponentModel,
     ComponentType,
+    CopiedFrom,
     CurveSupport,
     FailureReason,
     FieldReference,
@@ -461,6 +462,47 @@ def slice_network_timesteps(
 )
 def delete_network(project: ProjectSegment, name: str, projects: ProjectsDep) -> None:
     projects.get(project).delete_network(name)
+
+
+@router.post(
+    "/projects/{project}/networks/{name}:copy",
+    operation_id="copy_network",
+    status_code=status.HTTP_201_CREATED,
+    response_model=schemas.Network,
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Copy one version of the network, the current one unless `version_id` names "
+        "another, as the first version of a new network, in this project unless `project` "
+        "names another. The copy holds no results, and its first version names its source "
+        "as `copied_from`."
+    ),
+)
+def copy_network(
+    project: ProjectSegment,
+    name: str,
+    body: schemas.NetworkCopy,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+) -> schemas.Network:
+    destination = project if body.project is None else parse_project_segment(body.project)
+    projects.get(project).copy_network(
+        name,
+        to_project=destination,
+        to_name=body.name,
+        version_id=None if body.version_id is None else VersionId(body.version_id),
+        title=body.title,
+        description=body.description
+        if body.description and body.description.strip()
+        else _build_request_note(request),
+    )
+    response.headers["Location"] = _build_path(
+        "projects", serialize_project_name(destination), "networks", body.name
+    )
+    record = projects.get(destination).get_network_record(body.name)
+    _set_etag(response, record.version.version_id)
+    return _build_network_resource(record)
 
 
 JSON_MEDIA_TYPE = "application/json"
@@ -1015,6 +1057,15 @@ def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:
         authoring_run_id=info.authoring_run_id,
         restored_from=info.restored_from,
         status=info.status,
+        copied_from=None if info.copied_from is None else _build_copied_from(info.copied_from),
+    )
+
+
+def _build_copied_from(source: CopiedFrom) -> schemas.CopiedFrom:
+    return schemas.CopiedFrom(
+        project=serialize_project_name(source.project),
+        network=source.network,
+        version_id=source.version_id,
     )
 
 

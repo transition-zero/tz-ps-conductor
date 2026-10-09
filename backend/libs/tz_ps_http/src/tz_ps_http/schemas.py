@@ -213,6 +213,12 @@ class NetworkPage(BaseModel):
     items: list[Network]
 
 
+class CopiedFrom(BaseModel):
+    project: str
+    network: str
+    version_id: str
+
+
 class NetworkVersion(BaseModel):
     version_id: str
     version_number: int
@@ -223,6 +229,7 @@ class NetworkVersion(BaseModel):
     authoring_run_id: str | None = None
     restored_from: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
+    copied_from: CopiedFrom | None = None
 
 
 class NetworkVersionPage(BaseModel):
@@ -350,6 +357,18 @@ class VersionRestore(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: VersionTitle | None = None
+    description: str | None = None
+
+
+class NetworkCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: AddressableName
+    project: AddressableName | None = None
+    version_id: Annotated[str, Field(min_length=1)] | None = None
+    title: (
+        Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)] | None
+    ) = None
     description: str | None = None
 
 

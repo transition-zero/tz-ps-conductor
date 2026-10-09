@@ -35,7 +35,14 @@ from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, ProjectRecord
+from tz_ps_models import (
+    CopiedFrom,
+    NetworkKey,
+    NetworkModel,
+    ProjectModel,
+    ProjectRecord,
+    VersionId,
+)
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._paths import (
@@ -76,6 +83,13 @@ _RESTORED_FROM_TRAILER = "Restored-From"
 """Absent on a version no restore wrote."""
 
 _STATUS_TRAILER = "Status"
+
+_COPIED_FROM_PROJECT_TRAILER = "Copied-From-Project"
+"""Empty for the reserved unassigned project. Written with the two below, on a copy's
+first commit alone."""
+
+_COPIED_FROM_NETWORK_TRAILER = "Copied-From-Network"
+_COPIED_FROM_VERSION_TRAILER = "Copied-From-Version"
 
 _WRITTEN_AT_TRAILER = "Written-At"
 
@@ -147,6 +161,7 @@ def commit_tree(
     authoring_run_id: str | None = None,
     status: str = _DEFAULT_STATUS,
     authoring_attempt_id: str | None = None,
+    copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
 ) -> str:
     return _commit_tree(
@@ -159,6 +174,7 @@ def commit_tree(
         authoring_run_id=authoring_run_id,
         status=status,
         authoring_attempt_id=authoring_attempt_id,
+        copied_from=copied_from,
         restored_from=restored_from,
     )
 
@@ -397,6 +413,7 @@ def _build_message(
     status: str,
     written_at: datetime,
     authoring_attempt_id: str | None = None,
+    copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
 ) -> str:
     parts = [title]
@@ -408,6 +425,10 @@ def _build_message(
         parts.append(f"{_AUTHORING_RUN_TRAILER}: {authoring_run_id}")
     if authoring_attempt_id is not None:
         parts.append(f"{_AUTHORING_ATTEMPT_TRAILER}: {authoring_attempt_id}")
+    if copied_from is not None:
+        parts.append(f"{_COPIED_FROM_PROJECT_TRAILER}: {copied_from.project}")
+        parts.append(f"{_COPIED_FROM_NETWORK_TRAILER}: {copied_from.network}")
+        parts.append(f"{_COPIED_FROM_VERSION_TRAILER}: {copied_from.version_id}")
     if restored_from is not None:
         parts.append(f"{_RESTORED_FROM_TRAILER}: {restored_from}")
     parts.append(f"{_STATUS_TRAILER}: {status}")
@@ -427,6 +448,7 @@ def _commit_tree(
     authoring_run_id: str | None = None,
     status: str = _DEFAULT_STATUS,
     authoring_attempt_id: str | None = None,
+    copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
@@ -443,6 +465,7 @@ def _commit_tree(
         status,
         pinned or datetime.now(UTC),
         authoring_attempt_id,
+        copied_from,
         restored_from,
     )
     args = ["commit-tree", tree_sha]
@@ -479,6 +502,7 @@ class CommitMetadata:
     authoring_run_id: str | None
     status: str
     authoring_attempt_id: str | None
+    copied_from: CopiedFrom | None = None
     restored_from: str | None = None
 
 
@@ -504,6 +528,7 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
         authoring_run_id=parsed.authoring_run_id,
         status=parsed.status,
         authoring_attempt_id=parsed.authoring_attempt_id,
+        copied_from=parsed.copied_from,
         restored_from=parsed.restored_from,
     )
 
@@ -517,6 +542,7 @@ class _ParsedMessage:
     status: str
     written_at: datetime | None = None
     authoring_attempt_id: str | None = None
+    copied_from: CopiedFrom | None = None
     restored_from: str | None = None
 
 
@@ -528,12 +554,21 @@ def _parse_message(message: str) -> _ParsedMessage:
     attempt_id = trailers.get(_AUTHORING_ATTEMPT_TRAILER)
     status = trailers.get(_STATUS_TRAILER, _DEFAULT_STATUS)
     written_at = _parse_written_at(trailers.get(_WRITTEN_AT_TRAILER))
+    copied_from = _parse_copied_from(trailers)
     restored_from = trailers.get(_RESTORED_FROM_TRAILER)
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
         return _ParsedMessage(
-            "", "", version_number, authoring_run_id, status, written_at, attempt_id, restored_from
+            "",
+            "",
+            version_number,
+            authoring_run_id,
+            status,
+            written_at,
+            attempt_id,
+            copied_from,
+            restored_from,
         )
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
@@ -546,7 +581,18 @@ def _parse_message(message: str) -> _ParsedMessage:
         status,
         written_at,
         attempt_id,
+        copied_from,
         restored_from,
+    )
+
+
+def _parse_copied_from(trailers: Mapping[str, str]) -> CopiedFrom | None:
+    if _COPIED_FROM_VERSION_TRAILER not in trailers:
+        return None
+    return CopiedFrom(
+        project=trailers.get(_COPIED_FROM_PROJECT_TRAILER, ""),
+        network=trailers.get(_COPIED_FROM_NETWORK_TRAILER, ""),
+        version_id=VersionId(trailers[_COPIED_FROM_VERSION_TRAILER]),
     )
 
 
@@ -586,6 +632,9 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
         _RESTORED_FROM_TRAILER,
         _STATUS_TRAILER,
         _WRITTEN_AT_TRAILER,
+        _COPIED_FROM_PROJECT_TRAILER,
+        _COPIED_FROM_NETWORK_TRAILER,
+        _COPIED_FROM_VERSION_TRAILER,
     )
     found: dict[str, str] = {}
     body = list(lines)
