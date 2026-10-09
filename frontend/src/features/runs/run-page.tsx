@@ -27,15 +27,13 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
+import { DownloadResults } from "./download-results";
 import { formatMoment, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
-import {
-	DownloadResults,
-	prefetchRunResults,
-	RunResults,
-	solvedFrom,
-} from "./run-results";
+import { RunResults } from "./run-results";
 import { RUN_POLL_MS, RunPill } from "./run-status";
+import { solvedFrom } from "./solved";
+import { prefetchRunResults } from "./solved-components";
 
 type RunTab = "log" | "results";
 
