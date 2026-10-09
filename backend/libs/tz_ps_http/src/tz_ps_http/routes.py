@@ -820,7 +820,8 @@ def list_network_versions(
         parent_version_id=None if parent_version_id is None else VersionId(parent_version_id),
     )
     return schemas.NetworkVersionPage(
-        items=[_build_version_resource(version) for version in history]
+        items=[_build_version_resource(version) for version in history],
+        keeps_history=projects.warehouse.networks.keeps_history,
     )
 
 
@@ -863,6 +864,41 @@ def compare_network_versions(
         name, VersionId(from_version), VersionId(to_version)
     )
     return _build_comparison_resource(comparison)
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/versions/{version_id}:restore",
+    operation_id="restore_network_version",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Save the version's content as a new version on top of the current one, with its "
+        "results dropped, so the network reports not_run. History is kept. Restoring the "
+        "current version writes nothing and answers it, whatever If-Match says."
+    ),
+)
+def restore_network_version(
+    project: ProjectSegment,
+    name: str,
+    version_id: str,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    body: Annotated[schemas.VersionRestore | None, RequestBody()] = None,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    restore = body or schemas.VersionRestore()
+    with _validate_if_match(if_match):
+        info = projects.get(project).restore_version(
+            name,
+            VersionId(version_id),
+            title=restore.title,
+            description=_build_version_description(restore.description, request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
 
 
 def _build_comparison_resource(comparison: VersionComparison) -> schemas.NetworkVersionComparison:
@@ -974,6 +1010,7 @@ def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:
         created_at=info.created_at,
         parent_version_id=info.parent_version_id,
         authoring_run_id=info.authoring_run_id,
+        restored_from=info.restored_from,
         status=info.status,
     )
 
@@ -1354,7 +1391,7 @@ def edit_components(
         with _validate_if_match(if_match), _locate_network_values_problems(edits.written_by):
             version_id = network.save(
                 title=_build_batch_title(batch),
-                description=_build_batch_description(batch, request),
+                description=_build_version_description(batch.description, request),
                 expected_version_id=if_match,
             ).version_id
     _set_etag(response, version_id)
@@ -1373,9 +1410,9 @@ def _build_batch_title(batch: schemas.ComponentBatch) -> str:
     return f"edit {count} component{'' if count == 1 else 's'}"
 
 
-def _build_batch_description(batch: schemas.ComponentBatch, request: Request) -> str:
-    if batch.description and batch.description.strip():
-        return batch.description
+def _build_version_description(description: str | None, request: Request) -> str:
+    if description and description.strip():
+        return description
     return _build_request_note(request)
 
 

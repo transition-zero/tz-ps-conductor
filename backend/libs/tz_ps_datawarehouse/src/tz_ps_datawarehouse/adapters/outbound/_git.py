@@ -72,6 +72,9 @@ _AUTHORING_ATTEMPT_TRAILER = "Authoring-Attempt"
 """Which attempt at that run wrote it. Part of the commit's identity, so two attempts
 that fail the same way in the same second are still two versions rather than one sha."""
 
+_RESTORED_FROM_TRAILER = "Restored-From"
+"""Absent on a version no restore wrote."""
+
 _STATUS_TRAILER = "Status"
 
 _WRITTEN_AT_TRAILER = "Written-At"
@@ -144,6 +147,7 @@ def commit_tree(
     authoring_run_id: str | None = None,
     status: str = _DEFAULT_STATUS,
     authoring_attempt_id: str | None = None,
+    restored_from: str | None = None,
 ) -> str:
     return _commit_tree(
         root,
@@ -155,6 +159,7 @@ def commit_tree(
         authoring_run_id=authoring_run_id,
         status=status,
         authoring_attempt_id=authoring_attempt_id,
+        restored_from=restored_from,
     )
 
 
@@ -392,6 +397,7 @@ def _build_message(
     status: str,
     written_at: datetime,
     authoring_attempt_id: str | None = None,
+    restored_from: str | None = None,
 ) -> str:
     parts = [title]
     if description:
@@ -402,6 +408,8 @@ def _build_message(
         parts.append(f"{_AUTHORING_RUN_TRAILER}: {authoring_run_id}")
     if authoring_attempt_id is not None:
         parts.append(f"{_AUTHORING_ATTEMPT_TRAILER}: {authoring_attempt_id}")
+    if restored_from is not None:
+        parts.append(f"{_RESTORED_FROM_TRAILER}: {restored_from}")
     parts.append(f"{_STATUS_TRAILER}: {status}")
     parts.append(f"{_WRITTEN_AT_TRAILER}: {written_at.isoformat()}")
     parts.append(f"{_VERSION_NUMBER_TRAILER}: {version_number}")
@@ -419,6 +427,7 @@ def _commit_tree(
     authoring_run_id: str | None = None,
     status: str = _DEFAULT_STATUS,
     authoring_attempt_id: str | None = None,
+    restored_from: str | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
@@ -434,6 +443,7 @@ def _commit_tree(
         status,
         pinned or datetime.now(UTC),
         authoring_attempt_id,
+        restored_from,
     )
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
@@ -469,6 +479,7 @@ class CommitMetadata:
     authoring_run_id: str | None
     status: str
     authoring_attempt_id: str | None
+    restored_from: str | None = None
 
 
 def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
@@ -493,6 +504,7 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
         authoring_run_id=parsed.authoring_run_id,
         status=parsed.status,
         authoring_attempt_id=parsed.authoring_attempt_id,
+        restored_from=parsed.restored_from,
     )
 
 
@@ -505,6 +517,7 @@ class _ParsedMessage:
     status: str
     written_at: datetime | None = None
     authoring_attempt_id: str | None = None
+    restored_from: str | None = None
 
 
 def _parse_message(message: str) -> _ParsedMessage:
@@ -515,11 +528,12 @@ def _parse_message(message: str) -> _ParsedMessage:
     attempt_id = trailers.get(_AUTHORING_ATTEMPT_TRAILER)
     status = trailers.get(_STATUS_TRAILER, _DEFAULT_STATUS)
     written_at = _parse_written_at(trailers.get(_WRITTEN_AT_TRAILER))
+    restored_from = trailers.get(_RESTORED_FROM_TRAILER)
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
         return _ParsedMessage(
-            "", "", version_number, authoring_run_id, status, written_at, attempt_id
+            "", "", version_number, authoring_run_id, status, written_at, attempt_id, restored_from
         )
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
@@ -532,6 +546,7 @@ def _parse_message(message: str) -> _ParsedMessage:
         status,
         written_at,
         attempt_id,
+        restored_from,
     )
 
 
@@ -568,6 +583,7 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
         _VERSION_NUMBER_TRAILER,
         _AUTHORING_RUN_TRAILER,
         _AUTHORING_ATTEMPT_TRAILER,
+        _RESTORED_FROM_TRAILER,
         _STATUS_TRAILER,
         _WRITTEN_AT_TRAILER,
     )

@@ -49,6 +49,10 @@ class VersionInfo(BaseModel):
     authoring_run_id: str | None = None
     """The run that wrote this version, or None when a person saved it."""
 
+    restored_from: VersionId | None = None
+    """The version a restore copied this one's content from; None for every other write,
+    and always None on a backend that keeps no genealogy."""
+
     status: NetworkStatus = NetworkStatus.NOT_RUN
     """What the solve that wrote this version made of it.
 

@@ -155,4 +155,5 @@ export * from './timestepsSlice.ts';
 export * from './timestepsSummary.ts';
 export * from './valueType.ts';
 export * from './versionedComponent.ts';
+export * from './versionRestore.ts';
 export * from './writeWarning.ts';

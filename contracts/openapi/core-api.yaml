@@ -348,6 +348,11 @@ components:
           description: >-
             The run that wrote this version, or null where a person saved it. A
             run's results are the version it authored.
+        restored_from:
+          type: [string, 'null']
+          description: >-
+            The version a restore copied this one's content from, or null where
+            nothing was restored. A file-backed warehouse records none.
         status:
           type: string
           enum: [not_run, succeeded, failed, invalid, infeasible]
@@ -355,11 +360,16 @@ components:
 
     NetworkVersionPage:
       type: object
-      required: [items]
+      required: [items, keeps_history]
       properties:
         items:
           type: array
           items: {$ref: '#/components/schemas/NetworkVersion'}
+        keeps_history:
+          type: boolean
+          description: >-
+            Whether the storage keeps a version a write replaces. False on a
+            file-backed warehouse, which lists one version with no parent.
 
     NetworkVersionComparison:
       type: object
@@ -717,6 +727,25 @@ components:
           description: |
             The labels of the timesteps to keep, each on the network's axis, distinct,
             and in the axis order. Every other timestep is dropped.
+
+    VersionRestore:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The restored version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title names the version restored, as
+            `Restore v5: add generators gas`.
+        description:
+          type: string
+          description: >-
+            The restored version's description. Left out or blank, the description
+            is the request's note, `request urn:uuid:<id>`.
 
     NetworkPage:
       type: object
@@ -2669,6 +2698,83 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/versions/{version_id}:restore:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+      - $ref: '#/components/parameters/VersionId'
+    post:
+      tags: [networks]
+      operationId: restore_network_version
+      summary: Restore an earlier version of the network as a new version.
+      description: |
+        Saves the version's content as a new version whose parent is the current
+        version, whichever branch the restored version is on, so history is kept.
+        The new version names the restored one in `restored_from`, holds no
+        results and reports `not_run`; `GET …/results` with no `version` answers
+        409 `network-not-solved` until a later solve succeeds. Every number is
+        written again, so a large network takes as long as a save of it.
+
+        Restoring the current version writes nothing and answers 200 with it,
+        whatever `If-Match` says, as a patch that changes nothing does.
+
+        The body may be left out. A file-backed warehouse keeps one version, so
+        only the current version's id resolves on it.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VersionRestore'}
+      responses:
+        '200':
+          description: The new version, or the current one when that was restored.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: >-
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error (`validation-failed`): the title is blank or holds a line
+            break, located at `body.title`, or the body names another field; or the
+            `If-Match` is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/components:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -2906,7 +3012,8 @@ paths:
           description: |
             The version carries no results (`/problems/network-not-solved`). With no
             `version`, the most recent solve does not count once the time axis has
-            changed since it, as a slice changes it, so a sliced network answers this
+            changed since it, as a slice changes it, or once a restore lies between it
+            and the current version, so a sliced or restored network answers this
             until it is solved again.
           content:
             application/problem+json:
