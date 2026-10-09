@@ -132,3 +132,25 @@ def test_every_assertion_after_the_solve_says_what_differs() -> None:
         if (lines := _assert_without_message(source))
     }
     assert unexplained == {}, f"assertions with no message, by cell index and line: {unexplained}"
+
+
+_UNSUPPORTED_FRAMEWORK = (
+    _EXAMPLES / "unsupported-framework" / "build_a_network_on_an_unsupported_framework.ipynb"
+)
+
+
+def test_the_unsupported_framework_example_imports_no_framework_package() -> None:
+    cells = [
+        "".join(cell.source)
+        for cell in nbformat.read(_UNSUPPORTED_FRAMEWORK, as_version=4).cells
+        if cell.cell_type == "code"
+    ]
+
+    problems = [
+        f"cell {index} contains {name!r}"
+        for index, source in enumerate(cells)
+        for name in (*_FRAMEWORK_IMPORTS, "tz_ps_pypsa", "# type: ignore")
+        if name in source
+    ]
+    assert problems == []
+    assert _UNSUPPORTED_FRAMEWORK.name in _PRE_COMMIT_CONFIG.read_text()
