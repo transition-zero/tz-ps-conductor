@@ -51,7 +51,10 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ImportFailureReason } from './importFailureReason.ts';
 import type { ImportStatus } from './importStatus.ts';
+import type { LoadFailureReason } from './loadFailureReason.ts';
+import type { Network } from './network.ts';
 
 /**
  * An upload waiting to become version 1 of a new network, or one that has.
@@ -67,4 +70,25 @@ export interface NetworkImport {
   /** The name the file was uploaded under, without any directory. */
   file_name: string;
   submitted_at: string;
+  /**
+     * When the import began reading the file. Null until it does.
+     * @nullable
+     */
+  started_at?: string | null;
+  /**
+     * When the import succeeded or failed. Null until it does, and for an import that failed before it started.
+     * @nullable
+     */
+  finished_at?: string | null;
+  /**
+     * Why the import failed, in words; it names the file as it was uploaded. Null unless `status` is `failed`.
+     * @nullable
+     */
+  error?: string | null;
+  /** Why the import failed, as a category. Null unless `status` is `failed`. */
+  failure_reason?: ImportFailureReason | null;
+  /** Why the file could not be read, when the reader said. Null unless `failure_reason` is `network-file-unreadable`, and for a file that read but could not be modelled. */
+  load_failure_reason?: LoadFailureReason | null;
+  /** The network at the version the import wrote, with its component counts and time axis. Null until the import succeeds, and once that version, or the network, is gone or renamed. */
+  network?: Network | null;
 }

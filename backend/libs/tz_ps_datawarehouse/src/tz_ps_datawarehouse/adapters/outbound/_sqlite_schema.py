@@ -97,4 +97,11 @@ IMPORTS = Table(
     Column("description", Text, nullable=True),
     Column("status", String, nullable=False),
     Column("created_at", String, nullable=False),
+    Column("workflow_id", String, nullable=True),
+    Column("started_at", String, nullable=True),
+    Column("finished_at", String, nullable=True),
+    Column("version_id", String, nullable=True),
+    Column("failure_reason", String, nullable=True),
+    Column("failure_detail", Text, nullable=True),
+    Column("load_failure_reason", String, nullable=True),
 )

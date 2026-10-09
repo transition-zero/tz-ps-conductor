@@ -18,13 +18,15 @@ from typing import TypeVar, cast
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
 from tz_ps_datawarehouse import ImportStore, StorageConfig, Warehouse, WarehouseKind
-from tz_ps_durable_runner import DurableConfig
+from tz_ps_durable_runner import DbosImportExecutor, DurableConfig
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
 from tz_ps_ports import (
     FILE_LOADER_ENTRY_POINT_GROUP,
     FileLoader,
+    ImportExecutor,
+    ImportSteps,
     ObjectStore,
     SolverDependencies,
 )
@@ -242,6 +244,12 @@ def get_import_staging_space() -> ImportStagingSpace:
     return ImportStagingSpace(root / IMPORT_STAGING_DIRECTORY)
 
 
+def get_import_executor() -> ImportExecutor:
+    # The executor enqueues into the durable runtime, which only get_runner() starts.
+    get_runner()
+    return DbosImportExecutor(get_import_store())
+
+
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _warehouse, _object_store, _import_store, _frameworks_discovered
@@ -308,6 +316,21 @@ def _build_durable_runner_dependencies(
         projects=get_warehouse().projects,
         solvers=build_solvers(storage, object_store),
         config=config,
+        imports=_build_import_steps(),
+    )
+
+
+def _build_import_steps() -> ImportSteps:
+    # Imported here because project.py, which NetworkImports builds on, imports this module.
+    from tz_ps_composer.network_imports import NetworkImports
+    from tz_ps_composer.project import Project
+
+    store = get_import_store()
+    return NetworkImports(
+        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        store=store,
+        staging=get_import_staging_space(),
+        executor=DbosImportExecutor(store),
     )
 
 

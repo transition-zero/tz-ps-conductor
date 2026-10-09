@@ -206,6 +206,9 @@ export const useImportNetwork = <TError = ErrorType<Error>,
 }
 
 /**
+ * Poll this until `status` is `succeeded` or `failed`. A succeeded import
+ * carries the network it wrote; a failed one says why. The uploaded file is
+ * deleted either way.
  * @summary Get an import's status.
  */
 export const getImport = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<NetworkImport> => {

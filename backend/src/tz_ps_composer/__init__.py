@@ -24,6 +24,7 @@ from tz_ps_composer.component_handle import ComponentHandle
 from tz_ps_composer.dependencies import (
     clear_runner,
     get_config,
+    get_import_executor,
     get_import_staging_space,
     get_import_store,
     get_object_store,
@@ -65,6 +66,7 @@ __all__ = [
     "SeriesStagingSpace",
     "ImportStagingSpace",
     "NetworkImports",
+    "get_import_executor",
     "get_import_staging_space",
     "get_import_store",
     "get_object_store",

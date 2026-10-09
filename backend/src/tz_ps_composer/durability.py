@@ -17,7 +17,7 @@ from tz_ps_durable_runner import (
     start_durable_runtime,
     stop_durable_runtime,
 )
-from tz_ps_ports import ObjectStore
+from tz_ps_ports import ImportSteps, ObjectStore
 from tz_ps_runner import (
     HandoverSpace,
     Runner,
@@ -35,6 +35,7 @@ class DurableRunnerDependencies:
     projects: ProjectWarehouse
     solvers: SolverRegistry
     config: DurableConfig
+    imports: ImportSteps
 
 
 def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
@@ -58,6 +59,7 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
             system_database_url=build_workflows_url(dependencies.storage),
             work=runner.worker,
             config=dependencies.config,
+            imports=dependencies.imports,
         )
     )
     mark_stranded_jobs_failed(dependencies.runs, runner)

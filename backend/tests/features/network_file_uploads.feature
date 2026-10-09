@@ -1,7 +1,8 @@
 # Bound to tests/steps/network_file_uploads.py and run by tests/test_features.py.
 #
 # An upload is accepted as an import job: the file is staged under the storage root and
-# the import waits, queued, for the job that runs it. Nothing here runs that job.
+# the import waits, queued, for the job that runs it. Nothing here runs that job; the
+# scenarios that would dispatch one hold it back.
 #
 # "big.nc" is generated, one byte over the limit the refusals run with; example_3.nc is
 # well under it.
@@ -9,7 +10,7 @@
 Feature: Uploading a network file as an import
 
   Scenario: An uploaded file is staged and its import is queued
-    Given a running API against an empty warehouse
+    Given a running API whose imports wait to be run
     And project "acme" exists for uploads
     When "example_3.nc" is uploaded to project "acme" as network "seville" on framework "pypsa"
     Then the API answers 202
@@ -18,7 +19,7 @@ Feature: Uploading a network file as an import
     And the staged file holds the bytes of "example_3.nc"
 
   Scenario: A queued import reads back by its id
-    Given a running API against an empty warehouse
+    Given a running API whose imports wait to be run
     And project "acme" exists for uploads
     When "example_3.nc" is uploaded to project "acme" as network "seville" on framework "pypsa"
     And the import is fetched
