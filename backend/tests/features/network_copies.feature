@@ -119,8 +119,8 @@ Feature: Copying a network under a new name
     Then the first listed version is titled "High demand"
     And the first listed version is described as "Demand up a tenth"
 
-  Scenario Outline: A copy is refused when <case>
-    Given a running API against an empty git-backed warehouse
+  Scenario Outline: A copy is refused when <case>, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When project "elsewhere" is created
     And network "taken" is created in "elsewhere" on the "pypsa" framework
@@ -129,18 +129,29 @@ Feature: Copying a network under a new name
     And the problem is a "<slug>"
 
     Examples:
-      | case                                       | project | network  | body                                                  | status | slug               |
-      | the source network does not exist          | acme    | ghost    | {"name": "scenario-a"}                                | 404    | network-not-found  |
-      | the source project does not exist          | nowhere | baseline | {"name": "scenario-a"}                                | 404    | project-not-found  |
-      | the version does not exist                 | acme    | baseline | {"name": "scenario-a", "version_id": "no-such"}       | 404    | version-not-found  |
-      | the destination project does not exist     | acme    | baseline | {"name": "scenario-a", "project": "nowhere"}          | 404    | project-not-found  |
-      | the name is taken in the source's project  | acme    | baseline | {"name": "baseline"}                                  | 409    | network-exists     |
-      | the name is taken in the destination       | acme    | baseline | {"name": "taken", "project": "elsewhere"}             | 409    | network-exists     |
-      | the name cannot be addressed               | acme    | baseline | {"name": "north/south"}                               | 422    | validation-failed  |
-      | no name is sent                            | acme    | baseline | {"project": "elsewhere"}                              | 422    | validation-failed  |
-      | the title is blank                         | acme    | baseline | {"name": "scenario-a", "title": " "}                  | 422    | validation-failed  |
-      | the title holds a line break               | acme    | baseline | {"name": "scenario-a", "title": "one\\ntwo"}          | 422    | validation-failed  |
-      | the body names another field               | acme    | baseline | {"name": "scenario-a", "framework": "pypsa"}          | 422    | validation-failed  |
+      | backend     | case                                      | project | network  | body                                            | status | slug              |
+      | git-backed  | the source network does not exist         | acme    | ghost    | {"name": "scenario-a"}                          | 404    | network-not-found |
+      | git-backed  | the source project does not exist         | nowhere | baseline | {"name": "scenario-a"}                          | 404    | project-not-found |
+      | git-backed  | the version does not exist                | acme    | baseline | {"name": "scenario-a", "version_id": "no-such"} | 404    | version-not-found |
+      | git-backed  | the destination project does not exist    | acme    | baseline | {"name": "scenario-a", "project": "nowhere"}    | 404    | project-not-found |
+      | git-backed  | the name is taken in the source's project | acme    | baseline | {"name": "baseline"}                            | 409    | network-exists    |
+      | git-backed  | the name is taken in the destination      | acme    | baseline | {"name": "taken", "project": "elsewhere"}       | 409    | network-exists    |
+      | git-backed  | the name cannot be addressed              | acme    | baseline | {"name": "north/south"}                         | 422    | validation-failed |
+      | git-backed  | no name is sent                           | acme    | baseline | {"project": "elsewhere"}                        | 422    | validation-failed |
+      | git-backed  | the title is blank                        | acme    | baseline | {"name": "scenario-a", "title": " "}            | 422    | validation-failed |
+      | git-backed  | the title holds a line break              | acme    | baseline | {"name": "scenario-a", "title": "one\\ntwo"}    | 422    | validation-failed |
+      | git-backed  | the body names another field              | acme    | baseline | {"name": "scenario-a", "framework": "pypsa"}    | 422    | validation-failed |
+      | file-backed | the source network does not exist         | acme    | ghost    | {"name": "scenario-a"}                          | 404    | network-not-found |
+      | file-backed | the source project does not exist         | nowhere | baseline | {"name": "scenario-a"}                          | 404    | project-not-found |
+      | file-backed | the version does not exist                | acme    | baseline | {"name": "scenario-a", "version_id": "no-such"} | 404    | version-not-found |
+      | file-backed | the destination project does not exist    | acme    | baseline | {"name": "scenario-a", "project": "nowhere"}    | 404    | project-not-found |
+      | file-backed | the name is taken in the source's project | acme    | baseline | {"name": "baseline"}                            | 409    | network-exists    |
+      | file-backed | the name is taken in the destination      | acme    | baseline | {"name": "taken", "project": "elsewhere"}       | 409    | network-exists    |
+      | file-backed | the name cannot be addressed              | acme    | baseline | {"name": "north/south"}                         | 422    | validation-failed |
+      | file-backed | no name is sent                           | acme    | baseline | {"project": "elsewhere"}                        | 422    | validation-failed |
+      | file-backed | the title is blank                        | acme    | baseline | {"name": "scenario-a", "title": " "}            | 422    | validation-failed |
+      | file-backed | the title holds a line break              | acme    | baseline | {"name": "scenario-a", "title": "one\\ntwo"}    | 422    | validation-failed |
+      | file-backed | the body names another field              | acme    | baseline | {"name": "scenario-a", "framework": "pypsa"}    | 422    | validation-failed |
 
   Scenario: A copy refused for a name taken in the destination leaves that network as it was
     Given a running API against an empty git-backed warehouse
