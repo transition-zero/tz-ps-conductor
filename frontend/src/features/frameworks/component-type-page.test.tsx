@@ -426,3 +426,29 @@ test("a component type the framework does not declare renders the not-found stat
 		screen.getByText("widgets", { selector: "[data-slot=empty-description]" }),
 	).toBeInTheDocument();
 });
+
+test("a component type of a framework this deployment lacks names the framework as not found", async () => {
+	// Arrange
+	const missing = () =>
+		problemResponse(404, "framework-not-found", "no framework 'calliope'");
+	server.use(
+		http.get("*/frameworks/:framework/component-types", missing),
+		http.get("*/frameworks/:framework/component-types/:type", missing),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/frameworks/calliope/component-types/buses",
+	});
+
+	// Assert
+	expect(await screen.findByText("Framework not found")).toBeInTheDocument();
+	expect(
+		screen.getByText("calliope", {
+			selector: "[data-slot=empty-description]",
+		}),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByText("Component type not found"),
+	).not.toBeInTheDocument();
+});
