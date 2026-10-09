@@ -62,3 +62,19 @@ JOBS = Table(
     # re-dispatch forks a new workflow, and DBOS chooses the forked id.
     Column("workflow_id", String, nullable=True),
 )
+
+IMPORTS = Table(
+    "imports",
+    METADATA,
+    Column("sequence", Integer, primary_key=True, autoincrement=True),
+    Column("import_id", String, nullable=False, unique=True),
+    Column("project", String, nullable=False),
+    Column("network_name", String, nullable=False),
+    Column("framework", String, nullable=False),
+    Column("file_name", String, nullable=False),
+    Column("staged_file", String, nullable=False),
+    Column("title", String, nullable=True),
+    Column("description", Text, nullable=True),
+    Column("status", String, nullable=False),
+    Column("created_at", String, nullable=False),
+)

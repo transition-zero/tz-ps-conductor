@@ -151,6 +151,9 @@ class Project:
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
 
+    def has_network(self, name: str) -> bool:
+        return self._warehouse.networks.exists(NetworkKey(project=self.name, name=name))
+
     def list_network_records(self) -> list[NetworkRecord]:
         return self._warehouse.projects.list_network_records(self.name)
 

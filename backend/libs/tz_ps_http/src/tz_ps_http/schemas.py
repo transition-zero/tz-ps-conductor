@@ -19,6 +19,7 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     ExtendedFloat,
     FailureReason,
+    ImportStatus,
     NetworkRef,
     NetworkStatus,
     ReferenceKind,
@@ -537,6 +538,16 @@ class RunPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class NetworkImport(BaseModel):
+    id: str
+    status: ImportStatus
+    project: str
+    name: str
+    framework: str
+    file_name: str
+    submitted_at: datetime
 
 
 SeriesByComponent = dict[str, list[float]]
