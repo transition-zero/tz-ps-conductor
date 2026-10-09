@@ -15,7 +15,6 @@ import {
 	getGetNetworkSeriesQueryKey,
 } from "#/sdk/generated/networks/networks";
 import {
-	getDeleteNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
@@ -41,6 +40,7 @@ import {
 	projectPage,
 	version,
 } from "#/test/fixtures";
+import { serveIberiaWithBase } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -492,33 +492,6 @@ test("a refused description edit says why and keeps the description", async () =
 	).toHaveTextContent("Hourly ES+PT");
 });
 
-function iberiaWithBase() {
-	const state = { deleted: false, networkReadsAfterDelete: 0 };
-	const base = network("Iberia 2035", "iberia-base");
-	const other = network("Iberia 2035", "iberia-highvre");
-	server.use(
-		getListProjectsMockHandler(
-			projectPage([project("_unassigned"), project("Iberia 2035")]),
-		),
-		getGetProjectMockHandler(project("Iberia 2035")),
-		getListNetworksMockHandler(() =>
-			networkPage(state.deleted ? [other] : [base, other]),
-		),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
-		http.get("*/projects/:project/networks/:name", () => {
-			if (!state.deleted) {
-				return Response.json(base);
-			}
-			state.networkReadsAfterDelete += 1;
-			return problemResponse(404, "network-not-found", "no network");
-		}),
-		getDeleteNetworkMockHandler(() => {
-			state.deleted = true;
-		}),
-	);
-	return state;
-}
-
 async function deleteFromHeader() {
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Network actions" }),
@@ -533,7 +506,7 @@ async function deleteFromHeader() {
 
 test("deleting the network from its page goes to its project, without it", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});
@@ -559,7 +532,7 @@ test("deleting the network from its page goes to its project, without it", async
 
 test("a refused network delete says why and leaves the network open", async () => {
 	// Arrange
-	iberiaWithBase();
+	serveIberiaWithBase();
 	server.use(
 		http.delete("*/projects/:project/networks/:name", () =>
 			problemResponse(
@@ -588,7 +561,7 @@ test("a refused network delete says why and leaves the network open", async () =
 
 test("a network someone else deleted counts as already deleted", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	server.use(
 		http.delete("*/projects/:project/networks/:name", () => {
 			state.deleted = true;
@@ -617,7 +590,7 @@ test("a network someone else deleted counts as already deleted", async () => {
 
 test("a deleted network's page is not found afterwards, not served from the cache", async () => {
 	// Arrange
-	iberiaWithBase();
+	serveIberiaWithBase();
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});
@@ -638,7 +611,7 @@ test("a deleted network's page is not found afterwards, not served from the cach
 
 test("confirming from the tree while the header's delete is in flight sends no second request", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	let requests = 0;
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -714,7 +687,7 @@ function cachedComponentListsOf(
 
 test("deleting a network drops its cached component lists of every type, and only its own", async () => {
 	// Arrange
-	iberiaWithBase();
+	serveIberiaWithBase();
 	const { queryClient } = await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});
@@ -851,7 +824,7 @@ function cachedReadsOf(
 
 test("deleting a network drops its cached series and results reads, and only its own", async () => {
 	// Arrange
-	iberiaWithBase();
+	serveIberiaWithBase();
 	const { queryClient } = await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});

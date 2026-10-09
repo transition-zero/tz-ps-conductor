@@ -4,6 +4,7 @@ import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTy
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import type { Framework } from "#/sdk/generated/model/framework";
 import type { FrameworkPage } from "#/sdk/generated/model/frameworkPage";
 import type { Network } from "#/sdk/generated/model/network";
@@ -111,6 +112,21 @@ export function field(
 		is_output: false,
 		curve: null,
 		references: null,
+		...overrides,
+	};
+}
+
+export function fieldReference(
+	componentType: string,
+	overrides: Partial<FieldReference> = {},
+): FieldReference {
+	return {
+		kind: "component",
+		component_types: [componentType],
+		type_from_field: null,
+		component_type: null,
+		strength: "required",
+		also_catalogue: false,
 		...overrides,
 	};
 }

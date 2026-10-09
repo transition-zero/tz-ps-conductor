@@ -11,6 +11,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -22,18 +23,10 @@ import {
 	networkPage,
 	version,
 } from "#/test/fixtures";
+import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
-import {
-	fireEvent,
-	renderWithRouter,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "#/test/render";
+import { fireEvent, screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
-
-const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	generators: componentTypeDescription("Generator", "generators", {
@@ -166,20 +159,6 @@ function written(
 	};
 }
 
-function storeDraft(entries: unknown[]) {
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-8", entries }),
-	);
-}
-
-async function renderGrid(type = "generators") {
-	await renderWithRouter({
-		initialLocation: `/projects/Iberia%202035/networks/iberia-base/components/${type}`,
-	});
-	await screen.findByRole("heading", { level: 1 });
-}
-
 async function openSave() {
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save version…" }),
@@ -195,7 +174,7 @@ test("save posts the operations in order with If-Match and the title, then clear
 		written({ removed: [{ type: "generators", name: "ES1-solar" }] }),
 	);
 	storeDraft([updateCcgt(3450), DELETE_SOLAR, RENAME]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 
 	// Act
@@ -226,7 +205,7 @@ test("save posts the operations in order with If-Match and the title, then clear
 			},
 		},
 	]);
-	expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+	expect(storedDraft()).toBeNull();
 	expect(
 		screen.queryByRole("region", { name: "Draft" }),
 	).not.toBeInTheDocument();
@@ -245,7 +224,7 @@ test("the title is the suggested one or the person's, and a description goes onl
 	// Arrange
 	const sent = arrange(() => written());
 	storeDraft([updateCcgt(3450)]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 	const title = dialog.getByRole("textbox", { name: "Title" });
 	expect(title).toHaveValue("Edit 1 generator");
@@ -271,7 +250,7 @@ test("a blank title cannot be saved", async () => {
 	// Arrange
 	arrange(() => written());
 	storeDraft([updateCcgt(3450)]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 
 	// Act
@@ -299,7 +278,7 @@ test("a refused save marks the cell with the server's message and keeps the draf
 		),
 	);
 	storeDraft([updateCcgt(-900), RENAME]);
-	await renderGrid("buses");
+	await renderComponentGrid("buses");
 	const dialog = await openSave();
 
 	// Act
@@ -318,9 +297,7 @@ test("a refused save marks the cell with the server's message and keeps the draf
 		"Refused: Input should be greater than or equal to 0",
 	);
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-	expect(
-		JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "").entries,
-	).toHaveLength(2);
+	expect(storedDraft().entries).toHaveLength(2);
 });
 
 test("editing a refused cell clears its mark", async () => {
@@ -341,7 +318,7 @@ test("editing a refused cell clears its mark", async () => {
 		),
 	);
 	storeDraft([updateCcgt(-900)]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 	await userEvent.click(
@@ -390,7 +367,7 @@ test("reverting a refused cell clears its mark", async () => {
 	// Arrange
 	arrange(P_NOM_REFUSED(1));
 	storeDraft([updateCcgt(-900), RENAME]);
-	await renderGrid();
+	await renderComponentGrid();
 	await refuseAndGoToCell(await openSave());
 	const cell = await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
 	await waitFor(() => expect(cell).toHaveTextContent("Refused:"));
@@ -418,7 +395,7 @@ test("restoring a component whose delete was refused clears its mark", async () 
 		),
 	);
 	storeDraft([DELETE_SOLAR, RENAME]);
-	await renderGrid();
+	await renderComponentGrid();
 	await refuseAndGoToCell(await openSave());
 	const name = await screen.findByTestId(gridTestId.cell("ES1-solar", "name"));
 	await waitFor(() => expect(name).toHaveTextContent("Refused:"));
@@ -440,7 +417,7 @@ test("reverting a refused change in the dialog clears its cell's mark", async ()
 	// Arrange
 	arrange(P_NOM_REFUSED(1));
 	storeDraft([updateCcgt(-900), RENAME]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 	await dialog.findByRole("alert");
@@ -486,7 +463,7 @@ test("a refusal of the title beside refused changes shows under Title", async ()
 		),
 	);
 	storeDraft([updateCcgt(-900)]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 
 	// Act
@@ -516,7 +493,7 @@ test("a rename whose referrers cannot be read is kept, and says so", async () =>
 		),
 	);
 	storeDraft([RENAME]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 
 	// Act
@@ -526,9 +503,7 @@ test("a rename whose referrers cannot be read is kept, and says so", async () =>
 	expect(
 		await screen.findByText("The framework could not be read."),
 	).toBeInTheDocument();
-	expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "").entries).toEqual([
-		RENAME,
-	]);
+	expect(storedDraft().entries).toEqual([RENAME]);
 });
 
 test("a refused save cannot be sent again until the draft changes", async () => {
@@ -541,7 +516,7 @@ test("a refused save cannot be sent again until the draft changes", async () => 
 		),
 	);
 	storeDraft([RENAME]);
-	await renderGrid("buses");
+	await renderComponentGrid("buses");
 	const dialog = await openSave();
 
 	// Act
@@ -564,7 +539,7 @@ test("a save that fails to reach the server can be sent again", async () => {
 		answered++ === 0 ? HttpResponse.error() : written(),
 	);
 	storeDraft([updateCcgt(3450)]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
@@ -583,7 +558,7 @@ test("saving a rename refreshes the grid of a type that refers to it", async () 
 	// Arrange
 	arrange(() => written());
 	storeDraft([RENAME]);
-	await renderGrid();
+	await renderComponentGrid();
 	expect(
 		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "bus")),
 	).toHaveTextContent("ES3");
@@ -605,7 +580,7 @@ test("reverting the last change in the dialog closes it, and the next edit does 
 	// Arrange
 	arrange(() => written());
 	storeDraft([updateCcgt(3450)]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 	await userEvent.click(
 		dialog.getByRole("button", { name: "Revert Generator ES1-ccgt" }),
@@ -642,7 +617,7 @@ test("a second Save before the first is answered sends nothing more", async () =
 				),
 	);
 	storeDraft([updateCcgt(3450)]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 	const save = dialog.getByRole("button", { name: "Save version" });
 
@@ -662,7 +637,7 @@ test("the save dialog lists each change, and its Revert takes it out of the draf
 	// Arrange
 	arrange(() => written());
 	storeDraft([updateCcgt(3450), RENAME]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 	const changes = within(dialog.getByRole("region", { name: "Changes" }));
 	expect(
@@ -679,9 +654,7 @@ test("the save dialog lists each change, and its Revert takes it out of the draf
 
 	// Assert
 	await waitFor(() => expect(changes.getAllByRole("listitem")).toHaveLength(1));
-	expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "").entries).toEqual([
-		RENAME,
-	]);
+	expect(storedDraft().entries).toEqual([RENAME]);
 });
 
 test("a save the server warns about says how many, and what", async () => {
@@ -698,7 +671,7 @@ test("a save the server warns about says how many, and what", async () => {
 		}),
 	);
 	storeDraft([updateCcgt(3450)]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openSave();
 
 	// Act

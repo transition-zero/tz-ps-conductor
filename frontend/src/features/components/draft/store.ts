@@ -5,7 +5,7 @@ import {
 	emptyDraft,
 } from "./draft";
 
-const storageKey = (project: string, network: string) =>
+export const draftKey = (project: string, network: string) =>
 	`composer.draft.${project}/${network}`;
 
 const listeners = new Set<() => void>();
@@ -61,7 +61,7 @@ function parse(raw: string): Draft | undefined {
 }
 
 export function readDraft(project: string, network: string): Draft | undefined {
-	const key = storageKey(project, network);
+	const key = draftKey(project, network);
 	if (unstored.has(key)) {
 		return unstored.get(key);
 	}
@@ -94,7 +94,7 @@ export function writeDraft(
 	network: string,
 	draft: Draft | undefined,
 ): void {
-	const key = storageKey(project, network);
+	const key = draftKey(project, network);
 	const kept =
 		draft === undefined || draft.entries.length === 0 ? undefined : draft;
 	try {

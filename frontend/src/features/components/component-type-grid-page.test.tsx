@@ -5,7 +5,6 @@ import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
 import { getGetNetworkSeriesIndexQueryKey } from "#/sdk/generated/networks/networks";
 import {
@@ -25,9 +24,11 @@ import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
+	fieldReference,
 	network,
 	networkPage,
 } from "#/test/fixtures";
+import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -46,24 +47,13 @@ const PYPSA_TYPES = componentTypeSummaryPage([
 	componentTypeSummary("Link", "links"),
 ]);
 
-function componentReference(componentType: string): FieldReference {
-	return {
-		kind: "component",
-		component_types: [componentType],
-		type_from_field: null,
-		component_type: null,
-		strength: "required",
-		also_catalogue: false,
-	};
-}
-
 const GENERATOR = componentTypeDescription("Generator", "generators", {
 	fields: [
 		field("bus", {
 			display_name: "Bus",
 			value_type: "string",
 			required: true,
-			references: componentReference("Bus"),
+			references: fieldReference("Bus"),
 		}),
 		field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
 		field("marginal_cost", {
@@ -107,13 +97,13 @@ const LINK = componentTypeDescription("Link", "links", {
 			display_name: "Bus0",
 			value_type: "string",
 			required: true,
-			references: componentReference("Bus"),
+			references: fieldReference("Bus"),
 		}),
 		field("bus1", {
 			display_name: "Bus1",
 			value_type: "string",
 			required: true,
-			references: componentReference("Bus"),
+			references: fieldReference("Bus"),
 		}),
 	],
 	port_families: [
@@ -121,7 +111,7 @@ const LINK = componentTypeDescription("Link", "links", {
 			name: "bus",
 			base: "bus1",
 			input: true,
-			references: componentReference("Bus"),
+			references: fieldReference("Bus"),
 		},
 	],
 });
@@ -172,14 +162,6 @@ function arrange({
 	);
 }
 
-async function renderGrid(urlToken = "generators") {
-	const rendered = await renderWithRouter({
-		initialLocation: `/projects/Iberia%202035/networks/iberia-base/components/${urlToken}`,
-	});
-	await screen.findByRole("heading", { level: 1 });
-	return rendered;
-}
-
 function showColumns(...names: string[]) {
 	localStorage.setItem(
 		"composer.columns.PyPSA/generators",
@@ -196,7 +178,7 @@ test("a type's route deep-links to its grid under the network", async () => {
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -225,7 +207,7 @@ test("a value the component sets is in full ink, and one it leaves out shows the
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
@@ -245,7 +227,7 @@ test("a header shows the field's display name with its unit beneath", async () =
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	const header = within(
@@ -269,7 +251,7 @@ test("a column is wide enough for its header's name, or its unit where that is l
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("marginal_cost"));
@@ -287,7 +269,7 @@ test("a component reference links to the target type's grid", async () => {
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
@@ -305,7 +287,7 @@ test("a field that holds a series for a component shows a chip with its length",
 	showColumns("bus", "p_max_pu");
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -324,7 +306,7 @@ test("a series cell sorts with the empty cells, not by the scalar it hides", asy
 			component("Generator", "ES1-ccgt", { bus: "ES1", p_max_pu: 0.5 }),
 		],
 	});
-	await renderGrid();
+	await renderComponentGrid();
 	await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
 	const header = within(screen.getByTestId(gridTestId.headerCell("p_max_pu")));
 
@@ -350,7 +332,7 @@ test("a series index that cannot be read is said, not shown as no series", async
 	);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -366,7 +348,7 @@ test("a selection while the series index cannot be read shows both the count and
 			problemResponse(500, "internal-error", "The index could not be read."),
 		),
 	);
-	await renderGrid();
+	await renderComponentGrid();
 	await screen.findByText("Could not read the network's series.");
 
 	// Act
@@ -391,7 +373,7 @@ describe("export", () => {
 		// Arrange
 		arrange();
 		showColumns("bus", "p_max_pu");
-		await renderGrid();
+		await renderComponentGrid();
 		await within(
 			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
 		).findByText("series · 8,760");
@@ -419,7 +401,7 @@ test("a field a solve writes has no column, though a row holds it", async () => 
 	});
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("bus"));
@@ -436,7 +418,7 @@ test("the default columns are the name, the required fields and any field a row 
 	});
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("p_nom"));
@@ -461,13 +443,13 @@ test("the column chooser lists the required fields first, under their own headin
 					display_name: "Bus",
 					value_type: "string",
 					required: true,
-					references: componentReference("Bus"),
+					references: fieldReference("Bus"),
 				}),
 				field("location", { display_name: "Location", value_type: "string" }),
 			],
 		}),
 	});
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	await userEvent.click(
@@ -489,7 +471,7 @@ test("the column chooser lists the required fields first, under their own headin
 test("the column chooser's choice is remembered for the type", async () => {
 	// Arrange
 	arrange();
-	const { unmount } = await renderGrid();
+	const { unmount } = await renderComponentGrid();
 	await screen.findByTestId(gridTestId.headerCell("location"));
 
 	// Act
@@ -499,7 +481,7 @@ test("the column chooser's choice is remembered for the type", async () => {
 	);
 	await userEvent.keyboard("{Escape}");
 	unmount();
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("p_nom"));
@@ -535,7 +517,7 @@ describe("column choice", () => {
 	test("default columns forgets the stored choice", async () => {
 		// Arrange
 		arrange();
-		const { unmount } = await renderGrid();
+		const { unmount } = await renderComponentGrid();
 		await hideLocation();
 
 		// Act
@@ -545,7 +527,7 @@ describe("column choice", () => {
 		);
 		await userEvent.keyboard("{Escape}");
 		unmount();
-		await renderGrid();
+		await renderComponentGrid();
 
 		// Assert
 		expect(
@@ -578,7 +560,7 @@ describe("column choice", () => {
 			}
 			setItem.call(this, key, value);
 		});
-		await renderGrid();
+		await renderComponentGrid();
 		expect(
 			await screen.findByRole("button", { name: "Columns 6 / 7" }),
 		).toBeVisible();
@@ -604,7 +586,7 @@ describe("column choice", () => {
 			localStorage.setItem("composer.columns.PyPSA/generators", stored);
 
 			// Act
-			await renderGrid();
+			await renderComponentGrid();
 
 			// Assert
 			expect(
@@ -619,7 +601,7 @@ describe("column choice", () => {
 	test("a choice for one type does not apply to another", async () => {
 		// Arrange
 		arrange({ others: [{ description: LINK, rows: LINKS }] });
-		const { router } = await renderGrid();
+		const { router } = await renderComponentGrid();
 		await hideLocation();
 
 		// Act
@@ -639,7 +621,7 @@ describe("column choice", () => {
 			"composer.columns.PyPSA/links",
 			JSON.stringify(["bus1"]),
 		);
-		const { router, queryClient } = await renderGrid();
+		const { router, queryClient } = await renderComponentGrid();
 		await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
 		await showType(router, "links");
 		const before = await within(
@@ -676,7 +658,7 @@ test("every column can be sorted and filtered", async () => {
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("p_nom"));
@@ -726,7 +708,7 @@ test("a type larger than one page is read whole, every page at the first page's 
 	);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -762,7 +744,7 @@ test("a port-family member a row sets gets a column of its own", async () => {
 	});
 
 	// Act
-	await renderGrid("links");
+	await renderComponentGrid("links");
 
 	// Assert
 	const header = await screen.findByTestId(gridTestId.headerCell("bus2"));
@@ -792,7 +774,7 @@ test("port-family members follow their base in port order", async () => {
 	});
 
 	// Act
-	await renderGrid("links");
+	await renderComponentGrid("links");
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("bus10"));
@@ -812,7 +794,7 @@ function portLink(family: string) {
 			field(`${family}1`, {
 				display_name: "Port1",
 				value_type: "string",
-				references: componentReference("Bus"),
+				references: fieldReference("Bus"),
 			}),
 		],
 		port_families: [
@@ -820,7 +802,7 @@ function portLink(family: string) {
 				name: family,
 				base: `${family}1`,
 				input: true,
-				references: componentReference("Bus"),
+				references: fieldReference("Bus"),
 			},
 		],
 	});
@@ -835,7 +817,7 @@ test("a port family's name is matched literally, not as a pattern", async () => 
 	});
 
 	// Act
-	await renderGrid("links");
+	await renderComponentGrid("links");
 
 	// Assert
 	expect(
@@ -855,7 +837,7 @@ test("a port family whose name holds a bracket still gives its members columns",
 	});
 
 	// Act
-	await renderGrid("links");
+	await renderComponentGrid("links");
 
 	// Assert
 	expect(
@@ -890,7 +872,7 @@ test("a type of many pages is read a few pages at a time", async () => {
 	);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -939,7 +921,7 @@ test("a slow page does not hold back the pages after it", async () => {
 	);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	const rowIndex = async (name: string) =>
@@ -962,7 +944,7 @@ test("a value that rounds to zero shows no sign, and a negative one keeps it", a
 	});
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -976,7 +958,7 @@ test("a type with no components says so", async () => {
 	arrange({ rows: [] });
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(await screen.findByText("No generators yet.")).toBeInTheDocument();

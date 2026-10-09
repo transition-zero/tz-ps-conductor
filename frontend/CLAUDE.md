@@ -83,7 +83,8 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
                    format-number.ts
-      test/        test helpers: render, server (MSW), setup, fixtures, problem, menu
+      test/        test helpers: render, server (MSW), setup, fixtures, problem, menu,
+                   draft, networks
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -357,6 +358,12 @@ under jsdom, which fails every `renderWithRouter` test.
   `server.use(getListProjectsMockHandler(projectPage([...])))`. Never assert on names
   or `total` from a faker body: they are random, so `_unassigned` never appears in
   them and a listing's `total` is unrelated to its items.
+- `fieldReference(componentType, overrides?)` in `fixtures.ts` builds a required
+  component reference.
+- `storeDraft` and `storedDraft` in `src/test/draft.ts` write and read a draft under
+  the store's key (Iberia 2035 / iberia-base, `v-8`, by default).
+- `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
+  serve Iberia 2035's two networks and open a component grid on iberia-base.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.
