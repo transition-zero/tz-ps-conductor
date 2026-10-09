@@ -6,6 +6,7 @@ import {
 	getListAllComponentsQueryKey,
 	getListComponentsQueryKey,
 } from "#/sdk/generated/components/components";
+import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkResultsQueryKey,
@@ -26,6 +27,14 @@ import {
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
 import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "#/sdk/generated/registry/registry.msw";
+import {
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
 	network,
 	networkPage,
 	project,
@@ -82,6 +91,77 @@ test("the network page's framework links to that framework's component types", a
 	expect(await screen.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
 		"href",
 		"/frameworks/PyPSA",
+	);
+});
+
+function arrangeComponents() {
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				component_counts: { buses: 2, generators: 4, lines: 0 },
+			}),
+		),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Line", "lines"),
+			]),
+		),
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators"),
+		),
+		getListComponentsMockHandler(componentPage([])),
+	);
+}
+
+test("the network page counts its components by type, each linking to its grid", async () => {
+	// Arrange
+	arrangeComponents();
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	const summary = within(
+		await screen.findByRole("region", { name: "Components" }),
+	);
+	expect(
+		await summary.findByRole("link", { name: /^Generator/ }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	);
+	expect(summary.getAllByRole("link").map((link) => link.textContent)).toEqual([
+		"Bus2",
+		"Generator4",
+	]);
+	expect(summary.queryByRole("link", { name: /^Line/ })).toBeNull();
+});
+
+test("Add component asks for a type, then opens that type's Add sheet", async () => {
+	// Arrange
+	arrangeComponents();
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add component" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Generator" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Add generator" }),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/Iberia 2035/networks/iberia-base/components/generators",
 	);
 });
 

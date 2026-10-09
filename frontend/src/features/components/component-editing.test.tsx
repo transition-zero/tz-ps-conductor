@@ -28,6 +28,7 @@ import {
 	projectPage,
 } from "#/test/fixtures";
 import {
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -308,6 +309,23 @@ test("a value that does not parse as its field's type stays in the editor with t
 	expect(storedDraft()).toBeNull();
 });
 
+test("an Enter that confirms a composed character keeps the editor open", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P Nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "500");
+
+	// Act
+	fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+
+	// Assert
+	expect(screen.getByLabelText("P Nom")).toHaveValue("500");
+	expect(storedDraft()).toBeNull();
+});
+
 test.each(["0x10", "0b1", "0o7"])(
 	"a float refuses %s, which is not decimal",
 	async (text) => {
@@ -341,24 +359,87 @@ test("a float whose default is not finite takes Infinity", async () => {
 	expect(storedDraft().entries[0].patch).toEqual({ p_nom_max: "-Infinity" });
 });
 
-test("reset to default clears the value the component set", async () => {
+test("emptying a cell resets it to the default its placeholder names", async () => {
 	// Arrange
 	arrange();
 	await renderGrid();
 	await userEvent.dblClick(await cell("ES1-ccgt", "marginal_cost"));
+	const input = await screen.findByRole("textbox", { name: "Marginal Cost" });
 
 	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Reset to default (0)" }),
-	);
+	await userEvent.clear(input);
+	await userEvent.type(input, "{Enter}");
 
 	// Assert
+	expect(input).toHaveAttribute("placeholder", "default 0");
 	await waitFor(async () =>
 		expect(
 			within(await cell("ES1-ccgt", "marginal_cost")).getByText("0"),
 		).toHaveClass("italic"),
 	);
 	expect(storedDraft().entries[0].patch).toEqual({ marginal_cost: null });
+});
+
+test("clicking away from a cell's editor keeps the edit", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P Nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "3450");
+
+	// Act
+	await userEvent.click(await cell("ES1-solar", "bus"));
+
+	// Assert
+	await waitFor(() =>
+		expect(storedDraft()?.entries[0]?.patch).toEqual({ p_nom: 3450 }),
+	);
+	expect(
+		screen.queryByRole("textbox", { name: "P Nom" }),
+	).not.toBeInTheDocument();
+});
+
+test("clicking outside the grid closes a reference picker", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	await userEvent.dblClick(await cell("ES1-ccgt", "bus"));
+	await screen.findByRole("combobox", { name: "Find a name for Bus" });
+
+	// Act
+	await userEvent.click(screen.getByRole("heading", { level: 1 }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("combobox", { name: "Find a name for Bus" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(storedDraft()).toBeNull();
+});
+
+test("Escape leaves a cell as it was", async () => {
+	// Arrange
+	arrange();
+	await renderGrid();
+	await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P Nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "3450");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "P Nom" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(storedDraft()).toBeNull();
+	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,300");
 });
 
 test("a reference picker lists the target type's names as the draft leaves them", async () => {
@@ -477,6 +558,48 @@ test("created rows come first and deleted rows are struck through", async () => 
 	expect(screen.getByTestId(gridTestId.rowNode("ES2"))).toHaveClass(
 		"[&_.ag-cell]:line-through",
 	);
+});
+
+test("Discard lists the changes it will revert, as Save does", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 1 },
+			before: { p_nom: 3300 },
+		},
+		{
+			op: "create",
+			type: "generators",
+			name: "ES1-wind",
+			body: { bus: "ES1" },
+		},
+	]);
+	await renderGrid();
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
+			"button",
+			{ name: "Discard" },
+		),
+	);
+
+	// Assert
+	const changes = within(
+		within(await screen.findByRole("alertdialog")).getByRole("list", {
+			name: "Changes to discard",
+		}),
+	);
+	expect(
+		changes.getAllByRole("listitem").map((item) => item.textContent),
+	).toEqual([
+		"updateGenerator ES1-ccgtp_nom 3,300 → 1",
+		"createGenerator ES1-wind1 fields set",
+	]);
 });
 
 test("Discard asks first, then empties the draft", async () => {

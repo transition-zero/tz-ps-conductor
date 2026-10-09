@@ -1,6 +1,6 @@
 import { CaretUpDownIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "#/ui/components/button";
 import {
 	Command,
@@ -13,9 +13,16 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/ui/components/popover";
+import { CRUMB_TRIGGER } from "./crumb-trigger";
 import { SECTIONS, type Section } from "./section";
 
-export function SectionSwitcher({ current }: { current: Section }) {
+export function SectionSwitcher({
+	current,
+	label,
+}: {
+	current: Section;
+	label?: ReactNode;
+}) {
 	const [open, setOpen] = useState(false);
 	const navigate = useNavigate();
 
@@ -23,9 +30,16 @@ export function SectionSwitcher({ current }: { current: Section }) {
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger
 				render={
-					<Button variant="ghost" size="icon-xs" aria-label="Switch section" />
+					<Button
+						variant="ghost"
+						size={label === undefined ? "icon-xs" : "sm"}
+						aria-label={label === undefined ? "Switch section" : undefined}
+						aria-current={label === undefined ? undefined : "page"}
+						className={label === undefined ? undefined : CRUMB_TRIGGER}
+					/>
 				}
 			>
+				{label}
 				<CaretUpDownIcon />
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-48 p-0">

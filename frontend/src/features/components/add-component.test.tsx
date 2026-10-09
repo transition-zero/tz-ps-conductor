@@ -293,6 +293,23 @@ test("the sheet offers the required and common fields first, then all, never ser
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
 });
 
+test("a column the person shows is among the sheet's common fields", async () => {
+	// Arrange
+	arrange();
+	localStorage.setItem(
+		"composer.columns.PyPSA/generators",
+		JSON.stringify(["bus", "efficiency"]),
+	);
+	await renderGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	const common = within(sheet.getByRole("region", { name: "Common fields" }));
+	expect(common.getByRole("textbox", { name: "Efficiency" })).toBeVisible();
+});
+
 test("the name suggested is the next free New generator", async () => {
 	// Arrange
 	arrange();
@@ -425,7 +442,7 @@ test("saving sends the create with only the fields set", async () => {
 	// Assert
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]).toEqual({
-		title: "Edit 1 generator",
+		title: "Add 1 generator",
 		operations: [
 			{
 				op: "create",
@@ -437,19 +454,18 @@ test("saving sends the create with only the fields set", async () => {
 	});
 });
 
-test("a type with no components offers Add in its empty state", async () => {
+test("a type with no components offers Add once", async () => {
 	// Arrange
 	arrange({ ...SAVED, generators: [] });
 	await renderGrid();
-	const empty = (await screen.findByText("No generators yet."))
-		.parentElement as HTMLElement;
+	await screen.findByText("No generators yet.");
 
 	// Act
-	await userEvent.click(
-		within(empty).getByRole("button", { name: "Add generator" }),
-	);
+	const adds = screen.getAllByRole("button", { name: "Add generator" });
+	await userEvent.click(adds[0] as HTMLElement);
 
 	// Assert
+	expect(adds).toHaveLength(1);
 	const sheet = within(
 		await screen.findByRole("dialog", { name: "Add generator" }),
 	);

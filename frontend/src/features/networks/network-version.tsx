@@ -22,19 +22,13 @@ export function NetworkVersion({ network }: { network: Network }) {
 	if (version === undefined) {
 		return <span className="text-muted-foreground">Unknown version</span>;
 	}
-	const count = versions.data.items.length;
 	return (
-		<span>
-			<Link
-				to="/projects/$project/networks/$name/versions"
-				params={{ project: network.project, name: network.name }}
-				className="text-primary hover:underline dark:text-foreground"
-			>
-				<span>v{version.version_number}</span> {version.title}
-			</Link>{" "}
-			<span className="text-muted-foreground">
-				· {count} {count === 1 ? "version" : "versions"}
-			</span>
-		</span>
+		<Link
+			to="/projects/$project/networks/$name/versions"
+			params={{ project: network.project, name: network.name }}
+			className="text-primary hover:underline dark:text-foreground"
+		>
+			<span>v{version.version_number}</span> {version.title}
+		</Link>
 	);
 }
