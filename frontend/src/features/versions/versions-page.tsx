@@ -200,17 +200,22 @@ function VersionRow({
 						<span className="truncate">{version.title}</span>
 						{row.current && <Badge variant="secondary">current</Badge>}
 					</span>
-					{runId != null && (
+					{(runId != null || row.overtaken) && (
 						<span className="truncate text-muted-foreground text-xs">
-							<Link
-								to="/runs/$id"
-								params={{ id: runId }}
-								className="hover:underline"
-							>
-								run {shortId(runId)}
-							</Link>
-							{row.parentNumber !== undefined && ` · from v${row.parentNumber}`}
-							{row.overtaken && " · overtaken"}
+							{runId != null && (
+								<>
+									<Link
+										to="/runs/$id"
+										params={{ id: runId }}
+										className="hover:underline"
+									>
+										run {shortId(runId)}
+									</Link>
+									{row.parentNumber !== undefined &&
+										` · from v${row.parentNumber}`}
+								</>
+							)}
+							{row.overtaken && `${runId != null ? " · " : ""}overtaken`}
 						</span>
 					)}
 					{row.restoredFrom !== undefined && (
