@@ -427,7 +427,7 @@ test("a component type the framework does not declare renders the not-found stat
 	).toBeInTheDocument();
 });
 
-test("a component type of a framework this deployment lacks names the framework as not found", async () => {
+test("a component type under a framework this deployment lacks renders the framework's not-found state", async () => {
 	// Arrange
 	const missing = () =>
 		problemResponse(404, "framework-not-found", "no framework 'calliope'");

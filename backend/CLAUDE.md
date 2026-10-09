@@ -597,8 +597,9 @@ repeated here.
   anywhere else (a body, a filter, or a `/projects/…` path) stays 422.** The framework
   reads turn `UnknownFrameworkError` and `UnknownComponentTypeError` into
   `FrameworkNotFoundError` (`framework-not-found`) and `ComponentTypeNotFoundError`
-  (`component-type-not-found`), since the path names the resource being read. Everywhere
-  else, `unknown-framework` and `unknown-component-type` stay 422.
+  (`component-type-not-found`), since there the path names the resource being read.
+  Elsewhere it is a parameter of another resource, so `unknown-framework` and
+  `unknown-component-type` stay 422.
 - **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
   A series the body does not name is carried forward; `PUT` on a network is a replace, so
   a merge under that verb would give one word two meanings. An empty array or `null`
