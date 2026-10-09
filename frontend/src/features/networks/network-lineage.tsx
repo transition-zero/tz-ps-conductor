@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { projectLabel } from "#/features/projects/reserved-project";
+import { shortId } from "#/lib/short-id";
 import type { CopiedFrom } from "#/sdk/generated/model/copiedFrom";
 import type { Network } from "#/sdk/generated/model/network";
 import {
@@ -34,7 +35,7 @@ function CopiedFromLine({ source }: { source: CopiedFrom }) {
 	}
 	const label = version.isSuccess
 		? `v${version.data.version_number}`
-		: source.version_id.slice(0, 8);
+		: shortId(source.version_id);
 
 	return (
 		<span className="text-muted-foreground text-sm">

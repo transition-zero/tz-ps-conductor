@@ -7,10 +7,11 @@ import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { FieldMessage } from "#/features/forms/field-message";
-import { nameInUse, nameProblem, nextNewName } from "#/features/forms/names";
-import { mapProblem, type ProblemMapping } from "#/features/forms/problem";
+import { nameInUse, nameRefusal, nextNewName } from "#/features/forms/names";
+import { shownError, useRefusal } from "#/features/forms/refusal";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { ProjectPickerList } from "#/features/shell/project-picker";
+import { versionLabel } from "#/features/versions/version-label";
 import type { Network } from "#/sdk/generated/model/network";
 import {
 	getGetNetworkQueryOptions,
@@ -65,7 +66,7 @@ function suggestName(source: string, names: readonly string[]): string {
 		: nextNewName(source, names);
 }
 
-export interface SaveAsNetworkDialogProps {
+interface SaveAsNetworkDialogProps {
 	project: string;
 	name: string;
 	open: boolean;
@@ -119,9 +120,7 @@ function SaveAsNetworkForm({
 	const copyNetwork = useCopyNetwork();
 	const draft = useDraft(project, name);
 	const [picking, setPicking] = useState(false);
-	const [refusal, setRefusal] = useState<ProblemMapping<CopyField>>({
-		fields: {},
-	});
+	const { refusal, reset, refuse, clear } = useRefusal<CopyField>();
 
 	const source = useQuery(getGetNetworkQueryOptions(project, name));
 	const current = source.data?.version_id ?? "";
@@ -130,7 +129,7 @@ function SaveAsNetworkForm({
 		.reverse()
 		.map((version) => ({
 			value: version.version_id,
-			label: `v${version.version_number} ${version.title}`,
+			label: versionLabel(version),
 		}));
 
 	const form = useForm({
@@ -142,7 +141,7 @@ function SaveAsNetworkForm({
 		},
 		onSubmit: async ({ value }) => {
 			const description = value.description.trim();
-			setRefusal({ fields: {} });
+			reset();
 			onSubmittingChange(true);
 			try {
 				let created: Network;
@@ -160,7 +159,7 @@ function SaveAsNetworkForm({
 						},
 					});
 				} catch (error) {
-					setRefusal(mapProblem(error, FIELDS));
+					refuse(error, FIELDS);
 					return;
 				}
 				await Promise.all(
@@ -208,12 +207,6 @@ function SaveAsNetworkForm({
 			form.setFieldValue("versionId", current, { dontUpdateMeta: true });
 		}
 	}, [form, current]);
-
-	const clearRefusal = (field: CopyField) =>
-		setRefusal((held) => ({
-			...held,
-			fields: { ...held.fields, [field]: undefined },
-		}));
 
 	return (
 		<form
@@ -273,8 +266,8 @@ function SaveAsNetworkForm({
 												currentNote="selected"
 												onPick={(picked) => {
 													setPicking(false);
-													clearRefusal("project");
-													clearRefusal("name");
+													clear("project");
+													clear("name");
 													field.handleChange(picked);
 												}}
 											/>
@@ -292,23 +285,11 @@ function SaveAsNetworkForm({
 				<form.Field
 					name="name"
 					validators={{
-						onChange: ({ value }) => {
-							const held = nameInUse(value, names);
-							return (
-								nameProblem(value) ??
-								(held === undefined
-									? undefined
-									: `A network named ${held} already exists.`)
-							);
-						},
+						onChange: ({ value }) => nameRefusal(value, names, "network"),
 					}}
 				>
 					{(field) => {
-						const message =
-							refusal.fields.name ??
-							(field.state.meta.isTouched
-								? field.state.meta.errors[0]
-								: undefined);
+						const message = shownError(refusal.fields.name, field.state.meta);
 						return (
 							<Field data-invalid={message !== undefined}>
 								<FieldLabel htmlFor="save-as-name">Name</FieldLabel>
@@ -317,7 +298,7 @@ function SaveAsNetworkForm({
 									value={field.state.value}
 									onBlur={field.handleBlur}
 									onChange={(event) => {
-										clearRefusal("name");
+										clear("name");
 										field.handleChange(event.target.value);
 									}}
 									aria-invalid={message !== undefined}
@@ -340,7 +321,7 @@ function SaveAsNetworkForm({
 								<Select
 									value={field.state.value === "" ? null : field.state.value}
 									onValueChange={(next) => {
-										clearRefusal("version_id");
+										clear("version_id");
 										field.handleChange(next ?? "");
 									}}
 									items={versionItems}
@@ -382,7 +363,7 @@ function SaveAsNetworkForm({
 									value={field.state.value}
 									onBlur={field.handleBlur}
 									onChange={(event) => {
-										clearRefusal("description");
+										clear("description");
 										field.handleChange(event.target.value);
 									}}
 									aria-invalid={message !== undefined}
