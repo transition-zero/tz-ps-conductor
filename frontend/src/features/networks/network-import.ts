@@ -1,0 +1,72 @@
+import { nameInUse, nextNewName } from "#/features/forms/names";
+import { getImport } from "#/sdk/generated/imports/imports";
+import type { NetworkImport } from "#/sdk/generated/model/networkImport";
+
+export const IMPORT_POLL_MS = 2_000;
+
+// The server's default `http_server.max_import_bytes`. The server counts the bytes
+// only as they arrive, so an over-size file would otherwise be sent in full first.
+export const MAX_IMPORT_BYTES = 2 ** 30;
+
+declare module "@tanstack/react-router" {
+	interface HistoryState {
+		imported?: NetworkImport;
+	}
+}
+
+export function fileProblem(file: File | undefined): string | undefined {
+	if (file === undefined) {
+		return "Choose a .nc file";
+	}
+	return file.size > MAX_IMPORT_BYTES
+		? "The file is larger than 1 GiB, the most the server takes."
+		: undefined;
+}
+
+export function stemName(file: File, names: readonly string[]): string {
+	const stem = file.name.replace(/\.[^.]*$/, "");
+	return nameInUse(stem, names) === undefined ? stem : nextNewName(stem, names);
+}
+
+function isSettled(imported: NetworkImport): boolean {
+	return imported.status === "succeeded" || imported.status === "failed";
+}
+
+export async function settleImport(
+	accepted: NetworkImport,
+): Promise<NetworkImport> {
+	let current = accepted;
+	while (!isSettled(current)) {
+		await new Promise((resolve) => setTimeout(resolve, IMPORT_POLL_MS));
+		current = await getImport(current.id);
+	}
+	return current;
+}
+
+export function importFailureWords(imported: NetworkImport): string {
+	switch (imported.failure_reason) {
+		case "network-file-unreadable":
+			switch (imported.load_failure_reason) {
+				case "unreadable_content":
+					return `The file is not a network ${imported.framework} can read.`;
+				case "load_failed":
+					return `${imported.framework} could not load the file as a network.`;
+				case "file_not_found":
+				case "permission_denied":
+				case "not_a_file":
+					return "The server lost the uploaded file before reading it. Try again.";
+				default:
+					return "The file reads, but holds a network that cannot be modelled here.";
+			}
+		case "network-exists":
+			return `A network named ${imported.name} was made while the import waited.`;
+		case "project-not-found":
+			return "The project was deleted while the import waited.";
+		case "invalid-network-values":
+			return "The file holds values a network cannot take.";
+		case "dispatch-error":
+			return "The server could not start the import. Try again.";
+		default:
+			return "The import failed. The server log says why.";
+	}
+}

@@ -254,6 +254,46 @@ rules already cover a long submit. A mockup is added to the spec in rung 3.
 
 **Decided:** A, the dialog, then polling: "Load a model" uploads, the dialog shows "Importing…" and polls the import, then opens the network page with an "Imported" summary. The import carries on if the dialog is closed, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/325#issuecomment-6084051382).
 
+**Mockup.** The dialog in each state, and the landing:
+
+```text
+ New network                                   [x]     New network                                   [x]
+ An empty network in Sandbox on a modelling           A network in Sandbox read from a model file,
+ framework. Components go in afterwards.              which becomes its first version.
+ [ New empty model |  Load a model  ]                 [ New empty model |  Load a model  ]
+ Name       [ New network 1          ]                Name        [ example_3              ]
+ Framework  [ PyPSA                v ]                Framework   [ PyPSA                v ]
+ Time axis                                            Model file  [ Choose file  example_3.nc ]
+ First timestep [ 2026-01-01 00:00   ]                            A NetCDF (.nc) file of up to 1 GiB.
+ Count [ None ]   Frequency [ Hourly v]
+                     [ Cancel ] [ Create network ]                       [ Cancel ] [ Import model ]
+
+ While it runs                                        When it fails
+ Importing example_3.nc. The import carries on        +- Could not import example_3.nc ------------+
+ if you close this dialog.                            | The file is not a network PyPSA can read.  |
+     [ Continue in background ] [ (o) Importing… ]    | Could not read example_3.nc: NetCDF: ...   |
+                                                      +--------------------------------------------+
+                                                                          [ Cancel ] [ Import model ]
+
+ The network page, on landing
+ example_3                                       [ Run ] [...]
+ +- (v) Imported example_3.nc ------------------------ [ Dismiss ] -+
+ | Bus 3   Generator 4   Load 2                                    |
+ | 3 timesteps, 2015-01-01T00:00 to 2015-01-01T02:00               |
+ | 1 warning                                                       |
+ |  * Carrier: A row with no name was skipped.                     |
+ +-----------------------------------------------------------------+
+ Components ...
+```
+
+- **Closing the dialog while it runs leaves the import running.** The upload itself holds
+  the dialog open, as every form dialog does; once the API has accepted the file, the
+  footer offers "Continue in background", and the end is announced by a toast:
+  "Imported example_3." with an Open action that lands on the summary, or "Could not
+  import example_3.nc." with the reason.
+- **A name another write took while the import waited** goes back on the name field,
+  with the next free name filled in.
+
 ### 12. Where an import job lives — **Decided**
 
 The import is now a durable job (decision 6), but it is not a solve. Runs are "solves of a network
