@@ -789,3 +789,99 @@ test("deleting a network drops its cached series and results reads, and only its
 		cachedReadsOf(queryClient, "Iberia 2035", "iberia-highvre"),
 	).toHaveLength(5);
 });
+
+const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
+const DRAFTED = [
+	{
+		op: "update",
+		type: "generators",
+		name: "ES1-ccgt",
+		patch: { p_nom: 3600 },
+		before: { p_nom: 3300 },
+	},
+	{
+		op: "update",
+		type: "generators",
+		name: "ES1-ocgt",
+		patch: { p_nom: 900 },
+		before: { p_nom: 800 },
+	},
+] as const;
+
+test("the network page shows the draft bar with the change count when the network has a draft", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
+		),
+	);
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({ baseVersion: "v-7", entries: DRAFTED }),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(within(bar).getByText("2 unsaved changes")).toBeInTheDocument();
+	expect(
+		within(bar).getByRole("button", { name: "Save version…" }),
+	).toBeInTheDocument();
+	expect(
+		within(bar).getByRole("button", { name: "Discard" }),
+	).toBeInTheDocument();
+	expect(
+		within(bar).getByRole("button", { name: "Review changes" }),
+	).toBeInTheDocument();
+});
+
+test("the network page shows no draft bar without a draft", async () => {
+	// Arrange
+	server.use(getGetNetworkMockHandler(network("Iberia 2035", "iberia-base")));
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	await screen.findByRole("heading", { name: "iberia-base" });
+	expect(
+		screen.queryByRole("region", { name: "Draft" }),
+	).not.toBeInTheDocument();
+});
+
+test("discarding from the network page's draft bar removes the draft and the bar", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
+		),
+	);
+	localStorage.setItem(
+		DRAFT_KEY,
+		JSON.stringify({ baseVersion: "v-7", entries: DRAFTED }),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	const bar = await screen.findByRole("region", { name: "Draft" });
+
+	// Act
+	await userEvent.click(within(bar).getByRole("button", { name: "Discard" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Draft" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+});
