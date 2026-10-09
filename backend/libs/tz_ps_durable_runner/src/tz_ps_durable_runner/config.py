@@ -6,6 +6,7 @@ from typing import ClassVar
 from pydantic import Field
 from tz_ps_datawarehouse import LogCap
 from tz_ps_models import Config
+from tz_ps_ports import DEFAULT_LOG_POLL_SECONDS
 
 _DEFAULT_LOG_CAP = LogCap()
 
@@ -43,6 +44,7 @@ class DurableConfig(Config):
 
     log_head_lines: int = Field(default=_DEFAULT_LOG_CAP.head_lines, ge=0)
     log_tail_lines: int = Field(default=_DEFAULT_LOG_CAP.tail_lines, ge=1)
+    log_poll_seconds: float = Field(default=DEFAULT_LOG_POLL_SECONDS, gt=0.0)
 
     @property
     def retry_policy(self) -> RetryPolicy:

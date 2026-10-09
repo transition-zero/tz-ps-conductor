@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
-from collections.abc import Iterator
+import logging
+import threading
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -15,6 +21,8 @@ from tz_ps_models import (
     ComponentKey,
     FailureReason,
     Framework,
+    LogLine,
+    LogSource,
     NetworkModel,
     ObjectKey,
 )
@@ -23,6 +31,7 @@ from tz_ps_ports import (
     NetworkHandover,
     ObjectNotFoundError,
     SolveError,
+    SolveLimits,
     SolverDependencies,
     SolveRequest,
     WritableBinaryStream,
@@ -496,3 +505,110 @@ class _HoldingAnUnknownKind:
     parameters = (
         SimpleNamespace(attribute="efficiency", value_kind="mystery", x_values=(), values=(1.0,)),
     )
+
+
+class _KeptLog:
+    def __init__(self) -> None:
+        self.batches: list[list[LogLine]] = []
+
+    def write(self, lines: Sequence[LogLine]) -> None:
+        self.batches.append(list(lines))
+
+    @property
+    def lines(self) -> list[LogLine]:
+        return [line for batch in self.batches for line in batch]
+
+    def count(self, source: LogSource, fragment: str) -> int:
+        return sum(1 for line in self.lines if line.source is source and fragment in line.text)
+
+
+def _logging_solver(scratch: Path, poll_seconds: float = 1.0) -> PyPSASolver:
+    limits = SolveLimits(memory_limit_bytes=536_870_912, spill_directory=scratch)
+    return PyPSASolver(
+        SolverDependencies(InMemoryObjectStore(), limits, log_poll_seconds=poll_seconds)
+    )
+
+
+@requires_pypsa
+def test_a_failed_solve_still_passes_on_the_solvers_output(tmp_path: Path) -> None:
+    # Arrange
+    log = _KeptLog()
+    request = replace(_request_for(_single_bus_network(generator_capacity=100)), log=log)
+
+    # Act
+    with pytest.raises(SolveError):
+        _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Model status") == 1
+
+
+@requires_pypsa
+@pytest.mark.parametrize("generator_capacity", [2000, 100], ids=["solved", "infeasible"])
+def test_the_solvers_scratch_file_is_removed_when_the_solve_ends(
+    tmp_path: Path, generator_capacity: float
+) -> None:
+    # Arrange
+    request = _request_for(_single_bus_network(generator_capacity))
+
+    # Act
+    with contextlib.suppress(SolveError):
+        _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert list(tmp_path.rglob("*.log")) == []
+
+
+@requires_pypsa
+def test_output_reaches_the_log_while_the_solve_runs(tmp_path: Path) -> None:
+    # Arrange
+    log = _KeptLog()
+    request = replace(_request_for(_time_resolved_network()), log=log)
+
+    # Act
+    _logging_solver(tmp_path, poll_seconds=0.001).solve(request)
+
+    # Assert
+    assert len(log.batches) > 1
+
+
+class _MeetingPoint(logging.Handler):
+    """Holds each solve at its first linopy record until all of them reach one, so every
+    record after it is emitted while every solve collects."""
+
+    def __init__(self, parties: int) -> None:
+        super().__init__()
+        self._barrier = threading.Barrier(parties, timeout=60)
+        self._met = threading.local()
+
+    def handle(self, record: logging.LogRecord) -> bool:
+        # handle, not emit: emit runs under the handler's lock, so the first solve to
+        # arrive would hold it and the others could never reach the barrier.
+        if not getattr(self._met, "done", False):
+            self._met.done = True
+            self._barrier.wait()
+        return True
+
+
+@requires_pypsa
+def test_concurrent_solves_keep_their_own_pypsa_and_linopy_records(tmp_path: Path) -> None:
+    # Arrange
+    solves = 4
+    logs = [_KeptLog() for _ in range(solves)]
+    requests = [
+        replace(_request_for(_single_bus_network(generator_capacity=2000)), log=log) for log in logs
+    ]
+    meeting_point = _MeetingPoint(solves)
+    linopy_logger = logging.getLogger("linopy")
+    linopy_logger.addHandler(meeting_point)
+
+    # Act
+    try:
+        with ThreadPoolExecutor(max_workers=solves) as pool:
+            list(pool.map(_logging_solver(tmp_path).solve, requests))
+    finally:
+        linopy_logger.removeHandler(meeting_point)
+
+    # Assert
+    for log in logs:
+        assert log.count(LogSource.LINOPY, "Solve problem using Highs solver") == 1

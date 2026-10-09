@@ -660,6 +660,19 @@ class TestTheSolverDependencies:
         assert limits is not None
         assert limits.spill_directory.parent == tmp_path
 
+    def test_a_solver_passes_on_its_output_as_often_as_the_durable_section_says(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        _use_config(monkeypatch, write_config, tmp_path, {"durable": {"log_poll_seconds": 0.25}})
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        dependencies = build_solver_dependencies(storage, build_object_store(storage))
+
+        # Assert
+        assert dependencies.log_poll_seconds == 0.25
+
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(
     monkeypatch: pytest.MonkeyPatch,

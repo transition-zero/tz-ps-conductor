@@ -277,7 +277,7 @@ def build_solver_dependencies(
 ) -> SolverDependencies:
     """A budget always, never ``None``: DuckDB left alone takes most of the machine."""
     limits = get_config(ComputeConfig).build_limits(storage.resolved_root_path)
-    return SolverDependencies(object_store, limits)
+    return SolverDependencies(object_store, limits, get_config(DurableConfig).log_poll_seconds)
 
 
 def _build_durable_runner_dependencies(

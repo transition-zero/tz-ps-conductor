@@ -16,11 +16,13 @@ from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
 from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
+    DEFAULT_LOG_POLL_SECONDS,
     SolveLimits,
     Solver,
     SolverDependencies,
     SolveRequest,
     SolverFactory,
+    SolverLog,
 )
 from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
@@ -36,6 +38,8 @@ __all__ = [
     "SolverFactory",
     "SolverDependencies",
     "SolveRequest",
+    "SolverLog",
+    "DEFAULT_LOG_POLL_SECONDS",
     "SolveLimits",
     "SolveSteps",
     "SolveTask",
