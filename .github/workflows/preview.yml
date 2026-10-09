@@ -1,27 +1,41 @@
 name: Preview
 
-# Deploys a pull request that carries the `preview` label to its own Cloud Run service,
-# `tz-ps-composer-pr-<number>`, and tears it down when the label is removed or the PR
-# closes. A PR without the label runs no job.
+# Deploys a pull request to its own Cloud Run service, `tz-ps-composer-pr-<number>`, when
+# a member of the team `software-team` comments exactly `/preview` on it. The comment
+# `/preview stop` deletes the service, and so does closing or merging the PR while it
+# carries the `preview` label. Any other comment, a push, a label added by hand or a draft
+# marked ready runs nothing.
 #
 # A preview is private: the service takes no unauthenticated requests, and IAP in front
 # of it lets in only Google accounts of the domain in PREVIEW_ACCESS_DOMAIN. A reviewer
 # opens the URL in the PR's comment and signs in. IAP uses a Google-managed OAuth client,
 # which serves accounts inside the project's organisation, so the project must be in it.
 #
+# The `preview` label is a status the workflow sets: a preview of the PR is up or being
+# deployed. A deploy adds it before it builds, and a close tears down only a PR that
+# carries it. Removing it by hand leaves the preview up until `/preview stop`.
+#
+# Who may deploy: an `issue_comment` or `pull_request_target` run uses the copy of this
+# file on `main`, so a PR cannot change the steps that hold Google credentials, and the
+# Workload Identity provider below admits only this file on `main`. The `authorise` job
+# is the only job in the environment `preview`, whose deployment branch policy allows only
+# `main`. It reads the commenter's membership with a token from an organisation-owned
+# GitHub App that holds only Members: read. A PR from a fork is never deployed.
+#
 # Where it runs: the shared project model-builder-dev, in europe-west4, until #648 moves
 # previews to a project of their own. The deployer's project-level roles/run.admin and
 # roles/iap.admin also reach every other Cloud Run service and IAP setting in that
-# project. A pull_request run uses the PR's own copy of this file, so until #648 anyone
-# who can push a branch here can edit it and act with those roles. The project's
-# Terraform (transition-zero/scenario-builder-infra) owns a shared pool named github;
-# previews use their own pool, tz-ps-composer, made by the commands below and outside
-# that Terraform, so #648 can delete it without a change there.
+# project, so what may change this file and backend/ci_scripts/preview_plan.py is limited
+# by .github/CODEOWNERS and a ruleset on `main` that requires code-owner review. The
+# project's Terraform (transition-zero/scenario-builder-infra) owns a shared pool named
+# github; previews use their own pool, tz-ps-composer, made by the commands below and
+# outside that Terraform, so #648 can delete it without a change there.
 #
 # Dormant until set up: while any of GCP_PROJECT_ID, GCP_REGION,
 # GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT or PREVIEW_ACCESS_DOMAIN is unset,
 # the plan job names the missing variables in its summary and nothing reaches Google
-# Cloud.
+# Cloud. Until the App's id and key are stored in the environment `preview`, a command
+# fails at the token step and deploys nothing.
 #
 # One-off setup. PROJECT is the project id, PROJECT_NUMBER its number, REGION the
 # region (e.g. europe-west4), and DOMAIN the Google Workspace domain whose accounts may
@@ -40,10 +54,12 @@ name: Preview
 #     --issuer-uri https://token.actions.githubusercontent.com \
 #     --attribute-mapping google.subject=assertion.sub,attribute.repository=assertion.repository \
 #     --attribute-condition "assertion.repository == 'transition-zero/tz-ps-composer' &&
-#       (assertion.job_workflow_ref.startsWith(
-#         'transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/pull/') ||
-#        assertion.job_workflow_ref.startsWith(
-#         'transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/heads/'))"
+#       assertion.job_workflow_ref ==
+#       'transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/heads/main'"
+#
+# To narrow an existing provider to that condition, run `providers update-oidc` with the
+# same --attribute-condition.
+#
 #   gcloud iam service-accounts create tz-ps-composer-deployer --project PROJECT
 #   gcloud iam service-accounts create tz-ps-composer-preview --project PROJECT
 #   gcloud iam service-accounts add-iam-policy-binding \
@@ -70,6 +86,20 @@ name: Preview
 #     --body tz-ps-composer-deployer@PROJECT.iam.gserviceaccount.com
 #   gh variable set PREVIEW_ACCESS_DOMAIN --body DOMAIN
 #
+# The GitHub App and the environment. Create a GitHub App owned by the organisation
+# transition-zero, with no webhook and the one organisation permission Members: read, and
+# install it on transition-zero. Then create the environment `preview` with a deployment
+# branch policy that allows only `main`, and store the App's client id and private key in
+# it, not as repository secrets, which a workflow on any branch can read:
+#
+#   gh api -X PUT repos/transition-zero/tz-ps-composer/environments/preview \
+#     -F 'deployment_branch_policy[protected_branches]=false' \
+#     -F 'deployment_branch_policy[custom_branch_policies]=true'
+#   gh api -X POST repos/transition-zero/tz-ps-composer/environments/preview/deployment-branch-policies \
+#     -f name=main -f type=branch
+#   gh variable set PREVIEW_APP_CLIENT_ID --env preview --body CLIENT_ID
+#   gh secret set PREVIEW_APP_PRIVATE_KEY --env preview < private-key.pem
+#
 # cleanup.json keeps each PR's newest image, which its service starts from, and deletes
 # the rest after 7 days; a teardown deletes a closed PR's images at once:
 #
@@ -82,18 +112,15 @@ name: Preview
 # repoAdmin, not writer, because a teardown deletes the PR's images, and iap.admin on the
 # project because each deploy sets the IAP policy of a service that did not exist before
 # it, so no narrower resource exists to grant it on. run.admin lets it grant the IAP
-# service agent run.invoker on each service. The provider admits preview.yml on any branch
-# as well as on refs/pull/ because a PR closed by merging runs on its base branch, which
-# for a stacked PR is a feature branch; without it, that PR's teardown is refused and its
-# preview is left running. The
-# `preview` label comes from
+# service agent run.invoker on each service. The `preview` label comes from
 # .claude/skills/nightly/labels.tsv (`labels.sh ensure`).
 on:
-  pull_request:
-    types: [labeled, synchronize, ready_for_review, unlabeled, closed]
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [closed]
 
-permissions:
-  contents: read
+permissions: {}
 
 defaults:
   run:
@@ -102,13 +129,20 @@ defaults:
 jobs:
   plan:
     if: >-
-      ${{ github.event.label.name == 'preview'
-      || (github.event.action != 'labeled' && github.event.action != 'unlabeled'
-      && contains(github.event.pull_request.labels.*.name, 'preview')) }}
+      (github.event_name == 'issue_comment'
+      && github.event.issue.pull_request
+      && github.event.comment.user.type != 'Bot'
+      && contains(github.event.comment.body, '/preview'))
+      || (github.event_name == 'pull_request_target'
+      && contains(github.event.pull_request.labels.*.name, 'preview'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       action: ${{ steps.plan.outputs.action }}
+      refusal: ${{ steps.plan.outputs.refusal }}
       configured: ${{ steps.plan.outputs.configured }}
       service: ${{ steps.plan.outputs.service }}
       repository: ${{ steps.plan.outputs.repository }}
@@ -123,29 +157,48 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
+
+      # An issue_comment payload carries no head commit or head repository. An empty
+      # head_repository means the fork was deleted.
+      - name: Read the PR
+        id: pr
+        if: ${{ github.event_name == 'issue_comment' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR" --jq \
+            '"state=\(.state)", "sha=\(.head.sha)", "head_repository=\(.head.repo.full_name // "")"' \
+            | tee -a "$GITHUB_OUTPUT"
 
       - name: Plan the preview
         id: plan
         env:
-          EVENT: ${{ github.event.action }}
-          PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT: ${{ github.event_name }}
+          COMMENT: ${{ github.event.comment.body }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+          SHA: ${{ steps.pr.outputs.sha || github.event.pull_request.head.sha }}
+          STATE: ${{ steps.pr.outputs.state }}
+          HEAD_REPOSITORY: ${{ steps.pr.outputs.head_repository }}
+          REPOSITORY: ${{ github.repository }}
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
           PREVIEW_ACCESS_DOMAIN: ${{ vars.PREVIEW_ACCESS_DOMAIN }}
         run: |
-          python3 backend/ci_scripts/preview_plan.py --event "$EVENT" --pr "$PR" --sha "$SHA" \
-            --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
+          python3 backend/ci_scripts/preview_plan.py --event "$EVENT" --comment="$COMMENT" \
+            --pr "$PR" --sha "$SHA" --state "$STATE" --head-repository "$HEAD_REPOSITORY" \
+            --repository "$REPOSITORY" --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
             --workload-identity-provider "$GCP_WORKLOAD_IDENTITY_PROVIDER" \
             --service-account "$GCP_SERVICE_ACCOUNT" --access-domain "$PREVIEW_ACCESS_DOMAIN" \
             | tee -a "$GITHUB_OUTPUT"
 
       - name: Say why no preview was deployed or deleted
-        if: ${{ steps.plan.outputs.configured != 'true' }}
+        if: ${{ steps.plan.outputs.configured != 'true' && steps.plan.outputs.action != 'none' }}
         env:
           MISSING: ${{ steps.plan.outputs.missing }}
         run: |
@@ -156,34 +209,112 @@ jobs:
             echo "deployed or deleted. See the header of \`preview.yml\` for the setup."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  deploy:
+  authorise:
     needs: plan
+    if: >-
+      github.event_name == 'issue_comment'
+      && needs.plan.outputs.action != 'none'
+      && needs.plan.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: preview
+    permissions:
+      issues: write
+    outputs:
+      accepted: ${{ steps.decide.outputs.accepted }}
+    steps:
+      - name: Mint a token that can read team membership
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.PREVIEW_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PREVIEW_APP_PRIVATE_KEY }}
+          owner: transition-zero
+          permission-members: read
+
+      # Only a 404 means the commenter is outside the team. Any other failure fails the
+      # step, so a lookup that did not answer never reads as a refusal or a pass.
+      - name: Look up the commenter's membership
+        id: membership
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+        run: |
+          if out=$(gh api "orgs/transition-zero/teams/software-team/memberships/$COMMENTER" \
+            --jq .state 2>&1); then
+            state="$out"
+          elif grep -q 'HTTP 404' <<< "$out"; then
+            state=none
+          else
+            echo "$out" >&2
+            exit 1
+          fi
+          case "$state" in
+            active | pending | none) ;;
+            *) echo "Unexpected membership state: $state" >&2; exit 1 ;;
+          esac
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+
+      - name: Accept or refuse the command
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+          PR: ${{ github.event.issue.number }}
+          MEMBERSHIP: ${{ steps.membership.outputs.state }}
+          REFUSAL: ${{ needs.plan.outputs.refusal }}
+        run: |
+          reason=""
+          case "$MEMBERSHIP" in
+            none) reason="they are not a member of software-team" ;;
+            pending) reason="they are not an active member of software-team" ;;
+            active)
+              case "$REFUSAL" in
+                closed) reason="PR $PR is closed" ;;
+                fork) reason="a PR from a fork is not deployed" ;;
+              esac
+              ;;
+          esac
+          if [ -z "$reason" ]; then
+            gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes
+            echo "accepted=true" >> "$GITHUB_OUTPUT"
+          else
+            gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=-1
+            {
+              echo "### Preview command refused"
+              echo
+              echo "The command from \`$COMMENTER\` on PR $PR was refused: $reason."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "accepted=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: [plan, authorise]
     if: >-
       needs.plan.outputs.action == 'deploy'
       && needs.plan.outputs.configured == 'true'
-      && github.event.pull_request.state == 'open'
-      && (github.event_name != 'pull_request'
-      || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main')
+      && needs.authorise.outputs.accepted == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: preview-${{ github.event.pull_request.number }}
+      group: preview-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
       pull-requests: write
+      issues: write
     steps:
-      # preview_plan.py runs from the PR head, so a PR can edit it to aim this job at
-      # another service in the project, or to switch off any later step of the plan job.
-      # Keep this check as the first step of each job that authenticates, before any PR
-      # code runs here: it rebuilds each name from the event and the repository variables.
+      # Keep this check as the first step of each job that authenticates: it rebuilds each
+      # name from the event, the command, the PR number and the repository variables, so a
+      # later change to the plan job cannot aim this job at another service.
       - name: Refuse a plan that names another PR's preview
         env:
-          EVENT: ${{ github.event.action }}
-          PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT: ${{ github.event_name }}
+          COMMENT: ${{ github.event.comment.body }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -204,9 +335,18 @@ jobs:
             exit 1
           fi
           project_number="${BASH_REMATCH[1]}"
+          whitespace=$' \t\n\r\f\v'
+          command="${COMMENT#"${COMMENT%%[!$whitespace]*}"}"
+          command="${command%"${command##*[!$whitespace]}"}"
           case "$EVENT" in
-            labeled | synchronize | ready_for_review) action=deploy ;;
-            unlabeled | closed) action=teardown ;;
+            pull_request_target) action=teardown ;;
+            issue_comment)
+              case "$command" in
+                "/preview") action=deploy ;;
+                "/preview stop") action=teardown ;;
+                *) echo "The comment is not a preview command." >&2; exit 1 ;;
+              esac
+              ;;
             *) echo "No preview action for the event $EVENT." >&2; exit 1 ;;
           esac
           name="tz-ps-composer-pr-$PR"
@@ -223,7 +363,10 @@ jobs:
           expect package "$PACKAGE" "$name"
           expect image "$IMAGE" "$GCP_REGION-docker.pkg.dev/$GCP_PROJECT_ID/tz-ps-composer/$name"
           expect pr_tag "$PR_TAG" "pr-$PR"
-          expect sha_tag "$SHA_TAG" "$SHA"
+          if [[ ! "$SHA_TAG" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Refusing plan output sha_tag=$SHA_TAG: it is not a full commit id." >&2
+            refused=1
+          fi
           expect runtime_service_account "$RUNTIME_SERVICE_ACCOUNT" \
             "tz-ps-composer-preview@$GCP_PROJECT_ID.iam.gserviceaccount.com"
           expect iap_service_agent "$IAP_SERVICE_AGENT" \
@@ -231,9 +374,39 @@ jobs:
           expect access_member "$ACCESS_MEMBER" "domain:$PREVIEW_ACCESS_DOMAIN"
           exit "$refused"
 
+      # The label goes on before the state is read again, so a close that comes between
+      # the two reads as a close, and a close after them finds the label and queues a
+      # teardown behind this job.
+      - name: Add the preview label
+        id: label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          names=$(gh api --paginate "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+          if grep -qx preview <<< "$names"; then
+            echo "added=false" >> "$GITHUB_OUTPUT"
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/labels" -f 'labels[]=preview'
+            echo "added=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Stop if the PR has closed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          state=$(gh api "repos/$REPO/pulls/$PR" --jq .state)
+          if [ "$state" != "open" ]; then
+            echo "PR $PR is $state, so nothing is deployed." >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ needs.plan.outputs.sha_tag }}
           persist-credentials: false
 
       # Built before authenticating, so no credentials file sits in the build context.
@@ -257,6 +430,7 @@ jobs:
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
       - name: Push the image
+        id: push
         env:
           IMAGE: ${{ needs.plan.outputs.image }}
           REGION: ${{ vars.GCP_REGION }}
@@ -308,38 +482,65 @@ jobs:
         uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
         with:
           header: preview
+          number: ${{ github.event.issue.number }}
           message: |
             ### Preview
 
-            `${{ github.event.pull_request.head.sha }}` is deployed to ${{ steps.deploy.outputs.url }}.
+            `${{ needs.plan.outputs.sha_tag }}` is deployed to ${{ steps.deploy.outputs.url }}.
 
             Sign in with your `${{ vars.PREVIEW_ACCESS_DOMAIN }}` Google account.
 
             The sample project is seeded each time the instance starts. Nothing is kept: the instance shuts down after up to 15 minutes without requests, which loses its data and ends any solve still running.
 
+      - name: Mark the command done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=rocket
+
+      # Once the image push has begun, something may exist in Google Cloud, so the label
+      # stays and a close or `/preview stop` removes it.
+      - name: Remove the label this deploy added
+        if: ${{ (failure() || cancelled()) && steps.label.outputs.added == 'true' && steps.push.outcome == 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          if ! out=$(gh api -X DELETE "repos/$REPO/issues/$PR/labels/preview" 2>&1); then
+            grep -q 'HTTP 404' <<< "$out" || { echo "$out" >&2; exit 1; }
+          fi
+
   teardown:
-    needs: plan
+    needs: [plan, authorise]
     if: >-
-      needs.plan.outputs.action == 'teardown'
+      !cancelled()
+      && needs.plan.result == 'success'
+      && needs.plan.outputs.action == 'teardown'
       && needs.plan.outputs.configured == 'true'
+      && (github.event_name == 'pull_request_target'
+      || (needs.authorise.result == 'success'
+      && needs.authorise.outputs.accepted == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: preview-${{ github.event.pull_request.number }}
+      group: preview-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: false
     permissions:
       id-token: write
       pull-requests: write
+      issues: write
     steps:
-      # preview_plan.py runs from the PR head, so a PR can edit it to aim this job at
-      # another service in the project, or to switch off any later step of the plan job.
-      # Keep this check as the first step of each job that authenticates, before any PR
-      # code runs here: it rebuilds each name from the event and the repository variables.
+      # Keep this check as the first step of each job that authenticates: it rebuilds each
+      # name from the event, the command, the PR number and the repository variables, so a
+      # later change to the plan job cannot aim this job at another service.
       - name: Refuse a plan that names another PR's preview
         env:
-          EVENT: ${{ github.event.action }}
-          PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT: ${{ github.event_name }}
+          COMMENT: ${{ github.event.comment.body }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION }}
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -360,9 +561,18 @@ jobs:
             exit 1
           fi
           project_number="${BASH_REMATCH[1]}"
+          whitespace=$' \t\n\r\f\v'
+          command="${COMMENT#"${COMMENT%%[!$whitespace]*}"}"
+          command="${command%"${command##*[!$whitespace]}"}"
           case "$EVENT" in
-            labeled | synchronize | ready_for_review) action=deploy ;;
-            unlabeled | closed) action=teardown ;;
+            pull_request_target) action=teardown ;;
+            issue_comment)
+              case "$command" in
+                "/preview") action=deploy ;;
+                "/preview stop") action=teardown ;;
+                *) echo "The comment is not a preview command." >&2; exit 1 ;;
+              esac
+              ;;
             *) echo "No preview action for the event $EVENT." >&2; exit 1 ;;
           esac
           name="tz-ps-composer-pr-$PR"
@@ -379,7 +589,10 @@ jobs:
           expect package "$PACKAGE" "$name"
           expect image "$IMAGE" "$GCP_REGION-docker.pkg.dev/$GCP_PROJECT_ID/tz-ps-composer/$name"
           expect pr_tag "$PR_TAG" "pr-$PR"
-          expect sha_tag "$SHA_TAG" "$SHA"
+          if [[ ! "$SHA_TAG" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Refusing plan output sha_tag=$SHA_TAG: it is not a full commit id." >&2
+            refused=1
+          fi
           expect runtime_service_account "$RUNTIME_SERVICE_ACCOUNT" \
             "tz-ps-composer-preview@$GCP_PROJECT_ID.iam.gserviceaccount.com"
           expect iap_service_agent "$IAP_SERVICE_AGENT" \
@@ -396,7 +609,7 @@ jobs:
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      # A label removed before any deploy finished leaves nothing to delete.
+      # A stop before any deploy finished leaves nothing to delete.
       - name: Delete the service
         env:
           SERVICE: ${{ needs.plan.outputs.service }}
@@ -435,4 +648,26 @@ jobs:
         uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
         with:
           header: preview
+          number: ${{ github.event.issue.number || github.event.pull_request.number }}
           delete: true
+
+      # The label goes only after the service and images are gone, so a failed teardown
+      # leaves it on for a retry. A PR that does not carry it answers 404.
+      - name: Remove the preview label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          if ! out=$(gh api -X DELETE "repos/$REPO/issues/$PR/labels/preview" 2>&1); then
+            grep -q 'HTTP 404' <<< "$out" || { echo "$out" >&2; exit 1; }
+          fi
+
+      - name: Mark the command done
+        if: ${{ github.event_name == 'issue_comment' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=rocket
