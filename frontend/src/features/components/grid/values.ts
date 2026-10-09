@@ -112,3 +112,11 @@ export function nextFreeName(base: string, names: Iterable<string>): string {
 	}
 	return `${base} ${highest + 1}`;
 }
+
+export function defaultPlaceholder(
+	field: FieldDescription,
+): string | undefined {
+	return field.default === null || field.default === ""
+		? undefined
+		: `default ${String(field.default)}`;
+}

@@ -27,7 +27,12 @@ import {
 import { componentRowsQueryOptions } from "../rows/component-rows";
 import { useDraft } from "../use-draft";
 import { isNumeric } from "./grid-fields";
-import { nameProblem, namesInUse, parseValue } from "./values";
+import {
+	defaultPlaceholder,
+	nameProblem,
+	namesInUse,
+	parseValue,
+} from "./values";
 
 export interface EditContext extends NetworkScope {
 	type: string;
@@ -57,12 +62,6 @@ function editorTitle(field: FieldDescription): string {
 	return field.unit === null
 		? field.display_name
 		: `${field.display_name} · ${field.unit}`;
-}
-
-function defaultPlaceholder(field: FieldDescription): string | undefined {
-	return field.default === null || field.default === ""
-		? undefined
-		: `default ${String(field.default)}`;
 }
 
 function defaultLabel(field: FieldDescription): string {
