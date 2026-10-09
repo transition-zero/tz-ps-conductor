@@ -50,6 +50,7 @@ from tz_ps_models.network_import import (
     ImportOutcome,
     ImportRequest,
     ImportStatus,
+    NetworkFileWarning,
     NetworkImport,
 )
 from tz_ps_models.object_key import ObjectKey
@@ -176,6 +177,7 @@ __all__ = [
     "ImportOutcome",
     "ImportRequest",
     "ImportStatus",
+    "NetworkFileWarning",
     "NetworkImport",
     "Run",
     "RunAttempt",

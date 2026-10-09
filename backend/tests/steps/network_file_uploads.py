@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -10,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import pypsa
 import pytest
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
@@ -38,6 +40,8 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 NETCDF_MEDIA_TYPE = "application/x-netcdf"
 GENERATED_FILE = "big.nc"
 GARBAGE_FILE = "garbage.nc"
+UNNAMED_ROW_FILE = "unnamed-row.nc"
+IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
 _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed")
 _POLL_TIMEOUT_SECONDS = 120.0
@@ -48,7 +52,22 @@ def _read_upload(file_name: str) -> bytes:
         return b"\0" * (_LIMIT_IN_REFUSALS + 1)
     if file_name == GARBAGE_FILE:
         return b"this is not a network file\n" * 64
+    if file_name == UNNAMED_ROW_FILE:
+        return _write_unnamed_row_file()
     return (FIXTURES / file_name).read_bytes()
+
+
+def _write_unnamed_row_file() -> bytes:
+    network = pypsa.Network(name="unnamed-row")
+    network.add("Bus", "b0")
+    network.add("Carrier", "coal")
+    carriers = network.components["carriers"].static
+    carriers.loc[""] = carriers.loc["coal"]
+    carriers.loc["", "co2_emissions"] = 0.9
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / UNNAMED_ROW_FILE
+        network.export_to_netcdf(str(path))
+        return path.read_bytes()
 
 
 @dataclass
@@ -400,6 +419,21 @@ def _(lifecycle_context: LifecycleContext, file_name: str) -> None:
     error = body["error"]
     assert file_name in error, error
     assert Path(staged_file).stem not in error, error
+
+
+@then("the import reports no warnings")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert body["warnings"] == [], body
+
+
+@then(
+    parsers.parse('the import\'s only warning is located at "{location}" and names "{attribute}"')
+)
+def _(lifecycle_context: LifecycleContext, location: str, attribute: str) -> None:
+    (warning,) = _body(lifecycle_context)["warnings"]
+    assert (warning["type"], warning["location"]) == (IMPORT_WARNING_TYPE, location), warning
+    assert attribute in warning["message"], warning
 
 
 @then(parsers.parse('project "{project}" holds no network "{network}"'))

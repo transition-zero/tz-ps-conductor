@@ -5,12 +5,14 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import TypeAdapter
 from sqlalchemy import Connection, Row, func, insert, select
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
     ImportRequest,
     ImportStatus,
+    NetworkFileWarning,
     NetworkImport,
     RecordResult,
     VersionId,
@@ -25,6 +27,7 @@ from tz_ps_datawarehouse.import_store import ImportStore
 logger = logging.getLogger(__name__)
 
 _LIVE_STATUSES = (ImportStatus.QUEUED.value, ImportStatus.RUNNING.value)
+_WARNINGS = TypeAdapter(tuple[NetworkFileWarning, ...])
 
 
 class SqliteImportStore(ImportStore):
@@ -96,6 +99,7 @@ class SqliteImportStore(ImportStore):
             "failure_reason": outcome.failure_reason.value if outcome.failure_reason else None,
             "failure_detail": outcome.detail,
             "load_failure_reason": outcome.load_failure_reason,
+            "warnings": _WARNINGS.dump_json(outcome.warnings).decode(),
         }
         with self._engine.begin() as connection:
             if not _advance(connection, import_id, values):
@@ -177,13 +181,15 @@ def _build_import(row: Row[Any]) -> NetworkImport:
 
 
 def _build_outcome(row: Row[Any], status: ImportStatus) -> ImportOutcome | None:
+    warnings = _WARNINGS.validate_json(row.warnings) if row.warnings else ()
     if status is ImportStatus.SUCCEEDED:
-        return ImportOutcome.build_success(VersionId(row.version_id))
+        return ImportOutcome.build_success(VersionId(row.version_id), warnings=warnings)
     if status is ImportStatus.FAILED:
         return ImportOutcome.build_failure(
             ImportFailureReason(row.failure_reason),
             row.failure_detail or "",
             load_failure_reason=row.load_failure_reason,
+            warnings=warnings,
         )
     return None
 

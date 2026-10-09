@@ -42,7 +42,8 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # 6: dbos 3 stores workflow inputs and outputs in tables dbos 2 does not read, so a
 # process on dbos 2 must not be offered a workflow a dbos 3 process wrote.
 # 7: import_durably joins, which a process on 6 has not registered.
-APPLICATION_VERSION = "7"
+# 8: ImportOutcome, the recorded result of import_durably's import step, gains warnings.
+APPLICATION_VERSION = "8"
 
 _SUFFIX_LENGTH = 8
 

@@ -10,6 +10,7 @@ from tz_ps_models import (
     ImportOutcome,
     ImportRequest,
     ImportStatus,
+    NetworkFileWarning,
     RecordResult,
     VersionId,
 )
@@ -17,6 +18,17 @@ from tz_ps_models import (
 _SUCCEEDED = ImportOutcome.build_success(VersionId("v1"))
 _UNREADABLE = ImportOutcome.build_failure(
     ImportFailureReason.NETWORK_FILE_UNREADABLE, "not a network", load_failure_reason="load_failed"
+)
+
+_WARNINGS = (
+    NetworkFileWarning(message="skipped a row", component_type="Carrier"),
+    NetworkFileWarning(
+        message="not imported", component_type="Generator", name="g0", attribute="p_nom"
+    ),
+)
+_SUCCEEDED_WITH_WARNINGS = ImportOutcome.build_success(VersionId("v1"), warnings=_WARNINGS)
+_UNREADABLE_WITH_WARNINGS = ImportOutcome.build_failure(
+    ImportFailureReason.INVALID_NETWORK_VALUES, "bad values", warnings=_WARNINGS
 )
 
 
@@ -52,7 +64,11 @@ def test_a_started_import_reads_running_from_when_it_first_started(store: Import
     assert imported.finished_at is None and imported.outcome is None
 
 
-@pytest.mark.parametrize("outcome", [_SUCCEEDED, _UNREADABLE], ids=["succeeded", "failed"])
+@pytest.mark.parametrize(
+    "outcome",
+    [_SUCCEEDED, _UNREADABLE, _SUCCEEDED_WITH_WARNINGS, _UNREADABLE_WITH_WARNINGS],
+    ids=["succeeded", "failed", "succeeded-with-warnings", "failed-with-warnings"],
+)
 def test_an_outcome_reads_back_as_recorded(store: ImportStore, outcome: ImportOutcome) -> None:
     # Arrange
     import_id = _submit(store)
