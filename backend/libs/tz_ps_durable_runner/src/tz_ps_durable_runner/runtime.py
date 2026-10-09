@@ -13,8 +13,9 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from dbos import DBOS, DBOSConfig, Queue
-from tz_ps_models import FailureReason, NetworkRef, Outcome, RecordResult
+from tz_ps_models import FailureReason, ImportOutcome, NetworkRef, Outcome, RecordResult
 from tz_ps_ports import (
+    ImportSteps,
     Published,
     SolveAttempt,
     SolveSteps,
@@ -25,19 +26,23 @@ from tz_ps_ports import (
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
+    ImportStepsNotBoundError,
     PublishFailedError,
     SystemDatabaseMismatchError,
 )
 
 APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
+# Its own queue, so imports never wait behind a long solve for a worker slot.
+IMPORT_QUEUE_NAME = "tz-ps-import"
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded
 # arguments, and it matches a step by the name DBOS recorded.
 # 6: dbos 3 stores workflow inputs and outputs in tables dbos 2 does not read, so a
 # process on dbos 2 must not be offered a workflow a dbos 3 process wrote.
-APPLICATION_VERSION = "6"
+# 7: import_durably joins, which a process on 6 has not registered.
+APPLICATION_VERSION = "7"
 
 _SUFFIX_LENGTH = 8
 
@@ -56,6 +61,8 @@ class DurableRuntime:
     system_database_url: str
     work: SolveSteps
     config: DurableConfig
+    imports: ImportSteps | None = None
+    """``None`` for a runtime that runs no imports; one recovered into it fails."""
 
 
 _lock = threading.Lock()
@@ -79,11 +86,7 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
                 DBOS.launch()
                 # register_queue refuses to run on a thread with a running event loop.
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    pool.submit(
-                        DBOS.register_queue,
-                        QUEUE_NAME,
-                        worker_concurrency=runtime.config.worker_concurrency,
-                    ).result()
+                    pool.submit(_register_queues, runtime.config.worker_concurrency).result()
             except BaseException:
                 _runtime = None
                 DBOS.destroy()
@@ -107,6 +110,11 @@ def stop_durable_runtime() -> None:
         # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
         DBOS.destroy()
         _runtime = None
+
+
+def _register_queues(worker_concurrency: int) -> None:
+    for name in (QUEUE_NAME, IMPORT_QUEUE_NAME):
+        DBOS.register_queue(name, worker_concurrency=worker_concurrency)
 
 
 def find_solve_queue() -> Queue | None:
@@ -137,6 +145,13 @@ def _get_runtime() -> DurableRuntime:
     if runtime is None:
         raise DurableRuntimeNotLaunchedError
     return runtime
+
+
+def _get_import_steps() -> ImportSteps:
+    imports = _get_runtime().imports
+    if imports is None:
+        raise ImportStepsNotBoundError
+    return imports
 
 
 @DBOS.workflow()
@@ -213,3 +228,26 @@ def _wait_or_record_exhausted(
         _record_retries_exhausted(job_id, failure.detail)
         raise failure
     DBOS.sleep(retries.calculate_backoff_seconds(attempt))
+
+
+@DBOS.workflow()
+def import_durably(import_id: str) -> None:
+    """Takes the id alone: a replay reads the request and the staged file again."""
+    _mark_import_running(import_id)
+    outcome = _import_staged_file(import_id)
+    _record_import_outcome(import_id, outcome)
+
+
+@DBOS.step()
+def _mark_import_running(import_id: str) -> None:
+    _get_import_steps().mark_running(import_id)
+
+
+@DBOS.step()
+def _import_staged_file(import_id: str) -> ImportOutcome:
+    return _get_import_steps().import_staged_file(import_id)
+
+
+@DBOS.step()
+def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
+    _get_import_steps().record_outcome(import_id, outcome)

@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from pathlib import Path
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
@@ -684,6 +685,15 @@ class Project:
             parent_version_id=network.version,
             expected_version_id=expected_version_id,
         )
+
+    def import_network(
+        self, name: str, path: Path, *, framework: str, title: str, description: str = ""
+    ) -> VersionInfo:
+        """Saves the file as version 1 of a new network called ``name``, whatever name the
+        file itself holds."""
+        network = Network.load_network_file(framework, path)
+        network.name = name
+        return self.save_network(network, title=title, description=description)
 
     def _write_the_saved_version(
         self,

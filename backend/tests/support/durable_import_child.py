@@ -1,0 +1,111 @@
+"""Child process for the import recovery test: submit an import, then block inside its
+import step so the parent can kill this process mid-flight.
+
+Run: python durable_import_child.py <state_dir>
+"""
+
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+from tz_ps_datawarehouse import StorageConfig, build_import_store, build_run_store
+from tz_ps_durable_runner import (
+    DbosExecutor,
+    DbosImportExecutor,
+    DurableConfig,
+    DurableRuntime,
+    build_workflows_url,
+    start_durable_runtime,
+)
+from tz_ps_models import ImportOutcome
+from tz_ps_ports import SolverDependencies
+from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
+
+from tz_ps_composer import ImportStagingSpace, NetworkImports, Project
+from tz_ps_composer.dependencies import (
+    build_object_store,
+    get_series_staging_space,
+    get_warehouse,
+)
+
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "example_3.nc"
+PROJECT = "acme"
+NETWORK = "iberia"
+SENTINEL = "importing.sentinel"
+IMPORT_ID = "import_id.txt"
+ATTEMPTS = "attempts.log"
+_BLOCK_SECONDS = 600
+
+
+class BlockingImportSteps:
+    def __init__(self, imports: NetworkImports, state_dir: Path) -> None:
+        self._imports = imports
+        self._state_dir = state_dir
+
+    def mark_running(self, import_id: str) -> None:
+        self._imports.mark_running(import_id)
+
+    def import_staged_file(self, import_id: str) -> ImportOutcome:
+        with (self._state_dir / ATTEMPTS).open("a") as log:
+            log.write("child\n")
+        (self._state_dir / SENTINEL).write_text("importing")
+        time.sleep(_BLOCK_SECONDS)
+        return self._imports.import_staged_file(import_id)
+
+    def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
+        self._imports.record_outcome(import_id, outcome)
+
+
+def build_network_imports(storage: StorageConfig) -> NetworkImports:
+    store = build_import_store(storage)
+    return NetworkImports(
+        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        store=store,
+        staging=ImportStagingSpace(storage.resolved_root_path / "imports"),
+        executor=DbosImportExecutor(store),
+    )
+
+
+def build_runner(storage: StorageConfig) -> Runner:
+    """Only because the runtime takes a solve worker; nothing here solves."""
+    runs = build_run_store(storage)
+    config = DurableConfig()
+    object_store = build_object_store(storage)
+    return Runner(
+        run_store=runs,
+        networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
+        solvers=SolverRegistry(SolverDependencies(object_store)),
+        executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
+        handover=HandoverSpace(object_store),
+    )
+
+
+def main(state_dir: Path) -> None:
+    storage = StorageConfig(root_path=str(state_dir))
+    imports = build_network_imports(storage)
+    start_durable_runtime(
+        DurableRuntime(
+            system_database_url=build_workflows_url(storage),
+            work=build_runner(storage).worker,
+            config=DurableConfig(),
+            imports=BlockingImportSteps(imports, state_dir),
+        )
+    )
+    imports.projects.create(PROJECT)
+    submitted = imports.submit(
+        PROJECT,
+        NETWORK,
+        [FIXTURE.read_bytes()],
+        framework="pypsa",
+        file_name=FIXTURE.name,
+        max_bytes=1 << 30,
+    )
+    (state_dir / IMPORT_ID).write_text(submitted.import_id)
+    time.sleep(_BLOCK_SECONDS)
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

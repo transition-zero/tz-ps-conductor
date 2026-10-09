@@ -45,7 +45,13 @@ from tz_ps_models.network import (
     list_output_parameters,
     normalise_timesteps,
 )
-from tz_ps_models.network_import import ImportRequest, ImportStatus, NetworkImport
+from tz_ps_models.network_import import (
+    ImportFailureReason,
+    ImportOutcome,
+    ImportRequest,
+    ImportStatus,
+    NetworkImport,
+)
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.parameter import (
     CurveSupport,
@@ -165,6 +171,8 @@ __all__ = [
     "ObjectKey",
     "Outcome",
     "Job",
+    "ImportFailureReason",
+    "ImportOutcome",
     "ImportRequest",
     "ImportStatus",
     "NetworkImport",

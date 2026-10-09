@@ -1,15 +1,43 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
-from tz_ps_datawarehouse import ImportStore, NetworkAlreadyExistsError
-from tz_ps_models import Framework, ImportRequest, NetworkImport, NetworkKey, UnknownFrameworkError
+from tz_ps_datawarehouse import ImportStore, NetworkAlreadyExistsError, ProjectNotFoundError
+from tz_ps_models import (
+    Framework,
+    ImportFailureReason,
+    ImportOutcome,
+    ImportRequest,
+    InvalidNetworkValuesError,
+    NetworkImport,
+    NetworkKey,
+    UnknownFrameworkError,
+)
+from tz_ps_ports import ImportExecutor, NetworkLoadError
 
 from tz_ps_composer.dependencies import get_file_loader
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.project import ProjectFactory
+
+logger = logging.getLogger(__name__)
+
+# First match wins, so a typed error sits above the ValueError it may descend from. A
+# ValueError or TypeError left over is a file that reads but that the framework cannot
+# model, such as one whose snapshots are a MultiIndex.
+_REASON_BY_ERROR: tuple[
+    tuple[type[Exception] | tuple[type[Exception], ...], ImportFailureReason], ...
+] = (
+    (NetworkLoadError, ImportFailureReason.NETWORK_FILE_UNREADABLE),
+    (NetworkAlreadyExistsError, ImportFailureReason.NETWORK_EXISTS),
+    (ProjectNotFoundError, ImportFailureReason.PROJECT_NOT_FOUND),
+    (InvalidNetworkValuesError, ImportFailureReason.INVALID_NETWORK_VALUES),
+    ((ValueError, TypeError), ImportFailureReason.NETWORK_FILE_UNREADABLE),
+)
+_UNEXPECTED_DETAIL = "the import failed unexpectedly; the server log holds the cause"
+_DISPATCH_DETAIL = "the import could not be queued to run"
 
 
 @dataclass(frozen=True)
@@ -17,6 +45,7 @@ class NetworkImports:
     projects: ProjectFactory
     store: ImportStore
     staging: ImportStagingSpace
+    executor: ImportExecutor
 
     def submit(
         self,
@@ -49,13 +78,49 @@ class NetworkImports:
             description=description,
         )
         try:
-            return self.store.submit(request)
+            submitted = self.store.submit(request)
         except BaseException:
             self.staging.discard(staged_file)
             raise
+        return self._dispatch(submitted)
 
     def get(self, import_id: str) -> NetworkImport:
         return self.store.get(import_id)
+
+    def mark_running(self, import_id: str) -> None:
+        self.store.mark_running(import_id)
+
+    def import_staged_file(self, import_id: str) -> ImportOutcome:
+        request = self.store.get(import_id).request
+        path = self.staging.build_path(request.staged_file)
+        try:
+            saved = self.projects.get(request.project).import_network(
+                request.name,
+                path,
+                framework=request.framework,
+                title=request.title or f"Import {request.file_name}",
+                description=request.description or "",
+            )
+        except Exception as failure:
+            return _build_failure(import_id, failure, request, path)
+        return ImportOutcome.build_success(saved.version_id)
+
+    def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
+        staged_file = self.store.get(import_id).request.staged_file
+        self.store.record_outcome(import_id, outcome)
+        self.staging.discard(staged_file)
+
+    def _dispatch(self, submitted: NetworkImport) -> NetworkImport:
+        try:
+            self.executor.submit_import(submitted.import_id)
+        except Exception:
+            logger.exception("the executor did not accept import %r", submitted.import_id)
+            failure = ImportOutcome.build_failure(
+                ImportFailureReason.DISPATCH_ERROR, _DISPATCH_DETAIL
+            )
+            self.record_outcome(submitted.import_id, failure)
+            return self.store.get(submitted.import_id)
+        return submitted
 
 
 def _validate_importable_framework(framework: str) -> None:
@@ -66,3 +131,29 @@ def _validate_importable_framework(framework: str) -> None:
         raise UnknownFrameworkError(f"framework {framework!r} has no file reader installed") from (
             missing
         )
+
+
+def _build_failure(
+    import_id: str, failure: Exception, request: ImportRequest, path: Path
+) -> ImportOutcome:
+    for error_types, reason in _REASON_BY_ERROR:
+        if isinstance(failure, error_types):
+            logger.info("import %r failed as %s: %s", import_id, reason.value, failure)
+            return ImportOutcome.build_failure(
+                reason,
+                _build_detail(failure, request, path),
+                load_failure_reason=_find_load_failure_reason(failure),
+            )
+    logger.exception("import %r failed unexpectedly", import_id, exc_info=failure)
+    return ImportOutcome.build_failure(ImportFailureReason.UNKNOWN, _UNEXPECTED_DETAIL)
+
+
+def _build_detail(failure: Exception, request: ImportRequest, path: Path) -> str:
+    """Names the file as it was uploaded: the staged path is the server's own business."""
+    # A KeyError's str() is the repr of its message.
+    text = str(failure.args[0]) if isinstance(failure, KeyError) and failure.args else str(failure)
+    return text.replace(str(path), request.file_name)
+
+
+def _find_load_failure_reason(failure: Exception) -> str | None:
+    return failure.reason.value if isinstance(failure, NetworkLoadError) else None

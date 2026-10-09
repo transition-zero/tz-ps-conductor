@@ -19,6 +19,7 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     ExtendedFloat,
     FailureReason,
+    ImportFailureReason,
     ImportStatus,
     NetworkRef,
     NetworkStatus,
@@ -29,6 +30,7 @@ from tz_ps_models import (
     validate_addressable_name,
 )
 from tz_ps_models.values import MetadataValue
+from tz_ps_ports import LoadFailureReason
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -548,6 +550,12 @@ class NetworkImport(BaseModel):
     framework: str
     file_name: str
     submitted_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+    failure_reason: ImportFailureReason | None = None
+    load_failure_reason: LoadFailureReason | None = None
+    network: Network | None = None
 
 
 SeriesByComponent = dict[str, list[float]]

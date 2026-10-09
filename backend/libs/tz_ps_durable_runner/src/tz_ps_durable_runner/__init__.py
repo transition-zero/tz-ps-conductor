@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import SystemDatabaseMismatchError
-from tz_ps_durable_runner.executor import DbosExecutor
+from tz_ps_durable_runner.executor import DbosExecutor, DbosImportExecutor
 from tz_ps_durable_runner.runtime import (
     APP_NAME,
     APPLICATION_VERSION,
@@ -27,6 +27,7 @@ __all__ = [
     "APPLICATION_VERSION",
     "WORKFLOWS_DATABASE",
     "DbosExecutor",
+    "DbosImportExecutor",
     "DurableConfig",
     "DurableRuntime",
     "JobCompletion",

@@ -10,8 +10,9 @@ from tz_ps_ports.errors import (
     SolveError,
     TransientSolveError,
 )
-from tz_ps_ports.executor import Executor
+from tz_ps_ports.executor import Executor, ImportExecutor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
+from tz_ps_ports.import_steps import ImportSteps
 from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
 from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
@@ -42,6 +43,8 @@ __all__ = [
     "SolveAttempt",
     "Published",
     "Executor",
+    "ImportExecutor",
+    "ImportSteps",
     "FileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
     "LoadFailureReason",
