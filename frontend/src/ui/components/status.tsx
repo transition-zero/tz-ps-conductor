@@ -45,6 +45,7 @@ export function StatusPill({
 	tone,
 	pulse,
 	children,
+	className,
 	render,
 	...props
 }: useRender.ComponentProps<"span"> & { tone: Tone; pulse?: boolean }) {
@@ -52,8 +53,10 @@ export function StatusPill({
 		defaultTagName: "span",
 		props: mergeProps<"span">(
 			{
-				className:
+				className: cn(
 					"inline-flex h-6 items-center gap-1.5 rounded-full border bg-background px-2 text-foreground text-xs",
+					className,
+				),
 				children: (
 					<>
 						<StatusDot tone={tone} pulse={pulse} />
