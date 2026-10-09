@@ -3,7 +3,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -14,6 +13,7 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkStandardTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
 	component,
@@ -22,11 +22,13 @@ import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
+	fieldReference,
 	network,
 	networkPage,
 	project,
 	projectPage,
 } from "#/test/fixtures";
+import { renderComponentGrid } from "#/test/networks";
 import {
 	fireEvent,
 	renderWithRouter,
@@ -36,23 +38,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
-
-const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
-
-function componentReference(
-	componentType: string,
-	overrides: Partial<FieldReference> = {},
-): FieldReference {
-	return {
-		kind: "component",
-		component_types: [componentType],
-		type_from_field: null,
-		component_type: null,
-		strength: "required",
-		also_catalogue: false,
-		...overrides,
-	};
-}
+import { draftKey } from "./draft/store";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	generators: componentTypeDescription("Generator", "generators", {
@@ -61,7 +47,7 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				display_name: "Bus",
 				value_type: "string",
 				required: true,
-				references: componentReference("Bus"),
+				references: fieldReference("Bus"),
 			}),
 			field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
 			field("p_nom_max", {
@@ -89,13 +75,13 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				display_name: "Bus0",
 				value_type: "string",
 				required: true,
-				references: componentReference("Bus"),
+				references: fieldReference("Bus"),
 			}),
 			field("type", {
 				display_name: "Type",
 				value_type: "string",
 				default: "",
-				references: componentReference("LineType", {
+				references: fieldReference("LineType", {
 					strength: "advisory",
 					also_catalogue: true,
 				}),
@@ -180,26 +166,6 @@ function arrange() {
 	);
 }
 
-function storeDraft(entries: unknown[]) {
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-8", entries }),
-	);
-}
-
-function storedDraft() {
-	const raw = localStorage.getItem(DRAFT_KEY);
-	return raw === null ? null : JSON.parse(raw);
-}
-
-async function renderGrid(type = "generators") {
-	const rendered = await renderWithRouter({
-		initialLocation: `/projects/Iberia%202035/networks/iberia-base/components/${type}`,
-	});
-	await screen.findByRole("heading", { level: 1 });
-	return rendered;
-}
-
 async function cell(row: string, column: string) {
 	return screen.findByTestId(gridTestId.cell(row, column));
 }
@@ -227,12 +193,12 @@ afterEach(() => {
 test("a cell edit joins the draft, survives a remount, and the bar counts it", async () => {
 	// Arrange
 	arrange();
-	const { unmount } = await renderGrid();
+	const { unmount } = await renderComponentGrid();
 
 	// Act
 	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
 	unmount();
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,450");
@@ -256,7 +222,7 @@ test("a cell edit joins the draft, survives a remount, and the bar counts it", a
 test("editing a cell back to its saved value takes it out of the draft", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
 	await screen.findByRole("region", { name: "Draft" });
 
@@ -271,7 +237,7 @@ test("editing a cell back to its saved value takes it out of the draft", async (
 test("a changed cell is marked and its Revert takes it out of the draft", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	await editCell("ES1-ccgt", "marginal_cost", "Marginal Cost", "58.4");
 
 	// Act
@@ -297,7 +263,7 @@ test("a changed cell is marked and its Revert takes it out of the draft", async 
 test("a value that does not parse as its field's type stays in the editor with the reason", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	await editCell("ES1-ccgt", "p_nom", "P Nom", "lots");
@@ -312,7 +278,7 @@ test("a value that does not parse as its field's type stays in the editor with t
 test("an Enter that confirms a composed character keeps the editor open", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
 	const input = await screen.findByRole("textbox", { name: "P Nom" });
 	await userEvent.clear(input);
@@ -331,7 +297,7 @@ test.each(["0x10", "0b1", "0o7"])(
 	async (text) => {
 		// Arrange
 		arrange();
-		await renderGrid();
+		await renderComponentGrid();
 
 		// Act
 		await editCell("ES1-ccgt", "p_nom", "P Nom", text);
@@ -347,7 +313,7 @@ test.each(["0x10", "0b1", "0o7"])(
 test("a float whose default is not finite takes Infinity", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	await editCell("ES1-solar", "p_nom_max", "P Nom Max", "-Infinity");
@@ -362,7 +328,7 @@ test("a float whose default is not finite takes Infinity", async () => {
 test("emptying a cell resets it to the default its placeholder names", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	await userEvent.dblClick(await cell("ES1-ccgt", "marginal_cost"));
 	const input = await screen.findByRole("textbox", { name: "Marginal Cost" });
 
@@ -383,7 +349,7 @@ test("emptying a cell resets it to the default its placeholder names", async () 
 test("clicking away from a cell's editor keeps the edit", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
 	const input = await screen.findByRole("textbox", { name: "P Nom" });
 	await userEvent.clear(input);
@@ -404,7 +370,7 @@ test("clicking away from a cell's editor keeps the edit", async () => {
 test("clicking outside the grid closes a reference picker", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	await userEvent.dblClick(await cell("ES1-ccgt", "bus"));
 	await screen.findByRole("combobox", { name: "Find a name for Bus" });
 
@@ -423,7 +389,7 @@ test("clicking outside the grid closes a reference picker", async () => {
 test("Escape leaves a cell as it was", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
 	const input = await screen.findByRole("textbox", { name: "P Nom" });
 	await userEvent.clear(input);
@@ -449,7 +415,7 @@ test("a reference picker lists the target type's names as the draft leaves them"
 		{ op: "create", type: "buses", name: "ES9", body: {} },
 		{ op: "delete", type: "buses", name: "ES2", cascade: false, referrers: [] },
 	]);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	await userEvent.dblClick(await cell("ES1-ccgt", "bus"));
@@ -473,7 +439,7 @@ test("a reference picker lists the target type's names as the draft leaves them"
 test("a field that may name a standard type also lists the framework's", async () => {
 	// Arrange
 	arrange();
-	await renderGrid("lines");
+	await renderComponentGrid("lines");
 
 	// Act
 	await userEvent.dblClick(await cell("L1", "type"));
@@ -506,7 +472,7 @@ test("a rename rewrites a draft reference to the old name", async () => {
 			before: { bus: "ES1" },
 		},
 	]);
-	const { unmount } = await renderGrid("buses");
+	const { unmount } = await renderComponentGrid("buses");
 
 	// Act
 	await editCell("ES3", "name", "Name", "ES3-north");
@@ -514,7 +480,7 @@ test("a rename rewrites a draft reference to the old name", async () => {
 		expect(await cell("ES3", "name")).toHaveTextContent("ES3-north"),
 	);
 	unmount();
-	await renderGrid("generators");
+	await renderComponentGrid("generators");
 
 	// Assert
 	expect(await cell("ES1-ccgt", "bus")).toHaveTextContent("ES3-north");
@@ -528,7 +494,7 @@ test("a rename rewrites a draft reference to the old name", async () => {
 test("a rename onto a name in use stays in the editor with the reason", async () => {
 	// Arrange
 	arrange();
-	await renderGrid("buses");
+	await renderComponentGrid("buses");
 
 	// Act
 	await editCell("ES3", "name", "Name", "ES1");
@@ -549,7 +515,7 @@ test("created rows come first and deleted rows are struck through", async () => 
 	]);
 
 	// Act
-	await renderGrid("buses");
+	await renderComponentGrid("buses");
 
 	// Assert
 	const created = await screen.findByTestId(gridTestId.rowNode("ES9"));
@@ -578,7 +544,7 @@ test("Discard lists the changes it will revert, as Save does", async () => {
 			body: { bus: "ES1" },
 		},
 	]);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	await userEvent.click(
@@ -614,7 +580,7 @@ test("Discard asks first, then empties the draft", async () => {
 			before: { p_nom: 3300 },
 		},
 	]);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	await userEvent.click(
@@ -647,7 +613,7 @@ test("after Discard, the next edit does not reopen the discard dialog", async ()
 			before: { p_nom: 3300 },
 		},
 	]);
-	await renderGrid();
+	await renderComponentGrid();
 	await userEvent.click(
 		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
 			"button",
@@ -675,7 +641,7 @@ test("the tree marks a network with a draft and each type it changes", async () 
 	storeDraft([{ op: "create", type: "buses", name: "ES9", body: {} }]);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	const types = await waitFor(() =>
@@ -695,7 +661,7 @@ test("the tree marks a network with a draft and each type it changes", async () 
 test("an editable reference cell's dropdown opens its picker, and the pick joins the draft", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	await userEvent.click(
@@ -730,7 +696,7 @@ test("a reference cell with no value still has its dropdown", async () => {
 	arrange();
 
 	// Act
-	await renderGrid("lines");
+	await renderComponentGrid("lines");
 
 	// Assert
 	expect(
@@ -743,7 +709,7 @@ test("a reference cell with no value still has its dropdown", async () => {
 test("clicking a reference's name goes to its type, not the picker", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	await userEvent.click(
@@ -771,7 +737,7 @@ test("a reference that cannot be picked has no dropdown", async () => {
 	]);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -789,7 +755,7 @@ test("an attribute reference has no dropdown", async () => {
 	arrange();
 
 	// Act
-	await renderGrid("lines");
+	await renderComponentGrid("lines");
 
 	// Assert
 	expect(await cell("L1", "carrier")).toHaveTextContent("AC");
@@ -815,7 +781,7 @@ test("Reset returns every changed cell of a row and takes it out of the draft", 
 			before: { p_nom: 4200 },
 		},
 	]);
-	await renderGrid();
+	await renderComponentGrid();
 	expect(
 		within(await screen.findByRole("region", { name: "Draft" })).getByText(
 			"2 unsaved changes",
@@ -866,7 +832,7 @@ test("only a changed row has Reset: not an unchanged, created or deleted one", a
 	]);
 
 	// Act
-	await renderGrid("buses");
+	await renderComponentGrid("buses");
 
 	// Assert
 	expect(
@@ -902,7 +868,7 @@ test("a renamed row's Reset restores its old name and the references to it", asy
 			before: { bus: "ES1" },
 		},
 	]);
-	await renderGrid("buses");
+	await renderComponentGrid("buses");
 	expect(await cell("ES3", "name")).toHaveTextContent("ES3-north");
 
 	// Act
@@ -937,7 +903,7 @@ test("storage that throws does not stop an edit joining the draft", async () => 
 		this: Storage,
 		key,
 	) {
-		if (key.startsWith("composer.draft.")) {
+		if (key === draftKey("Iberia 2035", "iberia-base")) {
 			throw new DOMException("denied", "SecurityError");
 		}
 		return getItem.call(this, key);
@@ -947,7 +913,7 @@ test("storage that throws does not stop an edit joining the draft", async () => 
 		key,
 		value,
 	) {
-		if (key.startsWith("composer.draft.")) {
+		if (key === draftKey("Iberia 2035", "iberia-base")) {
 			throw new DOMException("denied", "SecurityError");
 		}
 		setItem.call(this, key, value);

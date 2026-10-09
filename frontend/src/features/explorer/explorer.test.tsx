@@ -1,7 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import {
-	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
@@ -12,7 +11,7 @@ import {
 } from "#/sdk/generated/projects/projects.msw";
 import { failTheListing, tree } from "#/test/explorer";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import { problemResponse } from "#/test/problem";
+import { serveIberiaWithBase } from "#/test/networks";
 import {
 	fireEvent,
 	renderWithRouter,
@@ -494,33 +493,6 @@ test("right-clicking a network does not open its project's menu", async () => {
 	).toBeInTheDocument();
 });
 
-function iberiaWithBase() {
-	const state = { deleted: false, networkReadsAfterDelete: 0 };
-	const base = network("Iberia 2035", "iberia-base");
-	const other = network("Iberia 2035", "iberia-highvre");
-	server.use(
-		getListProjectsMockHandler(
-			projectPage([project("_unassigned"), project("Iberia 2035")]),
-		),
-		getGetProjectMockHandler(project("Iberia 2035")),
-		getListNetworksMockHandler(() =>
-			networkPage(state.deleted ? [other] : [base, other]),
-		),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
-		http.get("*/projects/:project/networks/:name", () => {
-			if (!state.deleted) {
-				return Response.json(base);
-			}
-			state.networkReadsAfterDelete += 1;
-			return problemResponse(404, "network-not-found", "no network");
-		}),
-		getDeleteNetworkMockHandler(() => {
-			state.deleted = true;
-		}),
-	);
-	return state;
-}
-
 async function deleteFromTree(name: string) {
 	await userEvent.click(
 		await tree().findByRole("button", { name: `${name} actions` }),
@@ -537,7 +509,7 @@ async function deleteFromTree(name: string) {
 
 test("deleting a network from the tree takes it out of the tree", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	await renderWithRouter({ initialLocation: "/projects" });
 	await userEvent.click(
 		await tree().findByRole("button", { name: "Expand Iberia 2035" }),
@@ -562,7 +534,7 @@ test("deleting a network from the tree takes it out of the tree", async () => {
 
 test("deleting the open network from the tree goes to its project", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});

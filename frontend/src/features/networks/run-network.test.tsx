@@ -11,6 +11,7 @@ import {
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
 	component,
@@ -39,7 +40,6 @@ import {
 import { server } from "#/test/server";
 
 const PAGE = "/projects/Iberia%202035/networks/iberia-base";
-const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
 const IBERIA = network("Iberia 2035", "iberia-base", { version_id: "v-8" });
 
 const QUEUED = run("r-1", { submitted_at: "2026-10-07T09:00:00Z" });
@@ -318,21 +318,15 @@ test("Save and run… saves the draft, then posts the run of the new version", a
 			});
 		}),
 	);
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({
-			baseVersion: "v-8",
-			entries: [
-				{
-					op: "update",
-					type: "generators",
-					name: "ES1-ccgt",
-					patch: { p_nom: 3600 },
-					before: { p_nom: 3300 },
-				},
-			],
-		}),
-	);
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 3600 },
+			before: { p_nom: 3300 },
+		},
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save and run…" }),
@@ -348,7 +342,7 @@ test("Save and run… saves the draft, then posts the run of the new version", a
 	expect(await pill()).toHaveTextContent("Queued");
 	expect(log).toEqual(["batch", "run"]);
 	expect(posted[0]?.idempotencyKey).toMatch(/.+/);
-	expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+	expect(storedDraft()).toBeNull();
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
@@ -403,10 +397,7 @@ test.each([
 			return answer;
 		}),
 	);
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-8", entries: [EDIT] }),
-	);
+	storeDraft([EDIT]);
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save and run…" }),
@@ -421,7 +412,7 @@ test.each([
 	// Assert
 	expect(await screen.findByText(shown)).toBeInTheDocument();
 	expect(log).toEqual(["batch"]);
-	expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+	expect(storedDraft()).not.toBeNull();
 });
 
 test("a draft discarded from its dialogs does not reopen them when the next draft arrives", async () => {
@@ -429,10 +420,7 @@ test("a draft discarded from its dialogs does not reopen them when the next draf
 	arrangeNetwork();
 	arrangeGenerators();
 	arrangeRuns([]);
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-7", entries: [EDIT] }),
-	);
+	storeDraft([EDIT], { baseVersion: "v-7" });
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save and run…" }),
@@ -494,21 +482,15 @@ test("Save only saves the draft without running it", async () => {
 			});
 		}),
 	);
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({
-			baseVersion: "v-8",
-			entries: [
-				{
-					op: "update",
-					type: "generators",
-					name: "ES1-ccgt",
-					patch: { p_nom: 3600 },
-					before: { p_nom: 3300 },
-				},
-			],
-		}),
-	);
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 3600 },
+			before: { p_nom: 3300 },
+		},
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save and run…" }),
@@ -689,20 +671,17 @@ test("unsaved changes to a solved version say it changed since the run, and offe
 	arrangeNetwork();
 	server.use(getGetNetworkMockHandler(SOLVED));
 	arrangeRuns([SUCCEEDED]);
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({
-			baseVersion: "v-10",
-			entries: [
-				{
-					op: "update",
-					type: "generators",
-					name: "ES1-ccgt",
-					patch: { p_nom: 1 },
-					before: { p_nom: 3300 },
-				},
-			],
-		}),
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 1 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "v-10" },
 	);
 
 	// Act
