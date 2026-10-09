@@ -42,22 +42,36 @@ export function notFoundFrom(error: unknown, names: RecordNames): unknown {
 	if (problem?.status !== 404) {
 		return error;
 	}
-	return notFound({ data: missingFrom(problemSlug(problem), names) });
+	const missing = missingFrom(problemSlug(problem), names);
+	return missing === undefined ? error : notFound({ data: missing });
 }
 
-function missingFrom(slug: string, names: RecordNames): MissingRecord {
+function missingFrom(
+	slug: string,
+	names: RecordNames,
+): MissingRecord | undefined {
 	if ("run" in names) {
-		return { kind: "run", name: names.run };
+		return slug === "run-not-found"
+			? { kind: "run", name: names.run }
+			: undefined;
 	}
 	if ("framework" in names) {
-		return slug === "component-type-not-found" &&
+		if (
+			slug === "component-type-not-found" &&
 			names.componentType !== undefined
-			? { kind: "component-type", name: names.componentType }
-			: { kind: "framework", name: names.framework };
+		) {
+			return { kind: "component-type", name: names.componentType };
+		}
+		return slug === "framework-not-found"
+			? { kind: "framework", name: names.framework }
+			: undefined;
 	}
-	return slug === "network-not-found" && names.network !== undefined
-		? { kind: "network", name: names.network }
-		: { kind: "project", name: names.project };
+	if (slug === "network-not-found" && names.network !== undefined) {
+		return { kind: "network", name: names.network };
+	}
+	return slug === "project-not-found"
+		? { kind: "project", name: names.project }
+		: undefined;
 }
 
 const TITLES = {

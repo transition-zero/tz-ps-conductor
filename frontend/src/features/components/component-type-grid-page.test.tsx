@@ -930,3 +930,29 @@ test("a type the framework does not declare is not found", async () => {
 	// Assert
 	expect(await screen.findByText("Page not found")).toBeInTheDocument();
 });
+
+test("a type of a network on a framework this deployment lacks shows why it cannot open", async () => {
+	// Arrange
+	arrange();
+	const iberia = network("Iberia 2035", "iberia-base", {
+		framework: "calliope",
+	});
+	server.use(
+		getGetNetworkMockHandler(iberia),
+		getListNetworksMockHandler(networkPage([iberia])),
+		http.get("*/frameworks/:framework/component-types", () =>
+			problemResponse(404, "framework-not-found", "no framework 'calliope'"),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+
+	// Assert
+	expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+	expect(screen.getByText("no framework 'calliope'")).toBeInTheDocument();
+	expect(screen.queryByText("Project not found")).not.toBeInTheDocument();
+});
