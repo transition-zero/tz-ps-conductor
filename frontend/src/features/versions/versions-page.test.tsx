@@ -109,6 +109,44 @@ test("the versions page lists the history newest first, with an overtaken run on
 	expect(within(rowOf(items, "v-3-run")).getByText("infeasible")).toBeVisible();
 });
 
+test("a person's save off the current line is not labelled overtaken, a run's version is", async () => {
+	// Arrange
+	serveHistory(
+		[
+			version(1, "create network", {
+				version_id: "v-1",
+				created_at: "2026-10-04T09:00:00Z",
+			}),
+			version(2, "Edit 4 generators", {
+				version_id: "v-2-side",
+				parent_version_id: "v-1",
+				created_at: "2026-10-07T17:31:00Z",
+			}),
+			version(2, `results of run ${RUN_OVERTAKEN.slice(0, 8)}`, {
+				version_id: "v-2-run",
+				parent_version_id: "v-1",
+				authoring_run_id: RUN_OVERTAKEN,
+				status: "succeeded",
+				created_at: "2026-10-07T17:40:00Z",
+			}),
+			version(2, "Edit 3 generators", {
+				version_id: "v-2",
+				parent_version_id: "v-1",
+				created_at: "2026-10-07T17:58:00Z",
+			}),
+		],
+		"v-2",
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Assert
+	const items = await rows();
+	expect(within(rowOf(items, "v-2-side")).queryByText(/overtaken/)).toBeNull();
+	expect(within(rowOf(items, "v-2-run")).getByText(/overtaken/)).toBeVisible();
+});
+
 test("the current version is marked current and offers no compare with current", async () => {
 	// Arrange
 	serveHistory();

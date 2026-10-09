@@ -1,7 +1,7 @@
 # Bound to tests/steps/network_version_restores.py, with steps from api_lifecycle.py,
 # network_versions.py, network_version_comparisons.py, component_batches.py,
-# component_items.py, network_descriptions.py, network_timestep_slices.py and
-# write_preconditions.py, and run by tests/test_features.py.
+# component_items.py, network_descriptions.py, network_timestep_slices.py, series_patch.py,
+# series_reads.py and write_preconditions.py, and run by tests/test_features.py.
 #
 # A restored version is checked against the old one with the comparison, not field by
 # field: a value such as a NaN reads back as null whichever version holds it.
@@ -40,6 +40,23 @@ Feature: Restoring an earlier version of a network
         }
       }
       """
+
+  Scenario: A restore brings back the input series of the version it restores
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    Then the API answers 200
+    When the current version of network "baseline" of "acme" is remembered as "uploaded"
+    And a p_set of 35.0 then 25.0 is uploaded for load "demand"
+    Then the API answers 200
+    When a p_max_pu of 0.5 then 0.75 is uploaded for generator "gas"
+    Then the API answers 200
+    When version "uploaded" of network "baseline" of "acme" is restored
+    Then the API answers 200
+    When the series of network "baseline" of "acme" are read
+    Then the API answers 200
+    And the read holds exactly "loads.p_set.demand"
+    And the read gives load "demand" a p_set of 30 then 20
 
   Scenario: A run's version on a side branch is restored on top of the current one
     Given a running API against an empty git-backed warehouse
