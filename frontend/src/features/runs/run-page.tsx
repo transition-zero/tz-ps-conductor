@@ -4,12 +4,11 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, notFound, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { invalidateLanded, RunPill } from "#/features/networks/latest-run";
-import { readProblem } from "#/features/projects/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
-import type { MissingRecord } from "#/features/shell/shell-not-found";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunNetwork } from "#/sdk/generated/model/runNetwork";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
@@ -77,12 +76,7 @@ export async function loadRunPage(
 	try {
 		run = await queryClient.ensureQueryData(runQueryOptions(id));
 	} catch (error) {
-		if (readProblem(error)?.status === 404) {
-			throw notFound({
-				data: { kind: "run", name: id } satisfies MissingRecord,
-			});
-		}
-		throw error;
+		throw notFoundFrom(error, { run: id });
 	}
 	const solved = solvedFrom(run);
 	if (solved !== undefined && search.tab !== "log") {

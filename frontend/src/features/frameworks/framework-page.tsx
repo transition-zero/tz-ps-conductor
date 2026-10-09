@@ -1,6 +1,7 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -22,12 +23,18 @@ export async function loadFrameworkPage(
 	queryClient: QueryClient,
 	framework: string,
 ): Promise<void> {
-	await Promise.all([
-		queryClient.ensureQueryData(getGetFrameworkSuspenseQueryOptions(framework)),
-		queryClient.ensureQueryData(
-			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
-		),
-	]);
+	try {
+		await Promise.all([
+			queryClient.ensureQueryData(
+				getGetFrameworkSuspenseQueryOptions(framework),
+			),
+			queryClient.ensureQueryData(
+				getListFrameworkComponentTypesSuspenseQueryOptions(framework),
+			),
+		]);
+	} catch (error) {
+		throw notFoundFrom(error, { framework });
+	}
 }
 
 export function FrameworkPage({ framework }: { framework: string }) {

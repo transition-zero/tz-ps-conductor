@@ -7,6 +7,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
+import { DraftBar } from "#/features/components/draft-bar";
 import { useDraft } from "#/features/components/use-draft";
 import { problemSlug, readProblem } from "#/features/projects/problem";
 import { isInFlight } from "#/features/runs/run-format";
@@ -164,83 +165,98 @@ export function NetworkPage({
 	};
 
 	return (
-		<PageBody>
-			<PageHeader>
-				<PageHeaderHeading className="grow">
-					<PageHeaderTitle>{network.name}</PageHeaderTitle>
-					<NetworkLineage network={network} />
-					<PageHeaderSubtitle className="flex items-center gap-2">
-						<Badge
-							variant="outline"
-							render={
-								<Link
-									to="/frameworks/$framework"
-									params={{ framework: network.framework }}
+		<div className="flex min-h-0 flex-1 flex-col">
+			{draft !== undefined && (
+				<DraftBar
+					project={project}
+					network={name}
+					onRefused={() => {}}
+					onGoTo={(refusal) =>
+						void navigate({
+							to: "/projects/$project/networks/$name/components/$type",
+							params: { project, name, type: refusal.entry.type },
+						})
+					}
+				/>
+			)}
+			<PageBody>
+				<PageHeader>
+					<PageHeaderHeading className="grow">
+						<PageHeaderTitle>{network.name}</PageHeaderTitle>
+						<NetworkLineage network={network} />
+						<PageHeaderSubtitle className="flex items-center gap-2">
+							<Badge
+								variant="outline"
+								render={
+									<Link
+										to="/frameworks/$framework"
+										params={{ framework: network.framework }}
+									/>
+								}
+							>
+								{network.framework}
+							</Badge>
+							<NetworkVersion network={network} />
+							{latestRuns.isPending ? (
+								<Skeleton className="h-6 w-24 rounded-full" />
+							) : latestRuns.isError ? (
+								<RunStatusUnavailablePill />
+							) : (
+								<LatestRunPill
+									run={latest}
+									changed={
+										draft !== undefined ||
+										(latest !== undefined &&
+											ranOnAnotherVersion(latest, network.version_id))
+									}
+								/>
+							)}
+						</PageHeaderSubtitle>
+						<PageHeaderSubtitle>
+							<EditableText
+								value={network.description ?? ""}
+								label="Description"
+								placeholder="No description"
+								commit={describe}
+								onStart={() => {
+									editedVersion.current = network.version_id;
+								}}
+							/>
+						</PageHeaderSubtitle>
+					</PageHeaderHeading>
+					<PageHeaderActions>
+						<RunNetworkButton
+							project={project}
+							network={network}
+							latest={latest}
+							onStarted={(run) =>
+								queryClient.setQueryData(
+									latestRunQueryOptions(project, name).queryKey,
+									(page) => ({
+										items: [run],
+										total: (page?.total ?? 0) + 1,
+										limit: page?.limit ?? 1,
+										offset: 0,
+									}),
+								)
+							}
+						/>
+						<NetworkActions
+							project={project}
+							name={name}
+							trigger={
+								<Button
+									variant="outline"
+									size="icon-lg"
+									aria-label="Network actions"
 								/>
 							}
-						>
-							{network.framework}
-						</Badge>
-						<NetworkVersion network={network} />
-						{latestRuns.isPending ? (
-							<Skeleton className="h-6 w-24 rounded-full" />
-						) : latestRuns.isError ? (
-							<RunStatusUnavailablePill />
-						) : (
-							<LatestRunPill
-								run={latest}
-								changed={
-									draft !== undefined ||
-									(latest !== undefined &&
-										ranOnAnotherVersion(latest, network.version_id))
-								}
-							/>
-						)}
-					</PageHeaderSubtitle>
-					<PageHeaderSubtitle>
-						<EditableText
-							value={network.description ?? ""}
-							label="Description"
-							placeholder="No description"
-							commit={describe}
-							onStart={() => {
-								editedVersion.current = network.version_id;
-							}}
 						/>
-					</PageHeaderSubtitle>
-				</PageHeaderHeading>
-				<PageHeaderActions>
-					<RunNetworkButton
-						project={project}
-						network={network}
-						latest={latest}
-						onStarted={(run) =>
-							queryClient.setQueryData(
-								latestRunQueryOptions(project, name).queryKey,
-								(page) => ({
-									items: [run],
-									total: (page?.total ?? 0) + 1,
-									limit: page?.limit ?? 1,
-									offset: 0,
-								}),
-							)
-						}
-					/>
-					<NetworkActions
-						project={project}
-						name={name}
-						trigger={
-							<Button
-								variant="outline"
-								size="icon-lg"
-								aria-label="Network actions"
-							/>
-						}
-					/>
-				</PageHeaderActions>
-			</PageHeader>
-			<NetworkComponents network={network} />
-			<NetworkTimeAxis network={network} />
-		</PageBody>
+					</PageHeaderActions>
+				</PageHeader>
+				<NetworkComponents network={network} />
+				<NetworkTimeAxis network={network} />
+			</PageBody>
+		</div>
 	);
 }
