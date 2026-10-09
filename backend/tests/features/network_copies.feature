@@ -142,14 +142,17 @@ Feature: Copying a network under a new name
       | the title holds a line break               | acme    | baseline | {"name": "scenario-a", "title": "one\\ntwo"}          | 422    | validation-failed  |
       | the body names another field               | acme    | baseline | {"name": "scenario-a", "framework": "pypsa"}          | 422    | validation-failed  |
 
-  Scenario: A refused copy writes nothing
+  Scenario: A copy refused for a name taken in the destination leaves that network as it was
     Given a running API against an empty git-backed warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
-    When network "baseline" of "acme" is copied with {"name": "scenario-a", "version_id": "no-such"}
-    Then the API answers 404
-    When network "scenario-a" of "acme" is fetched
-    Then the API answers 404
-    And the problem is a "network-not-found"
+    When project "elsewhere" is created
+    And network "taken" is created in "elsewhere" on the "pypsa" framework
+    And the current version of network "taken" of "elsewhere" is remembered as "before"
+    And network "baseline" of "acme" is copied as "taken" into "elsewhere"
+    Then the API answers 409
+    And network "taken" of "elsewhere" is still at version "before"
+    When every version of network "taken" of "elsewhere" is listed
+    Then the version listing holds 1 versions
 
   # A file-backed warehouse keeps one version and no genealogy.
   Scenario: A file-backed warehouse copies its current version and names no source
