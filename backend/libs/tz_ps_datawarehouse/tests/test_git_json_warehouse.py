@@ -515,6 +515,27 @@ class TestListing:
         assert warehouse.list("../../etc") == []
 
 
+class TestAWarehouseSeesAnotherWritersVersion:
+    def test_every_read_answers_the_version_another_warehouse_wrote_since(
+        self, tmp_path: Path, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        warehouse.get_version(KEY)
+        warehouse.get_record(KEY)
+        warehouse.list_versions(KEY)
+        changed = _network().model_copy(update={"components": [_component("bus0")]})
+
+        # Act
+        written = GitJsonNetworkWarehouse(tmp_path).update(KEY, changed, "v2")
+
+        # Assert
+        assert warehouse.get_version(KEY).version == written
+        assert warehouse.get_version(KEY).network == changed
+        assert warehouse.get_record(KEY).version == written
+        assert warehouse.list_versions(KEY)[-1] == written
+
+
 class TestRecords:
     def test_get_record_reports_the_current_version(
         self, warehouse: GitJsonNetworkWarehouse

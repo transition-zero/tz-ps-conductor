@@ -7,9 +7,9 @@ like `git commit`/`git checkout`.
 
 Two narrow exceptions read/write repository setup rather than content:
  -`git init` (ensure_repo, to create the repository)
- - `git config --get` (_config_value, to read committer identity).
+ - `git config` (to read the committer identity, and to set `core.longpaths`).
 
-Every function takes the warehouse root as `root`/`cwd`;
+Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
 Every git invocation here is scoped to that repository.
 
 Git is the sole source of truth for content: callers never read a file
@@ -31,6 +31,7 @@ import tempfile
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
@@ -142,7 +143,11 @@ def create_repository_if_absent(
     """A ref nests two encoded segments and a 40-character commit id, which
     passes Windows' 260-character limit on names well short of the length
     the models allow; git enforces that limit itself unless told not to."""
-    _run_git(["config", "core.longpaths", "true"], cwd=root)
+    held = _run_git(
+        ["config", "--local", "--get", "core.longpaths"], cwd=root, on_error_raise=False
+    )
+    if held.strip() != b"true":
+        _run_git(["config", "--local", "core.longpaths", "true"], cwd=root)
 
     if before_the_scan is not None:
         before_the_scan(root)
@@ -163,6 +168,7 @@ def commit_tree(
     authoring_attempt_id: str | None = None,
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
+    identity: CommitIdentity | None = None,
 ) -> str:
     return _commit_tree(
         root,
@@ -176,6 +182,7 @@ def commit_tree(
         authoring_attempt_id=authoring_attempt_id,
         copied_from=copied_from,
         restored_from=restored_from,
+        identity=identity,
     )
 
 
@@ -274,7 +281,12 @@ def _raise_when_git_failed(args: list[str], returncode: int, stderr: bytes) -> N
         raise_logged(logger, GitCommandError(args, returncode, message))
 
 
-def _read_commit_identity(root: Path) -> tuple[str, str]:
+class CommitIdentity(NamedTuple):
+    name: str
+    email: str
+
+
+def _read_commit_identity(root: Path) -> CommitIdentity:
     """The identity to author/commit as: the machine's configured git
     user.name/user.email if both are set, else a fixed bot identity.
 
@@ -285,13 +297,13 @@ def _read_commit_identity(root: Path) -> tuple[str, str]:
     email = _find_config_value(root, "user.email")
     if name and email:
         logger.debug("using configured git identity %s <%s>", name, email)
-        return name, email
+        return CommitIdentity(name, email)
 
     logger.debug("falling back to bot commit identity")
 
     _BOT_NAME = "TZ PS Composer"
     _BOT_EMAIL = "warehouse@transitionzero.org"
-    return _BOT_NAME, _BOT_EMAIL
+    return CommitIdentity(_BOT_NAME, _BOT_EMAIL)
 
 
 def _find_config_value(root: Path, key: str) -> str | None:
@@ -450,12 +462,14 @@ def _commit_tree(
     authoring_attempt_id: str | None = None,
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
+    identity: CommitIdentity | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
     version's original created_at instead of stamping "now"); omitted,
-    git stamps the current time as usual."""
-    name, email = _read_commit_identity(root)
+    git stamps the current time as usual. `identity`, omitted, is read from git's
+    config now."""
+    name, email = identity or _read_commit_identity(root)
     pinned = _as_utc(author_date)
     message = _build_message(
         title,
@@ -647,14 +661,12 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
     return body, found
 
 
-def read_root_commit_date(root: Path, commit_sha: str) -> datetime:
-    """When the first commit reachable from ``commit_sha`` was authored.
-
-    Every version of a network descends from the same first commit, whichever tip is
-    current, so this is when the record was created.
+def _read_root_commit(root: Path, commit_sha: str) -> str:
+    """The first commit reachable from ``commit_sha``. Every version of a record descends
+    from it, whichever tip is current, so its author date is when the record was created.
     """
     output = _run_git(["rev-list", "--max-parents=0", commit_sha], cwd=root).decode("utf-8")
-    return read_commit_metadata(root, output.split()[0]).created_at
+    return output.split()[0]
 
 
 def _parse_author_timestamp(author_line: str) -> datetime:
@@ -664,14 +676,14 @@ def _parse_author_timestamp(author_line: str) -> datetime:
 
 
 def load_network_from_commit(
-    root: Path, name_segment: str, commit_sha: str, limits: DuckdbLimits
+    reads: CachedReads, name_segment: str, commit_sha: str, limits: DuckdbLimits
 ) -> NetworkModel:
     """The segments in a ref are one-way, so names come from the stored network."""
-    document = json.loads(read_blob_at_path(root, commit_sha, f"{name_segment}.json"))
+    document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
     if not holds_a_partition(document):
         return NetworkModel.model_validate(build_restored_document(document, ()))
     with tempfile.TemporaryDirectory() as scratch:
-        dataset = extract_series(root, commit_sha, Path(scratch), limits)
+        dataset = extract_series(reads.root, commit_sha, Path(scratch), limits)
         return NetworkModel.model_validate(build_restored_document(document, dataset.read()))
 
 
@@ -718,13 +730,58 @@ def read_blob(root: Path, sha: str) -> bytes:
     return _run_git(["cat-file", "-p", sha], cwd=root)
 
 
-def read_project_record(root: Path, segment: str, commit_sha: str) -> ProjectRecord:
+_CACHED_COMMITS = 1024
+"""Per kind of read, per warehouse. A commit's metadata is a few hundred bytes, and
+listing a network's versions reads every one."""
+
+_CACHED_DOCUMENTS = 32
+"""Per warehouse. A network's document holds every series short enough to stay inline,
+so this bounds memory rather than covering a long history."""
+
+
+class CachedReads:
+    """One warehouse's reads of what an object id names, which no write can change.
+
+    Never add a read that resolves a ref here: another process can move the ref, and
+    the cache would go on answering the object it named before. The commit identity is
+    read once, so a changed git config reaches a warehouse only when it is built again.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        # Lambdas rather than `partial`, so each read looks its function up when it runs
+        # and a test that patches one reaches a warehouse built before the patch.
+        self._commit_metadata = lru_cache(maxsize=_CACHED_COMMITS)(
+            lambda commit_sha: read_commit_metadata(root, commit_sha)
+        )
+        self._root_commits = lru_cache(maxsize=_CACHED_COMMITS)(
+            lambda commit_sha: _read_root_commit(root, commit_sha)
+        )
+        self._blobs_at_path = lru_cache(maxsize=_CACHED_DOCUMENTS)(
+            lambda commit_sha, entry_name: read_blob_at_path(root, commit_sha, entry_name)
+        )
+        self._identity = lru_cache(maxsize=1)(lambda: _read_commit_identity(root))
+
+    def read_commit_metadata(self, commit_sha: str) -> CommitMetadata:
+        return self._commit_metadata(commit_sha)
+
+    def read_root_commit_date(self, commit_sha: str) -> datetime:
+        return self.read_commit_metadata(self._root_commits(commit_sha)).created_at
+
+    def read_blob_at_path(self, commit_sha: str, entry_name: str) -> bytes:
+        return self._blobs_at_path(commit_sha, entry_name)
+
+    def read_commit_identity(self) -> CommitIdentity:
+        return self._identity()
+
+
+def read_project_record(reads: CachedReads, segment: str, commit_sha: str) -> ProjectRecord:
     return ProjectRecord(
         project=ProjectModel.model_validate_json(
-            read_blob_at_path(root, commit_sha, f"{segment}.json")
+            reads.read_blob_at_path(commit_sha, f"{segment}.json")
         ),
-        created_at=read_root_commit_date(root, commit_sha),
-        updated_at=read_commit_metadata(root, commit_sha).created_at,
+        created_at=reads.read_root_commit_date(commit_sha),
+        updated_at=reads.read_commit_metadata(commit_sha).created_at,
     )
 
 
@@ -1120,7 +1177,7 @@ def _is_network_at_git_tip(
     otherwise-successful write, never a real edit made outside git.
     """
     at_tip = load_network_from_commit(
-        root, name_segment, commit_sha, DuckdbLimits.build_default(root)
+        CachedReads(root), name_segment, commit_sha, DuckdbLimits.build_default(root)
     )
     # Serialised rather than compared with ==, which ignores the status and metadata.
     return at_tip.model_dump_json() == network.model_dump_json()

@@ -286,6 +286,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             root, before_the_scan=_git_rename.finish_every_pending_rename
         )
         self._root = root
+        self._reads = _git.CachedReads(root)
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
@@ -385,7 +386,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             mtime_ns = self._mirror.save_network(
                 key,
                 self._read_document_at_commit(name, commit_sha),
-                created_at=_git.read_root_commit_date(self._root, commit_sha),
+                created_at=self._reads.read_root_commit_date(commit_sha),
                 carried_from=_git.extract_series(
                     self._root, commit_sha, Path(scratch), self._limits
                 ),
@@ -441,7 +442,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 mtime_ns = self._mirror.save_network(
                     key,
                     save.document,
-                    created_at=_git.read_root_commit_date(self._root, commit_sha),
+                    created_at=self._reads.read_root_commit_date(commit_sha),
                     reader=save.reader,
                     carried_from=save.carried_from,
                     removed_series=save.removed_series,
@@ -452,7 +453,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 )
         return _Written(
             _build_version_info_from_commit(
-                commit_sha, _git.read_commit_metadata(self._root, commit_sha)
+                commit_sha, self._reads.read_commit_metadata(commit_sha)
             ),
             advanced,
         )
@@ -547,6 +548,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             authoring_attempt_id=save.attempt_id,
             copied_from=save.copied_from,
             restored_from=save.restored_from,
+            identity=self._reads.read_commit_identity(),
         )
 
     def _write_tree(self, name_segment: str, save: _Save) -> str:
@@ -568,7 +570,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _read_version_number_after(self, parent_sha: str | None) -> int:
         if parent_sha is None:
             return 1
-        return _git.read_commit_metadata(self._root, parent_sha).version_number + 1
+        return self._reads.read_commit_metadata(parent_sha).version_number + 1
 
     def _write_after_any_pending_rename(self, write: Callable[[], _WriteResult]) -> _WriteResult:
         while True:
@@ -933,7 +935,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if commit_sha is None:
             return None
         return _build_version_info_from_commit(
-            commit_sha, _git.read_commit_metadata(self._root, commit_sha)
+            commit_sha, self._reads.read_commit_metadata(commit_sha)
         )
 
     def _build_tip_guard(self, key: NetworkKey, expected_version_id: VersionId | None) -> _TipGuard:
@@ -978,7 +980,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 key, self._load_network_at_commit(name, commit_sha), None
             ),
             version=_build_version_info_from_commit(
-                commit_sha, _git.read_commit_metadata(self._root, commit_sha)
+                commit_sha, self._reads.read_commit_metadata(commit_sha)
             ),
         )
 
@@ -1013,7 +1015,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     def _load_network_at_commit(self, name_segment: str, commit_sha: str) -> NetworkModel:
         try:
-            return _git.load_network_from_commit(self._root, name_segment, commit_sha, self._limits)
+            return _git.load_network_from_commit(
+                self._reads, name_segment, commit_sha, self._limits
+            )
         except ValidationError as unreadable:
             # Named from the metadata, which is readable when only the components or
             # parameters were refused. When an identity field is what failed, this
@@ -1041,9 +1045,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     def _read_record_at_commit(self, name_segment: str, commit_sha: str) -> NetworkRecord:
         document = self._read_document_at_commit(name_segment, commit_sha)
-        created_at = _git.read_root_commit_date(self._root, commit_sha)
+        created_at = self._reads.read_root_commit_date(commit_sha)
         version = _build_version_info_from_commit(
-            commit_sha, _git.read_commit_metadata(self._root, commit_sha)
+            commit_sha, self._reads.read_commit_metadata(commit_sha)
         )
         try:
             return build_record(document, created_at=created_at, version=version)
@@ -1056,7 +1060,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
         """The commit's stored network document, with no partition extracted."""
-        content = _git.read_blob_at_path(self._root, commit_sha, f"{name_segment}.json")
+        content = self._reads.read_blob_at_path(commit_sha, f"{name_segment}.json")
         document: dict[str, Any] = json.loads(content)
         return document
 
@@ -1077,7 +1081,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         versions_prefix = GitJsonNetworkWarehouse.build_network_versions_prefix(project, name)
         refs = _git.list_refs(self._root, versions_prefix)
 
-        read = [(sha, _git.read_commit_metadata(self._root, sha)) for _, sha in refs]
+        read = [(sha, self._reads.read_commit_metadata(sha)) for _, sha in refs]
         read.sort(key=lambda pair: (pair[1].written_at, pair[1].version_number, pair[0]))
         infos = list_selected_versions(
             [_build_version_info_from_commit(sha, metadata) for sha, metadata in read],
@@ -1139,7 +1143,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 1
                 for _, sha in refs
                 if sha != target_sha
-                and _git.read_commit_metadata(self._root, sha).parent_sha == target_sha
+                and self._reads.read_commit_metadata(sha).parent_sha == target_sha
             )
             if derived_count:
                 raise_logged(logger, VersionHasDerivedVersionsError(key, version_id, derived_count))
