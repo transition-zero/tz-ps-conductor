@@ -1,0 +1,554 @@
+import { File as NodeFile } from "node:buffer";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import type { NetworkImport } from "#/sdk/generated/model/networkImport";
+import {
+	getCreateNetworkMockHandler,
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import {
+	getGetProjectMockHandler,
+	getListProjectsMockHandler,
+} from "#/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import {
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	network,
+	networkImport,
+	networkPage,
+	project,
+	projectPage,
+} from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import {
+	act,
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+
+const IMPORTED = network("Sandbox", "example_3", {
+	component_counts: { buses: 3, generators: 4 },
+	timesteps: ["2015-01-01T00:00", "2015-01-01T01:00", "2015-01-01T02:00"],
+});
+
+const QUEUED = networkImport("i-1");
+const RUNNING = networkImport("i-1", {
+	status: "running",
+	started_at: "2026-10-09T09:00:01Z",
+});
+const SUCCEEDED = networkImport("i-1", {
+	status: "succeeded",
+	started_at: "2026-10-09T09:00:01Z",
+	finished_at: "2026-10-09T09:00:04Z",
+	network: IMPORTED,
+	warnings: [
+		{
+			type: "network-file-warning",
+			location: "Carrier",
+			message: "A row with no name was skipped.",
+		},
+	],
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+function pollEveryTick() {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+}
+
+async function tick(ms = 2_000) {
+	await act(() => vi.advanceTimersByTimeAsync(ms));
+}
+
+interface Sent {
+	query: URLSearchParams;
+	fileName: string | null;
+}
+
+// Answers the upload with `accepted`, then each read of the import with the
+// statuses in turn, the last for every later read.
+function arrangeImport(
+	accepted: NetworkImport,
+	...reads: NetworkImport[]
+): Sent[] {
+	const sent: Sent[] = [];
+	let read = 0;
+	server.use(
+		http.post("*/projects/:project/networks:import", async ({ request }) => {
+			// Read as text: under jsdom, Node's multipart parser fails on this body.
+			const body = await request.text();
+			sent.push({
+				query: new URL(request.url).searchParams,
+				fileName: /name="file"; filename="([^"]*)"/.exec(body)?.[1] ?? null,
+			});
+			return HttpResponse.json(accepted, { status: 202 });
+		}),
+		http.get("*/imports/:id", () => {
+			const body = reads[Math.min(read, reads.length - 1)];
+			read += 1;
+			return HttpResponse.json(body);
+		}),
+	);
+	return sent;
+}
+
+function arrangeLanding() {
+	server.use(
+		getGetNetworkMockHandler(IMPORTED),
+		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "example_3-v1",
+			series: {},
+		}),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Load", "loads"),
+			]),
+		),
+	);
+}
+
+// Node's own File: the fetch MSW answers cannot read the bytes of jsdom's.
+function ncFile(name = "example_3.nc", size?: number) {
+	const file = new NodeFile(["CDF\u0001"], name) as unknown as File;
+	if (size !== undefined) {
+		Object.defineProperty(file, "size", { value: size });
+	}
+	return file;
+}
+
+async function openLoadDialog(listed = networkPage([])) {
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		getGetProjectMockHandler(project("Sandbox")),
+		getListNetworksMockHandler(listed),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
+	await userEvent.click(
+		(
+			await screen.findAllByRole("button", { name: "New network" })
+		)[0] as HTMLElement,
+	);
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	await userEvent.click(
+		within(dialog).getByRole("tab", { name: "Load a model" }),
+	);
+	return dialog;
+}
+
+async function chooseFile(dialog: HTMLElement, file = ncFile()) {
+	await userEvent.upload(within(dialog).getByLabelText("Model file"), file);
+}
+
+async function submitImport(dialog: HTMLElement) {
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Import model" }),
+	);
+}
+
+test("loading a model swaps the time axis for a file and suggests the file's stem as the name", async () => {
+	// Arrange
+	const dialog = await openLoadDialog(
+		networkPage([network("Sandbox", "Example_3")]),
+	);
+
+	// Act
+	await chooseFile(dialog);
+
+	// Assert
+	expect(within(dialog).queryByLabelText("Count")).not.toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toHaveValue("example_3 2");
+});
+
+test("an import uploads the file, shows Importing… while it runs, and lands on the network with a summary", async () => {
+	// Arrange
+	pollEveryTick();
+	const sent = arrangeImport(QUEUED, RUNNING, SUCCEEDED);
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+
+	// Assert
+	expect(
+		await within(dialog).findByRole("button", { name: /Importing…/ }),
+	).toBeDisabled();
+	expect(sent).toHaveLength(1);
+	expect(sent[0]?.query.get("name")).toBe("example_3");
+	expect(sent[0]?.query.get("framework")).toBe("PyPSA");
+	expect(sent[0]?.fileName).toBe("example_3.nc");
+
+	// Act
+	await tick();
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "example_3" }),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	const summary = await screen.findByRole("status", {
+		name: "Imported example_3.nc",
+	});
+	await waitFor(() => expect(summary).toHaveTextContent("Bus3"));
+	expect(summary).toHaveTextContent("Generator4");
+	expect(summary).toHaveTextContent(
+		"3 timesteps, 2015-01-01T00:00 to 2015-01-01T02:00",
+	);
+	expect(summary).toHaveTextContent(
+		"1 warningCarrier: A row with no name was skipped.",
+	);
+});
+
+test("the Imported summary is dismissed", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, SUCCEEDED);
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+	await submitImport(dialog);
+	await tick();
+	const summary = await screen.findByRole("status", {
+		name: "Imported example_3.nc",
+	});
+
+	// Act
+	await userEvent.click(
+		within(summary).getByRole("button", { name: "Dismiss" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("status", { name: "Imported example_3.nc" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(
+		screen.getByRole("heading", { name: "example_3" }),
+	).toBeInTheDocument();
+});
+
+test.each([
+	{
+		status: 409,
+		slug: "network-exists",
+		detail: "A network named example_3 already exists.",
+		field: "Name",
+	},
+	{
+		status: 422,
+		slug: "unknown-framework",
+		detail: "Framework 'PyPSA' cannot read files.",
+		field: "Framework",
+	},
+	{
+		status: 413,
+		slug: "file-too-large",
+		detail: "The file is larger than the server takes.",
+		field: "Model file",
+	},
+])(
+	"a $status $slug refusal is shown on the $field field",
+	async ({ status, slug, detail, field }) => {
+		// Arrange
+		server.use(
+			http.post("*/projects/:project/networks:import", () =>
+				problemResponse(status, slug, detail),
+			),
+		);
+		const dialog = await openLoadDialog();
+		await chooseFile(dialog);
+
+		// Act
+		await submitImport(dialog);
+
+		// Assert
+		expect(await within(dialog).findByText(detail)).toBeInTheDocument();
+		expect(within(dialog).getByLabelText(field)).toHaveAttribute(
+			"aria-invalid",
+			"true",
+		);
+	},
+);
+
+test.each([
+	{ location: "query.name", field: "Name" },
+	{ location: "body.file", field: "Model file" },
+])(
+	"a validation refusal at $location is shown on the $field field",
+	async ({ location, field }) => {
+		// Arrange
+		server.use(
+			http.post("*/projects/:project/networks:import", () =>
+				problemResponse(422, "validation-failed", "The request is invalid.", {
+					errors: [{ location, message: "This value is not allowed." }],
+				}),
+			),
+		);
+		const dialog = await openLoadDialog();
+		await chooseFile(dialog);
+
+		// Act
+		await submitImport(dialog);
+
+		// Assert
+		expect(
+			await within(dialog).findByText("This value is not allowed."),
+		).toBeInTheDocument();
+		expect(within(dialog).getByLabelText(field)).toHaveAttribute(
+			"aria-invalid",
+			"true",
+		);
+	},
+);
+
+test("a file over 1 GiB is refused before it is sent", async () => {
+	// Arrange
+	const sent = arrangeImport(QUEUED);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog, ncFile("huge.nc", 2 ** 30 + 1));
+
+	// Act
+	await submitImport(dialog);
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"The file is larger than 1 GiB, the most the server takes.",
+		),
+	).toBeInTheDocument();
+	expect(sent).toHaveLength(0);
+});
+
+test("no file chosen is refused before anything is sent", async () => {
+	// Arrange
+	const sent = arrangeImport(QUEUED);
+	const dialog = await openLoadDialog();
+
+	// Act
+	await submitImport(dialog);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Choose a .nc file"),
+	).toBeInTheDocument();
+	expect(sent).toHaveLength(0);
+});
+
+test("a failed import is shown in the dialog in plain words, and can be tried again", async () => {
+	// Arrange
+	pollEveryTick();
+	const sent = arrangeImport(
+		QUEUED,
+		networkImport("i-1", {
+			status: "failed",
+			finished_at: "2026-10-09T09:00:02Z",
+			failure_reason: "network-file-unreadable",
+			load_failure_reason: "unreadable_content",
+			error: "Could not read example_3.nc: NetCDF: Unknown file format",
+		}),
+	);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	const failure = await within(dialog).findByRole("alert");
+	expect(failure).toHaveTextContent("Could not import example_3.nc");
+	expect(failure).toHaveTextContent(
+		"The file is not a network PyPSA can read.",
+	);
+	expect(failure).toHaveTextContent("NetCDF: Unknown file format");
+	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
+
+	// Act
+	await submitImport(dialog);
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+});
+
+test("an import that could not be started is shown without polling", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		http.post("*/projects/:project/networks:import", () =>
+			HttpResponse.json(
+				networkImport("i-1", {
+					status: "failed",
+					failure_reason: "dispatch-error",
+					error: "The import could not be queued.",
+				}),
+				{ status: 202 },
+			),
+		),
+		http.get("*/imports/:id", () => {
+			reads += 1;
+			return HttpResponse.json(QUEUED);
+		}),
+	);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"The server could not start the import. Try again.",
+	);
+	expect(reads).toBe(0);
+});
+
+test("a name taken while the import waited is shown on the name field with another suggested", async () => {
+	// Arrange
+	pollEveryTick();
+	let listed = networkPage([]);
+	server.use(
+		http.post("*/projects/:project/networks:import", () => {
+			listed = networkPage([network("Sandbox", "seville")]);
+			return HttpResponse.json(QUEUED, { status: 202 });
+		}),
+		http.get("*/imports/:id", () =>
+			HttpResponse.json(
+				networkImport("i-1", {
+					status: "failed",
+					failure_reason: "network-exists",
+					name: "seville",
+					error: "A network named seville already exists.",
+				}),
+			),
+		),
+	);
+	const dialog = await openLoadDialog();
+	server.use(getListNetworksMockHandler(() => listed));
+	await chooseFile(dialog);
+	const name = within(dialog).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "seville");
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"seville was taken while the import waited. seville 2 is free.",
+		),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toHaveValue("seville 2");
+});
+
+test("an import carries on after the dialog is closed, and says when it lands", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, RUNNING, SUCCEEDED);
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+	await submitImport(dialog);
+	await within(dialog).findByRole("button", { name: /Importing…/ });
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await tick();
+	await tick();
+
+	// Assert
+	expect(await screen.findByText("Imported example_3.")).toBeInTheDocument();
+
+	// Act
+	// Not userEvent: its pointerdown reaches Sonner's toast, which calls
+	// setPointerCapture, and jsdom has none.
+	fireEvent.click(screen.getByRole("button", { name: "Open" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("status", { name: "Imported example_3.nc" }),
+	).toBeInTheDocument();
+});
+
+test("an import that fails after the dialog is closed says so", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(
+		QUEUED,
+		networkImport("i-1", {
+			status: "failed",
+			failure_reason: "network-file-unreadable",
+			load_failure_reason: "unreadable_content",
+			error: "NetCDF: Unknown file format",
+		}),
+	);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+	await submitImport(dialog);
+	await within(dialog).findByRole("button", { name: /Importing…/ });
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByText("Could not import example_3.nc."),
+	).toBeInTheDocument();
+	expect(
+		screen.getByText("The file is not a network PyPSA can read."),
+	).toBeInTheDocument();
+});
+
+test("switching back from Load a model with no file chosen still creates an empty network", async () => {
+	// Arrange
+	server.use(
+		getCreateNetworkMockHandler(network("Sandbox", "scratch")),
+		getGetNetworkMockHandler(network("Sandbox", "scratch")),
+	);
+	const dialog = await openLoadDialog();
+	await submitImport(dialog);
+	await within(dialog).findByText("Choose a .nc file");
+	await userEvent.click(
+		within(dialog).getByRole("tab", { name: "New empty model" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+});

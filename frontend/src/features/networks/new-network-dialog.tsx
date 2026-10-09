@@ -1,20 +1,24 @@
-import { PlusIcon } from "@phosphor-icons/react";
-import { useForm } from "@tanstack/react-form";
+import { PlusIcon, SpinnerIcon } from "@phosphor-icons/react";
+import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FieldMessage } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
+import { readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { projectLabel } from "#/features/projects/reserved-project";
+import { useImportNetwork } from "#/sdk/generated/imports/imports";
 import type { Network } from "#/sdk/generated/model/network";
+import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import {
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
 	useCreateNetwork,
 } from "#/sdk/generated/networks/networks";
 import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
+import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -40,6 +44,13 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
+import { Tabs, TabsList, TabsTrigger } from "#/ui/components/tabs";
+import {
+	fileProblem,
+	importFailureWords,
+	settleImport,
+	stemName,
+} from "./network-import";
 import {
 	countProblem,
 	defaultStart,
@@ -50,9 +61,12 @@ import {
 	startProblem,
 } from "./timesteps";
 
-type NetworkField = "name" | "framework" | "timesteps";
+type NetworkField = "name" | "framework" | "timesteps" | "file";
 
 const FIELDS: readonly NetworkField[] = ["name", "framework", "timesteps"];
+const IMPORT_FIELDS: readonly NetworkField[] = ["name", "framework", "file"];
+
+type Mode = "empty" | "load";
 
 const DEFAULT_FRAMEWORK = "pypsa";
 
@@ -147,27 +161,130 @@ function NewNetworkForm({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const createNetwork = useCreateNetwork();
-	const { refusal, reset, refuse, clear } = useRefusal<NetworkField>();
+	const importNetwork = useImportNetwork();
+	const { refusal, reset, refuse, show, clear } = useRefusal<NetworkField>();
+	const [importing, setImporting] = useState<string | undefined>(undefined);
+	const [failed, setFailed] = useState<NetworkImport | undefined>(undefined);
+	// An import outlives the dialog: once it is closed, what the import ends in is
+	// told by a toast instead.
+	const open = useRef(true);
+	useEffect(() => {
+		open.current = true;
+		return () => {
+			open.current = false;
+		};
+	}, []);
 
 	const listed = useQuery(getListNetworksQueryOptions(project));
 	const names = listed.data?.items.map((network) => network.name) ?? [];
-	const suggestion = nextNewName("New network", names);
-	const [defaultName] = useState(suggestion);
+	const [defaultName] = useState(() => nextNewName("New network", names));
 
 	const installed = useQuery(getListFrameworksQueryOptions());
 	const frameworks =
 		installed.data?.items.map((framework) => framework.name) ?? [];
 	const preselected = preselectFramework(frameworks);
 
+	const openImported = (imported: NetworkImport) =>
+		navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project, name: imported.name },
+			state: (previous) => ({ ...previous, imported }),
+		});
+
+	const landImport = async (imported: NetworkImport) => {
+		if (imported.status === "succeeded") {
+			await queryClient.invalidateQueries({
+				queryKey: getListNetworksQueryKey(project),
+			});
+			if (open.current) {
+				onDone();
+				await openImported(imported);
+			} else {
+				toast.success(`Imported ${imported.name}.`, {
+					action: { label: "Open", onClick: () => void openImported(imported) },
+				});
+			}
+			return;
+		}
+		if (!open.current) {
+			toast.error(`Could not import ${imported.file_name}.`, {
+				description: importFailureWords(imported),
+			});
+			return;
+		}
+		if (imported.failure_reason !== "network-exists") {
+			setFailed(imported);
+			return;
+		}
+		const fresh = await queryClient.fetchQuery({
+			...getListNetworksQueryOptions(project),
+			staleTime: 0,
+		});
+		const free = nextNewName(
+			imported.name,
+			fresh.items.map((network) => network.name),
+		);
+		form.setFieldValue("name", free);
+		show({
+			fields: {
+				name: `${imported.name} was taken while the import waited. ${free} is free.`,
+			},
+		});
+	};
+
+	const submitImport = async (value: {
+		name: string;
+		framework: string;
+		file: File | undefined;
+	}) => {
+		const file = value.file as File;
+		let accepted: NetworkImport;
+		onSubmittingChange(true);
+		try {
+			accepted = await importNetwork.mutateAsync({
+				project,
+				data: { file },
+				params: { name: value.name.trim(), framework: value.framework },
+			});
+		} catch (error) {
+			refuse(error, IMPORT_FIELDS);
+			return;
+		} finally {
+			onSubmittingChange(false);
+		}
+		setImporting(accepted.file_name);
+		try {
+			await landImport(await settleImport(accepted));
+		} catch (error) {
+			const words =
+				readProblem(error)?.detail ?? "Could not check on the import.";
+			if (open.current) {
+				show({ fields: {}, form: words });
+			} else {
+				toast.error(words);
+			}
+		} finally {
+			setImporting(undefined);
+		}
+	};
+
 	const form = useForm({
 		defaultValues: {
+			mode: "empty" as Mode,
 			name: defaultName,
 			framework: preselected ?? "",
 			start: defaultStart(),
 			count: "",
 			frequency: "hourly" as Frequency,
+			file: undefined as File | undefined,
 		},
 		onSubmit: async ({ value }) => {
+			reset();
+			setFailed(undefined);
+			if (value.mode === "load") {
+				await submitImport(value);
+				return;
+			}
 			const timesteps =
 				value.count === ""
 					? []
@@ -176,7 +293,6 @@ function NewNetworkForm({
 							Number(value.count),
 							value.frequency,
 						);
-			reset();
 			onSubmittingChange(true);
 			try {
 				let created: Network;
@@ -208,6 +324,13 @@ function NewNetworkForm({
 		},
 	});
 
+	const mode = useStore(form.store, (state) => state.values.mode);
+	const file = useStore(form.store, (state) => state.values.file);
+	const suggestion =
+		mode === "load" && file !== undefined
+			? stemName(file, names)
+			: nextNewName("New network", names);
+
 	useEffect(() => {
 		if (!form.getFieldMeta("name")?.isDirty) {
 			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
@@ -219,6 +342,8 @@ function NewNetworkForm({
 			form.setFieldValue("framework", preselected, { dontUpdateMeta: true });
 		}
 	}, [form, preselected]);
+
+	const loading = mode === "load";
 
 	return (
 		<form
@@ -232,11 +357,44 @@ function NewNetworkForm({
 			<DialogHeader>
 				<DialogTitle>New network</DialogTitle>
 				<DialogDescription>
-					An empty network in {projectLabel(project)} on a modelling framework.
-					Components go in afterwards.
+					{loading
+						? `A network in ${projectLabel(project)} read from a model file, which becomes its first version.`
+						: `An empty network in ${projectLabel(project)} on a modelling framework. Components go in afterwards.`}
 				</DialogDescription>
 			</DialogHeader>
+			<form.Subscribe selector={(state) => state.isSubmitting}>
+				{(submitting) => (
+					<Tabs
+						value={mode}
+						onValueChange={(next: Mode) => {
+							reset();
+							setFailed(undefined);
+							form.setFieldValue("mode", next);
+						}}
+					>
+						<TabsList className="w-full">
+							<TabsTrigger value="empty" disabled={submitting}>
+								New empty model
+							</TabsTrigger>
+							<TabsTrigger value="load" disabled={submitting}>
+								Load a model
+							</TabsTrigger>
+						</TabsList>
+					</Tabs>
+				)}
+			</form.Subscribe>
 			{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
+			{failed !== undefined && (
+				<Alert variant="destructive">
+					<AlertTitle>Could not import {failed.file_name}</AlertTitle>
+					<AlertDescription>
+						<p>{importFailureWords(failed)}</p>
+						{failed.error != null && (
+							<p className="break-words font-mono text-xs">{failed.error}</p>
+						)}
+					</AlertDescription>
+				</Alert>
+			)}
 			<FieldGroup>
 				<form.Field
 					name="name"
@@ -309,137 +467,188 @@ function NewNetworkForm({
 						);
 					}}
 				</form.Field>
-				<FieldSet>
-					<FieldLegend variant="label">Time axis</FieldLegend>
+				{loading ? (
 					<form.Field
-						name="start"
+						name="file"
 						validators={{
-							onChangeListenTo: ["count"],
-							onChange: ({ value, fieldApi }) =>
-								fieldApi.form.getFieldValue("count") === ""
-									? undefined
-									: startProblem(value),
+							onChange: ({ value }) => fileProblem(value),
 						}}
 					>
 						{(field) => {
-							const message = shownError(undefined, field.state.meta);
+							const message = shownError(refusal.fields.file, field.state.meta);
 							return (
 								<Field data-invalid={message !== undefined}>
-									<FieldLabel htmlFor="new-network-start">
-										First timestep
-									</FieldLabel>
+									<FieldLabel htmlFor="new-network-file">Model file</FieldLabel>
 									<Input
-										id="new-network-start"
-										type="datetime-local"
-										value={field.state.value}
+										id="new-network-file"
+										type="file"
+										accept=".nc"
 										onBlur={field.handleBlur}
 										onChange={(event) => {
-											clear("timesteps");
-											field.handleChange(event.target.value);
+											clear("file");
+											field.handleChange(event.target.files?.[0]);
 										}}
 										aria-invalid={message !== undefined}
 									/>
 									<FieldMessage
 										error={message}
-										description="The labels carry no time zone."
+										description="A NetCDF (.nc) file of up to 1 GiB."
 									/>
 								</Field>
 							);
 						}}
 					</form.Field>
-					<div className="grid grid-cols-2 gap-4">
+				) : (
+					<FieldSet>
+						<FieldLegend variant="label">Time axis</FieldLegend>
 						<form.Field
-							name="count"
-							validators={{ onChange: ({ value }) => countProblem(value) }}
+							name="start"
+							validators={{
+								onChangeListenTo: ["count"],
+								onChange: ({ value, fieldApi }) =>
+									fieldApi.form.getFieldValue("count") === ""
+										? undefined
+										: startProblem(value),
+							}}
 						>
 							{(field) => {
-								const message = shownError(
-									refusal.fields.timesteps,
-									field.state.meta,
-								);
+								const message = shownError(undefined, field.state.meta);
 								return (
 									<Field data-invalid={message !== undefined}>
-										<FieldLabel htmlFor="new-network-count">Count</FieldLabel>
+										<FieldLabel htmlFor="new-network-start">
+											First timestep
+										</FieldLabel>
 										<Input
-											id="new-network-count"
-											inputMode="numeric"
-											placeholder="None"
+											id="new-network-start"
+											type="datetime-local"
 											value={field.state.value}
 											onBlur={field.handleBlur}
 											onChange={(event) => {
 												clear("timesteps");
-												field.handleChange(event.target.value.trim());
+												field.handleChange(event.target.value);
 											}}
 											aria-invalid={message !== undefined}
+										/>
+										<FieldMessage
+											error={message}
+											description="The labels carry no time zone."
 										/>
 									</Field>
 								);
 							}}
 						</form.Field>
-						<form.Field name="frequency">
-							{(field) => (
-								<Field>
-									<FieldLabel htmlFor="new-network-frequency">
-										Frequency
-									</FieldLabel>
-									<Select
-										value={field.state.value}
-										onValueChange={(next) => {
-											clear("timesteps");
-											field.handleChange(next ?? "hourly");
-										}}
-										items={FREQUENCY_ITEMS}
-									>
-										<SelectTrigger
-											id="new-network-frequency"
-											className="w-full"
+						<div className="grid grid-cols-2 gap-4">
+							<form.Field
+								name="count"
+								validators={{ onChange: ({ value }) => countProblem(value) }}
+							>
+								{(field) => {
+									const message = shownError(
+										refusal.fields.timesteps,
+										field.state.meta,
+									);
+									return (
+										<Field data-invalid={message !== undefined}>
+											<FieldLabel htmlFor="new-network-count">Count</FieldLabel>
+											<Input
+												id="new-network-count"
+												inputMode="numeric"
+												placeholder="None"
+												value={field.state.value}
+												onBlur={field.handleBlur}
+												onChange={(event) => {
+													clear("timesteps");
+													field.handleChange(event.target.value.trim());
+												}}
+												aria-invalid={message !== undefined}
+											/>
+										</Field>
+									);
+								}}
+							</form.Field>
+							<form.Field name="frequency">
+								{(field) => (
+									<Field>
+										<FieldLabel htmlFor="new-network-frequency">
+											Frequency
+										</FieldLabel>
+										<Select
+											value={field.state.value}
+											onValueChange={(next) => {
+												clear("timesteps");
+												field.handleChange(next ?? "hourly");
+											}}
+											items={FREQUENCY_ITEMS}
 										>
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{FREQUENCY_ITEMS.map((item) => (
-												<SelectItem key={item.value} value={item.value}>
-													{item.label}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-								</Field>
-							)}
-						</form.Field>
-					</div>
-					<form.Subscribe selector={(state) => state.values}>
-						{(values) => (
-							<FieldMessage
-								error={
-									refusal.fields.timesteps ??
-									(form.getFieldMeta("count")?.isTouched
-										? countProblem(values.count)
-										: undefined)
-								}
-								description={axisSummary(
-									values.start,
-									values.count,
-									values.frequency,
+											<SelectTrigger
+												id="new-network-frequency"
+												className="w-full"
+											>
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												{FREQUENCY_ITEMS.map((item) => (
+													<SelectItem key={item.value} value={item.value}>
+														{item.label}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+									</Field>
 								)}
-							/>
-						)}
-					</form.Subscribe>
-				</FieldSet>
+							</form.Field>
+						</div>
+						<form.Subscribe selector={(state) => state.values}>
+							{(values) => (
+								<FieldMessage
+									error={
+										refusal.fields.timesteps ??
+										(form.getFieldMeta("count")?.isTouched
+											? countProblem(values.count)
+											: undefined)
+									}
+									description={axisSummary(
+										values.start,
+										values.count,
+										values.frequency,
+									)}
+								/>
+							)}
+						</form.Subscribe>
+					</FieldSet>
+				)}
 			</FieldGroup>
+			{importing !== undefined && (
+				<p className="text-muted-foreground text-sm">
+					Importing {importing}. The import carries on if you close this dialog.
+				</p>
+			)}
 			<form.Subscribe selector={(state) => state.isSubmitting}>
 				{(submitting) => (
 					<DialogFooter>
 						<Button
 							type="button"
 							variant="outline"
-							disabled={submitting}
+							disabled={submitting && importing === undefined}
 							onClick={onDone}
 						>
-							Cancel
+							{importing === undefined ? "Cancel" : "Continue in background"}
 						</Button>
 						<Button type="submit" disabled={submitting}>
-							{submitting ? "Creating…" : "Create network"}
+							{!submitting ? (
+								loading ? (
+									"Import model"
+								) : (
+									"Create network"
+								)
+							) : loading ? (
+								<>
+									<SpinnerIcon className="animate-spin" />
+									Importing…
+								</>
+							) : (
+								"Creating…"
+							)}
 						</Button>
 					</DialogFooter>
 				)}

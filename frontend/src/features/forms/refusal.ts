@@ -8,6 +8,7 @@ export function useRefusal<F extends string>() {
 		reset: () => setRefusal({ fields: {} }),
 		refuse: (error: unknown, fields: readonly F[]) =>
 			setRefusal(mapProblem(error, fields)),
+		show: (mapping: ProblemMapping<F>) => setRefusal(mapping),
 		clear: (field: F) =>
 			setRefusal((current) => ({
 				...current,

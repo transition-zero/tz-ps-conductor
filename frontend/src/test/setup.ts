@@ -30,6 +30,14 @@ Element.prototype.getAnimations ??= () => [];
 // jsdom defines scrollTo but only to report it is not implemented; the router
 // calls it on every navigation.
 window.scrollTo = () => {};
+// Node's fetch cannot send jsdom's FormData, so a multipart upload never reached
+// MSW. Node's own, taken from a Response since jsdom shadows the global, sends a
+// File from `node:buffer`; jsdom's FormData would turn that into "[object File]".
+globalThis.FormData = (
+	await new Response("", {
+		headers: { "content-type": "application/x-www-form-urlencoded" },
+	}).formData()
+).constructor as typeof FormData;
 // jsdom measures every element as zero, so every pointer lands on the shell's resize
 // handle, which preventDefaults the pointerdown a Base UI menu opens on. Moving the
 // handles' boxes away from the origin keeps pointers off them.
