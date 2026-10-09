@@ -254,6 +254,22 @@ hooks.
   or a `Component`, it belongs in `src/features`. The check enforces this through the
   import ban on `src/sdk`; it does not police identifiers by name.
 
+### Shared pieces
+
+Use these rather than writing the markup again. A second copy of any of them is a review
+finding.
+
+| For | Use | From |
+| --- | --- | --- |
+| A status (run, network) | `StatusPill`, `StatusDot`, given a tone; the feature keeps only its status→tone map | `ui/components/status` |
+| An error banner | `Alert variant="destructive"`, not a hand-made `role="alert"` box | `ui/components/alert` |
+| A link inside text | the `text-link` utility class | `ui/styles.css` |
+| A page section and its heading | `PageSection` (named by its heading), `SectionLabel`, inside `PageBody` | `ui/components/page-header` |
+| A count with its noun | `plural(count, one, many?)`; a bare count is `formatCount` | `lib/format-number` |
+| A draft's list of changes | `ChangeList`, `ChangeRow`, `OpBadge` | `features/components/change-list` |
+| A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen` | `features/explorer/tree` |
+| A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
+
 ## Grids
 
 Call sites use `DataGrid<TRow>` from `src/lib/data-grid` with `DataGridColumn<TRow>[]`,
