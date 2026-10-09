@@ -22,6 +22,7 @@ import {
 	project,
 	projectPage,
 	run,
+	runPage,
 } from "#/test/fixtures";
 import {
 	act,
@@ -314,4 +315,31 @@ test("a solved network with unsaved changes offers Save and run in its row", asy
 	expect(
 		within(networkRow()).queryByRole("img", { name: "Status: succeeded" }),
 	).toBeNull();
+});
+
+test("a run started from the row reads queued until it starts running", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			HttpResponse.json(run("r-1"), { status: 202 }),
+		),
+		http.get("*/runs", () => HttpResponse.json(runPage([run("r-1")]))),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(
+		await tree().findByRole("button", { name: "Run iberia-base" }),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+		).getByRole("button", { name: "Run" }),
+	);
+
+	// Assert
+	expect(
+		await within(networkRow()).findByRole("img", { name: "Status: queued" }),
+	).toBeVisible();
 });

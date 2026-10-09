@@ -112,8 +112,8 @@ export function RunNetworkButton({
 				isInFlight(latest) ? (
 					<span
 						role="img"
-						aria-label="Status: running"
-						title="Status: running"
+						aria-label={`Status: ${latest?.status}`}
+						title={`Status: ${latest?.status}`}
 						className="size-2 shrink-0 rounded-full bg-primary motion-safe:animate-pulse"
 					/>
 				) : (
