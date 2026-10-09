@@ -128,7 +128,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 										project: run.network.project,
 										name: run.network.name,
 									}}
-									className="text-primary hover:underline dark:text-foreground"
+									className="text-link"
 								>
 									{projectLabel(run.network.project)} / {run.network.name}
 								</Link>

@@ -48,7 +48,7 @@ export function VersionName({
 		<Link
 			to="/projects/$project/networks/$name/versions"
 			params={{ project: network.project, name: network.name }}
-			className="text-primary hover:underline dark:text-foreground"
+			className="text-link"
 		>
 			<span>v{version.version_number}</span> {version.title}
 		</Link>

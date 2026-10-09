@@ -251,6 +251,29 @@ test("the Bus page lists the fields that name it, each linking to their type", a
 	).toHaveAttribute("href", "/frameworks/PyPSA/component-types/lines");
 });
 
+test("each section of the type page is named by its heading", async () => {
+	// Arrange
+	const link = componentTypeDescription("Link", "links", {
+		port_families: [
+			{ name: "bus", base: "bus1", input: true, references: BUS_REFERENCE },
+		],
+		referenced_by: [
+			{ component_type: "Generator", field: "bus", port_family: false },
+		],
+	});
+
+	// Act
+	await renderType("links", link);
+
+	// Assert
+	for (const name of ["Port families", "Referenced by", "Fields"]) {
+		const region = screen.getByRole("region", { name });
+		expect(
+			within(region).getByRole("heading", { level: 2, name }),
+		).toBeInTheDocument();
+	}
+});
+
 test("a type's port families show their base and what they name", async () => {
 	// Arrange
 	const link = componentTypeDescription("Link", "links", {

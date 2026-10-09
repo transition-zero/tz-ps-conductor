@@ -96,7 +96,7 @@ export function VersionsPage({
 						<Link
 							to="/projects/$project/networks/$name"
 							params={{ project, name }}
-							className="text-primary hover:underline dark:text-foreground"
+							className="text-link"
 						>
 							{name}
 						</Link>

@@ -1,7 +1,7 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId } from "react";
+import { heldTypes } from "#/features/components/type-label";
 import { formatCount } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
@@ -12,17 +12,16 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/ui/components/dropdown-menu";
+import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 
 export function NetworkComponents({ network }: { network: Network }) {
-	const heading = useId();
 	const navigate = useNavigate();
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
 	const counts = network.component_counts ?? {};
-	const held =
-		types.data?.items.filter((type) => (counts[type.url_token] ?? 0) > 0) ?? [];
+	const held = heldTypes(types.data?.items ?? [], counts);
 
 	const add = (type: string) =>
 		void navigate({
@@ -32,12 +31,10 @@ export function NetworkComponents({ network }: { network: Network }) {
 		});
 
 	return (
-		<section aria-labelledby={heading} className="flex flex-col gap-2">
-			<div className="flex items-center gap-3">
-				<h2 id={heading} className="font-medium">
-					Components
-				</h2>
-				{types.data !== undefined && (
+		<PageSection
+			title="Components"
+			actions={
+				types.data !== undefined && (
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={<Button variant="outline" size="sm" />}
@@ -56,8 +53,9 @@ export function NetworkComponents({ network }: { network: Network }) {
 							))}
 						</DropdownMenuContent>
 					</DropdownMenu>
-				)}
-			</div>
+				)
+			}
+		>
 			{types.isPending ? (
 				<Skeleton className="h-4 w-40" />
 			) : types.isError ? (
@@ -80,7 +78,7 @@ export function NetworkComponents({ network }: { network: Network }) {
 									name: network.name,
 									type: type.url_token,
 								}}
-								className="col-span-2 grid grid-cols-subgrid text-primary hover:underline dark:text-foreground"
+								className="col-span-2 grid grid-cols-subgrid text-link"
 							>
 								<span>{type.component_type}</span>
 								<span className="text-end text-muted-foreground tabular-nums">
@@ -91,6 +89,6 @@ export function NetworkComponents({ network }: { network: Network }) {
 					))}
 				</ul>
 			)}
-		</section>
+		</PageSection>
 	);
 }

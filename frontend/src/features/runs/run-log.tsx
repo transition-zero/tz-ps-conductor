@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import type { Run } from "#/sdk/generated/model/run";
 import { Button } from "#/ui/components/button";
+import { PageSection } from "#/ui/components/page-header";
 import { StatusDot, type Tone } from "#/ui/components/status";
 import {
 	failureWords,
@@ -150,12 +151,13 @@ function sentence(text: string): string {
 function Failure({ run }: { run: Run }) {
 	const error = run.error;
 	return (
-		<section className="flex flex-col gap-2">
-			<h2 className="font-medium">
-				{run.failure_reason == null
+		<PageSection
+			title={
+				run.failure_reason == null
 					? "The run failed"
-					: sentence(failureWords(run.failure_reason))}
-			</h2>
+					: sentence(failureWords(run.failure_reason))
+			}
+		>
 			{error != null && error !== "" && (
 				<div className="relative">
 					<pre
@@ -180,7 +182,7 @@ function Failure({ run }: { run: Run }) {
 					</Button>
 				</div>
 			)}
-		</section>
+		</PageSection>
 	);
 }
 

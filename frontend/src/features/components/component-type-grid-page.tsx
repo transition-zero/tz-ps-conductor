@@ -380,7 +380,7 @@ export function ComponentTypeGridPage({
 						<Link
 							to="/projects/$project/networks/$name"
 							params={{ project, name: network }}
-							className="text-primary hover:underline dark:text-foreground"
+							className="text-link"
 						>
 							{network}
 						</Link>

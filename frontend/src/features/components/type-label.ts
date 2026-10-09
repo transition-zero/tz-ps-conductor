@@ -12,6 +12,13 @@ export function typeMaps(
 	};
 }
 
+export function heldTypes<Type extends Pick<ComponentTypeSummary, "url_token">>(
+	types: readonly Type[],
+	counts: Readonly<Record<string, number>>,
+): Type[] {
+	return types.filter((type) => (counts[type.url_token] ?? 0) > 0);
+}
+
 export function typeNameOf(names: TypeNames, token: string): string {
 	return names.get(token) ?? token;
 }

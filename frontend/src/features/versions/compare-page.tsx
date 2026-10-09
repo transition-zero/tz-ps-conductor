@@ -42,6 +42,7 @@ import {
 	PageHeaderActions,
 	PageHeaderHeading,
 	PageHeaderTitle,
+	SectionLabel,
 } from "#/ui/components/page-header";
 import { RestoreVersionDialog } from "./restore-dialog";
 
@@ -388,11 +389,11 @@ function Section({
 	const shown = counts.filter(([count]) => count > 0);
 	return (
 		<section aria-label={label} className="border-t first:border-t-0">
-			<h2 className="bg-muted/50 px-4 py-2 text-muted-foreground text-xs uppercase tracking-wide">
+			<SectionLabel className="bg-muted/50 px-4 py-2">
 				{[label, ...shown.map(([count, kind]) => `${count} ${kind}`)].join(
 					" · ",
 				)}
-			</h2>
+			</SectionLabel>
 			<ul>{children}</ul>
 		</section>
 	);

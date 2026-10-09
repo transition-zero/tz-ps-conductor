@@ -1,6 +1,6 @@
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { FieldMessage } from "#/features/forms/field-message";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Button } from "#/ui/components/button";
@@ -12,6 +12,7 @@ import {
 	InputGroupInput,
 	InputGroupText,
 } from "#/ui/components/input-group";
+import { SectionLabel } from "#/ui/components/page-header";
 import {
 	Popover,
 	PopoverContent,
@@ -399,11 +400,16 @@ function AddComponentForm({
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
+	const heading = useId();
 	return (
-		<section aria-label={title} className="flex flex-col gap-3">
-			<h3 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
+		<section aria-labelledby={heading} className="flex flex-col gap-3">
+			<SectionLabel
+				id={heading}
+				render={(props) => <h3 {...props} />}
+				className="font-medium"
+			>
 				{title}
-			</h3>
+			</SectionLabel>
 			<FieldGroup className="gap-1">{children}</FieldGroup>
 		</section>
 	);
