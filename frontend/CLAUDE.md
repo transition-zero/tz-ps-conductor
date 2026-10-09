@@ -82,9 +82,9 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
-                   format-number.ts
-      test/        test helpers: render, server (MSW), setup, fixtures, problem, menu,
-                   draft, networks
+                   format-number.ts, short-id.ts, invalidate-all.ts
+      test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
+                   networks, explorer, download
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
