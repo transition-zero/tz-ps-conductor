@@ -515,6 +515,27 @@ class TestListing:
         assert warehouse.list("../../etc") == []
 
 
+class TestAWarehouseSeesAnotherWritersVersion:
+    def test_every_read_answers_the_version_another_warehouse_wrote_since(
+        self, tmp_path: Path, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        warehouse.get_version(KEY)
+        warehouse.get_record(KEY)
+        warehouse.list_versions(KEY)
+        changed = _network().model_copy(update={"components": [_component("bus0")]})
+
+        # Act
+        written = GitJsonNetworkWarehouse(tmp_path).update(KEY, changed, "v2")
+
+        # Assert
+        assert warehouse.get_version(KEY).version == written
+        assert warehouse.get_version(KEY).network == changed
+        assert warehouse.get_record(KEY).version == written
+        assert warehouse.list_versions(KEY)[-1] == written
+
+
 class TestRecords:
     def test_get_record_reports_the_current_version(
         self, warehouse: GitJsonNetworkWarehouse
@@ -540,6 +561,52 @@ class TestRecords:
         warehouse.update(KEY, _network(), "v2")
         warehouse.update(KEY, _network(), "v3 (from v1)", parent_version_id=v1.version_id)
         assert warehouse.get_record(_network().network_key).created_at == v1.created_at
+
+    def test_each_network_reports_its_own_creation_time(
+        self, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        # Arrange
+        first = warehouse._create_the_first_version(_network(name="first"), title="v1")
+        time.sleep(1.1)  # git dates a commit to the whole second
+        second = warehouse._create_the_first_version(_network(name="second"), title="v1")
+        warehouse.get_record(NetworkKey(project="acme", name="first"))
+
+        # Act
+        found = warehouse.get_record(NetworkKey(project="acme", name="second"))
+
+        # Assert
+        assert found.created_at == second.created_at
+        assert found.created_at != first.created_at
+
+    def test_a_repeated_get_record_reads_no_commit_again(
+        self, tmp_path: Path, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        warehouse.update(KEY, _network(), "v2")
+        reader = GitJsonNetworkWarehouse(tmp_path)
+        reads: list[str] = []
+
+        def counted(name: str) -> Callable[[Path, str], Any]:
+            original = getattr(_git, name)
+
+            def read(root: Path, sha: str) -> Any:
+                reads.append(name)
+                return original(root, sha)
+
+            return read
+
+        for name in ("read_commit_metadata", "_read_root_commit"):
+            monkeypatch.setattr(_git, name, counted(name))
+        reader.get_record(KEY)
+        first_reads = len(reads)
+
+        # Act
+        reader.get_record(KEY)
+
+        # Assert
+        assert first_reads > 0
+        assert len(reads) == first_reads
 
     def test_get_record_unknown_network_raises(self, warehouse: GitJsonNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):

@@ -55,7 +55,7 @@ jobs:
     needs: versions
     runs-on: ${{ matrix.os }}
     # timeout-minutes is job-level, so a per-leg limit needs an expression:
-    # `A && B || C` is the Actions ternary. 60 leaves each Windows half room to
+    # `A && B || C` is the Actions ternary. 60 leaves each Windows shard room to
     # slow down, while a hung run is still cancelled before it holds a PR long.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 30 }}
     permissions:
@@ -72,15 +72,21 @@ jobs:
         # A Windows runner minute costs twice a Linux one, so Windows gets one
         # Python version rather than the full fan-out. `latest`, not a version
         # literal, so requires-python stays the only place a version is named.
-        # Its suite is split in two because serially it runs four times as long
-        # as Linux's; the halves run side by side and cost the same minutes.
+        # Its suite is split in three because serially it runs four times as long
+        # as Linux's; the shards run side by side and cost the same minutes.
+        # test_features.py is about half of `tests`' time, so it is a shard of
+        # its own. The last shard must --ignore every file another shard names,
+        # or that file runs twice.
         include:
           - os: windows-latest
             python-version: ${{ needs.versions.outputs.latest }}
             suite: libs
           - os: windows-latest
             python-version: ${{ needs.versions.outputs.latest }}
-            suite: tests
+            suite: tests/test_features.py
+          - os: windows-latest
+            python-version: ${{ needs.versions.outputs.latest }}
+            suite: tests --ignore=tests/test_features.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

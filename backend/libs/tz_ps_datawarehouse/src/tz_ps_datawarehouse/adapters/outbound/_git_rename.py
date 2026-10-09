@@ -163,10 +163,11 @@ def build_network_moves(
     """No partition is extracted: each commit reuses its parent's tree but for the
     document, which is the one entry naming the project."""
     held = refs if refs is not None else _read_the_network_refs(root, old)
+    reads = _git.CachedReads(root)
     return NetworkMoves(
         held,
         [
-            _NetworkMove(name, each, _commit_the_network(root, old, new, name, each.current))
+            _NetworkMove(name, each, _commit_the_network(reads, old, new, name, each.current))
             for (_, name), each in sorted(held.items())
             if each.current is not None
         ],
@@ -181,9 +182,12 @@ def _describe(old: str, new: str) -> str:
     return f"from '{old}' to '{new}'"
 
 
-def _commit_the_network(root: Path, old: str, new: str, name_segment: str, tip: str) -> str:
+def _commit_the_network(
+    reads: _git.CachedReads, old: str, new: str, name_segment: str, tip: str
+) -> str:
+    root = reads.root
     document_name = f"{name_segment}.json"
-    document = json.loads(_git.read_blob_at_path(root, tip, document_name))
+    document = json.loads(reads.read_blob_at_path(tip, document_name))
     document["project_name"] = new
     blob_sha = _git.write_object(root, (json.dumps(document, indent=2) + "\n").encode("utf-8"))
     tree_sha = _git.write_tree_from_entries(
@@ -193,7 +197,7 @@ def _commit_the_network(root: Path, old: str, new: str, name_segment: str, tip: 
             for each in _git.list_tree_entries(root, tip)
         ],
     )
-    parent = _git.read_commit_metadata(root, tip)
+    parent = reads.read_commit_metadata(tip)
     return _git.commit_tree(
         root,
         tree_sha,
@@ -202,6 +206,7 @@ def _commit_the_network(root: Path, old: str, new: str, name_segment: str, tip: 
         _describe(old, new),
         parent.version_number + 1,
         status=parent.status,
+        identity=reads.read_commit_identity(),
     )
 
 
@@ -327,7 +332,8 @@ def _build_project_move(root: Path, intent: RenameIntent) -> _ProjectMove:
     tip = _git.find_ref_sha(root, build_project_current_ref(old_segment))
     if tip is None:
         raise_logged(logger, ProjectNotFoundError(intent.old))
-    old_record = _git.read_project_record(root, old_segment, tip)
+    reads = _git.CachedReads(root)
+    old_record = _git.read_project_record(reads, old_segment, tip)
     kept = old_record.project.description
     project = ProjectModel(
         name=intent.new, description=kept if intent.description is None else intent.description
@@ -340,13 +346,14 @@ def _build_project_move(root: Path, intent: RenameIntent) -> _ProjectMove:
         tip,
         _TITLE,
         _describe(intent.old, intent.new),
-        _git.read_commit_metadata(root, tip).version_number + 1,
+        reads.read_commit_metadata(tip).version_number + 1,
+        identity=reads.read_commit_identity(),
     )
     return _ProjectMove(
         tip,
         _git.find_ref_sha(root, _git.build_project_mirror_ref(old_segment)),
         commit_sha,
-        _git.read_project_record(root, new_segment, commit_sha),
+        _git.read_project_record(reads, new_segment, commit_sha),
         old_record,
     )
 

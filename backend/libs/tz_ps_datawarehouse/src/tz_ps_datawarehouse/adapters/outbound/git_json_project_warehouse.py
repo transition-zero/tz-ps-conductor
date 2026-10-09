@@ -56,6 +56,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             root, before_the_scan=_git_rename.finish_every_pending_rename
         )
         self._root = root
+        self._reads = _git.CachedReads(root)
         self._networks = networks
         self._mirror = ProjectMirror(root)
         self._network_mirror = NetworkMirror(root)
@@ -195,8 +196,16 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         parent_sha = _git.find_ref_sha(self._root, ref)
         version_number = 1
         if parent_sha is not None:
-            version_number = _git.read_commit_metadata(self._root, parent_sha).version_number + 1
-        return _git.commit_tree(self._root, tree_sha, parent_sha, title, "", version_number)
+            version_number = self._reads.read_commit_metadata(parent_sha).version_number + 1
+        return _git.commit_tree(
+            self._root,
+            tree_sha,
+            parent_sha,
+            title,
+            "",
+            version_number,
+            identity=self._reads.read_commit_identity(),
+        )
 
     def _point_ref_at(
         self, project: ProjectModel, ref: str, commit_sha: str, expected: str
@@ -308,11 +317,11 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return self._read_record_at_commit(segment, current_sha)
 
     def _read_project_at_commit(self, segment: str, commit_sha: str) -> ProjectModel:
-        content = _git.read_blob_at_path(self._root, commit_sha, f"{segment}.json")
+        content = self._reads.read_blob_at_path(commit_sha, f"{segment}.json")
         return ProjectModel.model_validate_json(content)
 
     def _read_record_at_commit(self, segment: str, commit_sha: str) -> ProjectRecord:
-        return _git.read_project_record(self._root, segment, commit_sha)
+        return _git.read_project_record(self._reads, segment, commit_sha)
 
     def delete(self, name: str, *, cascade: bool = False) -> None:
         if name == "":
