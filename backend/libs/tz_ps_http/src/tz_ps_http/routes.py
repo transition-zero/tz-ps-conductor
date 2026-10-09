@@ -2289,6 +2289,9 @@ def get_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schema
     return _build_import_resource(imports.get(import_id), imports.projects)
 
 
+_NETWORK_FILE_WARNING = "network-file-warning"
+
+
 def _build_import_resource(
     imported: NetworkImport, projects: ProjectFactory
 ) -> schemas.NetworkImport:
@@ -2308,6 +2311,12 @@ def _build_import_resource(
         failure_reason=outcome.failure_reason if outcome else None,
         load_failure_reason=_parse_load_failure_reason(outcome),
         network=_find_imported_network(imported, projects),
+        warnings=[
+            schemas.WriteWarning(
+                type=_NETWORK_FILE_WARNING, location=warning.location, message=warning.message
+            )
+            for warning in (outcome.warnings if outcome else ())
+        ],
     )
 
 
