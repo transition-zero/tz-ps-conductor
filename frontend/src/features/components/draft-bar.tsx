@@ -67,9 +67,9 @@ export function DraftBar({
 	}
 	const baseNumber = numberOf(draft.baseVersion);
 	const ready = framework !== undefined && types.data !== undefined;
-	const { names, tokens } = typeMaps(types.data?.items ?? []);
+	const maps = typeMaps(types.data?.items ?? []);
 	const byType = [...typeCounts(draft)]
-		.map(([type, count]) => `${typeNameOf(names, type)} ×${count}`)
+		.map(([type, count]) => `${typeNameOf(maps.names, type)} ×${count}`)
 		.join(" · ");
 	const count = draft.entries.length;
 
@@ -132,8 +132,7 @@ export function DraftBar({
 				network={network}
 				framework={framework ?? ""}
 				draft={draft}
-				typeNames={names}
-				tokens={tokens}
+				types={maps}
 				open={ready || open === "discard" ? open : undefined}
 				onOpenChange={setOpen}
 				onRefused={onRefused}

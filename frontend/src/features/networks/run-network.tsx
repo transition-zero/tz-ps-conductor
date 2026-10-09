@@ -107,7 +107,7 @@ export function RunNetworkButton({
 				? "save"
 				: "rebase";
 	const current = findVersion(versions.data?.items, network.version_id);
-	const { names: typeNames, tokens } = typeMaps(types.data?.items ?? []);
+	const maps = typeMaps(types.data?.items ?? []);
 
 	return (
 		<>
@@ -125,8 +125,7 @@ export function RunNetworkButton({
 					network={network.name}
 					framework={network.framework}
 					draft={draft}
-					typeNames={typeNames}
-					tokens={tokens}
+					types={maps}
 					open={open === "confirm" ? undefined : open}
 					onOpenChange={setOpen}
 					onRefused={() => {}}

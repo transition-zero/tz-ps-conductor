@@ -3,7 +3,7 @@ import type { BatchRefusal } from "./draft/batch-problem";
 import type { Draft } from "./draft/draft";
 import { RebaseDialog } from "./rebase/rebase-dialog";
 import { SaveVersionDialog } from "./save/save-dialog";
-import type { TypeNames } from "./type-label";
+import type { TypeMaps } from "./type-label";
 
 export type DraftDialog = "save" | "rebase" | "discard";
 
@@ -12,8 +12,7 @@ export function DraftDialogs({
 	network,
 	framework,
 	draft,
-	typeNames,
-	tokens,
+	types,
 	open,
 	onOpenChange,
 	onRefused,
@@ -24,8 +23,7 @@ export function DraftDialogs({
 	network: string;
 	framework: string;
 	draft: Draft;
-	typeNames: TypeNames;
-	tokens: ReadonlyMap<string, string>;
+	types: TypeMaps;
 	open: DraftDialog | undefined;
 	onOpenChange: (open: DraftDialog | undefined) => void;
 	onRefused: (refusals: BatchRefusal[]) => void;
@@ -40,8 +38,7 @@ export function DraftDialogs({
 					network={network}
 					framework={framework}
 					draft={draft}
-					typeNames={typeNames}
-					tokens={tokens}
+					types={types}
 					onClose={() => onOpenChange(undefined)}
 					onRefused={onRefused}
 					onGoTo={(refusal) => {
@@ -58,8 +55,7 @@ export function DraftDialogs({
 					network={network}
 					framework={framework}
 					draft={draft}
-					typeNames={typeNames}
-					tokens={tokens}
+					types={types}
 					onClose={() => onOpenChange(undefined)}
 					onRebased={() => onOpenChange("save")}
 					onDiscard={() => onOpenChange("discard")}
@@ -69,7 +65,7 @@ export function DraftDialogs({
 				project={project}
 				network={network}
 				draft={draft}
-				typeNames={typeNames}
+				typeNames={types.names}
 				open={open === "discard"}
 				onOpenChange={(next) => onOpenChange(next ? "discard" : undefined)}
 			/>

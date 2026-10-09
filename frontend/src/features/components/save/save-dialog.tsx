@@ -48,7 +48,7 @@ import {
 import { updateDraft, writeDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import { readIncomingFields } from "../incoming";
-import { type TypeNames, typeNameOf } from "../type-label";
+import { type TypeMaps, typeNameOf } from "../type-label";
 import { removedDifference, toastSaved } from "./saved-toast";
 import { suggestTitle } from "./suggest-title";
 
@@ -67,8 +67,7 @@ export function SaveVersionDialog({
 	network,
 	framework,
 	draft,
-	typeNames,
-	tokens,
+	types: { names: typeNames, tokens },
 	onClose,
 	onRefused,
 	onGoTo,
@@ -79,8 +78,7 @@ export function SaveVersionDialog({
 	network: string;
 	framework: string;
 	draft: Draft;
-	typeNames: TypeNames;
-	tokens: ReadonlyMap<string, string>;
+	types: TypeMaps;
 	onClose: () => void;
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;

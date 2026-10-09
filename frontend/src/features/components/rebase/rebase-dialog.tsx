@@ -29,7 +29,7 @@ import {
 } from "../draft/rebase";
 import { readDraft, writeDraft } from "../draft/store";
 import { readIncomingFields } from "../incoming";
-import { type TypeNames, typeNameOf } from "../type-label";
+import { type TypeMaps, typeNameOf } from "../type-label";
 import { readRebase } from "./read-rebase";
 import { RebaseFlags } from "./rebase-flags";
 
@@ -75,8 +75,7 @@ export function RebaseDialog({
 	network,
 	framework,
 	draft,
-	typeNames,
-	tokens,
+	types: { names: typeNames, tokens },
 	onClose,
 	onRebased,
 	onDiscard,
@@ -85,8 +84,7 @@ export function RebaseDialog({
 	network: string;
 	framework: string;
 	draft: Draft;
-	typeNames: TypeNames;
-	tokens: ReadonlyMap<string, string>;
+	types: TypeMaps;
 	onClose: () => void;
 	onRebased: () => void;
 	onDiscard: () => void;

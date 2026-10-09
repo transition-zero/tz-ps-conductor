@@ -3,9 +3,15 @@ import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSu
 // url token -> `component_type`, e.g. `storage_units` -> `StorageUnit`.
 export type TypeNames = ReadonlyMap<string, string>;
 
+// Both maps share one type, so they travel together: swapped, nothing would catch it.
+export interface TypeMaps {
+	names: TypeNames;
+	tokens: ReadonlyMap<string, string>;
+}
+
 export function typeMaps(
 	items: readonly Pick<ComponentTypeSummary, "url_token" | "component_type">[],
-): { names: TypeNames; tokens: ReadonlyMap<string, string> } {
+): TypeMaps {
 	return {
 		names: new Map(items.map((item) => [item.url_token, item.component_type])),
 		tokens: new Map(items.map((item) => [item.component_type, item.url_token])),
