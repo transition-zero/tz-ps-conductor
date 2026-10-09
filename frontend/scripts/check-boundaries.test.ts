@@ -181,6 +181,17 @@ test("ui globbing its own layer and excluding sdk passes", () => {
 	expect(violations).toEqual([]);
 });
 
+test("a tsconfig with a statement after the object is rejected", () => {
+	// Arrange
+	const tree: Tree = { "tsconfig.json": `{"compilerOptions":{}}\n);foo;(0` };
+
+	// Act
+	const act = () => check(tree);
+
+	// Assert
+	expect(act).toThrow("tsconfig.json: not JSON");
+});
+
 test("the script checks the tree when run through a symlinked path", () => {
 	// Arrange
 	const script = join(import.meta.dirname, "check-boundaries.ts");

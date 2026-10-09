@@ -298,7 +298,11 @@ function readJsonc(file: string): unknown {
 		{ lang: "js", preserveParens: false },
 	);
 	const [statement] = program.body;
-	if (errors.length > 0 || statement?.type !== "ExpressionStatement") {
+	if (
+		errors.length > 0 ||
+		program.body.length !== 1 ||
+		statement?.type !== "ExpressionStatement"
+	) {
 		throw new Error(`${file}: ${errors[0]?.message ?? "not JSON"}`);
 	}
 	return jsonValue(statement.expression, file);
