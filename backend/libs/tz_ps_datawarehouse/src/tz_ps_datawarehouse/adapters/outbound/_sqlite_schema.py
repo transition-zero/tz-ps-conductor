@@ -84,4 +84,5 @@ IMPORTS = Table(
     Column("failure_reason", String, nullable=True),
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", String, nullable=True),
+    Column("warnings", Text, nullable=True),
 )

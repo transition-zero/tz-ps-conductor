@@ -14,7 +14,16 @@ Feature: Running a network file import
     And the import's network is "iberia" of "acme", holding what "example_3.nc" holds
     And network "iberia" of "acme" reads back holding what "example_3.nc" holds
     And the only version of network "iberia" of "acme" is titled "Import example_3.nc"
+    And the import reports no warnings
     And no file is staged
+
+  Scenario: A row the reader skips is reported as a warning located at its type
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "unnamed-row.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "unnamed-row.nc"
+    And the import's only warning is located at "Carrier" and names "co2_emissions"
 
   Scenario: A title given with the upload titles the version
     Given a running API against an empty warehouse

@@ -1517,7 +1517,7 @@ components:
       type: object
       description: >-
         An upload waiting to become version 1 of a new network, or one that has.
-      required: [id, status, project, name, framework, file_name, submitted_at]
+      required: [id, status, project, name, framework, file_name, submitted_at, warnings]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ImportStatus'}
@@ -1570,6 +1570,15 @@ components:
             The network at the version the import wrote, with its component counts and
             time axis. Null until the import succeeds, and once that version, or the
             network, is gone or renamed.
+        warnings:
+          type: array
+          items: {$ref: '#/components/schemas/WriteWarning'}
+          description: >-
+            What the file reader could not carry into the network, such as a row with no
+            name. Each has type `network-file-warning` and a location of the component
+            type, then its name and attribute where known (`Carrier`,
+            `Generator.gen1.p_nom`). Empty until the import ends; a failed import keeps
+            those raised before it failed.
 
     ImportStatus:
       type: string

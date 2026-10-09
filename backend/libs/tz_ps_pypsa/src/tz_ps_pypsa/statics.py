@@ -4,7 +4,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from pydantic import ValidationError
-from tz_ps_models import ComponentModel, NetworkModel
+from tz_ps_models import ComponentModel, NetworkFileWarning, NetworkModel
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import parse_component
@@ -104,6 +104,7 @@ def _log_case_clashes(
             column,
             declared_spelling,
             column,
+            extra=NetworkFileWarning.build_log_extra(component_type, attribute=column),
         )
 
 
@@ -141,6 +142,9 @@ def _build_unmapped_values(
                 component_type,
                 component_name,
                 type(value).__name__,
+                extra=NetworkFileWarning.build_log_extra(
+                    component_type, str(component_name), column
+                ),
             )
             continue
         values[column] = value
@@ -174,6 +178,7 @@ def _log_unnamed_row(row: Any, component_type: str, defaults: dict[str, Any]) ->
         "skipped a %s row with no name, losing the %s it held: a component needs a name",
         component_type,
         ", ".join(repr(field) for field in carried),
+        extra=NetworkFileWarning.build_log_extra(component_type),
     )
 
 
@@ -321,6 +326,7 @@ def _import_statics(
                     f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
                     for error in refused.errors()
                 ),
+                extra=NetworkFileWarning.build_log_extra(component_type, str(component_name)),
             )
             new_component = ComponentModel(**metadata)
 

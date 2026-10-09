@@ -7,7 +7,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from tz_ps_models import ComponentKey, Framework, NetworkModel
+from tz_ps_models import ComponentKey, Framework, NetworkFileWarning, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus
 from tz_ps_pypsa.statics import build_type_names_to_keep
@@ -622,6 +622,17 @@ class TestTheGenericFallback:
 
         warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
         assert any("Bus" in message and "z1" in message for message in warnings)
+
+    def test_falling_back_is_located_at_the_component(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Act
+        with caplog.at_level("WARNING"):
+            _import(self._network_with_a_bad_row())
+
+        # Assert
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert [warning.location for warning in located if warning is not None] == ["Bus.z1"]
 
     def test_a_component_the_registry_validates_is_not_warned_about(
         self, caplog: pytest.LogCaptureFixture

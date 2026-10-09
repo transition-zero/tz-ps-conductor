@@ -556,6 +556,7 @@ class NetworkImport(BaseModel):
     failure_reason: ImportFailureReason | None = None
     load_failure_reason: LoadFailureReason | None = None
     network: Network | None = None
+    warnings: list[WriteWarning]
 
 
 SeriesByComponent = dict[str, list[float]]
