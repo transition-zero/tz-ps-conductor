@@ -1,0 +1,179 @@
+import {
+	type QueryClient,
+	useQueryClient,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
+import { invalidateLanded } from "#/features/networks/latest-run";
+import { projectLabel } from "#/features/projects/reserved-project";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { VersionName } from "#/features/versions/version-name";
+import { shortId } from "#/lib/short-id";
+import type { Run } from "#/sdk/generated/model/run";
+import { getGetRunSuspenseQueryOptions } from "#/sdk/generated/runs/runs";
+import {
+	PageBody,
+	PageHeader,
+	PageHeaderActions,
+	PageHeaderHeading,
+	PageHeaderSubtitle,
+	PageHeaderTitle,
+} from "#/ui/components/page-header";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/ui/components/tooltip";
+import { DownloadResults } from "./download-results";
+import { formatMoment, isInFlight } from "./run-format";
+import { RunLog } from "./run-log";
+import { RunResults } from "./run-results";
+import { RUN_POLL_MS, RunPill } from "./run-status";
+import { solvedFrom } from "./solved";
+import { prefetchRunResults } from "./solved-components";
+
+type RunTab = "log" | "results";
+
+// With no tab, the page opens on the tab the run's status suggests.
+export interface RunPageSearch {
+	tab?: RunTab;
+	type?: string;
+}
+
+export function readRunPageSearch(
+	search: Record<string, unknown>,
+): RunPageSearch {
+	return {
+		...((search.tab === "log" || search.tab === "results") && {
+			tab: search.tab,
+		}),
+		...(typeof search.type === "string" && { type: search.type }),
+	};
+}
+
+function runQueryOptions(id: string) {
+	return getGetRunSuspenseQueryOptions(id, {
+		query: {
+			refetchInterval: ({ state }) =>
+				isInFlight(state.data) ? RUN_POLL_MS : false,
+		},
+	});
+}
+
+export async function loadRunPage(
+	queryClient: QueryClient,
+	id: string,
+	search: RunPageSearch,
+): Promise<void> {
+	let run: Run;
+	try {
+		run = await queryClient.ensureQueryData(runQueryOptions(id));
+	} catch (error) {
+		throw notFoundFrom(error, { run: id });
+	}
+	const solved = solvedFrom(run);
+	if (solved !== undefined && search.tab !== "log") {
+		// A read that fails here is left for the results pane, which reports it.
+		await prefetchRunResults(queryClient, solved, search.type).catch(
+			() => undefined,
+		);
+	}
+}
+
+export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
+	const { data: run } = useSuspenseQuery(runQueryOptions(id));
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	const seen = useRef<Run>(run);
+	useEffect(() => {
+		const before = seen.current;
+		seen.current = run;
+		if (run.network != null && isInFlight(before) && !isInFlight(run)) {
+			void invalidateLanded(queryClient, run.network.project, run.network.name);
+		}
+	}, [run, queryClient]);
+
+	const succeeded = run.status === "succeeded";
+	const tab: RunTab = succeeded ? (search.tab ?? "results") : "log";
+	const solved = solvedFrom(run);
+
+	return (
+		<PageBody>
+			<PageHeader>
+				<PageHeaderHeading>
+					<PageHeaderTitle>
+						Run{" "}
+						<span className="select-all font-mono" title={run.id}>
+							{shortId(run.id)}
+						</span>
+					</PageHeaderTitle>
+					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
+						<RunPill run={run} />
+						{run.network != null && (
+							<>
+								<span aria-hidden>·</span>
+								<Link
+									to="/projects/$project/networks/$name"
+									params={{
+										project: run.network.project,
+										name: run.network.name,
+									}}
+									className="text-link"
+								>
+									{projectLabel(run.network.project)} / {run.network.name}
+								</Link>
+								<VersionName network={run.network} />
+							</>
+						)}
+						<span aria-hidden>·</span>
+						<span>submitted {formatMoment(run.submitted_at)}</span>
+					</PageHeaderSubtitle>
+				</PageHeaderHeading>
+				{solved !== undefined && (
+					<PageHeaderActions>
+						<DownloadResults run={run} solved={solved} />
+					</PageHeaderActions>
+				)}
+			</PageHeader>
+			<Tabs
+				value={tab}
+				onValueChange={(value: RunTab) =>
+					void navigate({
+						to: "/runs/$id",
+						params: { id },
+						search: (previous) => ({ ...previous, tab: value }),
+					})
+				}
+				className="min-h-0 flex-1 gap-4"
+			>
+				<TabsList variant="line">
+					<TabsTrigger value="log">Log</TabsTrigger>
+					{succeeded ? (
+						<TabsTrigger value="results">Results</TabsTrigger>
+					) : (
+						<Tooltip>
+							<TooltipTrigger render={<span />}>
+								<TabsTrigger value="results" disabled>
+									Results
+								</TabsTrigger>
+							</TooltipTrigger>
+							<TooltipContent>
+								Results are ready once the run succeeds.
+							</TooltipContent>
+						</Tooltip>
+					)}
+				</TabsList>
+				<TabsContent value="log">
+					<RunLog run={run} />
+				</TabsContent>
+				<TabsContent value="results" className="flex min-h-0 flex-col gap-4">
+					{succeeded && (
+						<RunResults run={run} solved={solved} type={search.type} />
+					)}
+				</TabsContent>
+			</Tabs>
+		</PageBody>
+	);
+}

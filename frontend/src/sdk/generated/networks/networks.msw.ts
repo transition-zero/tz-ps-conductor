@@ -67,10 +67,13 @@ import type {
   NetworkSeriesIndex,
   NetworkSeriesItem,
   NetworkVersion,
+  NetworkVersionComparison,
   NetworkVersionPage
 } from '../model';
 
 import {
+  getCompareNetworkVersionsResponseMock,
+  getCopyNetworkResponseMock,
   getCreateNetworkResponseMock,
   getDeleteNetworkSeriesItemResponseMock,
   getGetNetworkResponseMock,
@@ -81,6 +84,7 @@ import {
   getGetNetworkVersionResponseMock,
   getListNetworkVersionsResponseMock,
   getListNetworksResponseMock,
+  getRestoreNetworkVersionResponseMock,
   getSliceNetworkTimestepsResponseMock,
   getUpdateNetworkResponseMock,
   getUpdateNetworkSeriesResponseMock,
@@ -88,7 +92,7 @@ import {
   getWriteNetworkTimestepsResponseMock
 } from './networks.faker.ts';
 
-export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getWriteNetworkTimestepsResponseMock, getSliceNetworkTimestepsResponseMock, getGetNetworkSeriesResponseMock, getUpdateNetworkSeriesResponseMock, getGetNetworkSeriesIndexResponseMock, getGetNetworkSeriesItemResponseMock, getWriteNetworkSeriesItemResponseMock, getDeleteNetworkSeriesItemResponseMock, getListNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getGetNetworkResultsResponseMock } from './networks.faker.ts';
+export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getCopyNetworkResponseMock, getWriteNetworkTimestepsResponseMock, getSliceNetworkTimestepsResponseMock, getGetNetworkSeriesResponseMock, getUpdateNetworkSeriesResponseMock, getGetNetworkSeriesIndexResponseMock, getGetNetworkSeriesItemResponseMock, getWriteNetworkSeriesItemResponseMock, getDeleteNetworkSeriesItemResponseMock, getListNetworkVersionsResponseMock, getCompareNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getRestoreNetworkVersionResponseMock, getGetNetworkResultsResponseMock } from './networks.faker.ts';
 
 
 export const getListNetworksMockHandler = (overrideResponse?: NetworkPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkPage> | NetworkPage), options?: RequestHandlerOptions) => {
@@ -145,6 +149,18 @@ export const getDeleteNetworkMockHandler = (overrideResponse?: void | ((info: Pa
 
     return new HttpResponse(null,
       { status: 204
+      })
+  }, options)
+}
+
+export const getCopyNetworkMockHandler = (overrideResponse?: Network | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Network> | Network), options?: RequestHandlerOptions) => {
+  return http.post('*/projects/:project/networks/:name\\:copy', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCopyNetworkResponseMock(),
+      { status: 201
       })
   }, options)
 }
@@ -257,6 +273,18 @@ export const getListNetworkVersionsMockHandler = (overrideResponse?: NetworkVers
   }, options)
 }
 
+export const getCompareNetworkVersionsMockHandler = (overrideResponse?: NetworkVersionComparison | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkVersionComparison> | NetworkVersionComparison), options?: RequestHandlerOptions) => {
+  return http.get('*/projects/:project/networks/:name/versions\\:compare', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCompareNetworkVersionsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getGetNetworkVersionMockHandler = (overrideResponse?: NetworkVersion | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkVersion> | NetworkVersion), options?: RequestHandlerOptions) => {
   return http.get('*/projects/:project/networks/:name/versions/:versionId', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
 
@@ -279,6 +307,18 @@ export const getDeleteNetworkVersionMockHandler = (overrideResponse?: void | ((i
   }, options)
 }
 
+export const getRestoreNetworkVersionMockHandler = (overrideResponse?: NetworkVersion | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<NetworkVersion> | NetworkVersion), options?: RequestHandlerOptions) => {
+  return http.post('*/projects/:project/networks/:name/versions/:versionId\\:restore', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getRestoreNetworkVersionResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getGetNetworkResultsMockHandler = (overrideResponse?: NetworkResults | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkResults> | NetworkResults), options?: RequestHandlerOptions) => {
   return http.get('*/projects/:project/networks/:name/results', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
 
@@ -296,6 +336,7 @@ export const getNetworksMock = () => [
   getGetNetworkMockHandler(),
   getUpdateNetworkMockHandler(),
   getDeleteNetworkMockHandler(),
+  getCopyNetworkMockHandler(),
   getWriteNetworkTimestepsMockHandler(),
   getSliceNetworkTimestepsMockHandler(),
   getGetNetworkSeriesMockHandler(),
@@ -305,7 +346,9 @@ export const getNetworksMock = () => [
   getWriteNetworkSeriesItemMockHandler(),
   getDeleteNetworkSeriesItemMockHandler(),
   getListNetworkVersionsMockHandler(),
+  getCompareNetworkVersionsMockHandler(),
   getGetNetworkVersionMockHandler(),
   getDeleteNetworkVersionMockHandler(),
+  getRestoreNetworkVersionMockHandler(),
   getGetNetworkResultsMockHandler()
 ]

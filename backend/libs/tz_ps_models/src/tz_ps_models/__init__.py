@@ -10,16 +10,18 @@ from tz_ps_models.config import Config
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
+    Inconsistency,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
     MalformedParameterError,
     ModelsError,
+    UndeclaredComponentWarning,
     UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnpinnedNetworkError,
+    UnsupportedFrameworkWarning,
     ValueCountError,
-    ValueKindError,
     ValueShapeError,
 )
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
@@ -32,6 +34,7 @@ from tz_ps_models.job import (
 )
 from tz_ps_models.network import (
     NetworkDiff,
+    NetworkDocument,
     NetworkKey,
     NetworkMetadata,
     NetworkModel,
@@ -69,7 +72,7 @@ from tz_ps_models.references import (
     list_referrers,
     list_unresolved_references,
 )
-from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunView
+from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunMeasurements, RunView
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
@@ -85,7 +88,7 @@ from tz_ps_models.types import (
     NetworkStatus,
     validate_addressable_name,
 )
-from tz_ps_models.version import VersionId, VersionInfo
+from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
 
 __all__ = [
     "ExtendedFloat",
@@ -98,6 +101,7 @@ __all__ = [
     "NetworkDiff",
     "NetworkMetadata",
     "NetworkRecord",
+    "NetworkDocument",
     "NetworkVersion",
     "normalise_timesteps",
     "document_without_results",
@@ -115,16 +119,18 @@ __all__ = [
     "CurveSupport",
     "FieldReference",
     "AttachedComponentRenameError",
+    "Inconsistency",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "MalformedParameterError",
     "ModelsError",
     "UnknownAttributeError",
     "UnknownComponentTypeError",
+    "UndeclaredComponentWarning",
     "UnknownFrameworkError",
+    "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",
-    "ValueKindError",
     "ValueShapeError",
     "AttributeFailure",
     "Parameter",
@@ -141,6 +147,7 @@ __all__ = [
     "ValueType",
     "VersionId",
     "VersionInfo",
+    "CopiedFrom",
     "FailureReason",
     "JobStatus",
     "RecordResult",
@@ -159,6 +166,7 @@ __all__ = [
     "Job",
     "Run",
     "RunAttempt",
+    "RunMeasurements",
     "RunView",
     "NetworkRef",
     "is_writable_outside_a_solve",

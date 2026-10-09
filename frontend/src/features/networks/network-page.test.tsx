@@ -3,18 +3,20 @@ import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import {
+	getGetComponentReferrersQueryKey,
 	getListAllComponentsQueryKey,
 	getListComponentsQueryKey,
 } from "#/sdk/generated/components/components";
+import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkResultsQueryKey,
 	getGetNetworkSeriesIndexQueryKey,
 	getGetNetworkSeriesItemQueryKey,
 	getGetNetworkSeriesQueryKey,
+	getGetNetworkVersionQueryKey,
 } from "#/sdk/generated/networks/networks";
 import {
-	getDeleteNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
@@ -26,12 +28,22 @@ import {
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
 import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "#/sdk/generated/registry/registry.msw";
+import { storeDraft, storedDraft } from "#/test/draft";
+import {
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
 	network,
 	networkPage,
 	project,
 	projectPage,
 	version,
 } from "#/test/fixtures";
+import { serveIberiaWithBase } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -52,6 +64,7 @@ test("the network page shows its name, framework and version", async () => {
 		),
 		getListNetworkVersionsMockHandler({
 			items: [version(7, "Battery cost -18%")],
+			keeps_history: true,
 		}),
 	);
 
@@ -81,6 +94,77 @@ test("the network page's framework links to that framework's component types", a
 	expect(await screen.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
 		"href",
 		"/frameworks/PyPSA",
+	);
+});
+
+function arrangeComponents() {
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				component_counts: { buses: 2, generators: 4, lines: 0 },
+			}),
+		),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Line", "lines"),
+			]),
+		),
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators"),
+		),
+		getListComponentsMockHandler(componentPage([])),
+	);
+}
+
+test("the network page counts its components by type, each linking to its grid", async () => {
+	// Arrange
+	arrangeComponents();
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	const summary = within(
+		await screen.findByRole("region", { name: "Components" }),
+	);
+	expect(
+		await summary.findByRole("link", { name: /^Generator/ }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	);
+	expect(summary.getAllByRole("link").map((link) => link.textContent)).toEqual([
+		"Bus2",
+		"Generator4",
+	]);
+	expect(summary.queryByRole("link", { name: /^Line/ })).toBeNull();
+});
+
+test("Add component asks for a type, then opens that type's Add sheet", async () => {
+	// Arrange
+	arrangeComponents();
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add component" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Generator" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Add generator" }),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/Iberia 2035/networks/iberia-base/components/generators",
 	);
 });
 
@@ -130,6 +214,7 @@ test("a version listing without the network's version says the version is unknow
 		),
 		getListNetworkVersionsMockHandler({
 			items: [version(6, "Baseline")],
+			keeps_history: true,
 		}),
 	);
 
@@ -182,7 +267,7 @@ function describedBase(description: string) {
 		}),
 		getListNetworkVersionsMockHandler(() => {
 			state.versionListings += 1;
-			return { items: [] };
+			return { items: [], keeps_history: true };
 		}),
 		http.get("*/projects/:project/networks/:name", () =>
 			Response.json(state.stored),
@@ -410,33 +495,6 @@ test("a refused description edit says why and keeps the description", async () =
 	).toHaveTextContent("Hourly ES+PT");
 });
 
-function iberiaWithBase() {
-	const state = { deleted: false, networkReadsAfterDelete: 0 };
-	const base = network("Iberia 2035", "iberia-base");
-	const other = network("Iberia 2035", "iberia-highvre");
-	server.use(
-		getListProjectsMockHandler(
-			projectPage([project("_unassigned"), project("Iberia 2035")]),
-		),
-		getGetProjectMockHandler(project("Iberia 2035")),
-		getListNetworksMockHandler(() =>
-			networkPage(state.deleted ? [other] : [base, other]),
-		),
-		getListNetworkVersionsMockHandler({ items: [] }),
-		http.get("*/projects/:project/networks/:name", () => {
-			if (!state.deleted) {
-				return Response.json(base);
-			}
-			state.networkReadsAfterDelete += 1;
-			return problemResponse(404, "network-not-found", "no network");
-		}),
-		getDeleteNetworkMockHandler(() => {
-			state.deleted = true;
-		}),
-	);
-	return state;
-}
-
 async function deleteFromHeader() {
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Network actions" }),
@@ -451,7 +509,7 @@ async function deleteFromHeader() {
 
 test("deleting the network from its page goes to its project, without it", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});
@@ -477,7 +535,7 @@ test("deleting the network from its page goes to its project, without it", async
 
 test("a refused network delete says why and leaves the network open", async () => {
 	// Arrange
-	iberiaWithBase();
+	serveIberiaWithBase();
 	server.use(
 		http.delete("*/projects/:project/networks/:name", () =>
 			problemResponse(
@@ -506,7 +564,7 @@ test("a refused network delete says why and leaves the network open", async () =
 
 test("a network someone else deleted counts as already deleted", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	server.use(
 		http.delete("*/projects/:project/networks/:name", () => {
 			state.deleted = true;
@@ -535,7 +593,7 @@ test("a network someone else deleted counts as already deleted", async () => {
 
 test("a deleted network's page is not found afterwards, not served from the cache", async () => {
 	// Arrange
-	iberiaWithBase();
+	serveIberiaWithBase();
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});
@@ -556,7 +614,7 @@ test("a deleted network's page is not found afterwards, not served from the cach
 
 test("confirming from the tree while the header's delete is in flight sends no second request", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	let requests = 0;
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -632,7 +690,7 @@ function cachedComponentListsOf(
 
 test("deleting a network drops its cached component lists of every type, and only its own", async () => {
 	// Arrange
-	iberiaWithBase();
+	serveIberiaWithBase();
 	const { queryClient } = await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});
@@ -769,7 +827,7 @@ function cachedReadsOf(
 
 test("deleting a network drops its cached series and results reads, and only its own", async () => {
 	// Arrange
-	iberiaWithBase();
+	serveIberiaWithBase();
 	const { queryClient } = await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});
@@ -788,4 +846,143 @@ test("deleting a network drops its cached series and results reads, and only its
 	expect(
 		cachedReadsOf(queryClient, "Iberia 2035", "iberia-highvre"),
 	).toHaveLength(5);
+});
+
+const DRAFTED = [
+	{
+		op: "update",
+		type: "generators",
+		name: "ES1-ccgt",
+		patch: { p_nom: 3600 },
+		before: { p_nom: 3300 },
+	},
+	{
+		op: "update",
+		type: "generators",
+		name: "ES1-ocgt",
+		patch: { p_nom: 900 },
+		before: { p_nom: 800 },
+	},
+] as const;
+
+test("the network page shows the draft bar with the change count when the network has a draft", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
+		),
+	);
+	storeDraft([...DRAFTED], { baseVersion: "v-7" });
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(within(bar).getByText("2 unsaved changes")).toBeInTheDocument();
+	expect(
+		within(bar).getByRole("button", { name: "Save version…" }),
+	).toBeInTheDocument();
+	expect(
+		within(bar).getByRole("button", { name: "Discard" }),
+	).toBeInTheDocument();
+});
+
+test("the network page shows no draft bar without a draft", async () => {
+	// Arrange
+	server.use(getGetNetworkMockHandler(network("Iberia 2035", "iberia-base")));
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	await screen.findByRole("heading", { name: "iberia-base" });
+	expect(
+		screen.queryByRole("region", { name: "Draft" }),
+	).not.toBeInTheDocument();
+});
+
+test("discarding from the network page's draft bar removes the draft and the bar", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-7" }),
+		),
+	);
+	storeDraft([...DRAFTED], { baseVersion: "v-7" });
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	const bar = await screen.findByRole("region", { name: "Draft" });
+
+	// Act
+	await userEvent.click(within(bar).getByRole("button", { name: "Discard" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Draft" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(storedDraft()).toBeNull();
+});
+
+function cacheReferrersAndVersion(
+	queryClient: QueryClient,
+	project: string,
+	names: string[],
+) {
+	for (const name of names) {
+		queryClient.setQueryData(
+			getGetComponentReferrersQueryKey(project, name, {
+				type: "buses",
+				name: "ES1",
+			}),
+			{},
+		);
+		queryClient.setQueryData(
+			getGetNetworkVersionQueryKey(project, name, "v1"),
+			{},
+		);
+	}
+}
+
+function cachedUnder(queryClient: QueryClient, project: string, name: string) {
+	const network = getGetNetworkQueryKey(project, name)[0];
+	return queryClient
+		.getQueryCache()
+		.findAll()
+		.map(({ queryKey }) => String(queryKey[0]))
+		.filter((key) => key === network || key.startsWith(`${network}/`));
+}
+
+test("deleting a network drops every cached read under it, and only its own", async () => {
+	// Arrange
+	serveIberiaWithBase();
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await screen.findByRole("heading", { name: "Time axis" });
+	cacheReferrersAndVersion(queryClient, "Iberia 2035", [
+		"iberia-base",
+		"iberia-base-2050",
+	]);
+
+	// Act
+	await deleteFromHeader();
+	await screen.findByText("Deleted iberia-base.");
+
+	// Assert
+	expect(cachedUnder(queryClient, "Iberia 2035", "iberia-base")).toEqual([]);
+	expect(cachedUnder(queryClient, "Iberia 2035", "iberia-base-2050")).toEqual([
+		"/projects/Iberia 2035/networks/iberia-base-2050/components:referrers",
+		"/projects/Iberia 2035/networks/iberia-base-2050/versions/v1",
+	]);
 });

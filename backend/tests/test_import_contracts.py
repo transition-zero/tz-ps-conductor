@@ -209,3 +209,19 @@ def test_the_private_import_scan_finds_a_private_import(tmp_path: Path) -> None:
         "_hidden from tz_ps_two.thing",
         "_also_hidden from tz_ps_two",
     ]
+
+
+def test_the_models_package_does_not_depend_on_pandas() -> None:
+    models = Path(__file__).parents[1] / "libs" / "tz_ps_models"
+    with (models / "pyproject.toml").open("rb") as handle:
+        dependencies = tomllib.load(handle)["project"]["dependencies"]
+    assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == ["pydantic"]
+    for module in (models / "src").rglob("*.py"):
+        for node in ast.walk(ast.parse(module.read_text())):
+            if isinstance(node, ast.Import):
+                imported = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                imported = [node.module or ""]
+            else:
+                continue
+            assert not any(name.split(".")[0] == "pandas" for name in imported), module

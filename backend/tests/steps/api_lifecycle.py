@@ -98,11 +98,12 @@ class _StubSolver:
 
     framework = FRAMEWORK
 
-    def __init__(self, solved: SolvedResult) -> None:
+    def __init__(self, solved: SolvedResult, *, is_provisioned: bool = True) -> None:
         self._solved = solved
+        self._is_provisioned = is_provisioned
 
     def is_provisioned(self) -> bool:
-        return True
+        return self._is_provisioned
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         return self._solved(request.output_handover)
@@ -126,10 +127,12 @@ class _InlineExecutor:
         self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
 
 
-def _stub_runner(run_store: DurableRunStore, solved: SolvedResult) -> Runner:
+def _stub_runner(
+    run_store: DurableRunStore, solved: SolvedResult, *, is_provisioned: bool = True
+) -> Runner:
     store = _object_store()
     solvers = SolverRegistry(SolverDependencies(store))
-    solvers.add_solver(_StubSolver(solved))
+    solvers.add_solver(_StubSolver(solved, is_provisioned=is_provisioned))
     executor = _InlineExecutor()
     runner = Runner(
         run_store=run_store,
@@ -200,6 +203,31 @@ def _(lifecycle_context: LifecycleContext) -> None:
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
 
+@given(
+    parsers.parse(
+        'a running API whose warehouse holds network "{network}" in project "{project}" '
+        'on framework "{framework}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    register_stub_framework: Callable[[str], object],
+    network: str,
+    project: str,
+    framework: str,
+) -> None:
+    register_stub_framework(framework)
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
+    client = _client(lifecycle_context)
+    assert create_project(client, project).status_code == 201
+    assert create_network(client, project, network, framework).status_code == 201
+
+
+@given(parsers.parse('framework "{name}" is not registered in this deployment'))
+def _(unregister_framework: Callable[[str], None], name: str) -> None:
+    unregister_framework(name)
+
+
 @given(parsers.parse("a running API against an empty {backend} warehouse"))
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
     _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, backend))
@@ -219,8 +247,10 @@ def _start_with_solver(
     context: LifecycleContext,
     run_store: DurableRunStore,
     solved: SolvedResult,
+    *,
+    is_provisioned: bool = True,
 ) -> None:
-    runner = _stub_runner(run_store, solved)
+    runner = _stub_runner(run_store, solved, is_provisioned=is_provisioned)
     context.client = build_client(context.stack, {get_runner_dependency: lambda: runner})
 
 
@@ -764,6 +794,11 @@ def _(lifecycle_context: LifecycleContext, location: str) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.response is not None
     assert lifecycle_context.response.headers["Location"] == f"/api/runs/{lifecycle_context.run_id}"
+
+
+@then(parsers.parse('the body names framework "{framework}"'))
+def _(lifecycle_context: LifecycleContext, framework: str) -> None:
+    assert _body(lifecycle_context)["framework"] == framework
 
 
 @then(parsers.parse('the network body names project "{project}" and framework "{framework}"'))

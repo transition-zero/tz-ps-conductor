@@ -123,6 +123,19 @@ Feature: Every API error is an RFC 9457 problem document
     Then the failure is 409
     And the failure detail does not mention "update()"
 
+  # An HTTP client cannot call Framework.register_unsupported.
+  Scenario: The HTTP refusal of an unknown framework does not name the Python opt-in
+    Given an API to send failing requests to
+    When a network on framework "my-pypsa" is created
+    Then the failure is 422
+    And the failure type reads "/problems/unknown-framework"
+    And the failure detail does not mention "register_unsupported"
+
+  Scenario: The HTTP read of a stored network with an undeclared part answers 200
+    Given a running API against a warehouse holding a PyPSA network whose stored document holds component "dc" of type "DataCentre"
+    When the components of the network holding the undeclared part are read
+    Then the read of the stored network answers 200
+
   # These three are the responses FastAPI writes itself, which were plain
   # application/json with a bare detail before this feature existed.
   Scenario: A body that fails validation reports each field separately
@@ -185,6 +198,88 @@ Feature: Every API error is an RFC 9457 problem document
     When a generator "gas" on bus "zone_1" with the attributes {"bus": null, "capital_cost": {"0": "x", "1": 1.0}} is posted
     Then the failure is 422
     And the failure lists "body.bus" as the field that failed
+    And the network still has its earlier number of versions
+
+  # A reference that resolves late is legal in the Python API, so the check runs at the
+  # save. A client therefore adds a bus before the components on it.
+  Scenario: A reference to a component that does not exist is refused
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "wind" on bus "ghost" is created
+    Then the failure is 422
+    And the failure is served as application/problem+json
+    And the failure type reads "/problems/invalid-network-values"
+    And the failure lists "Generator.wind.bus" as the field that failed
+    And the failure message for "Generator.wind.bus" names "ghost"
+    And the failure detail gives 1 problem
+    And the network still has its earlier number of versions
+
+  # The response's detail gives only the count, so the log is where an operator reads
+  # which value failed.
+  Scenario: The server log names each problem of an invalid network
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    And the server log is captured at INFO
+    When a generator "wind" on bus "ghost" is created
+    Then the failure is 422
+    And the server log names "ghost"
+
+  Scenario: Every problem of one HTTP body is listed
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a link "l" on buses "ghost0" and "ghost1" is created
+    Then the failure is 422
+    And the failure lists "Link.l.bus0", "Link.l.bus1" in that order
+    And the failure detail gives 2 problems
+
+  Scenario: A curve the framework cannot solve is located
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with a p_nom of 100 and a marginal_cost curve of {"0": 0.0, "0.5": 50.0} is created
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-network-values"
+    And the failure lists "Generator.gas.marginal_cost" as the field that failed
+    And the network still has its earlier number of versions
+
+  Scenario Outline: A create with <case> in a numeric attribute is refused
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with the raw attributes {"<attribute>": <value>} is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.<attribute>" as the field that failed
+    And the failure detail reads "invalid attributes for Generator 'gas': <attribute> - <reason>"
+    And the network still has its earlier number of versions
+
+    Examples:
+      | case                 | attribute     | value                | reason                                                          |
+      | a boolean            | marginal_cost | true                 | a boolean is not a number                                       |
+      | a boolean            | p_nom         | false                | a boolean is not a number                                       |
+      | NaN                  | p_nom         | NaN                  | a number is finite; NaN and the infinities are sent as strings |
+      | Infinity             | p_nom         | Infinity             | a number is finite; NaN and the infinities are sent as strings |
+      | -Infinity            | marginal_cost | -Infinity            | a number is finite; NaN and the infinities are sent as strings |
+      | a boolean in a curve | capital_cost  | {"0": true, "1": 2.0} | breakpoint 0: a boolean is not a number                         |
+
+  # The model's refusals come first, in the order it reports them, then the numbers refused
+  # before it, in the body's order: capital_cost sorts before both and is still last.
+  Scenario: A create reports a refused number together with the model's refusals
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When the generator body {"component_type": "Generator", "name": "gas", "foo": 1, "capital_cost": true} is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.bus", "body.foo", "body.capital_cost" in that order
+    And the failure detail reads "invalid attributes for Generator 'gas': bus - Field required, foo - Extra inputs are not permitted, capital_cost - a boolean is not a number"
+    And the network still has its earlier number of versions
+
+  Scenario: A curve the model refuses for another reason keeps one entry for a boolean in it
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with the raw attributes {"capital_cost": {"0": true, "0.0": 1.0}} is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.capital_cost" as the field that failed
+    And the failure detail reads "invalid attributes for Generator 'gas': capital_cost - 'capital_cost' is a curve whose x coordinate 0.0 is written twice, as '0' and '0.0'."
     And the network still has its earlier number of versions
 
   # `unmapped` holds what a framework declares nothing about, and an import fills it.

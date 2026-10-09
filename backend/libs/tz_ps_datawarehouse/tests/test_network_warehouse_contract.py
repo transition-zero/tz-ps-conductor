@@ -32,13 +32,16 @@ from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    CopiedFrom,
     ExtendedFloat,
+    HeldSeries,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     Parameter,
     ProjectModel,
     RunAttempt,
+    SeriesIdentity,
     VersionId,
     VersionInfo,
 )
@@ -110,6 +113,18 @@ def _with_a_long_series(length: int) -> NetworkModel:
     )
     network.status = NetworkStatus.SUCCEEDED
     network.metadata = {"objective": 1234.5}
+    return network
+
+
+def _with_an_input_series(length: int) -> NetworkModel:
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(length))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(
+        Parameter(attribute="p_max_pu", values=tuple(0.5 for _ in range(length))),
+        check_capability=False,
+    )
     return network
 
 
@@ -330,6 +345,44 @@ class TestAddAuthoredVersion:
     ) -> None:
         with pytest.raises(NetworkNotFoundError):
             _published(networks, build_solved_handover().handover, VersionId("whatever"))
+
+
+class TestARestoredVersion:
+    def test_names_the_version_it_restored_on_every_read(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        first = stored.get_record(KEY).version.version_id
+        stored.update(KEY, _network(), "add wind")
+
+        # Act
+        written = stored.update(KEY, _network(), "restore", restored_from=first)
+
+        # Assert
+        expected = first if keeps_every_version else None
+        assert written.restored_from == expected
+        assert stored.get_record(KEY).version.restored_from == expected
+        assert stored.get_version(KEY).version.restored_from == expected
+        assert stored.list_versions(KEY)[-1].restored_from == expected
+
+    def test_a_version_saved_otherwise_restored_nothing(self, stored: NetworkWarehouse) -> None:
+        assert stored.update(KEY, _network(), "add wind").restored_from is None
+
+    def test_the_mark_does_not_displace_the_title(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        first = stored.get_record(KEY).version.version_id
+
+        written = stored.update(KEY, _network(), "restore", description="why", restored_from=first)
+
+        expected = ("restore", "why") if keeps_every_version else ("", "")
+        assert (written.title, written.description) == expected
+
+
+def test_the_warehouse_says_whether_it_keeps_history(
+    stored: NetworkWarehouse, keeps_every_version: bool
+) -> None:
+    assert stored.keeps_history is keeps_every_version
 
 
 class TestASolveAdvancingTheCurrentVersion:
@@ -817,6 +870,87 @@ class TestGetRecord:
             networks.get_record(KEY)
 
 
+class TestGetDocument:
+    """A comparison reads two versions of a network that may each hold a year of series,
+    so the document is answered as stored, with no model built and no partition read."""
+
+    def test_it_answers_the_stored_components_with_the_record(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.update(KEY, _with_components(("Bus", "north"), ("bus", "south")), "add")
+
+        # Act
+        read = stored.get_document(KEY)
+
+        # Assert
+        assert read.record == stored.get_record(KEY)
+        assert [
+            (component["component_type"], component["name"])
+            for component in read.document["components"]
+        ] == [("Bus", "north"), ("bus", "south")]
+
+    def test_a_long_series_is_listed_by_its_length_with_no_partition_read_or_model_built(
+        self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        stored.update(KEY, _with_an_input_series(length), "add a long series")
+
+        def _refuse(*args: object, **kwargs: object) -> None:
+            raise AssertionError("a document read must decode no partition and build no model")
+
+        monkeypatch.setattr(_series_codec, "_open_connection", _refuse)
+        monkeypatch.setattr(NetworkModel, "model_validate", _refuse)
+
+        # Act
+        read = stored.get_document(KEY)
+
+        # Assert
+        assert read.series == (HeldSeries(SeriesIdentity("Generator", "gas", "p_max_pu"), length),)
+
+    def test_a_named_version_is_read(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        first = stored.get_record(KEY).version.version_id
+        stored.update(KEY, _with_components(("Bus", "north")), "add")
+        wanted = first if keeps_every_version else stored.get_record(KEY).version.version_id
+
+        # Act
+        read = stored.get_document(KEY, version_id=wanted)
+
+        # Assert
+        assert read.record.version.version_id == wanted
+        assert len(read.document.get("components", [])) == (0 if keeps_every_version else 1)
+
+    def test_a_version_no_longer_current_resolves_only_where_every_version_is_kept(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        first = stored.get_record(KEY).version.version_id
+        stored.update(KEY, _with_components(("Bus", "north")), "add")
+
+        # Act
+        if not keeps_every_version:
+            with pytest.raises(VersionNotFoundError):
+                stored.get_document(KEY, version_id=first)
+            return
+        read = stored.get_document(KEY, version_id=first)
+
+        # Assert
+        assert read.record.version.version_id == first
+
+    @pytest.mark.parametrize("version_id", ["nope", "nul\x00byte"])
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse, version_id: str) -> None:
+        with pytest.raises(VersionNotFoundError):
+            stored.get_document(KEY, version_id=VersionId(version_id))
+
+    def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            networks.get_document(KEY)
+
+
 class TestAdd:
     def test_creates_the_first_version(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
@@ -1198,3 +1332,89 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
                 status=NetworkStatus.FAILED,
                 parent_version_id=VersionId("v1"),
             )
+
+
+class TestACopyNamesItsSource:
+    """A backend keeping genealogy records the source on the copy's first version; the
+    one keeping none stores nothing, as it stores no parent."""
+
+    def _copied(
+        self, stored: NetworkWarehouse, projects: ProjectWarehouse, source: CopiedFrom
+    ) -> VersionInfo:
+        if not projects.exists("branch"):
+            projects.create(ProjectModel(name="branch"))
+        copy = NetworkModel(project_name="branch", name="copy", framework_name="pypsa")
+        return stored.add(copy, "Copy of baseline v1", copied_from=source)
+
+    def _source(self, stored: NetworkWarehouse, project: str = KEY.project) -> CopiedFrom:
+        return CopiedFrom(
+            project=project, network=KEY.name, version_id=stored.get_version(KEY).version.version_id
+        )
+
+    def test_the_first_version_names_the_version_it_was_copied_from(
+        self, stored: NetworkWarehouse, projects: ProjectWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        source = self._source(stored)
+
+        # Act
+        info = self._copied(stored, projects, source)
+
+        # Assert
+        assert info.copied_from == (source if keeps_every_version else None)
+
+    def test_every_read_of_the_first_version_names_its_source(
+        self, stored: NetworkWarehouse, projects: ProjectWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        source = self._source(stored)
+        info = self._copied(stored, projects, source)
+        copy = NetworkKey(project="branch", name="copy")
+
+        # Act
+        read = (
+            stored.get_version(copy).version,
+            stored.get_version(copy, version_id=info.version_id).version,
+            stored.get_record(copy).version,
+            stored.list_versions(copy)[0],
+        )
+
+        # Assert
+        expected = source if keeps_every_version else None
+        assert [version.copied_from for version in read] == [expected] * 4
+
+    @pytest.mark.parametrize("project", ["", "north & south", "été"])
+    def test_a_source_project_reads_back_as_written(
+        self,
+        stored: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        keeps_every_version: bool,
+        project: str,
+    ) -> None:
+        # Arrange
+        source = CopiedFrom(project=project, network="a:b c", version_id=VersionId("abc123"))
+
+        # Act
+        info = self._copied(stored, projects, source)
+
+        # Assert
+        read = stored.get_version(NetworkKey(project="branch", name="copy")).version
+        expected = source if keeps_every_version else None
+        assert (info.copied_from, read.copied_from) == (expected, expected)
+
+    def test_a_later_version_of_the_copy_names_no_source(
+        self, stored: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        self._copied(stored, projects, self._source(stored))
+        copy = NetworkKey(project="branch", name="copy")
+
+        # Act
+        later = stored.update(copy, stored.get_version(copy).network, "add wind")
+
+        # Assert
+        assert later.copied_from is None
+        assert stored.list_versions(copy)[-1].copied_from is None
+
+    def test_a_network_created_without_a_source_names_none(self, stored: NetworkWarehouse) -> None:
+        assert stored.get_version(KEY).version.copied_from is None

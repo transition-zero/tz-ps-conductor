@@ -2,13 +2,10 @@ import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
-	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, notFound } from "@tanstack/react-router";
+import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
-import { toast } from "sonner";
-import { readProblem } from "#/features/projects/problem";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
 import {
@@ -29,40 +26,34 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
-import { AddComponentSheet } from "./add/add-component-sheet";
+import { AddComponentSheet, type SheetSource } from "./add/add-component-sheet";
 import { DeleteComponentsDialog } from "./delete/delete-dialog";
-import {
-	applyDeletePlan,
-	type DeleteReading,
-	planDeletes,
-	readReferrers,
-} from "./delete/plan";
-import {
-	type DraftRow,
-	deletedBy,
-	type EntryKey,
-	editField,
-	emptyDraft,
-	renameComponent,
-	restoreComponent,
-	revertField,
-} from "./draft/draft";
-import { readDraft, updateDraft } from "./draft/store";
+import { useDeleteComponents } from "./delete/use-delete-components";
+import { type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
-import { componentColumns, referenceTargets } from "./grid/columns";
 import {
-	defaultColumns,
-	gridFields,
-	type TypeSeries,
-} from "./grid/grid-fields";
+	componentColumns,
+	DRAFT_ROW_CLASSES,
+	referenceTargets,
+} from "./grid/columns";
+import { draftEdits } from "./grid/draft-edits";
+import { defaultColumns, gridFields, NO_SERIES } from "./grid/grid-fields";
 import { incomingFields } from "./incoming";
-import {
-	componentRowsQueryOptions,
-	useComponentRows,
-} from "./rows/component-rows";
-import { singular } from "./type-label";
+import { componentRowsQueryOptions } from "./rows/component-rows";
+import { singular, typeLabel, typeMaps } from "./type-label";
 import { useDraft } from "./use-draft";
+
+// `add` opens the Add sheet once the page shows, as a link from elsewhere asks.
+export interface ComponentTypeSearch {
+	add?: true;
+}
+
+export function readComponentTypeSearch(
+	search: Record<string, unknown>,
+): ComponentTypeSearch {
+	return search.add === true ? { add: true } : {};
+}
 
 export async function loadComponentTypeGridPage(
 	queryClient: QueryClient,
@@ -96,8 +87,6 @@ export async function loadComponentTypeGridPage(
 	}
 }
 
-const NO_SERIES: TypeSeries = {};
-
 const NONE: string[] = [];
 
 const rowId = (row: DraftRow) => row.key;
@@ -110,37 +99,35 @@ function summaryOf(selected: number, seriesFailed: boolean) {
 	return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
-// AG Grid's theme styles rows outside Tailwind's layers, so a row's look is set on
-// its cells, and with `!` where the theme sets the same property.
-const ROW_CLASSES = {
-	"[&_.ag-cell]:bg-success/10": (row: DraftRow) => row.status === "created",
-	"[&_.ag-cell]:bg-destructive/10 [&_.ag-cell]:text-muted-foreground! [&_.ag-cell]:line-through":
-		(row: DraftRow) => row.status === "deleted",
-};
-
 export function ComponentTypeGridPage({
 	project,
 	network,
 	type,
+	add = false,
 }: {
 	project: string;
 	network: string;
 	type: string;
+	add?: boolean;
 }) {
+	const navigate = useNavigate();
 	const {
 		data: { framework, version_id: versionId },
 	} = useSuspenseQuery(getGetNetworkSuspenseQueryOptions(project, network));
+	const base = versionId ?? "";
 	const { data: description } = useSuspenseQuery(
 		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
 	);
 	const { data: types } = useSuspenseQuery(
 		getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 	);
-	const rows = useComponentRows(
-		project,
-		network,
-		type,
-		description.component_type,
+	const { data: saved } = useSuspenseQuery(
+		componentRowsQueryOptions(project, network, type),
+	);
+	const draft = useDraft(project, network);
+	const rows = useMemo(
+		() => overlayRows(draft, type, description.component_type, saved.items),
+		[draft, type, description, saved],
 	);
 	// Saved bodies too, so a column the draft clears stays until the draft is saved.
 	const bodies = useMemo(
@@ -163,48 +150,23 @@ export function ComponentTypeGridPage({
 		[description, bodies],
 	);
 	const defaults = useMemo(
-		() => defaultColumns(fields, bodies, series),
-		[fields, bodies, series],
+		() => defaultColumns(fields, bodies),
+		[fields, bodies],
 	);
 	const [visible, choose] = useColumnChoice(framework, type, defaults);
-	const tokens = useMemo(
-		() =>
-			new Map(types.items.map((item) => [item.component_type, item.url_token])),
+	const { names: typeNames, tokens } = useMemo(
+		() => typeMaps(types.items),
 		[types],
 	);
-	const [adding, setAdding] = useState(false);
-	const queryClient = useQueryClient();
-	const [selection, setSelection] = useState<{ type: string; ids: string[] }>({
-		type,
-		ids: [],
-	});
+	const [adding, setAdding] = useState(add);
+	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
+	const [selection, setSelection] = useState({ type, ids: NONE });
 	const selected = selection.type === type ? selection.ids : NONE;
 	const select = useCallback(
 		(ids: string[]) => setSelection({ type, ids }),
 		[type],
 	);
-	// The plan follows the draft, which another tab can change while the dialog is open.
-	const [pending, setPending] = useState<{
-		readings: DeleteReading[];
-		created: EntryKey[];
-	}>();
-	const draft = useDraft(project, network);
-	const plan = useMemo(
-		() =>
-			pending &&
-			planDeletes(
-				draft ?? emptyDraft(versionId ?? ""),
-				pending.readings,
-				pending.created,
-			),
-		[draft, pending, versionId],
-	);
-	const [reading, setReading] = useState(false);
-	const typeNames = useMemo(
-		() =>
-			new Map(types.items.map((item) => [item.url_token, item.component_type])),
-		[types],
-	);
+	const clearSelection = useCallback(() => select([]), [select]);
 	const { clearRefusal, focus } = useComponentsEditor();
 	const focusCell = useMemo(
 		() =>
@@ -217,130 +179,51 @@ export function ComponentTypeGridPage({
 		() => incomingFields(description, tokens),
 		[description, tokens],
 	);
-	const startDelete = useCallback(
-		async (chosen: readonly DraftRow[]) => {
-			const base = versionId ?? "";
-			const live = chosen.filter((row) => row.status !== "deleted");
-			const keys = (rows: DraftRow[]): EntryKey[] =>
-				rows.map((row) => ({ type, name: row.key }));
-			const created = keys(live.filter((row) => row.status === "created"));
-			const saved = keys(live.filter((row) => row.status !== "created"));
-			if (live.length === 0) {
-				return;
-			}
-			if (saved.length === 0) {
-				updateDraft(project, network, base, (current) =>
-					applyDeletePlan(current, planDeletes(current, [], created), incoming),
-				);
-				select([]);
-				return;
-			}
-			setReading(true);
-			try {
-				const readings = await readReferrers(
-					queryClient,
-					{
-						project,
-						network,
-						version:
-							readDraft(project, network)?.baseVersion ??
-							versionId ??
-							undefined,
-					},
-					saved,
-				);
-				setPending({ readings, created });
-			} catch (error) {
-				toast.error(
-					readProblem(error)?.detail ??
-						"Could not read what requires these components.",
-				);
-			} finally {
-				setReading(false);
-			}
-		},
-		[queryClient, project, network, versionId, type, incoming, select],
-	);
-	const confirmDelete = () => {
-		if (pending !== undefined) {
-			updateDraft(project, network, versionId ?? "", (current) =>
-				applyDeletePlan(
-					current,
-					planDeletes(current, pending.readings, pending.created),
-					incoming,
-				),
-			);
-		}
-		setPending(undefined);
-		select([]);
-	};
+	const deletes = useDeleteComponents({
+		project,
+		network,
+		framework,
+		versionId,
+		type,
+		typeNames,
+		incoming,
+		onDeleted: clearSelection,
+	});
 	const selectedRows = useMemo(() => {
 		const ids = new Set(selected);
 		return rows.filter((row) => ids.has(row.key) && row.status !== "deleted");
 	}, [rows, selected]);
 
-	const columns = useMemo(() => {
-		const base = versionId ?? "";
-		const keyOf = (row: DraftRow) => ({ type, name: row.key });
-		return componentColumns(fields, visible, {
+	const columns = useMemo(
+		() =>
+			componentColumns(fields, visible, {
+				project,
+				network,
+				framework,
+				type,
+				componentType: description.component_type,
+				tokens,
+				series,
+				...draftEdits({ project, network, base, type, incoming, clearRefusal }),
+				duplicate: (row) => setSourced({ mode: "duplicate", row }),
+				editRow: (row) => setSourced({ mode: "edit", row }),
+				remove: (row) => void deletes.start([row]),
+			}),
+		[
+			fields,
+			visible,
 			project,
 			network,
 			framework,
 			type,
-			componentType: description.component_type,
+			description,
 			tokens,
 			series,
-			edit: (row, field, value) => {
-				clearRefusal(type, row.key, field);
-				updateDraft(project, network, base, (draft) =>
-					editField(draft, keyOf(row), field, value, row.saved),
-				);
-			},
-			rename: (row, name) => {
-				clearRefusal(type, row.key, "name");
-				updateDraft(project, network, base, (draft) =>
-					renameComponent(draft, keyOf(row), name, row.saved, incoming),
-				);
-			},
-			revert: (row, field) => {
-				clearRefusal(type, row.key, field);
-				updateDraft(project, network, base, (draft) =>
-					revertField(draft, keyOf(row), field, incoming),
-				);
-			},
-			remove: (row) => void startDelete([row]),
-			restore: (row) => {
-				const current = readDraft(project, network);
-				const restored =
-					(current && deletedBy(current, keyOf(row))) ?? keyOf(row);
-				clearRefusal(restored.type, restored.name);
-				updateDraft(project, network, base, (draft) =>
-					restoreComponent(draft, keyOf(row)),
-				);
-			},
-		});
-	}, [
-		fields,
-		visible,
-		project,
-		network,
-		framework,
-		type,
-		description,
-		tokens,
-		series,
-		versionId,
-		incoming,
-		clearRefusal,
-		startDelete,
-	]);
-
-	const addLabel = `Add ${singular(description.component_type)}`;
-	const addButton = (
-		<Button onClick={() => setAdding(true)}>
-			<PlusIcon />
-			{addLabel}
-		</Button>
+			base,
+			incoming,
+			clearRefusal,
+			deletes.start,
+		],
 	);
 
 	return (
@@ -357,22 +240,36 @@ export function ComponentTypeGridPage({
 						<Link
 							to="/projects/$project/networks/$name"
 							params={{ project, name: network }}
-							className="text-primary hover:underline dark:text-foreground"
+							className="text-link"
 						>
 							{network}
 						</Link>
-						<Badge variant="outline" className="font-mono">
+						<Badge
+							variant="outline"
+							className="font-mono"
+							render={
+								<Link
+									to="/frameworks/$framework/component-types/$type"
+									params={{ framework, type }}
+								/>
+							}
+						>
 							{type}
 						</Badge>
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
-				<PageHeaderActions>{addButton}</PageHeaderActions>
+				<PageHeaderActions>
+					<Button onClick={() => setAdding(true)}>
+						<PlusIcon />
+						Add {singular(description.component_type)}
+					</Button>
+				</PageHeaderActions>
 			</PageHeader>
 			<DataGrid
 				columns={columns}
 				rows={rows}
 				rowId={rowId}
-				rowClasses={ROW_CLASSES}
+				rowClasses={DRAFT_ROW_CLASSES}
 				focusCell={focusCell}
 				filterPlaceholder="Filter rows…"
 				exportFileName={`${network}-${type}.csv`}
@@ -383,8 +280,8 @@ export function ComponentTypeGridPage({
 						<Button
 							variant="outline"
 							size="sm"
-							disabled={selectedRows.length === 0 || reading}
-							onClick={() => void startDelete(selectedRows)}
+							disabled={selectedRows.length === 0 || deletes.reading}
+							onClick={() => void deletes.start(selectedRows)}
 						>
 							<TrashIcon data-icon="inline-start" />
 							Delete
@@ -397,33 +294,52 @@ export function ComponentTypeGridPage({
 					</>
 				}
 				empty={
-					<div className="flex flex-col items-start gap-3">
-						<p className="text-muted-foreground text-sm">
-							No {type.replaceAll("_", " ")} yet.
-						</p>
-						{addButton}
-					</div>
+					<p className="text-muted-foreground text-sm">
+						No {typeLabel(type)} yet.
+					</p>
 				}
 			/>
-			{plan !== undefined && (
-				<DeleteComponentsDialog
-					plan={plan}
-					type={type}
-					componentType={description.component_type}
-					typeNames={typeNames}
-					onConfirm={confirmDelete}
-					onCancel={() => setPending(undefined)}
-				/>
-			)}
+			<DeleteComponentsDialog
+				plan={deletes.plan}
+				type={type}
+				componentType={description.component_type}
+				typeNames={typeNames}
+				onConfirm={deletes.confirm}
+				onCancel={deletes.cancel}
+			/>
 			<AddComponentSheet
-				open={adding}
-				onOpenChange={setAdding}
+				open={adding || sourced !== undefined}
+				onOpenChange={(open) => {
+					setAdding(open);
+					if (!open) {
+						setSourced(undefined);
+						if (add) {
+							void navigate({
+								to: "/projects/$project/networks/$name/components/$type",
+								params: { project, name: network, type },
+								search: {},
+								replace: true,
+							});
+						}
+					}
+				}}
+				source={
+					sourced && {
+						...sourced,
+						series: fields
+							.filter(
+								(field) => series[field.name]?.[sourced.row.key] !== undefined,
+							)
+							.map((field) => field.name),
+					}
+				}
+				incoming={incoming}
 				scope={{ project, network, framework }}
-				baseVersion={versionId ?? ""}
+				baseVersion={base}
 				type={type}
 				componentType={description.component_type}
 				fields={fields}
-				gridDefaults={defaults}
+				shownColumns={visible}
 				rows={rows}
 				targetsOf={(field) => referenceTargets(field.references, tokens)}
 			/>

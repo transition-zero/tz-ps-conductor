@@ -1,7 +1,7 @@
-import { CaretUpDownIcon, PlusIcon } from "@phosphor-icons/react";
+import { PlusIcon } from "@phosphor-icons/react";
 import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { NewProjectDialog } from "#/features/projects/new-project-dialog";
 import {
@@ -14,62 +14,40 @@ import {
 	RESERVED_PROJECT,
 } from "#/features/projects/reserved-project";
 import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
-import { Button } from "#/ui/components/button";
 import {
 	Command,
 	CommandEmpty,
 	CommandGroup,
 	CommandInput,
-	CommandItem,
 	CommandList,
 	CommandSeparator,
 } from "#/ui/components/command";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "#/ui/components/popover";
 import { Skeleton } from "#/ui/components/skeleton";
+import { CrumbPicker, PickerItem } from "./crumb-picker";
 
-export function ProjectPicker({ current }: { current: string }) {
-	const [open, setOpen] = useState(false);
+export function ProjectPicker({
+	current,
+	label,
+}: {
+	current: string;
+	label?: ReactNode;
+}) {
 	const [creating, setCreating] = useState(false);
 	const navigate = useNavigate();
 
-	const pick = (project: string) => {
-		setOpen(false);
-		void navigate({ to: "/projects/$project", params: { project } });
-	};
-
-	const create = () => {
-		setOpen(false);
-		setCreating(true);
-	};
-
 	return (
 		<>
-			<Popover open={open} onOpenChange={setOpen}>
-				<PopoverTrigger
-					render={
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							aria-label="Switch project"
-						/>
-					}
-				>
-					<CaretUpDownIcon />
-				</PopoverTrigger>
-				<PopoverContent align="start" className="w-64 p-0">
-					<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
-						<ProjectPickerList
-							current={current}
-							onPick={pick}
-							onCreate={create}
-						/>
-					</ProjectsBoundary>
-				</PopoverContent>
-			</Popover>
+			<CrumbPicker label={label} triggerLabel="Switch project">
+				<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
+					<ProjectPickerList
+						current={current}
+						onPick={(project) =>
+							void navigate({ to: "/projects/$project", params: { project } })
+						}
+						onCreate={() => setCreating(true)}
+					/>
+				</ProjectsBoundary>
+			</CrumbPicker>
 			<NewProjectDialog open={creating} onOpenChange={setCreating} />
 		</>
 	);
@@ -77,12 +55,14 @@ export function ProjectPicker({ current }: { current: string }) {
 
 interface ProjectPickerListProps {
 	current: string;
+	currentNote?: string;
 	onPick: (project: string) => void;
-	onCreate: () => void;
+	onCreate?: () => void;
 }
 
-function ProjectPickerList({
+export function ProjectPickerList({
 	current,
+	currentNote,
 	onPick,
 	onCreate,
 }: ProjectPickerListProps) {
@@ -104,34 +84,33 @@ function ProjectPickerList({
 				<CommandEmpty>No projects match.</CommandEmpty>
 				<CommandGroup>
 					{names.map((name) => (
-						<CommandItem
+						<PickerItem
 							key={name}
 							value={name}
 							keywords={[projectLabel(name)]}
-							data-checked={name === current}
+							current={name === current}
+							currentNote={currentNote}
 							onSelect={() => onPick(name)}
 						>
 							{projectLabel(name)}
-							{name === current && (
-								<>
-									{" "}
-									<span className="sr-only">(current)</span>
-								</>
-							)}
-						</CommandItem>
+						</PickerItem>
 					))}
 				</CommandGroup>
-				<CommandSeparator />
-				<CommandGroup>
-					<CommandItem
-						value="/new"
-						keywords={["New project"]}
-						onSelect={onCreate}
-					>
-						<PlusIcon />
-						New project
-					</CommandItem>
-				</CommandGroup>
+				{onCreate !== undefined && (
+					<>
+						<CommandSeparator />
+						<CommandGroup>
+							<PickerItem
+								value="/new"
+								keywords={["New project"]}
+								onSelect={onCreate}
+							>
+								<PlusIcon />
+								New project
+							</PickerItem>
+						</CommandGroup>
+					</>
+				)}
 			</CommandList>
 		</Command>
 	);

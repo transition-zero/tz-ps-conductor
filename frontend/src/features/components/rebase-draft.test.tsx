@@ -9,6 +9,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -20,11 +21,11 @@ import {
 	networkPage,
 	version,
 } from "#/test/fixtures";
+import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import { screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
-
-const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
+import { draftKey } from "./draft/store";
 
 const GENERATORS = componentTypeDescription("Generator", "generators", {
 	fields: [
@@ -94,6 +95,7 @@ function arrange({
 				version(9, "Coal retirement 2033", { version_id: "v-9" }),
 				version(8, "Update series", { version_id: "v-8" }),
 			],
+			keeps_history: true,
 		}),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
@@ -140,21 +142,6 @@ function arrange({
 	return sent;
 }
 
-function storeDraft(entries: unknown[]) {
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-8", entries }),
-	);
-}
-
-async function renderGrid() {
-	await renderWithRouter({
-		initialLocation:
-			"/projects/Iberia%202035/networks/iberia-base/components/generators",
-	});
-	await screen.findByRole("heading", { level: 1 });
-}
-
 async function openRebase() {
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Re-apply on v9…" }),
@@ -181,7 +168,7 @@ test("the draft bar turns stale when the network has moved on from the draft's b
 	storeDraft([EDIT_P_NOM, DELETE_COAL]);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	const bar = await screen.findByRole("region", { name: "Draft" });
@@ -202,7 +189,7 @@ test("a 412 on save opens the rebase with the field changed on both sides flagge
 	// Arrange
 	arrange({ refuseFirst: true });
 	storeDraft([EDIT_BOTH]);
-	await renderGrid();
+	await renderComponentGrid();
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save version…" }),
 	);
@@ -240,7 +227,7 @@ test("resolving the conflict and saving posts against the new version", async ()
 	// Arrange
 	const sent = arrange({ refuseFirst: true });
 	storeDraft([EDIT_BOTH]);
-	await renderGrid();
+	await renderComponentGrid();
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save version…" }),
 	);
@@ -276,14 +263,14 @@ test("resolving the conflict and saving posts against the new version", async ()
 			],
 		},
 	});
-	expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+	expect(storedDraft()).toBeNull();
 });
 
 test("an edit nobody else made carries over with nothing to resolve", async () => {
 	// Arrange
 	const sent = arrange({ at: "v-9" });
 	storeDraft([EDIT_P_NOM]);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	const dialog = await openRebase();
@@ -315,7 +302,7 @@ test("a delete of a component already gone is dropped and noted", async () => {
 	// Arrange
 	const sent = arrange({ at: "v-9" });
 	storeDraft([EDIT_P_NOM, DELETE_COAL]);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	const dialog = await openRebase();
@@ -353,11 +340,7 @@ test("a failed registry read at save time says so and leaves the dialog usable",
 		body: component("Generator", "ES1-ccgt", { p_nom: 100 }),
 	};
 	storeDraft([create]);
-	await renderWithRouter({
-		initialLocation:
-			"/projects/Iberia%202035/networks/iberia-base/components/buses",
-	});
-	await screen.findByRole("heading", { level: 1 });
+	await renderComponentGrid("buses");
 	const dialog = await openRebase();
 	await userEvent.click(dialog.getByRole("button", { name: "Use this name" }));
 
@@ -369,16 +352,14 @@ test("a failed registry read at save time says so and leaves the dialog usable",
 		await screen.findByText("The registry is unavailable."),
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Keep editing" })).toBeEnabled();
-	expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "").entries).toEqual([
-		create,
-	]);
+	expect(storedDraft().entries).toEqual([create]);
 });
 
 test("a failed read of the current version says so in the dialog", async () => {
 	// Arrange
 	arrange({ at: "v-9" });
 	storeDraft([EDIT_P_NOM]);
-	await renderGrid();
+	await renderComponentGrid();
 	server.use(
 		http.get("*/projects/:project/networks/:name/components/:type", () =>
 			HttpResponse.error(),
@@ -408,14 +389,18 @@ const CREATE_WIND = {
 
 function storeDraftFromAnotherTab(entries: unknown[]) {
 	storeDraft(entries);
-	window.dispatchEvent(new StorageEvent("storage", { key: DRAFT_KEY }));
+	window.dispatchEvent(
+		new StorageEvent("storage", {
+			key: draftKey("Iberia 2035", "iberia-base"),
+		}),
+	);
 }
 
 test("an entry another tab adds while the dialog is open is shown and saved", async () => {
 	// Arrange
 	const sent = arrange({ at: "v-9" });
 	storeDraft([EDIT_P_NOM]);
-	await renderGrid();
+	await renderComponentGrid();
 	const dialog = await openRebase();
 
 	// Act
@@ -463,11 +448,7 @@ test("an entry another tab adds while re-applying stops the save", async () => {
 		}),
 	);
 	storeDraft([create]);
-	await renderWithRouter({
-		initialLocation:
-			"/projects/Iberia%202035/networks/iberia-base/components/buses",
-	});
-	await screen.findByRole("heading", { level: 1 });
+	await renderComponentGrid("buses");
 	const dialog = await openRebase();
 	await userEvent.click(dialog.getByRole("button", { name: "Use this name" }));
 	saving = true;
@@ -485,8 +466,58 @@ test("an entry another tab adds while re-applying stops the save", async () => {
 		await dialog.findByRole("listitem", { name: "create Generator ES1-wind" }),
 	).toBeInTheDocument();
 	expect(sent).toEqual([]);
-	expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "").entries).toEqual([
-		create,
-		CREATE_WIND,
-	]);
+	expect(storedDraft().entries).toEqual([create, CREATE_WIND]);
+});
+
+test("while re-applying the dialog shows no close button", async () => {
+	// Arrange
+	arrange({ at: "v-9" });
+	const create = {
+		op: "create",
+		type: "generators",
+		name: "ES1-ccgt",
+		body: component("Generator", "ES1-ccgt", { p_nom: 100 }),
+	};
+	let saving = false;
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		http.get(
+			"*/frameworks/:framework/component-types/:type",
+			async ({ params }) => {
+				if (params.type === "buses") {
+					return HttpResponse.json(componentTypeDescription("Bus", "buses"));
+				}
+				if (saving) {
+					await held;
+				}
+				return HttpResponse.json(GENERATORS);
+			},
+		),
+	);
+	storeDraft([create]);
+	await renderComponentGrid("buses");
+	const dialog = await openRebase();
+	await userEvent.click(dialog.getByRole("button", { name: "Use this name" }));
+	expect(dialog.getByRole("button", { name: "Close" })).toBeInTheDocument();
+	saving = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version…" }));
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Keep editing" })).toBeDisabled();
+	expect(
+		dialog.queryByRole("button", { name: "Close" }),
+	).not.toBeInTheDocument();
+	release();
+	await screen.findByRole("dialog", { name: "Save a new version" });
 });

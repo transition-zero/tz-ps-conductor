@@ -50,12 +50,8 @@ const FIELD_BY_SLUG: Record<string, string> = {
 };
 
 /**
- * Maps an API refusal to the allowed `fields` and an optional form message.
- * Nonempty validation errors take precedence: strip a leading "body." from each
- * location, keep the first message per allowed field, and use the first unmatched
- * message for the form. Otherwise, known problem slugs route `detail` to an
- * allowed field; remaining problems use `detail` as the form message.
- * Errors not recognized by `readProblem` produce a generic form message.
+ * Validation errors win over the slug's field, and the first message that no allowed
+ * field claims goes to the form.
  */
 export function mapProblem<TField extends string>(
 	error: unknown,

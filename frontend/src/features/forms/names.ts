@@ -1,4 +1,4 @@
-import { isReservedProject } from "./reserved-project";
+import { isReservedProject } from "#/features/projects/reserved-project";
 
 // The API enforces these on every addressable name but does not publish them in
 // the contract, so they are restated here for feedback as the name is typed.
@@ -33,9 +33,9 @@ export function isUntrimmed(text: string): boolean {
 	return text.trim() !== text && text.trim() !== "";
 }
 
-// `base` is matched as a regular expression, so it must hold no metacharacters.
 export function nextNewName(base: string, names: readonly string[]): string {
-	const pattern = new RegExp(`^${base}(?: (\\d+))?$`, "i");
+	const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const pattern = new RegExp(`^${escaped}(?: (\\d+))?$`, "i");
 	const numbers = names.flatMap((name) => {
 		const match = pattern.exec(name.trim());
 		return match ? [Number(match[1] ?? 1)] : [];
@@ -51,4 +51,20 @@ export function nameInUse(
 ): string | undefined {
 	const wanted = name.trim().toLowerCase();
 	return names.find((held) => held.toLowerCase() === wanted);
+}
+
+export function nameRefusal(
+	name: string,
+	names: readonly string[],
+	noun: string,
+	check: (name: string) => string | undefined = nameProblem,
+): string | undefined {
+	const problem = check(name);
+	if (problem !== undefined) {
+		return problem;
+	}
+	const held = nameInUse(name, names);
+	return held === undefined
+		? undefined
+		: `A ${noun} named ${held} already exists.`;
 }

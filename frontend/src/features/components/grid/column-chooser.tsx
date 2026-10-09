@@ -6,13 +6,16 @@ import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
+	DropdownMenuGroup,
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/ui/components/dropdown-menu";
 
-const storageKey = (framework: string, type: string) =>
-	`composer.columns.${framework}/${type}`;
+// A view keeps its own choice: the solved grid's fields include outputs.
+const storageKey = (framework: string, type: string, view?: string) =>
+	`composer.columns.${framework}/${type}${view === undefined ? "" : `#${view}`}`;
 
 function readChoice(key: string): Set<string> | undefined {
 	try {
@@ -46,8 +49,9 @@ export function useColumnChoice(
 	framework: string,
 	type: string,
 	defaults: ReadonlySet<string>,
+	view?: string,
 ) {
-	const key = storageKey(framework, type);
+	const key = storageKey(framework, type, view);
 	const [chosen, setChosen] = useState(() => ({
 		key,
 		visible: readChoice(key),
@@ -88,6 +92,18 @@ export function ColumnChooser({
 		onChange(next);
 	};
 
+	const required = fields.filter((field) => field.required === true);
+	const others = fields.filter((field) => field.required !== true);
+	const item = (field: FieldDescription) => (
+		<DropdownMenuCheckboxItem
+			key={field.name}
+			checked={visible.has(field.name)}
+			onCheckedChange={(checked) => toggle(field.name, checked)}
+		>
+			{field.display_name}
+		</DropdownMenuCheckboxItem>
+	);
+
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
@@ -99,15 +115,16 @@ export function ColumnChooser({
 					Default columns
 				</DropdownMenuItem>
 				<DropdownMenuSeparator />
-				{fields.map((field) => (
-					<DropdownMenuCheckboxItem
-						key={field.name}
-						checked={visible.has(field.name)}
-						onCheckedChange={(checked) => toggle(field.name, checked)}
-					>
-						{field.display_name}
-					</DropdownMenuCheckboxItem>
-				))}
+				{required.length > 0 && (
+					<>
+						<DropdownMenuGroup>
+							<DropdownMenuLabel>Required</DropdownMenuLabel>
+							{required.map(item)}
+						</DropdownMenuGroup>
+						<DropdownMenuSeparator />
+					</>
+				)}
+				{others.map(item)}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

@@ -20,7 +20,7 @@ function withoutGrouping(text: string): string | undefined {
 
 // A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
 // which is how the contract marks an ExtendedFloat.
-export function takesNonFinite(field: FieldDescription): boolean {
+function takesNonFinite(field: FieldDescription): boolean {
 	return (
 		field.value_type === "float" &&
 		typeof field.default === "string" &&
@@ -111,4 +111,12 @@ export function nextFreeName(base: string, names: Iterable<string>): string {
 		}
 	}
 	return `${base} ${highest + 1}`;
+}
+
+export function defaultPlaceholder(
+	field: FieldDescription,
+): string | undefined {
+	return field.default === null || field.default === ""
+		? undefined
+		: `default ${String(field.default)}`;
 }

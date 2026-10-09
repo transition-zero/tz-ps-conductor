@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType
-from tz_ps_models.errors import UnknownFrameworkError
+from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
 from tz_ps_models.framework import (
     ComponentModelFramework,
     Framework,
@@ -97,6 +98,49 @@ def test_register_distinct_names_return_different_instances() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Framework.register_unsupported
+# ---------------------------------------------------------------------------
+
+
+def test_registering_a_framework_as_unsupported_warns_once() -> None:
+    # Act
+    with pytest.warns(UnsupportedFrameworkWarning, match="my-pypsa") as first:
+        registered = Framework.register_unsupported("my-pypsa")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        again = Framework.register_unsupported("my-pypsa")
+
+    # Assert
+    assert len(first) == 1
+    assert first[0].filename == __file__
+    assert registered.name == "my-pypsa"
+    assert again is registered
+    assert Framework.get("my-pypsa") is registered
+    assert type(registered.build_component({"name": "g", "component_type": "Generator"})) is (
+        ComponentModel
+    )
+
+
+def test_registering_an_installed_framework_as_unsupported_changes_nothing() -> None:
+    # Arrange
+    installed = Framework.register(
+        MockFramework(
+            "pypsa", lambda data: ComponentModel(name=data["name"], component_type="typed")
+        )
+    )
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        answered = Framework.register_unsupported("pypsa")
+
+    # Assert
+    assert answered is installed
+    assert Framework.get("pypsa") is installed
+    assert answered.build_component({"name": "g"}).component_type == "typed"
+
+
+# ---------------------------------------------------------------------------
 # Framework.get
 # ---------------------------------------------------------------------------
 
@@ -114,6 +158,15 @@ def test_get_is_case_insensitive() -> None:
 def test_get_unregistered_raises() -> None:
     with pytest.raises(UnknownFrameworkError):
         Framework.get("missing")
+
+
+def test_get_lists_the_registered_names_for_an_unknown_name() -> None:
+    Framework.register(MockFramework("pypsa"))
+    Framework.register(MockFramework("osemosys"))
+    with pytest.raises(
+        UnknownFrameworkError, match=r"'pypssa' not registered; registered: pypsa, osemosys"
+    ):
+        Framework.get("pypssa")
 
 
 @pytest.mark.parametrize("name", ["", "   "])

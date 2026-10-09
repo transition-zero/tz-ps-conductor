@@ -1,16 +1,5 @@
 import type { DraftEntry } from "./draft/draft";
-
-const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
-
-export function shownValue(value: unknown): string {
-	if (value === null || value === undefined) {
-		return "default";
-	}
-	if (typeof value === "number") {
-		return NUMBER.format(value);
-	}
-	return typeof value === "object" ? "curve" : String(value);
-}
+import { shownValue } from "./format-value";
 
 export function changeDetails(entry: DraftEntry): string {
 	switch (entry.op) {
@@ -33,9 +22,3 @@ export function changeDetails(entry: DraftEntry): string {
 		}
 	}
 }
-
-export const OP_BADGE = {
-	create: "bg-success/15 text-success",
-	update: "bg-warning/20 text-warning",
-	delete: "bg-destructive/15 text-destructive",
-} as const;

@@ -1,6 +1,7 @@
 import type { ComponentBatch } from "#/sdk/generated/model/componentBatch";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentOperation } from "#/sdk/generated/model/componentOperation";
+import { portMemberNumber } from "../port-member";
 
 // `type` is the url token; `name` is the component's name in the saved version, or a
 // create's own name, whatever the draft renames it to.
@@ -44,7 +45,7 @@ export interface IncomingField {
 	portFamily: boolean;
 }
 
-export type RowStatus = "created" | "updated" | "deleted";
+type RowStatus = "created" | "updated" | "deleted";
 
 // `key` is the entry key's name; `saved` is the component as the base version holds
 // it, absent for one the draft creates.
@@ -60,11 +61,9 @@ export function emptyDraft(baseVersion: string): Draft {
 	return { baseVersion, entries: [] };
 }
 
-export function isEmpty(draft: Draft): boolean {
-	return draft.entries.length === 0;
-}
+export const entryId = ({ type, name }: EntryKey) => `${type}/${name}`;
 
-const sameKey = (a: EntryKey, b: EntryKey) =>
+export const sameKey = (a: EntryKey, b: EntryKey) =>
 	a.type === b.type && a.name === b.name;
 
 export function findEntry(draft: Draft, key: EntryKey): DraftEntry | undefined {
@@ -175,10 +174,7 @@ function namesTheType(attribute: string, incoming: IncomingField): boolean {
 	if (!incoming.portFamily) {
 		return attribute === incoming.field;
 	}
-	return (
-		attribute.startsWith(incoming.field) &&
-		/^([2-9]|[1-9]\d+)$/.test(attribute.slice(incoming.field.length))
-	);
+	return portMemberNumber(incoming.field, attribute) !== undefined;
 }
 
 function rewrite(
@@ -407,12 +403,22 @@ export function restoreComponent(draft: Draft, key: EntryKey): Draft {
 	return entry === undefined ? draft : replaceEntry(draft, entry, undefined);
 }
 
+const unchanged = (body: ComponentBody): DraftRow => ({
+	key: body.name,
+	changed: [],
+	body,
+	saved: body,
+});
+
 export function overlayRows(
-	draft: Draft,
+	draft: Draft | undefined,
 	type: string,
 	componentType: string,
 	saved: readonly ComponentBody[],
 ): DraftRow[] {
+	if (draft === undefined) {
+		return saved.map(unchanged);
+	}
 	const created = draft.entries
 		.filter((entry): entry is CreateEntry => entry.op === "create")
 		.filter((entry) => entry.type === type)
@@ -449,7 +455,7 @@ export function overlayRows(
 				saved: body,
 			};
 		}
-		return { key: body.name, changed: [], body, saved: body };
+		return unchanged(body);
 	});
 	return [...created, ...overlaid];
 }

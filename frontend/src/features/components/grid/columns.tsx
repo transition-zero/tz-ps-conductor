@@ -1,48 +1,73 @@
-import { ArrowCounterClockwiseIcon, TrashIcon } from "@phosphor-icons/react";
+import {
+	ArrowCounterClockwiseIcon,
+	CaretDownIcon,
+	CopyIcon,
+	PencilSimpleIcon,
+	TrashIcon,
+} from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import type { ReactNode } from "react";
-import type { DataGridCellProps, DataGridColumn } from "#/lib/data-grid";
+import {
+	type DataGridCellProps,
+	type DataGridColumn,
+	startEditing,
+} from "#/lib/data-grid";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/ui/components/tooltip";
 import type { DraftRow } from "../draft/draft";
 import { refusalAt, useComponentsEditor } from "../editor-context";
+import { displayValue } from "../format-value";
+import type { ReferenceTarget } from "../reference-command";
 import {
 	type EditContext,
 	nameEditor,
-	type ReferenceTarget,
 	referenceEditor,
 	valueEditor,
 } from "./editors";
-import { isSet, type TypeSeries } from "./grid-fields";
+import { isNumeric, isSet, type TypeSeries } from "./grid-fields";
 
-export interface GridContext extends EditContext {
+// What a read-only grid needs: links and series chips, no editing.
+export interface ViewContext {
+	project: string;
+	network: string;
+	type: string;
 	// component_type -> url token
 	tokens: ReadonlyMap<string, string>;
 	series: TypeSeries;
+}
+
+export interface GridContext extends ViewContext, EditContext {
 	revert: (row: DraftRow, field: string) => void;
 	remove: (row: DraftRow) => void;
 	restore: (row: DraftRow) => void;
+	reset: (row: DraftRow) => void;
+	duplicate: (row: DraftRow) => void;
+	editRow: (row: DraftRow) => void;
 }
 
 const CHANGED = "bg-warning/25";
 
-const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 6 });
+const OUTPUT = "bg-primary/5";
 
-const isNumeric = (field: FieldDescription) =>
-	field.value_type === "float" || field.value_type === "int";
+// AG Grid's theme styles rows outside Tailwind's layers, so a row's look is set on
+// its cells, and with `!` where the theme sets the same property.
+export const DRAFT_ROW_CLASSES = {
+	"[&_.ag-cell]:bg-success/10": (row: DraftRow) => row.status === "created",
+	"[&_.ag-cell]:bg-destructive/10 [&_.ag-cell]:text-muted-foreground! [&_.ag-cell]:line-through":
+		(row: DraftRow) => row.status === "deleted",
+};
 
-function display(value: unknown): string {
-	if (typeof value === "number") {
-		return NUMBER.format(value);
-	}
-	if (typeof value === "object" && value !== null) {
-		return `curve · ${Object.keys(value).length} points`;
-	}
-	return String(value);
-}
+const isEditing = (
+	context: ViewContext | GridContext,
+): context is GridContext => "edit" in context;
 
 function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
 	if (draftRow === undefined) {
@@ -58,7 +83,7 @@ function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
 			? Number(value)
 			: null;
 	}
-	return typeof value === "object" ? display(value) : String(value);
+	return typeof value === "object" ? displayValue(value) : String(value);
 }
 
 function timestepsOf(
@@ -69,18 +94,15 @@ function timestepsOf(
 	return key === undefined ? undefined : series[field.name]?.[key];
 }
 
-const seriesChip = (timesteps: number) =>
-	`series · ${NUMBER.format(timesteps)}`;
+const seriesChip = (timesteps: number) => `series · ${displayValue(timesteps)}`;
 
 function targetToken(
 	reference: FieldReference | null,
 	tokens: ReadonlyMap<string, string>,
 ): string | undefined {
-	if (reference?.kind !== "component") {
-		return undefined;
-	}
-	const [only, ...others] = reference.component_types;
-	return only === undefined || others.length > 0 ? undefined : tokens.get(only);
+	return reference?.component_types.length === 1
+		? referenceTargets(reference, tokens)[0]?.token
+		: undefined;
 }
 
 function Revertible({
@@ -88,17 +110,17 @@ function Revertible({
 	field,
 	label,
 	numeric,
-	context,
+	onRevert,
 	children,
 }: {
 	row: DraftRow;
 	field: string;
 	label: string;
 	numeric: boolean;
-	context: GridContext;
+	onRevert: (() => void) | undefined;
 	children: ReactNode;
 }) {
-	if (!row.changed.includes(field)) {
+	if (onRevert === undefined || !row.changed.includes(field)) {
 		return children;
 	}
 	return (
@@ -114,7 +136,7 @@ function Revertible({
 				title={`Revert ${label}`}
 				onClick={(event) => {
 					event.stopPropagation();
-					context.revert(row, field);
+					onRevert();
 				}}
 				className={cn(
 					"text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/cell:opacity-100",
@@ -157,25 +179,73 @@ function Refusal({
 	);
 }
 
-function fieldCell(field: FieldDescription, context: GridContext) {
-	const target = targetToken(field.references, context.tokens);
+function refusalCell(
+	context: ViewContext | GridContext,
+	row: DraftRow,
+	field: string,
+	label: string,
+	numeric: boolean,
+	children: ReactNode,
+) {
+	return (
+		<Refusal type={context.type} row={row} field={field}>
+			<Revertible
+				row={row}
+				field={field}
+				label={label}
+				numeric={numeric}
+				onRevert={
+					isEditing(context) ? () => context.revert(row, field) : undefined
+				}
+			>
+				{children}
+			</Revertible>
+		</Refusal>
+	);
+}
 
-	return function FieldCell({ data: row }: DataGridCellProps<DraftRow>) {
+function fieldCell(
+	field: FieldDescription,
+	context: ViewContext | GridContext,
+) {
+	const target = targetToken(field.references, context.tokens);
+	const pickable =
+		isEditing(context) &&
+		referenceTargets(field.references, context.tokens).length > 0;
+	const editable = editableIn(field, context);
+
+	return function FieldCell(props: DataGridCellProps<DraftRow>) {
+		const row = props.data;
 		if (row === undefined) {
 			return null;
 		}
+		const value = refusalCell(
+			context,
+			row,
+			field.name,
+			field.display_name,
+			isNumeric(field),
+			<FieldValue row={row} />,
+		);
+		if (!pickable || !editable(row)) {
+			return value;
+		}
 		return (
-			<Refusal type={context.type} row={row} field={field.name}>
-				<Revertible
-					row={row}
-					field={field.name}
-					label={field.display_name}
-					numeric={isNumeric(field)}
-					context={context}
+			<span className="flex w-full items-center gap-1">
+				<span className="min-w-0 flex-1">{value}</span>
+				<button
+					type="button"
+					aria-label={`Choose ${field.display_name} for ${row.key}`}
+					title={`Choose ${field.display_name}`}
+					onClick={(event) => {
+						event.stopPropagation();
+						startEditing(props);
+					}}
+					className="shrink-0 rounded-sm text-muted-foreground/70 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					<FieldValue row={row} />
-				</Revertible>
-			</Refusal>
+					<CaretDownIcon className="size-3.5" />
+				</button>
+			</span>
 		);
 	};
 
@@ -194,11 +264,11 @@ function fieldCell(field: FieldDescription, context: GridContext) {
 				<span className="text-muted-foreground">—</span>
 			) : (
 				<span className="text-muted-foreground italic">
-					{display(field.default)}
+					{displayValue(field.default)}
 				</span>
 			);
 		}
-		const value = display(data[field.name]);
+		const value = displayValue(data[field.name]);
 		if (target === undefined) {
 			return <span>{value}</span>;
 		}
@@ -222,6 +292,9 @@ function headerSubtitle(
 	field: FieldDescription,
 	tokens: ReadonlyMap<string, string>,
 ): string | undefined {
+	if (field.is_output) {
+		return field.unit === null ? "output" : `${field.unit} · output`;
+	}
 	if (field.unit !== null) {
 		return field.unit;
 	}
@@ -231,25 +304,17 @@ function headerSubtitle(
 		: `→ ${field.references.component_types[0]}`;
 }
 
-function nameColumn(context: GridContext): DataGridColumn<DraftRow> {
+function nameColumn(
+	context: ViewContext | GridContext,
+): DataGridColumn<DraftRow> {
 	return {
 		colId: "name",
 		headerName: "Name",
 		valueGetter: ({ data }) => data?.body.name,
 		cellRenderer: ({ data: row }: DataGridCellProps<DraftRow>) =>
-			row === undefined ? null : (
-				<Refusal type={context.type} row={row} field="name">
-					<Revertible
-						row={row}
-						field="name"
-						label="Name"
-						numeric={false}
-						context={context}
-					>
-						{row.body.name}
-					</Revertible>
-				</Refusal>
-			),
+			row === undefined
+				? null
+				: refusalCell(context, row, "name", "Name", false, row.body.name),
 		pinned: "left",
 		filter: "text",
 		cellClass: (row) =>
@@ -261,8 +326,10 @@ function nameColumn(context: GridContext): DataGridColumn<DraftRow> {
 					"shadow-[inset_3px_0_0_var(--destructive)]",
 			),
 		width: 170,
-		editable: (row) => row.status !== "deleted",
-		editor: nameEditor(context),
+		...(isEditing(context) && {
+			editable: (row: DraftRow) => row.status !== "deleted",
+			editor: nameEditor(context),
+		}),
 	};
 }
 
@@ -287,7 +354,10 @@ function fieldEditor(field: FieldDescription, context: GridContext) {
 }
 
 // A series or a curve is not edited in a cell, nor is a row the draft deletes.
-function editableIn(field: FieldDescription, context: GridContext) {
+function editableIn(
+	field: FieldDescription,
+	context: ViewContext | GridContext,
+) {
 	return (row: DraftRow) => {
 		const value = row.body[field.name];
 		return (
@@ -310,12 +380,42 @@ function columnWidth(
 	return Math.max(header, series[field.name] === undefined ? 110 : 160);
 }
 
+function RowAction({
+	label,
+	tip,
+	onClick,
+	children,
+}: {
+	label: string;
+	tip: string;
+	onClick: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={label}
+						onClick={onClick}
+					/>
+				}
+			>
+				{children}
+			</TooltipTrigger>
+			<TooltipContent>{tip}</TooltipContent>
+		</Tooltip>
+	);
+}
+
 function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 	return {
 		colId: "actions",
 		headerName: "",
 		pinned: "right",
-		width: 104,
+		width: 128,
 		sortable: false,
 		filter: false,
 		cellClass: "flex items-center",
@@ -323,35 +423,64 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 			if (row === undefined) {
 				return null;
 			}
-			return row.status === "deleted" ? (
-				<Button
-					variant="ghost"
-					size="xs"
-					aria-label={`Restore ${row.key}`}
-					onClick={() => context.restore(row)}
-				>
-					<ArrowCounterClockwiseIcon data-icon="inline-start" />
-					Restore
-				</Button>
-			) : (
-				<Button
-					variant="ghost"
-					size="icon-xs"
-					aria-label={`Delete ${row.key}`}
-					title="Delete"
-					onClick={() => context.remove(row)}
-				>
-					<TrashIcon />
-				</Button>
+			if (row.status === "deleted") {
+				return (
+					<Button
+						variant="ghost"
+						size="xs"
+						aria-label={`Restore ${row.key}`}
+						onClick={() => context.restore(row)}
+					>
+						<ArrowCounterClockwiseIcon data-icon="inline-start" />
+						Restore
+					</Button>
+				);
+			}
+			return (
+				<>
+					<RowAction
+						label={`Edit ${row.key}`}
+						tip="Edit this component"
+						onClick={() => context.editRow(row)}
+					>
+						<PencilSimpleIcon />
+					</RowAction>
+					{row.status === "updated" && (
+						<RowAction
+							label={`Reset ${row.key}`}
+							tip="Undo every change to this row"
+							onClick={() => context.reset(row)}
+						>
+							<ArrowCounterClockwiseIcon />
+						</RowAction>
+					)}
+					<RowAction
+						label={`Duplicate ${row.key}`}
+						tip="Duplicate this component"
+						onClick={() => context.duplicate(row)}
+					>
+						<CopyIcon />
+					</RowAction>
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={`Delete ${row.key}`}
+						title="Delete"
+						onClick={() => context.remove(row)}
+					>
+						<TrashIcon />
+					</Button>
+				</>
 			);
 		},
 	};
 }
 
+// A ViewContext gives a read-only grid: no editors and no row actions.
 export function componentColumns(
 	fields: readonly FieldDescription[],
 	visible: ReadonlySet<string>,
-	context: GridContext,
+	context: ViewContext | GridContext,
 ): DataGridColumn<DraftRow>[] {
 	return [
 		nameColumn(context),
@@ -381,11 +510,17 @@ export function componentColumns(
 				hide: !visible.has(field.name),
 				width: columnWidth(field, subtitle, context.series),
 				cellClass: (row) =>
-					row?.changed.includes(field.name) ? CHANGED : undefined,
-				editable: editableIn(field, context),
-				editor: fieldEditor(field, context),
+					row?.changed.includes(field.name)
+						? CHANGED
+						: field.is_output
+							? OUTPUT
+							: undefined,
+				...(isEditing(context) && {
+					editable: editableIn(field, context),
+					editor: fieldEditor(field, context),
+				}),
 			};
 		}),
-		actionsColumn(context),
+		...(isEditing(context) ? [actionsColumn(context)] : []),
 	];
 }

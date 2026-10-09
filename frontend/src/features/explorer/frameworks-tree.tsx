@@ -1,8 +1,11 @@
-import { CaretRightIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { cn } from "cn";
-import { useEffect, useState } from "react";
+import {
+	TreeCount,
+	TreeMessage,
+	TreeToggle,
+	useOpenWhen,
+} from "#/features/explorer/tree";
 import type { Framework } from "#/sdk/generated/model/framework";
 import {
 	getListFrameworkComponentTypesQueryOptions,
@@ -65,32 +68,16 @@ function FrameworkNode({
 	currentType,
 }: FrameworkNodeProps) {
 	const { name, component_type_count: count } = framework;
-	const [open, setOpen] = useState(current);
+	const [open, setOpen] = useOpenWhen(current);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(name),
 		enabled: open,
 	});
 
-	useEffect(() => {
-		if (current) {
-			setOpen(true);
-		}
-	}, [current]);
-
 	return (
 		<SidebarMenuItem>
 			<div className="flex items-center gap-0.5">
-				<button
-					type="button"
-					aria-expanded={open}
-					aria-label={`${open ? "Collapse" : "Expand"} ${name}`}
-					onClick={() => setOpen(!open)}
-					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent"
-				>
-					<CaretRightIcon
-						className={cn("size-3 transition-transform", open && "rotate-90")}
-					/>
-				</button>
+				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuButton
 					isActive={current && currentType === undefined}
 					render={
@@ -103,20 +90,13 @@ function FrameworkNode({
 				>
 					<span>{name}</span>
 				</SidebarMenuButton>
-				<span className="px-2 text-muted-foreground text-xs tabular-nums">
-					{count}
-					<span className="sr-only">
-						{count === 1 ? " component type" : " component types"}
-					</span>
-				</span>
+				<TreeCount count={count} one="component type" className="px-2" />
 			</div>
 			{open && (
 				<SidebarMenuSub className="ms-6 me-0">
 					{types.isPending && <SidebarMenuSkeleton />}
 					{types.isError && (
-						<li className="px-2 py-1 text-muted-foreground text-xs">
-							Component types could not be loaded.
-						</li>
+						<TreeMessage>Component types could not be loaded.</TreeMessage>
 					)}
 					{types.data?.items.map((type) => (
 						<SidebarMenuSubItem key={type.url_token}>

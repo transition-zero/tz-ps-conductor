@@ -183,6 +183,32 @@ repeated here.
   stored loads with its series intact, every component degrades to a generic
   `ComponentModel`, `validate_values` stops checking value kinds, and a later series
   write is refused as not series-capable without naming the framework as the cause.
+- **A network is strict when it is built or imported, and lenient when it is loaded.**
+  `Network(name, framework)`, `net.framework_name = ...` and `net.framework = ...` raise
+  `UnknownFrameworkError` for a framework nothing registers. A `Framework` instance is
+  checked against the registry, so an instance that is not the registered one is refused
+  even when its name is registered. A mistyped name then fails at that line.
+  `import_network` and `load_network_file` refuse an unregistered name the same way. Given
+  a `Framework` instance, `import_network` uses it as given, registered or not. When it is
+  not registered, the network's later edits build generic components and its `framework`
+  raises `UnknownFrameworkError`. `parse_model`, `Project.get_network` and every warehouse
+  read load a stored network on whatever framework it names, without checking it. If the
+  framework is not registered, its components are generic `ComponentModel`s. A saved
+  network therefore stays readable on a host without its framework. `Network(...)` checks
+  the name, then calls the private `Network._build_around(model)`, which does no check.
+  `import_network` and `parse_model` call it directly, and `Project.get_network` uses
+  `parse_model`. A test that needs a name no framework package owns registers a stub with
+  the `register_stub_framework` fixture in `tests/conftest.py`. It reaches generic
+  components by loading a network through `parse_model`.
+  To build a network on a framework Composer does not support, call
+  `Framework.register_unsupported(name)` first. It warns once with
+  `UnsupportedFrameworkWarning`, and the network then holds generic `ComponentModel`s with
+  no kind checks, and any attribute may hold a series. An HTTP client has no such opt-in,
+  so the HTTP refusal does not name it.
+  A load is also lenient about a part a registered framework does not declare. A component
+  of an undeclared type, or one holding an undeclared attribute, loads as a generic
+  `ComponentModel` and warns with `UndeclaredComponentWarning`. The rest of the network
+  stays typed, and the part is kept on the next save. Building such a part is still refused.
 - **Every registry read discovers first, through a setting the composer installs.**
   `tz_ps_models` sits below every framework and does not load entry points itself
   (`tests/test_framework_discovery.py` checks it), so `Framework.set_discovery` holds a
@@ -382,10 +408,15 @@ repeated here.
   `_PROBLEM_BY_ERROR`, never `ValueError` itself:** `ComposerError`, `ModelsError` and
   pydantic's `ValidationError` all descend from it.
 - **A body the models accept whose network the framework cannot build is 422
-  `invalid-network-values`.** `validate_values` runs at save, so a well-formed component
-  can still be refused: `ValueKindError`, `ValueCountError`, or a piecewise curve the
-  framework cannot build. All map to the one problem type; the cause is named per value
-  in `detail`.
+  `invalid-network-values`, and it lists every problem.** `validate_values` runs at save,
+  so a well-formed component can still be refused: a wrong value count, a kind the
+  framework contradicts, a curve the framework cannot build, or a required reference that
+  names nothing. Its `detail` gives the count, and its `errors` member holds one entry per
+  problem, located as the problem is. The log line gives every message, through
+  `Problem.log_detail`, because `detail` does not. A batch moves each problem of a
+  component one of its operations wrote to `operations[n].<attribute>`, the last operation
+  that wrote it, and leaves every other problem at its own location. A count refused at
+  the add is `ValueCountError`, located as `body.<attribute>`, such as `body.p_max_pu`.
 - **A route documents its errors with `build_problem_responses(...)`,** which emits a
   `$ref` into `components/schemas`. FastAPI files a schema there only when a route names
   it as `model`, under the route's own media type, so `build_app` wraps `app.openapi()`
@@ -430,14 +461,15 @@ repeated here.
   the header. A component body carries no series: an array for any attribute is refused
   with 422 `invalid-component-attributes` at that attribute, before the network is read.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
-  and `offset` beside `items`,** as `list_projects` and `list_components` do: `limit` 1 to
-  200, default 50, and `offset` from 0, each out of range a 422 `validation-failed`. The
-  contract shares them as `components/parameters/PageLimit` and `PageOffset`. A list of one
-  component type is in the stored network's order, by name in code-point order
-  (`NetworkModel.components`), because no save keeps insertion order. `name_prefix`
-  narrows it before the page is taken, so `total` counts what it kept. It ignores case and
-  full- or half-width forms, folding both sides with NFKC and then `casefold()` (owner,
-  2026-10-03), although a component's name is still matched exactly when it is addressed. `GET …/components` is not paged.
+  and `offset` beside `items`,** as `list_projects`, `list_components` and `list_runs` do:
+  `limit` 1 to 200, default 50, and `offset` from 0, each out of range a 422
+  `validation-failed`. The contract shares them as `components/parameters/PageLimit` and
+  `PageOffset`. A list of one component type is in the stored network's order, by name in
+  code-point order (`NetworkModel.components`), because no save keeps insertion order.
+  `name_prefix` narrows it before the page is taken, so `total` counts what it kept. It
+  ignores case and full- or half-width forms, folding both sides with NFKC and then
+  `casefold()` (owner, 2026-10-03), although a component's name is still matched exactly
+  when it is addressed. `GET …/components` is not paged.
 - **A component is changed with a JSON Merge Patch, `PATCH …/components/{type}/{name}`,
   sent as `application/merge-patch+json`.** A JSON body in any other media type is 415,
   checked by a route dependency so it answers before the body is validated. A body that
@@ -500,17 +532,14 @@ repeated here.
   `component-not-found`, an undeclared type 422 `unknown-component-type`, a network whose
   framework is not registered 422 `unknown-framework`, and a missing
   `type` or `name` 422 `validation-failed` at `query.<param>`.
-- **Every save checks the references of the whole network, in Python as over HTTP.**
-  `NetworkModel.validate_values`, which save and solve call, raises
-  `InvalidNetworkValuesError` for each `required` reference that names no component held,
-  422 `invalid-network-values` with one `errors` entry per reference located as
-  `Generator.g.bus`. An unrelated edit to a network already holding one is refused too.
-  An `advisory` one is saved: `Network.list_unresolved_references` answers it, and every
-  component write lists the network's in `ComponentWrite.warnings` as
-  `unresolved-advisory-reference`. Not checked: a reference with no `strength` and an empty
-  value. An `also_catalogue` field (Line and Transformer `type`) is satisfied by a component
-  of its target type or by a name in `Framework.list_standard_types` for that type. Adding
-  a component never checks, so a network may be built in any order.
+- **A required reference that names nothing is refused at save, in Python as over HTTP.**
+  An unrelated edit to a network already holding one is refused too. An `advisory` one is
+  saved: `Network.list_unresolved_references` answers it, and every component write lists
+  the network's in `ComponentWrite.warnings` as `unresolved-advisory-reference`. Not
+  checked: a reference with no `strength` and an empty value. An `also_catalogue` field
+  (Line and Transformer `type`) is satisfied by a component of its target type or by a name
+  in `Framework.list_standard_types` for that type. Adding a component never checks, so a
+  network may be built in any order.
 - **Several component edits land as one version through `POST …/components:batch`.**
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
   token and `body` the item route's body (a create's attributes, an update's merge
@@ -566,6 +595,13 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
+- **A framework or component type missing from a `/frameworks/…` path is 404; one named
+  anywhere else (a body, a filter, or a `/projects/…` path) stays 422.** The framework
+  reads turn `UnknownFrameworkError` and `UnknownComponentTypeError` into
+  `FrameworkNotFoundError` (`framework-not-found`) and `ComponentTypeNotFoundError`
+  (`component-type-not-found`), since there the path names the resource being read.
+  Elsewhere it is a parameter of another resource, so `unknown-framework` and
+  `unknown-component-type` stay 422.
 - **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
   A series the body does not name is carried forward; `PUT` on a network is a replace, so
   a merge under that verb would give one word two meanings. An empty array or `null`
@@ -584,6 +620,21 @@ repeated here.
   compares under the same lock or ref transaction as the write. A project or network
   `DELETE` takes no `If-Match`, because its storage takes no guard. A component
   `DELETE` is a network update, so it takes one as every other component write does.
+- **`POST …/networks/{name}:copy` writes one version of a network as the first version of
+  a new one,** in the source's project unless the body's `project` names another
+  (`_unassigned` included), at the current version unless `version_id` names another.
+  `Project.copy_network` loads that version with `get_version`, clears its results, sets
+  the new name and project on the model and `add`s it, so every number is read and
+  written, and `add` refuses a name the destination holds (409 `network-exists`) and a
+  missing destination (404 `project-not-found`). It answers 201 `Network` with a
+  `Location`, as `create_network` does, and takes no `If-Match`, since the source is not
+  written. The first version is titled `Copy of <network> v<n>` unless a `title` is sent,
+  under the batch's title rules, and a description left out or blank is the request note.
+  The verb follows `{name}` in the same segment, unlike `timesteps:slice`, and a network
+  name may hold `:`: Starlette's `[^/]+` backtracks to the last `:copy`, so
+  `a:copy:copy` copies `a:copy`. A `GET` of a network named `x:copy` still reaches it,
+  because only a `POST` is routed here. On a file-backed warehouse only the current
+  version can be copied; an older id is 404 `version-not-found`.
 - **A network's description is a field of `NetworkModel`, so a change saves a version.**
   `PATCH …/networks/{name}` takes `{"description": …}` alone and titles its version
   `change description`. It compares against `get_network_record` first, and a
@@ -633,11 +684,15 @@ repeated here.
   `version-conflict` rather than a cut at the wrong positions.
   A network holding no series goes the same way. `Network.slice_timesteps` is the
   in-memory twin, and makes a Python float per number.
-- **Results stop at an axis change.** `Project.get_results(name)` with neither `run_id`
-  nor `parent_version_id` raises `NetworkNotSolvedError` when the latest succeeded version
-  holds other timesteps than the current version, so `GET …/results` answers 409 after a
-  slice until the network is solved again, however it was edited since; `?version=` still
-  reads the earlier results.
+- **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
+  neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
+  `has_results(name)` answers `False`, when the latest succeeded version holds other
+  timesteps than the current version, or when a version marked `restored_from` lies between them, so
+  `GET …/results` answers 409 after a slice or a restore until the network is solved
+  again, however it was edited since; `?version=` still reads the earlier results. "Between"
+  is the walk from current back to the nearest version the solve derives from (the solve
+  itself, or where their branches meet), so a restore a later solve built on does not
+  count, even once that solve is overtaken. A narrowed read is unchanged.
 - **`GET …/series` reads a network's input series in the shape `PATCH` takes,** with
   `timesteps` and `version_id` beside them and the version as the `ETag`. No component body
   carries one. `?type=&attribute=&component=` narrow it, each repeatable, ANDed; a `type`
@@ -665,6 +720,33 @@ repeated here.
   must not extract a series or decode a partition to answer it.**
   `tests/test_series_index.py` refuses `duckdb.connect`, `StoredSeries.read` and
   `_git.extract_series` while it lists.
+- **`GET …/versions:compare?from=&to=` compares two versions off their stored documents.**
+  `Project.compare_versions` reads each with `NetworkWarehouse.get_document` and strips
+  outputs with `document_without_results`, so neither version's model is built and no
+  partition is read; `tests/test_version_comparison.py` refuses both. Components match by
+  url token (a stored casing folded through `ComponentTypeSpellings`) and name, so a
+  rename is one removed and one added. Each version is read through its own framework,
+  since a save may change it, and a type that framework does not declare is left out, as
+  the series index leaves it. A changed field takes the union of both bodies' keys and
+  compares JSON text, never `==` (`1` is not `true`), with an unset field `null`. A
+  constant or curve held as a parameter is a field value, a curve as `{x: y}` as a read
+  shows it. Series compare by identity and length only. An id the network does not hold
+  is 404 `version-not-found`, so a file-backed warehouse resolves only its current one.
+- **`POST …/versions/{version_id}:restore` saves an old version's content on top of the
+  current one.** `Project.restore_version` loads that version's model, drops its results
+  with `clear_results`, and writes it with `parent_version_id=VersionId.LATEST`, so the
+  new version is a child of the current one whichever branch the old one is on. **Never
+  save the loaded `Network` instead:** it carries the old version as its own, so the save
+  would branch off it, numbered beside the versions that followed. The new version reports
+  `not_run` and carries `restored_from`, passed to `NetworkWarehouse.update`, so an
+  unversioned `GET …/results` answers 409 until a later solve succeeds (above). It takes
+  `If-Match` as every write does, and answers 200 `NetworkVersion` with the ETag.
+  Restoring the current version writes nothing and answers it, whatever `If-Match` says,
+  as a no-op patch does. The optional body's `title` follows the batch's rules
+  (`VersionTitle`); left out it is `Restore v<number>: <title>`, built in the composer, and
+  a description left out or blank is the request note. Every number is read and written
+  again, so a restore costs what a save of the network costs. An id the network does not
+  hold is 404 `version-not-found`.
 - **One series is addressed as `…/series/{type}/{attribute}/{component_name:name_path}`,**
   the component name last for the reason a component's is, so an attribute holding
   brackets and a name holding `@` or `/` are both reachable. `GET` answers
@@ -742,10 +824,24 @@ repeated here.
   no way to unset an attribute at all. `_build_document_without_dropped` drops the
   component's own field as well as the parameter, so the stored document cannot carry both
   either.
-- **A series holds one value per timestep, a constant exactly one, and a parameter's
-  kind must match what its framework declares.** `NetworkModel.validate_values()` checks
-  all three, called explicitly and by save and solve — not when a parameter is attached,
-  because a component cannot see the network's timesteps.
+- **A network check finds every problem, then raises once.**
+  `NetworkModel.validate_values()`, which `Network.validate()`, `save` and `solve` call,
+  checks each value's kind and count, each curve's rules and each required reference. It
+  raises one `InvalidNetworkValuesError` holding every problem in `problems`. A reference
+  that names nothing is an `UnresolvedReference`; every other problem is an
+  `Inconsistency`. Every problem carries `component_type`, `name` and `attribute` as
+  fields, and `location` (`Generator.wind.bus`) and `message`. Read the three fields and
+  do not split `location`: a component name may hold a `.`. The problems are sorted by
+  component type, name and attribute, and problems at one location keep the order the
+  checks ran, so a network gives the same list in memory and after a load. A check that
+  others depend on reports alone: a curve on an attribute that takes none runs no other
+  curve rule, and a kind the framework contradicts is not counted. The error refuses an
+  empty list, and `__reduce__` rebuilds it from the list, because `Exception` rebuilds
+  itself from its message. A constant or series that carries x values is a
+  `MalformedParameterError`. An advisory reference is not a problem. A parameter attached
+  to a component is not checked, because a component cannot see the network's timesteps.
+  The keyword form of an add and `ComponentHandle.set` check a count at the call once the
+  timesteps are known, and a pandas `Series` must be indexed by those timesteps in order.
 - **No framework default is resolved or stored.** A component holding nothing, or a
   non-numeric value, for an attribute reads as `None`. `ParameterType.default`
   describes what the framework fills, for a client to show; nothing resolves it into
@@ -786,7 +882,7 @@ repeated here.
   takes a curve while typed `float`), read through `curve_fields` / `can_hold_curve`,
   which a multi-port model overrides. `ParameterType.curve` describes the same capability
   for a client, with the axis `x` its breakpoints measure; no write path reads it.
-  `validate_values` skips a curve: `SeriesSupport.NONE`
+  `validate_values` checks a curve by its own rules, not by kind: `SeriesSupport.NONE`
   resolves to `CONSTANT`, which would refuse every curve. See
   `docs/specs/2026-09-11-piecewise-curves-design.md`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**
@@ -907,11 +1003,13 @@ repeated here.
   lifecycle transition is the exception: `mark_running` and `record_outcome` report a
   `RecordResult` disposition instead of raising, because a redelivered event is normal.
 - **A read answers in one call what the caller needs, and there is one read per
-  shape.** `NetworkWarehouse` reads a network three ways: `get_version` (the model with
+  shape.** `NetworkWarehouse` reads a network four ways: `get_version` (the model with
   its `VersionInfo`, as `NetworkVersion`), `get_record` (everything the stored document
   says about one version, at `version_id` or current, without the values it holds —
   **an implementer may not build a `NetworkModel` or touch a partition to answer it**),
-  and `list_records` for those across a project. There is no plain `get`. An adapter
+  `get_document` (that version's stored document as written, with its record and the
+  series `get_series_index` lists, on the same terms), and `list_records` for those
+  across a project. There is no plain `get`. An adapter
   wanting the model alone internally uses a private helper. `list` walks keys only,
   because a `NetworkRecord` costs more git calls.
 - **Versions are listed through one method with filters.** `list_versions` on
@@ -973,13 +1071,26 @@ repeated here.
   The git adapter claims a ref for the attempt and writes an `Authoring-Attempt` commit
   trailer; the trailer keeps two attempts that fail the same way in the same second as
   two commits.
+- **A restore is marked on the version it writes.** `VersionInfo.restored_from` (git: a
+  `Restored-From` trailer, absent for any other write) names the version copied;
+  `update(restored_from=...)` is how a writer passes it, and the JSON adapter stores none.
 - **The run-to-version edge is held on both sides.** `VersionInfo.authoring_run_id`
   (git: an `Authoring-Run` trailer, absent for a person's save) and
   `Run.output_version_id`, written in the same statement as `finished_at` and recorded
   for a failed run too. Without the second, naming a run's results is a history scan.
-- **A `NON_VERSIONED` backend keeps one version and no genealogy.** It accepts
-  a `SolveResult`, `parent_version_id`, `title` and `description` because the Protocol
-  requires them, and stores none; its answer names no run and no parent, a replay
+- **A copy's first version names its source,** `VersionInfo.copied_from`
+  (`CopiedFrom {project, network, version_id}`), passed to `NetworkWarehouse.add` as
+  `copied_from`. Git writes it as three trailers on that commit alone
+  (`Copied-From-Project`, empty for the unassigned project, `Copied-From-Network`,
+  `Copied-From-Version`), read back by `_git._parse_message` wherever a `VersionInfo` is
+  built from a commit, so a later version of the copy names none. It is not rewritten
+  when the source's project is renamed or the source deleted, so it can name a version
+  no read reaches.
+- **A `NON_VERSIONED` backend keeps one version and no genealogy,** and
+  `NetworkWarehouse.keeps_history` says so (git True, JSON False), which the versions
+  listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
+  `title`, `description`, `restored_from` and `copied_from` because the Protocol requires
+  them, and stores none; its answer names no run and no parent, a replay
   rewrites the one version, and `update()` is last-write-wins: a solve that raced an
   edit overwrites it. A person's save that names an `expected_version_id` is checked
   against the record's `version_id` under the record lock, and refused when another
@@ -1075,8 +1186,8 @@ repeated here.
 
 The git adapter commits the `NetworkModel` document alone, split by the same series
 codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`,
-`description`, `version_number`, `parent_version_id`) lives in commit trailers and the
-commit graph.
+`description`, `version_number`, `parent_version_id`, `copied_from`) lives in commit
+trailers and the commit graph.
 
 - **A write guards on the old value, not on a read.** It passes the expected old sha to
   `git update-ref --stdin`, then re-reads the ref to tell a lost update from git
@@ -1253,6 +1364,9 @@ lost.
   `RunStore.get_latest_job` answers one run's latest attempt in one statement, and
   `RunStore.list` answers `RunView` (a `Run` with its `latest_attempt`), so no caller
   reads a job per run. There is no `Run`-only listing.
+- **The run store pages in its query.** `RunStore.list(filter, offset=, limit=)` takes the
+  window in SQL, newest first, and `RunStore.read_count(filter)` answers the `total` for the
+  same `RunFilter`, so `GET /runs` never reads every run to slice one page.
 - **One store owns a run and its attempts,** because they are written together:
   `submit` claims the idempotency key, creates the run and its first job in one
   transaction; `record_outcome` writes a successful attempt's outcome and the run's
@@ -1261,6 +1375,13 @@ lost.
   the outcome is recorded, and only a success stamps `finished_at`; a run whose attempts
   all failed keeps None and reports through its latest attempt. A completion that failed
   before recording is repaired by redelivery.
+- **An attempt keeps its own times.** `mark_running` stamps the job's `started_at` once,
+  so a redelivered start keeps the first, and `record_outcome` stamps the job's
+  `finished_at` on every terminal outcome, a failure included. `/runs` reports the latest
+  attempt's two as the run's `started_at` and `finished_at`, beside the run's `created_at`
+  as `submitted_at`. A run that fails before a solver takes it, such as one whose network
+  record cannot be read or whose solver cannot be resolved, never starts. Revision 0004 copied a succeeded run's `finished_at` onto
+  its succeeded jobs; every other time recorded before it is null.
 - **A run's network names the version it solved.** `RunStore.submit` refuses a
   `NetworkRef` with no `version_id`. Params are stored with the run, so `Network.solve`
   and `Runner.solve` take them typed as JSON.
@@ -1344,6 +1465,13 @@ lost.
   writes them into the output document's `metadata` as `OBJECTIVE` and `SOLVE_TIME`;
   `build_solved_document` copies them, and `build_run_result` reads them back as
   `RunAttribute` values. The runner never reads either off the solve.
+- **A run keeps a copy of both, so a listing reads no version.**
+  `LocalSolveWorker.record_outcome` reads them off the authored version's record
+  (`get_record`, never the model) and passes them to `record_outcome` as
+  `RunMeasurements`, which the run store writes beside `output_version_id` and keeps
+  only for a success. A failed read or conversion costs the measurements, not the
+  outcome. The objective is stored as
+  text, so a non-finite one keeps its `ExtendedFloat` sentinel.
 - **`Project` owns the by-name method; `Network` offers the self-named call over it.**
   `Network.save` delegates to `Project.save_network`, `_save_before_solving` to
   `save_network_version`, and `get_results`/`has_results`/`list_versions`/
@@ -1614,6 +1742,7 @@ JSON key all stay until a decision moves them.
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
 | `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
+| `copy_` | Write a new record from an existing one, under a new identity | raises when the source is absent or the target exists | moving a record, which is `rename_` |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |

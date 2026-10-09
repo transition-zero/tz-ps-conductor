@@ -4,6 +4,7 @@ import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTy
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import type { Framework } from "#/sdk/generated/model/framework";
 import type { FrameworkPage } from "#/sdk/generated/model/frameworkPage";
 import type { Network } from "#/sdk/generated/model/network";
@@ -11,6 +12,8 @@ import type { NetworkPage } from "#/sdk/generated/model/networkPage";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Project } from "#/sdk/generated/model/project";
 import type { ProjectPage } from "#/sdk/generated/model/projectPage";
+import type { Run } from "#/sdk/generated/model/run";
+import type { RunPage } from "#/sdk/generated/model/runPage";
 
 export function project(
 	name: string,
@@ -113,6 +116,21 @@ export function field(
 	};
 }
 
+export function fieldReference(
+	componentType: string,
+	overrides: Partial<FieldReference> = {},
+): FieldReference {
+	return {
+		kind: "component",
+		component_types: [componentType],
+		type_from_field: null,
+		component_type: null,
+		strength: "required",
+		also_catalogue: false,
+		...overrides,
+	};
+}
+
 export function componentTypeDescription(
 	componentType: string,
 	urlToken: string,
@@ -160,4 +178,28 @@ export function componentPage(
 	}: { total?: number; offset?: number; versionId?: string } = {},
 ): ComponentPage {
 	return { version_id: versionId, items, total, limit: 200, offset };
+}
+
+export function run(id: string, overrides: Partial<Run> = {}): Run {
+	return {
+		id,
+		status: "queued",
+		submitted_at: "2026-10-07T09:00:00Z",
+		started_at: null,
+		finished_at: null,
+		error: null,
+		failure_reason: null,
+		objective: null,
+		solve_seconds: null,
+		network: null,
+		output_version_id: null,
+		...overrides,
+	};
+}
+
+export function runPage(
+	items: Run[],
+	{ total = items.length }: { total?: number } = {},
+): RunPage {
+	return { items, total, limit: 50, offset: 0 };
 }

@@ -1,20 +1,21 @@
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import { portMemberNumber } from "../port-member";
 
 // attribute -> component name -> number of timesteps
 export type TypeSeries = Readonly<
 	Record<string, Readonly<Record<string, number>>>
 >;
 
+export const NO_SERIES: TypeSeries = {};
+
+export const isNumeric = (field: FieldDescription) =>
+	field.value_type === "float" || field.value_type === "int";
+
 export function isSet(row: ComponentBody, key: string): boolean {
 	const value = row[key];
 	return value !== undefined && value !== null;
-}
-
-function memberNumber(familyName: string, key: string): number | undefined {
-	const match = new RegExp(`^${familyName}([2-9]|[1-9]\\d+)$`).exec(key);
-	return match === null ? undefined : Number(match[1]);
 }
 
 function memberField(
@@ -28,11 +29,41 @@ function memberField(
 	return { ...base, name: key, display_name: display, required: false };
 }
 
+// An output named for an input with `_opt` (`p_nom_opt`) is that input's optimised
+// value, so it sits beside it.
+function besideItsInput(
+	fields: readonly FieldDescription[],
+): FieldDescription[] {
+	const inputs = new Set(
+		fields.filter((field) => !field.is_output).map((field) => field.name),
+	);
+	const paired = new Map(
+		fields
+			.filter(
+				(field) =>
+					field.is_output &&
+					field.name.endsWith("_opt") &&
+					inputs.has(field.name.slice(0, -"_opt".length)),
+			)
+			.map((field) => [field.name.slice(0, -"_opt".length), field]),
+	);
+	const moved = new Set([...paired.values()]);
+	return fields.flatMap((field) => {
+		if (moved.has(field)) {
+			return [];
+		}
+		const output = paired.get(field.name);
+		return output === undefined ? [field] : [field, output];
+	});
+}
+
 // The input fields a row may carry, in declared order, each port-family member a
-// row sets placed after its family's base.
+// row sets placed after its family's base, and with `outputs` the output fields too,
+// except that an `_opt` output follows its input.
 export function gridFields(
 	description: ComponentTypeDescription,
 	rows: readonly ComponentBody[],
+	{ outputs = false }: { outputs?: boolean } = {},
 ): FieldDescription[] {
 	const keys = new Set(rows.flatMap((row) => Object.keys(row)));
 	const membersByBase = new Map<string, FieldDescription[]>();
@@ -42,7 +73,7 @@ export function gridFields(
 			continue;
 		}
 		const members = [...keys]
-			.map((key) => ({ key, port: memberNumber(family.name, key) }))
+			.map((key) => ({ key, port: portMemberNumber(family.name, key) }))
 			.filter(
 				(member): member is { key: string; port: number } =>
 					member.port !== undefined,
@@ -54,15 +85,17 @@ export function gridFields(
 			}));
 		membersByBase.set(family.base, members);
 	}
-	return description.fields
-		.filter((field) => !field.is_output)
-		.flatMap((field) => [field, ...(membersByBase.get(field.name) ?? [])]);
+	return besideItsInput(
+		description.fields.filter((field) => outputs || !field.is_output),
+	).flatMap((field) => [field, ...(membersByBase.get(field.name) ?? [])]);
 }
 
+// Pass `series` where a series is the field's point, as in a solved grid; elsewhere
+// a field only a series holds is left to the column chooser.
 export function defaultColumns(
 	fields: readonly FieldDescription[],
 	rows: readonly ComponentBody[],
-	series: TypeSeries,
+	series: TypeSeries = {},
 ): Set<string> {
 	return new Set(
 		fields

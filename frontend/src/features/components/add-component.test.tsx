@@ -3,7 +3,6 @@ import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -12,6 +11,7 @@ import {
 } from "#/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
 	component,
@@ -20,36 +20,16 @@ import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
+	fieldReference,
 	network,
 	networkPage,
 	project,
 	projectPage,
 	version,
 } from "#/test/fixtures";
-import {
-	renderWithRouter,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "#/test/render";
+import { renderComponentGrid } from "#/test/networks";
+import { screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
-
-const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
-
-function componentReference(
-	componentType: string,
-	strength: FieldReference["strength"],
-): FieldReference {
-	return {
-		kind: "component",
-		component_types: [componentType],
-		type_from_field: null,
-		component_type: null,
-		strength,
-		also_catalogue: false,
-	};
-}
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	generators: componentTypeDescription("Generator", "generators", {
@@ -58,13 +38,13 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				display_name: "Bus",
 				value_type: "string",
 				required: true,
-				references: componentReference("Bus", "required"),
+				references: fieldReference("Bus"),
 			}),
 			field("carrier", {
 				display_name: "Carrier",
 				value_type: "string",
 				default: "",
-				references: componentReference("Carrier", "advisory"),
+				references: fieldReference("Carrier", { strength: "advisory" }),
 			}),
 			field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
 			field("marginal_cost", {
@@ -118,6 +98,7 @@ function arrange(saved: Record<string, ComponentBody[]> = SAVED) {
 		getListNetworksMockHandler(networkPage([IBERIA])),
 		getListNetworkVersionsMockHandler({
 			items: [version(9, "Edit", { version_id: "v-9" })],
+			keeps_history: true,
 		}),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
@@ -149,25 +130,6 @@ function arrange(saved: Record<string, ComponentBody[]> = SAVED) {
 		),
 	);
 	return sent;
-}
-
-function storeDraft(entries: unknown[]) {
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-8", entries }),
-	);
-}
-
-function storedDraft() {
-	const raw = localStorage.getItem(DRAFT_KEY);
-	return raw === null ? null : JSON.parse(raw);
-}
-
-async function renderGrid(type = "generators") {
-	await renderWithRouter({
-		initialLocation: `/projects/Iberia%202035/networks/iberia-base/components/${type}`,
-	});
-	await screen.findByRole("heading", { level: 1 });
 }
 
 async function openSheet(label = "Add generator") {
@@ -204,7 +166,7 @@ async function typeInto(
 test("Add puts a create in the draft, shown first in the grid, and the counts stay saved counts", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -254,7 +216,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 	storeDraft([{ op: "create", type: "loads", name: "ES1-load", body: {} }]);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	const types = tree().getByRole("list", { name: "iberia-base types" });
@@ -268,7 +230,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 test("the sheet offers the required and common fields first, then all, never series or outputs", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -292,13 +254,30 @@ test("the sheet offers the required and common fields first, then all, never ser
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
 });
 
+test("a column the person shows is among the sheet's common fields", async () => {
+	// Arrange
+	arrange();
+	localStorage.setItem(
+		"composer.columns.PyPSA/generators",
+		JSON.stringify(["bus", "efficiency"]),
+	);
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	const common = within(sheet.getByRole("region", { name: "Common fields" }));
+	expect(common.getByRole("textbox", { name: "Efficiency" })).toBeVisible();
+});
+
 test("the name suggested is the next free New generator", async () => {
 	// Arrange
 	arrange();
 	storeDraft([
 		{ op: "create", type: "generators", name: "New generator 2", body: {} },
 	]);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	const sheet = await openSheet();
@@ -312,7 +291,7 @@ test("the name suggested is the next free New generator", async () => {
 test("a name in use and an empty required field are refused in the sheet", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -329,7 +308,7 @@ test("a name in use and an empty required field are refused in the sheet", async
 test("a name that differs only in case is not in use", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -345,7 +324,7 @@ test("a name that differs only in case is not in use", async () => {
 test("a value that does not parse is refused with the reason", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -361,7 +340,7 @@ test("a value that does not parse is refused with the reason", async () => {
 test("an advisory reference that names nothing warns and is still added", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -385,7 +364,7 @@ test("an advisory reference that names nothing warns and is still added", async 
 test("a required reference offers only the names listed", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -403,7 +382,7 @@ test("a required reference offers only the names listed", async () => {
 test("saving sends the create with only the fields set", async () => {
 	// Arrange
 	const sent = arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 	await typeInto(sheet, "Name", "ES1-battery-gen");
 	await pick(sheet, "Bus", "ES2");
@@ -424,7 +403,7 @@ test("saving sends the create with only the fields set", async () => {
 	// Assert
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]).toEqual({
-		title: "Edit 1 generator",
+		title: "Add 1 generator",
 		operations: [
 			{
 				op: "create",
@@ -436,23 +415,408 @@ test("saving sends the create with only the fields set", async () => {
 	});
 });
 
-test("a type with no components offers Add in its empty state", async () => {
+test("a type with no components offers Add once", async () => {
 	// Arrange
 	arrange({ ...SAVED, generators: [] });
-	await renderGrid();
-	const empty = (await screen.findByText("No generators yet."))
-		.parentElement as HTMLElement;
+	await renderComponentGrid();
+	await screen.findByText("No generators yet.");
 
 	// Act
-	await userEvent.click(
-		within(empty).getByRole("button", { name: "Add generator" }),
-	);
+	const adds = screen.getAllByRole("button", { name: "Add generator" });
+	await userEvent.click(adds[0] as HTMLElement);
 
 	// Assert
+	expect(adds).toHaveLength(1);
 	const sheet = within(
 		await screen.findByRole("dialog", { name: "Add generator" }),
 	);
 	expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue(
 		"New generator 1",
 	);
+});
+
+async function duplicate(row: string) {
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell(row, "actions")),
+		).getByRole("button", { name: `Duplicate ${row}` }),
+	);
+	return within(
+		await screen.findByRole("dialog", { name: `Duplicate ${row}` }),
+	);
+}
+
+test("Duplicate opens the sheet with the row's values as the draft shows them, and a free name", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: 4300 },
+			before: { p_nom: 4200 },
+		},
+	]);
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await duplicate("ES1-solar");
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"ES1-solar 2",
+	);
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent("ES1");
+	expect(sheet.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
+		"solar",
+	);
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("4300");
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue("");
+	expect(sheet.queryByText(/Series are not copied/)).toBeNull();
+});
+
+test("Add from a duplicate puts a create with exactly the row's set fields", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await duplicate("ES1-solar");
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(
+		await screen.findByTestId(gridTestId.rowNode("ES1-solar 2")),
+	).toHaveClass("[&_.ag-cell]:bg-success/10");
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "ES1-solar 2",
+			body: { bus: "ES1", carrier: "solar", p_nom: 4200 },
+		},
+	]);
+});
+
+test("a deleted row has no Duplicate", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "delete",
+			type: "generators",
+			name: "ES1-solar",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	expect(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).queryByRole("button", { name: "Duplicate ES1-solar" }),
+	).toBeNull();
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell("New generator 1", "actions")),
+		).getByRole("button", { name: "Duplicate New generator 1" }),
+	).toBeInTheDocument();
+});
+
+test("the sheet says a duplicated row's series are not copied", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v-8",
+			series: { generators: { p_max_pu: { "ES1-solar": 8760 } } },
+		}),
+	);
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await duplicate("ES1-solar");
+
+	// Assert
+	expect(
+		sheet.getByText("Series are not copied: P Max Pu."),
+	).toBeInTheDocument();
+});
+
+async function edit(row: string) {
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell(row, "actions")),
+		).getByRole("button", { name: `Edit ${row}` }),
+	);
+	return within(await screen.findByRole("dialog", { name: `Edit ${row}` }));
+}
+
+test("Edit opens the sheet with the row's values as the draft shows them", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: 4300 },
+			before: { p_nom: 4200 },
+		},
+	]);
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await edit("ES1-solar");
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue("ES1-solar");
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent("ES1");
+	expect(sheet.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
+		"solar",
+	);
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("4300");
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue("");
+	expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveAttribute(
+		"placeholder",
+		"default 0",
+	);
+	expect(
+		sheet.getByRole("button", { name: "Apply to draft" }),
+	).toBeInTheDocument();
+});
+
+test("applying an edit with nothing changed writes nothing, even for a value the form shows empty", async () => {
+	// Arrange
+	arrange({
+		...SAVED,
+		generators: [
+			component("Generator", "ES1-solar", { bus: "ES1", carrier: "" }),
+		],
+	});
+	await renderComponentGrid();
+	const sheet = await edit("ES1-solar");
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft()).toBeNull();
+});
+
+test("applying an edit puts exactly the changed fields in the draft, and saving sends only them", async () => {
+	// Arrange
+	const sent = arrange();
+	await renderComponentGrid();
+	const sheet = await edit("ES1-solar");
+	await typeInto(sheet, "P Nom", "5000");
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	await typeInto(sheet, "Marginal Cost", "12");
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: 5000, marginal_cost: 12 },
+			before: { p_nom: 4200, marginal_cost: null },
+		},
+	]);
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
+		).toHaveClass("bg-warning/25"),
+	);
+	expect(
+		screen.getByTestId(gridTestId.cell("ES1-solar", "carrier")),
+	).not.toHaveClass("bg-warning/25");
+	const bar = screen.getByRole("region", { name: "Draft" });
+	expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
+	await userEvent.click(
+		within(bar).getByRole("button", { name: "Save version…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect((sent[0] as { operations: unknown }).operations).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			body: { p_nom: 5000, marginal_cost: 12 },
+		},
+	]);
+});
+
+test("clearing a field in an edit resets it to its default", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await edit("ES1-solar");
+
+	// Act
+	await userEvent.clear(sheet.getByRole("textbox", { name: "P Nom" }));
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: null },
+			before: { p_nom: 4200 },
+		},
+	]);
+});
+
+test("renaming in an edit renames the row and a draft reference follows it", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{ op: "create", type: "generators", name: "G-new", body: { bus: "ES1" } },
+	]);
+	await renderComponentGrid("buses");
+	const sheet = await edit("ES1");
+
+	// Act
+	await typeInto(sheet, "Name", "ES1-north");
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(screen.getByTestId(gridTestId.cell("ES1", "name"))).toHaveTextContent(
+		"ES1-north",
+	);
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "G-new",
+			body: { bus: "ES1-north" },
+		},
+		{
+			op: "update",
+			type: "buses",
+			name: "ES1",
+			patch: { name: "ES1-north" },
+			before: { name: "ES1" },
+		},
+	]);
+});
+
+test("the edit sheet refuses a name another component holds, not the row's own", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await edit("ES1-solar");
+
+	// Act
+	await typeInto(sheet, "Name", "New generator 1");
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	expect(
+		await sheet.findByText("New generator 1 is already in use."),
+	).toBeVisible();
+	expect(storedDraft()).toBeNull();
+});
+
+test("editing a row the draft creates updates the create", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "create",
+			type: "generators",
+			name: "ES1-battery-gen",
+			body: { bus: "ES2", p_nom: 500 },
+		},
+	]);
+	await renderComponentGrid();
+	const sheet = await edit("ES1-battery-gen");
+
+	// Act
+	await typeInto(sheet, "P Nom", "600");
+	await typeInto(sheet, "Name", "ES1-battery");
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "ES1-battery",
+			body: { bus: "ES2", p_nom: 600 },
+		},
+	]);
+});
+
+test("the edit sheet names the row's series, which it does not edit", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v-8",
+			series: { generators: { marginal_cost: { "ES1-solar": 8760 } } },
+		}),
+	);
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await edit("ES1-solar");
+
+	// Assert
+	expect(
+		sheet.getByText("Series are not edited here: Marginal Cost."),
+	).toBeInTheDocument();
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	expect(sheet.queryByRole("textbox", { name: "Marginal Cost" })).toBeNull();
+});
+
+test("a deleted row has no Edit", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "delete",
+			type: "generators",
+			name: "ES1-solar",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	expect(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).queryByRole("button", { name: "Edit ES1-solar" }),
+	).toBeNull();
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell("New generator 1", "actions")),
+		).getByRole("button", { name: "Edit New generator 1" }),
+	).toBeInTheDocument();
 });

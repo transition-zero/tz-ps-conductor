@@ -1,34 +1,21 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
+import { findVersion } from "#/features/versions/version-label";
 import {
 	getGetNetworkQueryOptions,
 	getListNetworkVersionsQueryKey,
 	getListNetworkVersionsQueryOptions,
 } from "#/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "#/ui/components/alert-dialog";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
+import { changesLabel } from "./change-list";
 import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
-import { writeDraft } from "./draft/store";
-import { RebaseDialog } from "./rebase/rebase-dialog";
-import { SaveVersionDialog } from "./save/save-dialog";
+import { type DraftDialog, DraftDialogs } from "./draft-dialogs";
+import { typeMaps, typeNameOf } from "./type-label";
 import { useDraft } from "./use-draft";
-
-export function changesLabel(count: number): string {
-	return `${count} unsaved ${count === 1 ? "change" : "changes"}`;
-}
 
 export function DraftBar({
 	project,
@@ -42,8 +29,7 @@ export function DraftBar({
 	onGoTo: (refusal: BatchRefusal) => void;
 }) {
 	const draft = useDraft(project, network);
-	const [discarding, setDiscarding] = useState(false);
-	const [open, setOpen] = useState<"save" | "rebase">();
+	const [open, setOpen] = useState<DraftDialog>();
 	const queryClient = useQueryClient();
 	const current = useQuery(getGetNetworkQueryOptions(project, network)).data;
 	const framework = current?.framework;
@@ -59,8 +45,7 @@ export function DraftBar({
 		enabled: stale,
 	});
 	const numberOf = (id: string | undefined) =>
-		versions.data?.items.find((version) => version.version_id === id)
-			?.version_number;
+		findVersion(versions.data?.items, id)?.version_number;
 	const targetNumber = numberOf(target);
 	const listed = versions.data !== undefined;
 	useEffect(() => {
@@ -74,7 +59,6 @@ export function DraftBar({
 	// draft emptied would reopen on the next edit.
 	useEffect(() => {
 		if (draft === undefined) {
-			setDiscarding(false);
 			setOpen(undefined);
 		}
 	}, [draft]);
@@ -83,11 +67,9 @@ export function DraftBar({
 	}
 	const baseNumber = numberOf(draft.baseVersion);
 	const ready = framework !== undefined && types.data !== undefined;
-	const names = new Map(
-		types.data?.items.map((type) => [type.url_token, type.component_type]),
-	);
+	const maps = typeMaps(types.data?.items ?? []);
 	const byType = [...typeCounts(draft)]
-		.map(([type, count]) => `${names.get(type) ?? type} ×${count}`)
+		.map(([type, count]) => `${typeNameOf(maps.names, type)} ×${count}`)
 		.join(" · ");
 	const count = draft.entries.length;
 
@@ -134,14 +116,7 @@ export function DraftBar({
 				</>
 			)}
 			<div className="ms-auto flex items-center gap-2">
-				<Button
-					variant="outline"
-					size="sm"
-					onClick={() => setOpen(stale ? "rebase" : "save")}
-				>
-					Review changes
-				</Button>
-				<Button variant="outline" size="sm" onClick={() => setDiscarding(true)}>
+				<Button variant="outline" size="sm" onClick={() => setOpen("discard")}>
 					Discard
 				</Button>
 				<Button
@@ -152,57 +127,17 @@ export function DraftBar({
 					{stale ? `Re-apply${onto}…` : "Save version…"}
 				</Button>
 			</div>
-			{open === "save" && ready && (
-				<SaveVersionDialog
-					project={project}
-					network={network}
-					framework={framework}
-					draft={draft}
-					componentTypes={names}
-					onClose={() => setOpen(undefined)}
-					onRefused={onRefused}
-					onGoTo={(refusal) => {
-						setOpen(undefined);
-						onGoTo(refusal);
-					}}
-					onStale={() => setOpen("rebase")}
-				/>
-			)}
-			{open === "rebase" && ready && (
-				<RebaseDialog
-					project={project}
-					network={network}
-					framework={framework}
-					draft={draft}
-					typeNames={names}
-					onClose={() => setOpen(undefined)}
-					onRebased={() => setOpen("save")}
-					onDiscard={() => {
-						setOpen(undefined);
-						setDiscarding(true);
-					}}
-				/>
-			)}
-			<AlertDialog open={discarding} onOpenChange={setDiscarding}>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>Discard the draft?</AlertDialogTitle>
-						<AlertDialogDescription>
-							Your {changesLabel(count)} to {network} are lost. The saved
-							version stays as it is.
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogCancel>Keep editing</AlertDialogCancel>
-						<AlertDialogAction
-							variant="destructive"
-							onClick={() => writeDraft(project, network, undefined)}
-						>
-							Discard changes
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+			<DraftDialogs
+				project={project}
+				network={network}
+				framework={framework ?? ""}
+				draft={draft}
+				types={maps}
+				open={ready || open === "discard" ? open : undefined}
+				onOpenChange={setOpen}
+				onRefused={onRefused}
+				onGoTo={onGoTo}
+			/>
 		</section>
 	);
 }

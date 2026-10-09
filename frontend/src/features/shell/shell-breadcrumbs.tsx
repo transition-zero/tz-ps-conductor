@@ -1,6 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useParams } from "@tanstack/react-router";
-import { ProjectPicker } from "#/features/explorer/project-picker";
+import {
+	Link,
+	useLocation,
+	useMatchRoute,
+	useParams,
+} from "@tanstack/react-router";
+import type { ReactElement, ReactNode } from "react";
+import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { FrameworkPicker } from "#/features/frameworks/framework-picker";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
@@ -13,12 +19,22 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "#/ui/components/breadcrumb";
+import { ProjectPicker } from "./project-picker";
 import { SECTIONS, sectionOf } from "./section";
 import { SectionSwitcher } from "./section-switcher";
 
 export function ShellBreadcrumbs() {
-	const { project, name, framework, type } = useParams({ strict: false });
-	const section = sectionOf(useLocation({ select: (l) => l.pathname }));
+	const { project, name, framework, type, id } = useParams({ strict: false });
+	const pathname = useLocation({ select: (l) => l.pathname });
+	const section = sectionOf(pathname);
+	const matchRoute = useMatchRoute();
+	const versions = matchRoute({
+		to: "/projects/$project/networks/$name/versions",
+		fuzzy: true,
+	});
+	const comparing = matchRoute({
+		to: "/projects/$project/networks/$name/versions/compare",
+	});
 	const root =
 		SECTIONS.find((entry) => entry.section === section) ?? SECTIONS[0];
 
@@ -26,98 +42,150 @@ export function ShellBreadcrumbs() {
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 text-sm">
 				<BreadcrumbItem>
-					<BreadcrumbLink render={<Link to={root.to} />}>
-						{root.label}
-					</BreadcrumbLink>
-					<SectionSwitcher current={section} />
-				</BreadcrumbItem>
-				{framework !== undefined && (
-					<>
-						<BreadcrumbSeparator>/</BreadcrumbSeparator>
-						<BreadcrumbItem>
-							{type === undefined ? (
-								<BreadcrumbPage className="px-2 py-1">
-									{framework}
-								</BreadcrumbPage>
-							) : (
-								<BreadcrumbLink
-									render={
-										<Link to="/frameworks/$framework" params={{ framework }} />
-									}
-								>
-									{framework}
-								</BreadcrumbLink>
+					{id !== undefined ? (
+						<>
+							<CrumbPage>Runs</CrumbPage>
+							<SectionSwitcher current={section} />
+						</>
+					) : (
+						<PickerCrumb
+							label={root.label}
+							link={pathname === root.to ? undefined : <Link to={root.to} />}
+							picker={(label) => (
+								<SectionSwitcher current={section} label={label} />
 							)}
-							<FrameworkPicker current={framework} />
-						</BreadcrumbItem>
-					</>
+						/>
+					)}
+				</BreadcrumbItem>
+				{id !== undefined && (
+					<Crumb>
+						<CrumbPage>{id}</CrumbPage>
+					</Crumb>
+				)}
+				{framework !== undefined && (
+					<Crumb>
+						<PickerCrumb
+							label={framework}
+							link={
+								type === undefined ? undefined : (
+									<Link to="/frameworks/$framework" params={{ framework }} />
+								)
+							}
+							picker={(label) => (
+								<FrameworkPicker current={framework} label={label} />
+							)}
+						/>
+					</Crumb>
 				)}
 				{framework !== undefined && type !== undefined && (
-					<>
-						<BreadcrumbSeparator>/</BreadcrumbSeparator>
-						<BreadcrumbItem>
-							<BreadcrumbPage className="px-2 py-1">
-								<TypeLabel framework={framework} urlToken={type} />
-							</BreadcrumbPage>
-						</BreadcrumbItem>
-					</>
+					<Crumb>
+						<CrumbPage>
+							<TypeLabel framework={framework} urlToken={type} />
+						</CrumbPage>
+					</Crumb>
 				)}
 				{project !== undefined && (
-					<>
-						<BreadcrumbSeparator>/</BreadcrumbSeparator>
-						<BreadcrumbItem>
-							{name === undefined ? (
-								<BreadcrumbPage className="px-2 py-1">
-									{projectLabel(project)}
-								</BreadcrumbPage>
-							) : (
-								<BreadcrumbLink
-									render={<Link to="/projects/$project" params={{ project }} />}
-								>
-									{projectLabel(project)}
-								</BreadcrumbLink>
+					<Crumb>
+						<PickerCrumb
+							label={projectLabel(project)}
+							link={
+								name === undefined ? undefined : (
+									<Link to="/projects/$project" params={{ project }} />
+								)
+							}
+							picker={(label) => (
+								<ProjectPicker current={project} label={label} />
 							)}
-							<ProjectPicker current={project} />
-						</BreadcrumbItem>
-					</>
+						/>
+					</Crumb>
 				)}
 				{project !== undefined && name !== undefined && (
-					<>
-						<BreadcrumbSeparator>/</BreadcrumbSeparator>
-						<BreadcrumbItem>
-							{type === undefined ? (
-								<BreadcrumbPage className="px-2 py-1">{name}</BreadcrumbPage>
-							) : (
-								<BreadcrumbLink
-									render={
-										<Link
-											to="/projects/$project/networks/$name"
-											params={{ project, name }}
-										/>
-									}
-								>
-									{name}
-								</BreadcrumbLink>
-							)}
-						</BreadcrumbItem>
-					</>
+					<Crumb>
+						{type === undefined && !versions ? (
+							<CrumbPage>{name}</CrumbPage>
+						) : (
+							<BreadcrumbLink
+								render={
+									<Link
+										to="/projects/$project/networks/$name"
+										params={{ project, name }}
+									/>
+								}
+							>
+								{name}
+							</BreadcrumbLink>
+						)}
+					</Crumb>
+				)}
+				{project !== undefined && name !== undefined && versions && (
+					<Crumb>
+						{comparing ? (
+							<BreadcrumbLink
+								render={
+									<Link
+										to="/projects/$project/networks/$name/versions"
+										params={{ project, name }}
+									/>
+								}
+							>
+								Versions
+							</BreadcrumbLink>
+						) : (
+							<CrumbPage>Versions</CrumbPage>
+						)}
+					</Crumb>
+				)}
+				{project !== undefined && name !== undefined && comparing && (
+					<Crumb>
+						<CrumbPage>Compare</CrumbPage>
+					</Crumb>
 				)}
 				{project !== undefined && name !== undefined && type !== undefined && (
-					<>
-						<BreadcrumbSeparator>/</BreadcrumbSeparator>
-						<BreadcrumbItem>
-							<BreadcrumbPage className="px-2 py-1">
-								<NetworkTypeLabel
-									project={project}
-									network={name}
-									urlToken={type}
-								/>
-							</BreadcrumbPage>
-						</BreadcrumbItem>
-					</>
+					<Crumb>
+						<CrumbPage>
+							<NetworkTypeLabel
+								project={project}
+								network={name}
+								urlToken={type}
+							/>
+						</CrumbPage>
+					</Crumb>
 				)}
 			</BreadcrumbList>
 		</Breadcrumb>
+	);
+}
+
+function Crumb({ children }: { children: ReactNode }) {
+	return (
+		<>
+			<BreadcrumbSeparator>/</BreadcrumbSeparator>
+			<BreadcrumbItem>{children}</BreadcrumbItem>
+		</>
+	);
+}
+
+function CrumbPage({ children }: { children: ReactNode }) {
+	return <BreadcrumbPage className="px-2 py-1">{children}</BreadcrumbPage>;
+}
+
+function PickerCrumb({
+	label,
+	link,
+	picker,
+}: {
+	label: ReactNode;
+	link: ReactElement | undefined;
+	picker: (label?: ReactNode) => ReactNode;
+}) {
+	if (link === undefined) {
+		return picker(label);
+	}
+	return (
+		<>
+			<BreadcrumbLink render={link}>{label}</BreadcrumbLink>
+			{picker()}
+		</>
 	);
 }
 
@@ -131,10 +199,7 @@ function TypeLabel({
 	const { data } = useQuery(
 		getListFrameworkComponentTypesQueryOptions(framework),
 	);
-	return (
-		data?.items.find((item) => item.url_token === urlToken)?.component_type ??
-		urlToken
-	);
+	return typeNameOf(typeMaps(data?.items ?? []).names, urlToken);
 }
 
 function NetworkTypeLabel({

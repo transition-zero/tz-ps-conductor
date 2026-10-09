@@ -81,8 +81,10 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       sdk/         client.ts + generated/
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
-      lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts
-      test/        test helpers: render, server (MSW), setup, fixtures, problem, menu
+      lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
+                   format-number.ts, short-id.ts, invalidate-all.ts
+      test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
+                   networks, explorer, download
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -168,10 +170,12 @@ hooks.
   key: `queryClient.invalidateQueries({ queryKey: getListProjectsQueryKey() })`.
   The explorer and the pages read the same queries, so one invalidation refreshes
   both.
-- A loader throws `notFoundFrom(error, { project, network? })` from
-  `src/features/shell/shell-not-found.tsx`: a 404 problem document becomes
-  `notFound()` carrying which record is missing, and the route's `notFoundComponent`
-  renders it. Any other error passes through unchanged.
+- A loader throws `notFoundFrom(error, names)` from
+  `src/features/shell/shell-not-found.tsx`, with `names` one of `{ project, network? }`,
+  `{ framework, componentType? }` or `{ run }`: a 404 whose slug is the not-found slug
+  of one of those records becomes `notFound()` carrying that record, and the route's
+  `notFoundComponent` renders it. Any other error, a 404 for a record the page does
+  not name included, passes through unchanged to the `errorComponent`.
 - Every page route under `_shell` sets `pendingComponent`, `errorComponent` and
   `notFoundComponent` from `src/features/shell`. TanStack Router renders a route's
   error or not-found component in place of that route's own component, so set on
@@ -184,26 +188,36 @@ hooks.
 ## Forms
 
 - A form's refusal goes through `mapProblem` in
-  `src/features/projects/problem.ts`: to the field its `location` names, else to the
+  `src/features/forms/problem.ts`: to the field its `location` names, else to the
   field its slug from `type` concerns, else to the top of the form. A mutation with
   no form, such as an edit in place or a confirmed delete, toasts the problem
   document's `detail` from `readProblem`.
 - Server refusals live in component state beside the TanStack Form, not in its error
-  map, and a field's refusal clears when that field is edited.
+  map, and a field's refusal clears when that field is edited. `useRefusal` in
+  `src/features/forms/refusal.ts` holds that state, and `shownError` shows a field's
+  refusal, else its first error once touched.
 - **Every field's message goes through `FieldMessage`** in
-  `src/features/projects/field-message.tsx`. Its line keeps its height whether it
+  `src/features/forms/field-message.tsx`. Its line keeps its height whether it
   shows an error, a warning, a description or nothing, so a message appearing does not
   resize the form. Do not render `FieldError` or `FieldDescription` under a field
   directly.
 - **Names are trimmed, not refused.** Spaces at either end show a warning, with a
   tooltip giving the saved name, and the trimmed value is sent. `nameProblem` and
-  `projectNameProblem` in `src/features/projects/names.ts` check the trimmed name.
+  `projectNameProblem` in `src/features/forms/names.ts` check the trimmed name.
 - **A name already in use is refused in any case.** `nameInUse` compares the trimmed
   name, ignoring case, with the names already listed for that scope (all projects, or
-  the project's networks), and the message names the spelling held. The API compares
+  the project's networks), and the message names the spelling held. `nameRefusal` runs
+  the name check, then this one. The API compares
   exactly until it too ignores case; the listed names are all the check sees.
 - A create dialog suggests the next free `"New <thing> N"` with `nextNewName`, over
   the same listed names, ignoring case.
+- **A variant of a create reuses its form, not a copy of it.** Duplicating a component
+  opens the Add sheet with a `source` whose `mode` is `"duplicate"`, which sets its
+  title, prefills the source's set values and suggests the next free variant of the
+  source's name; saving makes an ordinary create. Editing a row opens the same sheet
+  with a `source` whose `mode` is `"edit"`, and applying writes each changed field
+  through the draft as a cell edit would. Split it into a form of its own only when its
+  behaviour diverges.
 - A form dialog stays open while it submits: Cancel is disabled and the dialog ignores
   Escape, outside clicks and its close button until the submission settles, including
   the invalidation after it. Otherwise a request finishing after a cancel closes a
@@ -240,6 +254,22 @@ hooks.
   or a `Component`, it belongs in `src/features`. The check enforces this through the
   import ban on `src/sdk`; it does not police identifiers by name.
 
+### Shared pieces
+
+Use these rather than writing the markup again. A second copy of any of them is a review
+finding.
+
+| For | Use | From |
+| --- | --- | --- |
+| A status (run, network) | `StatusPill`, `StatusDot`, given a tone; the feature keeps only its status→tone map | `ui/components/status` |
+| An error banner | `Alert variant="destructive"`, not a hand-made `role="alert"` box | `ui/components/alert` |
+| A link inside text | the `text-link` utility class | `ui/styles.css` |
+| A page section and its heading | `PageSection` (named by its heading), `SectionLabel`, inside `PageBody` | `ui/components/page-header` |
+| A count with its noun | `plural(count, one, many?)`; a bare count is `formatCount` | `lib/format-number` |
+| A draft's list of changes | `ChangeList`, `ChangeRow`, `OpBadge` | `features/components/change-list` |
+| A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen` | `features/explorer/tree` |
+| A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
+
 ## Grids
 
 Call sites use `DataGrid<TRow>` from `src/lib/data-grid` with `DataGridColumn<TRow>[]`,
@@ -251,6 +281,8 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `pinned`, `hide` and `headerSubtitle` (a second line under the header's name) work
   in either edition, and the grid's `actions` slot puts controls in the toolbar
   beside Export CSV.
+- `first` keeps the rows it holds for above the rest under any sort, as the
+  projects grid keeps `<No Project>` first.
 - A long text column sets `wrapText` and `autoHeight`, so its rows grow to fit.
   `fitRows` sizes the grid to its rows instead of filling its parent, for a short
   list on a page that scrolls.
@@ -260,6 +292,10 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not run it
   as a formula. Excel export is enterprise-only and is not offered.
 - Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
+- **A control inside a cell opens that cell's editor with `startEditing(props)`** from
+  `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
+  does. Do not hand the grid API to features through the column context. If a second
+  grid wants the same control, move it into the wrapper as a column option.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and
@@ -340,6 +376,12 @@ under jsdom, which fails every `renderWithRouter` test.
   `server.use(getListProjectsMockHandler(projectPage([...])))`. Never assert on names
   or `total` from a faker body: they are random, so `_unassigned` never appears in
   them and a listing's `total` is unrelated to its items.
+- `fieldReference(componentType, overrides?)` in `fixtures.ts` builds a required
+  component reference.
+- `storeDraft` and `storedDraft` in `src/test/draft.ts` write and read a draft under
+  the store's key (Iberia 2035 / iberia-base, `v-8`, by default).
+- `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
+  serve Iberia 2035's two networks and open a component grid on iberia-base.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.
@@ -357,7 +399,10 @@ under jsdom, which fails every `renderWithRouter` test.
   that setting changes.
 - Grid tests: `src/test/setup.ts` calls `configureGridForTests()`, which suppresses row
   virtualisation, parents popups on `document.body` (jsdom gives the unstyled grid no
-  offset parent) and makes ag-grid's dev validations throw, so an option whose module
+  offset parent), gives each cell a one-pixel box (ag-grid closes, every 200 ms, a
+  popup editor whose cell measures zero, which would drop any edit slower than that)
+  and makes ag-grid's
+  dev validations throw, so an option whose module
   is missing fails the run. The tests are edition-aware rather than unchanged by a
   fork: shared fixtures carry no edition-specific option, and a test of one asserts
   per `gridEdition()`. Keep grid fixtures to ten rows or fewer (a jsdom grid of 200

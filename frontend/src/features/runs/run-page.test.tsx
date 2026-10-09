@@ -1,0 +1,652 @@
+import { delay, HttpResponse, http } from "msw";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
+import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { Network } from "#/sdk/generated/model/network";
+import type { NetworkResults } from "#/sdk/generated/model/networkResults";
+import type { Run } from "#/sdk/generated/model/run";
+import type { RunResults } from "#/sdk/generated/model/runResults";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResultsMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "#/sdk/generated/registry/registry.msw";
+import { captureDownloads } from "#/test/download";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	network,
+	networkPage,
+	run,
+	version,
+} from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+
+const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
+const PAGE = `/runs/${ID}`;
+const SOLVED = {
+	project: "Iberia 2035",
+	name: "iberia-base",
+	version_id: "v-9",
+};
+
+const QUEUED = run(ID, {
+	network: SOLVED,
+	submitted_at: "2026-10-07T14:02:11Z",
+});
+const RUNNING: Run = {
+	...QUEUED,
+	status: "running",
+	started_at: "2026-10-07T14:02:12Z",
+};
+const FAILED: Run = {
+	...RUNNING,
+	status: "failed",
+	finished_at: "2026-10-07T14:06:40Z",
+	failure_reason: "infeasible",
+	error:
+		"pypsa solve warning: infeasible\nTermination condition: infeasible\nModel status        : Infeasible",
+};
+const SUCCEEDED: Run = {
+	...RUNNING,
+	status: "succeeded",
+	finished_at: "2026-10-07T14:06:40Z",
+	objective: 1_234_567_890.12,
+	solve_seconds: 268,
+	output_version_id: "v-10",
+};
+
+const GENERATOR = componentTypeDescription("Generator", "generators", {
+	fields: [
+		field("bus", { display_name: "Bus", value_type: "string", required: true }),
+		field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+		field("marginal_cost", { display_name: "Marginal Cost", default: 0 }),
+		field("p_nom_opt", {
+			display_name: "P Nom Opt",
+			unit: "MW",
+			is_output: true,
+		}),
+		field("p_max_out", { display_name: "P Max Out", is_output: true }),
+		field("p", { display_name: "P", unit: "MW", is_output: true }),
+	],
+});
+const BUS = componentTypeDescription("Bus", "buses", {
+	fields: [field("v_nom", { display_name: "V Nom", unit: "kV" })],
+});
+
+const ROWS: Record<string, ComponentBody[]> = {
+	generators: [
+		component("Generator", "ES1-solar", { bus: "ES1", p_nom: 4200 }),
+		component("Generator", "ES1-ccgt", { bus: "ES1", p_nom: 3600 }),
+	],
+	buses: [component("Bus", "ES1", { v_nom: 380 })],
+};
+
+const RESULTS: RunResults = {
+	run_id: ID,
+	objective: 1_234_567_890.12,
+	snapshots: ["t1", "t2"],
+	outputs: { generators: { p: { "ES1-solar": [1, 2] } } },
+};
+
+// A version's outputs come from its results, never its component bodies: one value
+// per snapshot, and a static output such as p_nom_opt as a list of one.
+const VERSION_RESULTS: NetworkResults = {
+	version_id: "v-10",
+	authoring_run_id: ID,
+	objective: 1_234_567_890.12,
+	snapshots: ["t1", "t2", "t3"],
+	outputs: {
+		generators: {
+			p_nom_opt: { "ES1-solar": [6912], "ES1-ccgt": [3600] },
+			p: { "ES1-solar": [1, 2, 3], "ES1-ccgt": [4, 5, 6] },
+		},
+	},
+};
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+function arrangeRun(...answers: Run[]) {
+	const reads: string[] = [];
+	server.use(
+		http.get("*/runs/:id", ({ params }) => {
+			reads.push(String(params.id));
+			const answer = answers[Math.min(reads.length - 1, answers.length - 1)];
+			return HttpResponse.json(answer);
+		}),
+	);
+	return reads;
+}
+
+function arrangeNetwork({
+	counts = { generators: 2, buses: 1 },
+}: {
+	counts?: Record<string, number>;
+} = {}) {
+	const atVersion = (versionId: string | null): Network =>
+		network("Iberia 2035", "iberia-base", {
+			version_id: versionId ?? "v-10",
+			timesteps: ["t1", "t2", "t3"],
+			component_counts: counts,
+		});
+	const networkReads: (string | null)[] = [];
+	const componentReads: URL[] = [];
+	const versionReads: number[] = [];
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const versionId = new URL(request.url).searchParams.get("version");
+			networkReads.push(versionId);
+			return atVersion(versionId);
+		}),
+		getListNetworksMockHandler(networkPage([atVersion(null)])),
+		getListNetworkVersionsMockHandler(() => {
+			versionReads.push(1);
+			return {
+				items: [
+					version(10, "Results of run 3f2a91c4", {
+						version_id: "v-10",
+						authoring_run_id: ID,
+					}),
+					version(9, "Edit 3 generators", { version_id: "v-9" }),
+				],
+				keeps_history: true,
+			};
+		}),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Carrier", "carriers"),
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		getGetFrameworkComponentTypeMockHandler(({ params }) =>
+			params.type === "buses" ? BUS : GENERATOR,
+		),
+		getListComponentsMockHandler(({ params, request }) => {
+			componentReads.push(new URL(request.url));
+			return componentPage(ROWS[String(params.type)] ?? [], {
+				versionId: "v-10",
+			});
+		}),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-10", series: {} }),
+		getGetNetworkResultsMockHandler(VERSION_RESULTS),
+	);
+	return { networkReads, componentReads, versionReads };
+}
+
+function arrangeResults(
+	answer: () => Response = () => HttpResponse.json(RESULTS),
+) {
+	const reads: string[] = [];
+	server.use(
+		http.get("*/runs/:id/results", ({ params }) => {
+			reads.push(String(params.id));
+			return answer();
+		}),
+	);
+	return reads;
+}
+
+async function renderRun(location = PAGE) {
+	const rendered = await renderWithRouter({ initialLocation: location });
+	await screen.findByRole("heading", { level: 1 });
+	return rendered;
+}
+
+function header() {
+	const heading = screen.getByRole("heading", { level: 1 });
+	const header = heading.closest<HTMLElement>("[data-slot=page-header]");
+	if (header === null) {
+		throw new Error("The heading is outside the page header.");
+	}
+	return within(header);
+}
+
+function timeline() {
+	return within(screen.getByRole("list", { name: "Timeline" }))
+		.getAllByRole("listitem")
+		.map((item) => item.textContent);
+}
+
+function tab(name: "Log" | "Results") {
+	return screen.getByRole("tab", { name });
+}
+
+test("a queued run names itself, its status, the network and version it solves, and when it was submitted", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(QUEUED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	const heading = screen.getByRole("heading", { level: 1 });
+	expect(heading).toHaveTextContent("Run 3f2a91c4");
+	expect(within(heading).getByTitle(ID)).toBeInTheDocument();
+	expect(header().getByText("Queued")).toBeInTheDocument();
+	expect(
+		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
+	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
+	expect(await screen.findByText("Edit 3 generators")).toBeInTheDocument();
+	expect(screen.getByText("v9")).toBeInTheDocument();
+	expect(screen.getByText("submitted 7 Oct 2026 14:02:11")).toBeInTheDocument();
+	expect(screen.queryByRole("button", { name: /Run again/ })).toBeNull();
+});
+
+test("a run whose version is not listed shows the version's id", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun({ ...QUEUED, network: { ...SOLVED, version_id: "v-gone" } });
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(await screen.findByText("v-gone")).toBeInTheDocument();
+});
+
+test("a run whose network names no version reads no versions", async () => {
+	// Arrange
+	const { versionReads } = arrangeNetwork();
+	arrangeRun({ ...QUEUED, network: { ...SOLVED, version_id: null } });
+
+	// Act
+	await renderRun();
+	await new Promise((resolve) => setTimeout(resolve, 50));
+
+	// Assert
+	expect(
+		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
+	).toBeInTheDocument();
+	expect(versionReads).toEqual([]);
+});
+
+test("a queued run opens on its Log, with Results disabled, the queue step current, and where solver output will go", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(QUEUED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
+	expect(tab("Results")).toHaveAttribute("aria-disabled", "true");
+	expect(timeline()).toEqual([
+		"Submitted14:02:11",
+		expect.stringMatching(/^Queued.*so far$/),
+		"Started",
+		"Finished",
+	]);
+	expect(
+		screen.getByText(/Solver output isn't captured yet\./),
+	).toBeInTheDocument();
+});
+
+test("a running run polls every 5 seconds, shows its elapsed time, stops polling once it succeeds, and re-reads the network's versions", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	vi.setSystemTime(new Date("2026-10-07T14:04:26Z"));
+	const { versionReads } = arrangeNetwork();
+	arrangeResults();
+	const reads = arrangeRun(RUNNING, RUNNING, SUCCEEDED);
+	await renderRun();
+	expect(screen.getByText(/^Running · 2m 1\ds$/)).toBeInTheDocument();
+	expect(timeline()).toEqual([
+		"Submitted14:02:11",
+		"Started14:02:12",
+		expect.stringMatching(/^Running2m 1\ds so far$/),
+		"Finished",
+	]);
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() => expect(reads).toHaveLength(3));
+	await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+	// Assert
+	expect(reads).toHaveLength(3);
+	expect(await screen.findByText(/^Succeeded · objective/)).toBeInTheDocument();
+	await waitFor(() => expect(versionReads).toHaveLength(2));
+});
+
+test("a failed run shows its reason in words and its error verbatim, which Copy puts on the clipboard", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrangeNetwork();
+	arrangeRun(FAILED);
+	await renderRun();
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Copy" }));
+
+	// Assert
+	expect(screen.getByText("Failed · infeasible")).toBeInTheDocument();
+	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
+	expect(tab("Results")).toHaveAttribute("aria-disabled", "true");
+	expect(timeline()).toEqual([
+		"Submitted14:02:11",
+		"Started14:02:12",
+		"Failed14:06:40 · 4m 28s",
+	]);
+	expect(
+		screen.getByRole("heading", { level: 2, name: "Infeasible" }),
+	).toBeInTheDocument();
+	expect(screen.getByTestId("run-error").textContent).toBe(FAILED.error);
+	expect(await navigator.clipboard.readText()).toBe(FAILED.error);
+	expect(await screen.findByText("Copied.")).toBeInTheDocument();
+});
+
+test("a failed run's error sits in a section named by its reason", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(FAILED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	const failure = screen.getByRole("region", { name: "Infeasible" });
+	expect(within(failure).getByTestId("run-error").textContent).toBe(
+		FAILED.error,
+	);
+});
+
+test("a run that failed before it started times its duration from submission", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun({
+		...FAILED,
+		started_at: null,
+		failure_reason: "solver_not_provisioned",
+		finished_at: "2026-10-07T14:02:16Z",
+	});
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(timeline()).toEqual([
+		"Submitted14:02:11",
+		"StartedDid not start",
+		"Failed14:02:16 · 5s",
+	]);
+	expect(
+		screen.getByRole("heading", { level: 2, name: "Solver not provisioned" }),
+	).toBeInTheDocument();
+});
+
+test("a succeeded run opens on its Results, and ?tab=log opens its Log", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const { router } = await renderRun();
+	expect(tab("Results")).toHaveAttribute("aria-selected", "true");
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/runs/$id",
+			params: { id: ID },
+			search: { tab: "log" },
+		}),
+	);
+
+	// Assert
+	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
+	expect(timeline()).toEqual([
+		"Submitted14:02:11",
+		"Started14:02:12",
+		"Finished14:06:40 · 4m 28s",
+	]);
+});
+
+test("choosing a tab records it in the URL", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const { router } = await renderRun();
+
+	// Act
+	await userEvent.click(tab("Log"));
+
+	// Assert
+	expect(router.state.location.search).toEqual({ tab: "log" });
+});
+
+test("the Results tab shows the objective, the solve time, and the output version it links to", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	const objective = screen.getByRole("region", { name: "Objective" });
+	expect(within(objective).getByText("1.235 × 10⁹")).toBeInTheDocument();
+	expect(within(objective).getByText("1,234,567,890.12")).toBeInTheDocument();
+	expect(
+		within(screen.getByRole("region", { name: "Solve time" })).getByText(
+			"4m 28s",
+		),
+	).toBeInTheDocument();
+	const output = screen.getByRole("region", { name: "Output version" });
+	expect(
+		await within(output).findByRole("link", {
+			name: "v10 Results of run 3f2a91c4",
+		}),
+	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
+	expect(
+		within(output).getByText("Solved from v9 Edit 3 generators"),
+	).toBeInTheDocument();
+});
+
+test("the solved grid reads the output version, shows p_nom_opt beside p_nom as an output, and offers no editing", async () => {
+	// Arrange
+	const { componentReads, networkReads } = arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ES1-solar", "p_nom_opt"),
+	);
+
+	// Assert
+	expect(cell).toHaveTextContent("6,912");
+	expect(
+		await within(
+			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p")),
+		).findByText("series · 3"),
+	).toBeInTheDocument();
+	expect(
+		screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
+	).toHaveTextContent("4,200");
+	expect(networkReads).toContain("v-10");
+	expect(componentReads.length).toBeGreaterThan(0);
+	for (const read of componentReads) {
+		expect(read.pathname).toMatch(/\/components\/generators$/);
+		expect(read.searchParams.get("version")).toBe("v-10");
+	}
+	const outputHeader = within(
+		screen.getByTestId(gridTestId.headerCell("p_nom_opt")),
+	);
+	expect(await outputHeader.findByText("MW · output")).toBeInTheDocument();
+	const column = (id: string) =>
+		Number(
+			screen
+				.getByTestId(gridTestId.headerCell(id))
+				.getAttribute("aria-colindex"),
+		);
+	expect(column("p_nom_opt")).toBe(column("p_nom") + 1);
+	expect(screen.queryByTestId(gridTestId.headerCell("p_max_out"))).toBeNull();
+	await userEvent.dblClick(cell);
+	expect(screen.queryByRole("textbox", { name: "P Nom Opt" })).toBeNull();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
+	);
+	expect(screen.queryByRole("textbox", { name: "P Nom" })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+	expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("a succeeded run's solved grid is read before the page shows", async () => {
+	// Arrange
+	const { componentReads } = arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	server.use(
+		http.get("*/projects/:project/networks/:name", async () => {
+			await delay(200);
+			return HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: "v-10",
+					timesteps: ["t1", "t2", "t3"],
+					component_counts: { generators: 2, buses: 1 },
+				}),
+			);
+		}),
+	);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(
+		componentReads.map((read) => [
+			read.pathname.split("/").at(-1),
+			read.searchParams.get("version"),
+		]),
+	).toEqual([["buses", "v-10"]]);
+});
+
+test("the type rail lists the solved types with their counts, opens on the first, and choosing one shows its grid", async () => {
+	// Arrange
+	const { componentReads } = arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const { router } = await renderRun();
+	const rail = within(
+		screen.getByRole("navigation", { name: "Solved components" }),
+	);
+	expect(rail.getAllByRole("link").map((link) => link.textContent)).toEqual([
+		"Bus1",
+		"Generator2",
+	]);
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1", "v_nom")),
+	).toHaveTextContent("380");
+
+	// Act
+	await userEvent.click(rail.getByRole("link", { name: /Generator/ }));
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom")),
+	).toHaveTextContent("3,600");
+	expect(router.state.location.search).toEqual({ type: "generators" });
+	const generatorReads = componentReads.filter((read) =>
+		read.pathname.endsWith("/components/generators"),
+	);
+	expect(
+		generatorReads.map((read) => read.searchParams.get("version")),
+	).toEqual(["v-10"]);
+});
+
+describe("Download results (JSON)", () => {
+	const downloads = captureDownloads();
+
+	test("fetches the run's results and saves them as a JSON file", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		const reads = arrangeResults();
+		await renderRun();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Download results (JSON)" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(reads).toEqual([ID]);
+		expect(downloads[0]?.fileName).toBe(`run-${ID}-results.json`);
+		expect(JSON.parse(await (downloads[0]?.text ?? ""))).toEqual(RESULTS);
+	});
+
+	test("asks first when the results hold more than 5 million values", async () => {
+		// Arrange
+		arrangeNetwork({ counts: { generators: 1_999_999, buses: 1 } });
+		arrangeRun(SUCCEEDED);
+		const reads = arrangeResults();
+		await renderRun();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Download results (JSON)" }),
+		);
+
+		// Assert
+		const dialog = await screen.findByRole("alertdialog");
+		expect(dialog).toHaveTextContent(
+			"This download holds about 6,000,000 values and may take a while.",
+		);
+		expect(reads).toEqual([]);
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Download" }),
+		);
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(reads).toEqual([ID]);
+	});
+
+	test("a refusal toasts the problem's detail and saves nothing", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		arrangeResults(() =>
+			problemResponse(
+				409,
+				"results-expired",
+				"The results of this run are no longer held.",
+			),
+		);
+		await renderRun();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Download results (JSON)" }),
+		);
+
+		// Assert
+		expect(
+			await screen.findByText("The results of this run are no longer held."),
+		).toBeInTheDocument();
+		expect(downloads).toEqual([]);
+	});
+});

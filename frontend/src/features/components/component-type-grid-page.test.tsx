@@ -5,7 +5,6 @@ import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
 import { getGetNetworkSeriesIndexQueryKey } from "#/sdk/generated/networks/networks";
 import {
@@ -25,9 +24,11 @@ import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
+	fieldReference,
 	network,
 	networkPage,
 } from "#/test/fixtures";
+import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -46,24 +47,13 @@ const PYPSA_TYPES = componentTypeSummaryPage([
 	componentTypeSummary("Link", "links"),
 ]);
 
-function componentReference(componentType: string): FieldReference {
-	return {
-		kind: "component",
-		component_types: [componentType],
-		type_from_field: null,
-		component_type: null,
-		strength: "required",
-		also_catalogue: false,
-	};
-}
-
 const GENERATOR = componentTypeDescription("Generator", "generators", {
 	fields: [
 		field("bus", {
 			display_name: "Bus",
 			value_type: "string",
 			required: true,
-			references: componentReference("Bus"),
+			references: fieldReference("Bus"),
 		}),
 		field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
 		field("marginal_cost", {
@@ -107,13 +97,13 @@ const LINK = componentTypeDescription("Link", "links", {
 			display_name: "Bus0",
 			value_type: "string",
 			required: true,
-			references: componentReference("Bus"),
+			references: fieldReference("Bus"),
 		}),
 		field("bus1", {
 			display_name: "Bus1",
 			value_type: "string",
 			required: true,
-			references: componentReference("Bus"),
+			references: fieldReference("Bus"),
 		}),
 	],
 	port_families: [
@@ -121,7 +111,7 @@ const LINK = componentTypeDescription("Link", "links", {
 			name: "bus",
 			base: "bus1",
 			input: true,
-			references: componentReference("Bus"),
+			references: fieldReference("Bus"),
 		},
 	],
 });
@@ -172,12 +162,11 @@ function arrange({
 	);
 }
 
-async function renderGrid(urlToken = "generators") {
-	const rendered = await renderWithRouter({
-		initialLocation: `/projects/Iberia%202035/networks/iberia-base/components/${urlToken}`,
-	});
-	await screen.findByRole("heading", { level: 1 });
-	return rendered;
+function showColumns(...names: string[]) {
+	localStorage.setItem(
+		"composer.columns.PyPSA/generators",
+		JSON.stringify(names),
+	);
 }
 
 function cell(row: string, column: string) {
@@ -189,7 +178,7 @@ test("a type's route deep-links to its grid under the network", async () => {
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -203,7 +192,9 @@ test("a type's route deep-links to its grid under the network", async () => {
 	expect(
 		within(main).getByRole("link", { name: "iberia-base" }),
 	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
-	expect(within(main).getByText("generators")).toBeInTheDocument();
+	expect(
+		within(main).getByRole("link", { name: "generators" }),
+	).toHaveAttribute("href", "/frameworks/PyPSA/component-types/generators");
 	expect(
 		within(screen.getByRole("navigation", { name: "breadcrumb" })).getByText(
 			"Generator",
@@ -216,7 +207,7 @@ test("a value the component sets is in full ink, and one it leaves out shows the
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
@@ -236,7 +227,7 @@ test("a header shows the field's display name with its unit beneath", async () =
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	const header = within(
@@ -260,7 +251,7 @@ test("a column is wide enough for its header's name, or its unit where that is l
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("marginal_cost"));
@@ -278,7 +269,7 @@ test("a component reference links to the target type's grid", async () => {
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
@@ -293,9 +284,10 @@ test("a component reference links to the target type's grid", async () => {
 test("a field that holds a series for a component shows a chip with its length", async () => {
 	// Arrange
 	arrange();
+	showColumns("bus", "p_max_pu");
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -314,7 +306,7 @@ test("a series cell sorts with the empty cells, not by the scalar it hides", asy
 			component("Generator", "ES1-ccgt", { bus: "ES1", p_max_pu: 0.5 }),
 		],
 	});
-	await renderGrid();
+	await renderComponentGrid();
 	await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
 	const header = within(screen.getByTestId(gridTestId.headerCell("p_max_pu")));
 
@@ -330,6 +322,32 @@ test("a series cell sorts with the empty cells, not by the scalar it hides", asy
 	).toBe("0");
 });
 
+test("a network on a framework this deployment lacks says its error, not that the project is missing", async () => {
+	// Arrange
+	arrange();
+	const iberia = network("Iberia 2035", "iberia-base", {
+		framework: "calliope",
+	});
+	server.use(
+		getGetNetworkMockHandler(iberia),
+		getListNetworksMockHandler(networkPage([iberia])),
+		http.get("*/frameworks/:framework/component-types", () =>
+			problemResponse(404, "framework-not-found", "no framework 'calliope'"),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+
+	// Assert
+	expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+	expect(screen.getByText("no framework 'calliope'")).toBeInTheDocument();
+	expect(screen.queryByText("Project not found")).not.toBeInTheDocument();
+});
+
 test("a series index that cannot be read is said, not shown as no series", async () => {
 	// Arrange
 	arrange();
@@ -340,7 +358,7 @@ test("a series index that cannot be read is said, not shown as no series", async
 	);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -356,7 +374,7 @@ test("a selection while the series index cannot be read shows both the count and
 			problemResponse(500, "internal-error", "The index could not be read."),
 		),
 	);
-	await renderGrid();
+	await renderComponentGrid();
 	await screen.findByText("Could not read the network's series.");
 
 	// Act
@@ -380,7 +398,8 @@ describe("export", () => {
 	test("a series cell exports as its chip, not the scalar it hides", async () => {
 		// Arrange
 		arrange();
-		await renderGrid();
+		showColumns("bus", "p_max_pu");
+		await renderComponentGrid();
 		await within(
 			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
 		).findByText("series · 8,760");
@@ -408,7 +427,7 @@ test("a field a solve writes has no column, though a row holds it", async () => 
 	});
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("bus"));
@@ -417,15 +436,15 @@ test("a field a solve writes has no column, though a row holds it", async () => 
 	).not.toBeInTheDocument();
 });
 
-test("the default columns are the name, the required fields and any field a row sets", async () => {
+test("the default columns are the name, the required fields and any field a row sets, not one only a series holds", async () => {
 	// Arrange
 	arrange({
 		rows: [component("Generator", "ES1-solar", { p_nom: 4200 })],
-		series: {},
+		series: SOLAR_SERIES,
 	});
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("p_nom"));
@@ -440,10 +459,45 @@ test("the default columns are the name, the required fields and any field a row 
 	expect(screen.getByRole("button", { name: "Columns 3 / 7" })).toBeVisible();
 });
 
+test("the column chooser lists the required fields first, under their own heading", async () => {
+	// Arrange
+	arrange({
+		description: componentTypeDescription("Generator", "generators", {
+			fields: [
+				field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+				field("bus", {
+					display_name: "Bus",
+					value_type: "string",
+					required: true,
+					references: fieldReference("Bus"),
+				}),
+				field("location", { display_name: "Location", value_type: "string" }),
+			],
+		}),
+	});
+	await renderComponentGrid();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: /^Columns/ }),
+	);
+
+	// Assert
+	const required = await screen.findByRole("group", { name: "Required" });
+	expect(
+		within(required)
+			.getAllByRole("menuitemcheckbox")
+			.map((item) => item.textContent),
+	).toEqual(["Bus"]);
+	expect(
+		screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent),
+	).toEqual(["Bus", "P Nom", "Location"]);
+});
+
 test("the column chooser's choice is remembered for the type", async () => {
 	// Arrange
 	arrange();
-	const { unmount } = await renderGrid();
+	const { unmount } = await renderComponentGrid();
 	await screen.findByTestId(gridTestId.headerCell("location"));
 
 	// Act
@@ -453,7 +507,7 @@ test("the column chooser's choice is remembered for the type", async () => {
 	);
 	await userEvent.keyboard("{Escape}");
 	unmount();
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("p_nom"));
@@ -489,7 +543,7 @@ describe("column choice", () => {
 	test("default columns forgets the stored choice", async () => {
 		// Arrange
 		arrange();
-		const { unmount } = await renderGrid();
+		const { unmount } = await renderComponentGrid();
 		await hideLocation();
 
 		// Act
@@ -499,13 +553,13 @@ describe("column choice", () => {
 		);
 		await userEvent.keyboard("{Escape}");
 		unmount();
-		await renderGrid();
+		await renderComponentGrid();
 
 		// Assert
 		expect(
 			await screen.findByTestId(gridTestId.headerCell("location")),
 		).toBeVisible();
-		expect(screen.getByRole("button", { name: "Columns 7 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 6 / 7" })).toBeVisible();
 	});
 
 	test("storage that refuses the choice leaves the default columns, and the choice still applies", async () => {
@@ -532,9 +586,9 @@ describe("column choice", () => {
 			}
 			setItem.call(this, key, value);
 		});
-		await renderGrid();
+		await renderComponentGrid();
 		expect(
-			await screen.findByRole("button", { name: "Columns 7 / 7" }),
+			await screen.findByRole("button", { name: "Columns 6 / 7" }),
 		).toBeVisible();
 
 		// Act
@@ -544,7 +598,7 @@ describe("column choice", () => {
 		expect(
 			screen.queryByTestId(gridTestId.headerCell("location")),
 		).not.toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Columns 6 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 5 / 7" })).toBeVisible();
 	});
 
 	test.each([
@@ -558,11 +612,11 @@ describe("column choice", () => {
 			localStorage.setItem("composer.columns.PyPSA/generators", stored);
 
 			// Act
-			await renderGrid();
+			await renderComponentGrid();
 
 			// Assert
 			expect(
-				await screen.findByRole("button", { name: "Columns 7 / 7" }),
+				await screen.findByRole("button", { name: "Columns 6 / 7" }),
 			).toBeVisible();
 			expect(
 				screen.getByTestId(gridTestId.headerCell("location")),
@@ -573,7 +627,7 @@ describe("column choice", () => {
 	test("a choice for one type does not apply to another", async () => {
 		// Arrange
 		arrange({ others: [{ description: LINK, rows: LINKS }] });
-		const { router } = await renderGrid();
+		const { router } = await renderComponentGrid();
 		await hideLocation();
 
 		// Act
@@ -593,7 +647,7 @@ describe("column choice", () => {
 			"composer.columns.PyPSA/links",
 			JSON.stringify(["bus1"]),
 		);
-		const { router, queryClient } = await renderGrid();
+		const { router, queryClient } = await renderComponentGrid();
 		await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
 		await showType(router, "links");
 		const before = await within(
@@ -630,7 +684,7 @@ test("every column can be sorted and filtered", async () => {
 	arrange();
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("p_nom"));
@@ -680,7 +734,7 @@ test("a type larger than one page is read whole, every page at the first page's 
 	);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -716,7 +770,7 @@ test("a port-family member a row sets gets a column of its own", async () => {
 	});
 
 	// Act
-	await renderGrid("links");
+	await renderComponentGrid("links");
 
 	// Assert
 	const header = await screen.findByTestId(gridTestId.headerCell("bus2"));
@@ -746,7 +800,7 @@ test("port-family members follow their base in port order", async () => {
 	});
 
 	// Act
-	await renderGrid("links");
+	await renderComponentGrid("links");
 
 	// Assert
 	await screen.findByTestId(gridTestId.headerCell("bus10"));
@@ -758,6 +812,63 @@ test("port-family members follow their base in port order", async () => {
 		),
 	);
 	expect(order).toEqual([...order].sort((a, b) => a - b));
+});
+
+function portLink(family: string) {
+	return componentTypeDescription("Link", "links", {
+		fields: [
+			field(`${family}1`, {
+				display_name: "Port1",
+				value_type: "string",
+				references: fieldReference("Bus"),
+			}),
+		],
+		port_families: [
+			{
+				name: family,
+				base: `${family}1`,
+				input: true,
+				references: fieldReference("Bus"),
+			},
+		],
+	});
+}
+
+test("a port family's name is matched literally, not as a pattern", async () => {
+	// Arrange
+	arrange({
+		description: portLink("port."),
+		rows: [component("Link", "chp", { "port.2": "heat", portx2: "co2" })],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid("links");
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.headerCell("port.2")),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("portx2")),
+	).not.toBeInTheDocument();
+});
+
+test("a port family whose name holds a bracket still gives its members columns", async () => {
+	// Arrange
+	arrange({
+		description: portLink("port("),
+		rows: [component("Link", "chp", { "port(2": "heat" })],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid("links");
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.headerCell("port(2")),
+	).toBeInTheDocument();
 });
 
 test("a type of many pages is read a few pages at a time", async () => {
@@ -787,7 +898,7 @@ test("a type of many pages is read a few pages at a time", async () => {
 	);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -836,7 +947,7 @@ test("a slow page does not hold back the pages after it", async () => {
 	);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	const rowIndex = async (name: string) =>
@@ -849,12 +960,31 @@ test("a slow page does not hold back the pages after it", async () => {
 	expect(mostInFlight).toBeLessThanOrEqual(8);
 });
 
+test("a value that rounds to zero shows no sign, and a negative one keeps it", async () => {
+	// Arrange
+	arrange({
+		rows: [
+			component("Generator", "ES1-solar", { bus: "ES1", p_nom: -1e-9 }),
+			component("Generator", "ES1-ccgt", { bus: "ES1", p_nom: -5 }),
+		],
+	});
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("ES1-solar", "p_nom")),
+	).toHaveTextContent(/^0$/);
+	expect(cell("ES1-ccgt", "p_nom")).toHaveTextContent(/^-5$/);
+});
+
 test("a type with no components says so", async () => {
 	// Arrange
 	arrange({ rows: [] });
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(await screen.findByText("No generators yet.")).toBeInTheDocument();

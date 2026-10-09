@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
+import { getGetFrameworkMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { framework } from "#/test/fixtures";
 import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import { server } from "#/test/server";
 
 test("the root sends the browser to the projects page", async () => {
 	// Arrange
@@ -36,6 +39,28 @@ test("the breadcrumbs follow the route down to a network", async () => {
 		"page",
 	);
 });
+
+test.each([
+	["/projects", "Projects"],
+	["/projects/Iberia%202035", "Iberia 2035"],
+	["/frameworks/PyPSA", "PyPSA"],
+])(
+	"on %s the crumb %s is marked as the current page",
+	async (location, crumb) => {
+		// Arrange
+		server.use(getGetFrameworkMockHandler(framework("PyPSA")));
+
+		// Act
+		await renderWithRouter({ initialLocation: location });
+
+		// Assert
+		const trail = await screen.findByRole("navigation", { name: "breadcrumb" });
+		expect(await within(trail).findByText(crumb)).toHaveAttribute(
+			"aria-current",
+			"page",
+		);
+	},
+);
 
 test("the reserved project is shown as <No Project>, never by its token", async () => {
 	// Arrange
@@ -122,4 +147,38 @@ test("an unknown path renders the not-found state inside the shell", async () =>
 			name: "New project",
 		}),
 	).toBeInTheDocument();
+});
+
+test("the shell renders and its rail still toggles when localStorage throws", async () => {
+	// Arrange
+	const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+	Object.defineProperty(globalThis, "localStorage", {
+		get() {
+			throw new DOMException("denied", "SecurityError");
+		},
+		configurable: true,
+	});
+	try {
+		await renderWithRouter({ initialLocation: "/projects" });
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Hide sidebar" }),
+		);
+
+		// Assert
+		expect(
+			screen.getByRole("heading", { name: "Projects" }),
+		).toBeInTheDocument();
+		expect(screen.getByRole("complementary")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Show sidebar" }),
+		).toBeInTheDocument();
+	} finally {
+		if (original) {
+			Object.defineProperty(globalThis, "localStorage", original);
+		} else {
+			Reflect.deleteProperty(globalThis, "localStorage");
+		}
+	}
 });

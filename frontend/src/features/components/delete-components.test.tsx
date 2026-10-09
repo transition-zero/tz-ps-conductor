@@ -5,7 +5,6 @@ import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWr
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentReferrers } from "#/sdk/generated/model/componentReferrers";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -13,6 +12,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -20,42 +20,22 @@ import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
+	fieldReference,
 	network,
 	networkPage,
 	version,
 } from "#/test/fixtures";
-import {
-	act,
-	renderWithRouter,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "#/test/render";
+import { renderComponentGrid } from "#/test/networks";
+import { act, screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
-
-const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
-
-function reference(
-	componentType: string,
-	strength: FieldReference["strength"] = "required",
-): FieldReference {
-	return {
-		kind: "component",
-		component_types: [componentType],
-		type_from_field: null,
-		component_type: null,
-		strength,
-		also_catalogue: false,
-	};
-}
+import { draftKey } from "./draft/store";
 
 const busField = (name: string) =>
 	field(name, {
 		display_name: name,
 		value_type: "string",
 		required: true,
-		references: reference("Bus"),
+		references: fieldReference("Bus"),
 	});
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
@@ -74,7 +54,7 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				display_name: "Carrier",
 				value_type: "string",
 				default: "",
-				references: reference("Carrier", "advisory"),
+				references: fieldReference("Carrier", { strength: "advisory" }),
 			}),
 		],
 	}),
@@ -162,6 +142,7 @@ function arrange(answer: () => ComponentBatchWrite = () => written()) {
 				version(9, "Edit", { version_id: "v-9" }),
 				version(8, "Update series", { version_id: "v-8" }),
 			],
+			keeps_history: true,
 		}),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
@@ -221,23 +202,8 @@ function written(
 	};
 }
 
-function storeDraft(entries: unknown[]) {
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-8", entries }),
-	);
-}
-
-function storedDraft() {
-	const raw = localStorage.getItem(DRAFT_KEY);
-	return raw === null ? null : JSON.parse(raw);
-}
-
 async function renderGrid(type: string) {
-	await renderWithRouter({
-		initialLocation: `/projects/Iberia%202035/networks/iberia-base/components/${type}`,
-	});
-	await screen.findByRole("heading", { level: 1 });
+	await renderComponentGrid(type);
 	await screen.findByTestId(gridTestId.rowNode(SAVED[type]?.[0]?.name ?? ""));
 }
 
@@ -327,7 +293,7 @@ test("saving a cascade sends cascade: true and the grid drops the removed rows",
 	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
 	expect(batches).toEqual([
 		{
-			title: "Edit 1 bus",
+			title: "Delete 1 bus",
 			operations: [{ op: "delete", type: "buses", name: "ES3", cascade: true }],
 		},
 	]);
@@ -425,7 +391,11 @@ test("a referrer another tab moves off while the dialog is open leaves the delet
 	// Act
 	act(() => {
 		storeDraft([moved]);
-		window.dispatchEvent(new StorageEvent("storage", { key: DRAFT_KEY }));
+		window.dispatchEvent(
+			new StorageEvent("storage", {
+				key: draftKey("Iberia 2035", "iberia-base"),
+			}),
+		);
 	});
 	await userEvent.click(
 		await dialog.findByRole("button", { name: "Delete 3 components" }),
@@ -505,4 +475,70 @@ test("Restore on a row a cascade takes reverts that delete", async () => {
 	expect(storedDraft()).toBeNull();
 	await waitFor(() => expect(isStruck("ES3-ccgt")).toBe(false));
 	expect(screen.getByRole("button", { name: "Delete ES3-ccgt" })).toBeVisible();
+});
+
+const G_NEW = {
+	op: "create",
+	type: "generators",
+	name: "G-new",
+	body: { bus: "ES3" },
+};
+
+async function openEs3Delete() {
+	await renderGrid("buses");
+	await select("ES3");
+	await deleteSelected();
+	return within(await screen.findByRole("dialog", { name: "Delete bus ES3?" }));
+}
+
+test("a component the draft creates on the target is in the preview, marked unsaved, and leaves the draft", async () => {
+	// Arrange
+	arrange();
+	storeDraft([G_NEW]);
+
+	// Act
+	const dialog = await openEs3Delete();
+	expect(listed(dialog)).toEqual([
+		"delete Bus ES3",
+		"delete Generator ES3-ccgt bus",
+		"delete Generator ES3-solar bus",
+		"delete Line ES2-ES3 bus1",
+		"delete Generator G-new bus unsaved",
+	]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Delete 5 components" }),
+	);
+
+	// Assert
+	expect(storedDraft().entries).toEqual([CASCADE_ES3]);
+});
+
+test("saving after the delete sends no create for the draft's referrer", async () => {
+	// Arrange
+	const { batches } = arrange(() =>
+		written({
+			removed: [{ type: "buses", name: "ES3" }, ccgt, es3Solar, line],
+		}),
+	);
+	storeDraft([G_NEW]);
+	const dialog = await openEs3Delete();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Delete 5 components" }),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Save version…" }));
+	const save = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+
+	// Act
+	await userEvent.click(save.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+	expect(batches).toEqual([
+		{
+			title: "Delete 1 bus",
+			operations: [{ op: "delete", type: "buses", name: "ES3", cascade: true }],
+		},
+	]);
 });

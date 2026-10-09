@@ -29,8 +29,8 @@ from pydantic import (
 
 from tz_ps_models.errors import (
     BreakpointOrderError,
+    MalformedParameterError,
     ValueCountError,
-    ValueKindError,
 )
 from tz_ps_models.types import ExtendedFloat, NamedModel
 from tz_ps_models.values import MetadataValue, normalise_extended_float
@@ -221,7 +221,7 @@ class Parameter(BaseModel):
     @model_validator(mode="after")
     def _only_a_curve_carries_x_values(self) -> Parameter:
         if self.x_values and self.value_kind is not ValueKind.CURVE:
-            raise ValueKindError(
+            raise MalformedParameterError(
                 f"{self.attribute!r} is a {self.value_kind.value} carrying x values; "
                 f"only a curve pairs its values with an x coordinate."
             )

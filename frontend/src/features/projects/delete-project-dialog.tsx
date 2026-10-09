@@ -2,10 +2,15 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { toast } from "sonner";
-import { removeNetworkQueries } from "#/features/networks/delete-network-dialog";
-import type { NetworkPage } from "#/sdk/generated/model/networkPage";
-import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 import {
+	problemSlug,
+	readProblem,
+	toastProblem,
+} from "#/features/forms/problem";
+import { plural } from "#/lib/format-number";
+import type { DeleteProjectParams } from "#/sdk/generated/model/deleteProjectParams";
+import {
+	getDeleteProjectMutationKey,
 	getGetProjectQueryKey,
 	getListProjectsQueryKey,
 	useDeleteProject,
@@ -22,10 +27,9 @@ import {
 } from "#/ui/components/alert-dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
-import { plural } from "./plural";
-import { toastProblem } from "./problem";
+import { removeQueriesUnder } from "./remove-queries-under";
 
-export interface DeleteProjectDialogProps {
+interface DeleteProjectDialogProps {
 	project: string;
 	networkCount?: number;
 	open: boolean;
@@ -52,10 +56,7 @@ export function DeleteProjectDialog({
 		onOpenChange(false);
 	};
 
-	const leave = async () => {
-		const networks =
-			queryClient.getQueryData<NetworkPage>(getListNetworksQueryKey(project))
-				?.items ?? [];
+	const leave = async (done: string) => {
 		// The listing refreshes before leaving, or the projects page answers the
 		// cached one that still holds the project. The project's own queries go only
 		// after leaving: a re-render of the still-mounted page would refetch the
@@ -66,39 +67,51 @@ export function DeleteProjectDialog({
 		if (current === project) {
 			await navigate({ to: "/projects" });
 		}
-		queryClient.removeQueries({ queryKey: getGetProjectQueryKey(project) });
-		queryClient.removeQueries({ queryKey: getListNetworksQueryKey(project) });
-		for (const network of networks) {
-			removeNetworkQueries(queryClient, project, network.name);
-		}
-		toast.success(`Deleted ${project}.`);
+		removeQueriesUnder(queryClient, getGetProjectQueryKey(project)[0]);
+		toast.success(done);
 	};
 
-	const refuse = (error: unknown) =>
-		toastProblem(error, `Could not delete ${project}.`);
+	// False when the delete was refused, so the cascade dialog stays open to retry.
+	const remove = async (params?: DeleteProjectParams) => {
+		// The explorer and the project page each mount this dialog with their own mutation.
+		const inFlight = queryClient.isMutating({
+			mutationKey: getDeleteProjectMutationKey(),
+			predicate: (mutation) =>
+				(mutation.state.variables as { project: string } | undefined)
+					?.project === project,
+		});
+		if (inFlight > 0) {
+			return true;
+		}
+		let done = `Deleted ${project}.`;
+		try {
+			await deleteProject.mutateAsync({ project, params });
+		} catch (error) {
+			const problem = readProblem(error);
+			if (
+				problem === undefined ||
+				problemSlug(problem) !== "project-not-found"
+			) {
+				toastProblem(error, `Could not delete ${project}.`);
+				return false;
+			}
+			done = `${project} was already deleted.`;
+		}
+		await leave(done);
+		return true;
+	};
 
 	const confirm = async () => {
 		close();
-		try {
-			await deleteProject.mutateAsync({ project });
-		} catch (error) {
-			refuse(error);
-			return;
-		}
-		await leave();
+		await remove();
 	};
 
 	const confirmCascade = async () => {
 		setSubmitting(true);
 		try {
-			try {
-				await deleteProject.mutateAsync({ project, params: { cascade: true } });
-			} catch (error) {
-				refuse(error);
-				return;
+			if (await remove({ cascade: true })) {
+				close();
 			}
-			await leave();
-			close();
 		} finally {
 			setSubmitting(false);
 		}

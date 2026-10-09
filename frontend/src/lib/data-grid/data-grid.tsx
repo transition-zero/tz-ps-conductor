@@ -3,6 +3,7 @@ import type {
 	GetRowIdParams,
 	GridApi,
 	IRowNode,
+	PostSortRowsParams,
 	ProcessCellForExportParams,
 	RowClassParams,
 	RowSelectionOptions,
@@ -23,7 +24,7 @@ import { type DataGridColumn, toColDef } from "./columns";
 import { gridEdition } from "./register";
 import { gridTheme } from "./theme";
 
-export interface DataGridProps<TRow> {
+interface DataGridProps<TRow> {
 	columns: DataGridColumn<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
@@ -39,9 +40,11 @@ export interface DataGridProps<TRow> {
 	focusCell?: { rowId: string; colId: string };
 	// Adds a checkbox column. The grid's checks follow `selected`, by row id.
 	selection?: DataGridSelection;
+	// Rows it holds for stay above the rest under any sort, in the sort's order.
+	first?: (row: TRow) => boolean;
 }
 
-export interface DataGridSelection {
+interface DataGridSelection {
 	selected: readonly string[];
 	onChange: (rowIds: string[]) => void;
 }
@@ -123,6 +126,7 @@ export function DataGrid<TRow>({
 	exportFileName,
 	fitRows = false,
 	rowClasses,
+	first,
 	focusCell,
 	selection,
 }: DataGridProps<TRow>) {
@@ -136,6 +140,19 @@ export function DataGrid<TRow>({
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
 		[rowId],
+	);
+	const postSortRows = useMemo(
+		() =>
+			first === undefined
+				? undefined
+				: ({ nodes }: PostSortRowsParams<TRow>) => {
+						const sorted = [
+							...nodes.filter((node) => node.data && first(node.data)),
+							...nodes.filter((node) => !(node.data && first(node.data))),
+						];
+						nodes.splice(0, nodes.length, ...sorted);
+					},
+		[first],
 	);
 	// Not getRowClass: the grid never removes a class that callback stops returning.
 	const rowClassRules = useMemo(
@@ -241,6 +258,8 @@ export function DataGrid<TRow>({
 					rowData={rows}
 					getRowId={getRowId}
 					rowClassRules={rowClassRules}
+					postSortRows={postSortRows}
+					stopEditingWhenCellsLoseFocus
 					onFirstDataRendered={({ api }) => {
 						focusOn(api, focusCell);
 						if (selected !== undefined) {

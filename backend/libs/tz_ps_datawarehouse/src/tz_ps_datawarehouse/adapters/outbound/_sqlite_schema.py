@@ -5,7 +5,7 @@ neither.
 
 from __future__ import annotations
 
-from sqlalchemy import Column, Index, Integer, MetaData, String, Table, Text
+from sqlalchemy import Column, Float, Index, Integer, MetaData, String, Table, Text
 
 METADATA = MetaData()
 
@@ -32,6 +32,10 @@ RUNS = Table(
     # The network version this run authored. Null until it reaches a terminal
     # outcome, and for a solve of a model that was never saved.
     Column("output_version_id", String, nullable=True),
+    # Text, because an objective no float can hold is kept as its ExtendedFloat sentinel,
+    # and SQLite stores a NaN REAL as NULL.
+    Column("objective", String, nullable=True),
+    Column("solve_seconds", Float, nullable=True),
     # Unique, so two concurrent claims on one key are settled by the database rather
     # than by a lock only one process holds.
     Column("idempotency_key", String, nullable=True, unique=True),
@@ -52,6 +56,8 @@ JOBS = Table(
     Column("status", String, nullable=False),
     Column("outcome_json", Text, nullable=True),
     Column("created_at", String, nullable=False),
+    Column("started_at", String, nullable=True),
+    Column("finished_at", String, nullable=True),
     # The workflow currently carrying this job. Distinct from job_id because a
     # re-dispatch forks a new workflow, and DBOS chooses the forked id.
     Column("workflow_id", String, nullable=True),

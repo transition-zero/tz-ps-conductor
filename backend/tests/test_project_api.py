@@ -13,6 +13,8 @@ from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
+pytestmark = pytest.mark.usefixtures("acme_framework")
+
 
 def test_list_versions_narrows_to_what_a_solve_wrote(solved_project: Project) -> None:
     # Arrange

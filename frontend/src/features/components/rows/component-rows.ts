@@ -1,12 +1,8 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
 import {
 	getListComponentsSuspenseQueryOptions,
 	listComponents,
 } from "#/sdk/generated/components/components";
 import type { ComponentPage } from "#/sdk/generated/model/componentPage";
-import { type DraftRow, emptyDraft, overlayRows } from "../draft/draft";
-import { useDraft } from "../use-draft";
 
 // The API's maximum page size; step by this, not the echoed `limit`.
 const PAGE_SIZE = 200;
@@ -18,13 +14,14 @@ async function readWholeType(
 	project: string,
 	network: string,
 	type: string,
+	version: string | undefined,
 	signal: AbortSignal,
 ): Promise<ComponentPage> {
 	const first = await listComponents(
 		project,
 		network,
 		type,
-		{ limit: PAGE_SIZE, offset: 0 },
+		{ limit: PAGE_SIZE, offset: 0, ...(version && { version }) },
 		{ signal },
 	);
 	const offsets: number[] = [];
@@ -55,43 +52,24 @@ async function readWholeType(
 	return { ...first, items, limit: items.length };
 }
 
-// The whole type, cached under the list's unparameterised key, so invalidating the
-// type's list refreshes it.
+// The whole type, cached under the list's key with no paging, so invalidating the
+// type's list refreshes it. Without a version it is the latest.
 export function componentRowsQueryOptions(
 	project: string,
 	network: string,
 	type: string,
+	version?: string,
 ) {
 	return getListComponentsSuspenseQueryOptions(
 		project,
 		network,
 		type,
-		undefined,
+		version === undefined ? undefined : { version },
 		{
 			query: {
-				queryFn: ({ signal }) => readWholeType(project, network, type, signal),
+				queryFn: ({ signal }) =>
+					readWholeType(project, network, type, version, signal),
 			},
 		},
-	);
-}
-
-const NO_DRAFT = emptyDraft("");
-
-// The page reads its rows only through this hook, so where they come from can change
-// without the page knowing. Each row is the saved component with the network's draft
-// laid over it.
-export function useComponentRows(
-	project: string,
-	network: string,
-	type: string,
-	componentType: string,
-): DraftRow[] {
-	const { data } = useSuspenseQuery(
-		componentRowsQueryOptions(project, network, type),
-	);
-	const draft = useDraft(project, network) ?? NO_DRAFT;
-	return useMemo(
-		() => overlayRows(draft, type, componentType, data.items),
-		[draft, type, componentType, data.items],
 	);
 }

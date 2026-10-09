@@ -1,11 +1,24 @@
-import { CaretRightIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { typeCounts } from "#/features/components/draft/draft";
 import { useDraft } from "#/features/components/use-draft";
+import {
+	TreeCount,
+	TreeMessage,
+	TreeToggle,
+	useOpenWhen,
+} from "#/features/explorer/tree";
+import {
+	invalidateLanded,
+	latestRunQueryOptions,
+	recordStartedRun,
+} from "#/features/networks/latest-run";
 import { NetworkActions } from "#/features/networks/network-actions";
+import { NetworkStatusDot } from "#/features/networks/network-status";
+import { RunNetworkButton } from "#/features/networks/run-network";
+import { isInFlight } from "#/features/runs/run-format";
+import { plural } from "#/lib/format-number";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
@@ -32,35 +45,23 @@ export function NetworkNode({
 }: NetworkNodeProps) {
 	const { name } = network;
 	const draft = useDraft(project, name);
-	const [open, setOpen] = useState(current && currentType !== undefined);
+	const total = Object.values(network.component_counts ?? {}).reduce(
+		(sum, count) => sum + count,
+		0,
+	);
+	const [open, setOpen] = useOpenWhen(current ? currentType : undefined);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
 		enabled: open,
 	});
 
-	useEffect(() => {
-		if (current && currentType !== undefined) {
-			setOpen(true);
-		}
-	}, [current, currentType]);
-
 	return (
 		<SidebarMenuSubItem>
-			<div className="flex items-center gap-0.5">
-				<button
-					type="button"
-					aria-expanded={open}
-					aria-label={`${open ? "Collapse" : "Expand"} ${name}`}
-					onClick={() => setOpen(!open)}
-					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent"
-				>
-					<CaretRightIcon
-						className={cn("size-3 transition-transform", open && "rotate-90")}
-					/>
-				</button>
+			<div className="flex items-center gap-0.5 pe-7">
+				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuSubButton
 					isActive={current && currentType === undefined}
-					className="min-w-0 flex-1 pe-7"
+					className="min-w-0 flex-1"
 					render={
 						<Link
 							to="/projects/$project/networks/$name"
@@ -69,9 +70,13 @@ export function NetworkNode({
 						/>
 					}
 				>
-					<span>{name}</span>
+					<span className="truncate">{name}</span>
 					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
+				<TreeCount count={total} one="component" className="shrink-0 ps-1" />
+				<span className="grid size-6 shrink-0 place-items-center">
+					<NetworkRunState project={project} network={network} />
+				</span>
 			</div>
 			<NetworkActions
 				project={project}
@@ -91,9 +96,7 @@ export function NetworkNode({
 				>
 					{types.isPending && <SidebarMenuSkeleton />}
 					{types.isError && (
-						<li className="px-2 py-1 text-muted-foreground text-xs">
-							Component types could not be loaded.
-						</li>
+						<TreeMessage>Component types could not be loaded.</TreeMessage>
 					)}
 					{types.data !== undefined && (
 						<TypeItems
@@ -111,6 +114,52 @@ export function NetworkNode({
 }
 
 const NO_CHANGES: ReadonlyMap<string, number> = new Map();
+
+// The latest run is read only once a run starts here, or while a read another page
+// made shows one in flight, so a tree of many networks makes no request per row.
+function NetworkRunState({
+	project,
+	network,
+}: {
+	project: string;
+	network: Network;
+}) {
+	const queryClient = useQueryClient();
+	const draft = useDraft(project, network.name);
+	const [started, setStarted] = useState(false);
+	const latest = useQuery({
+		...latestRunQueryOptions(project, network.name),
+		enabled: (query) => started || isInFlight(query.state.data?.items[0]),
+	}).data?.items[0];
+	const flying = useRef(false);
+	useEffect(() => {
+		const before = flying.current;
+		flying.current = isInFlight(latest);
+		if (before && !flying.current) {
+			void invalidateLanded(queryClient, project, network.name);
+		}
+	}, [latest, queryClient, project, network.name]);
+
+	if (
+		network.status !== "not_run" &&
+		draft === undefined &&
+		!isInFlight(latest)
+	) {
+		return <NetworkStatusDot status={network.status} />;
+	}
+	return (
+		<RunNetworkButton
+			compact
+			project={project}
+			network={network}
+			latest={latest}
+			onStarted={(run) => {
+				recordStartedRun(queryClient, project, network.name, run);
+				setStarted(true);
+			}}
+		/>
+	);
+}
 
 function DraftDot() {
 	return (
@@ -149,38 +198,30 @@ function TypeItems({
 
 	return (
 		<>
-			{listed.map((type) => {
-				const count = countOf(type);
-				return (
-					<SidebarMenuSubItem key={type.url_token}>
-						<SidebarMenuSubButton
-							isActive={type.url_token === currentType}
-							className="justify-between"
-							render={
-								<Link
-									to="/projects/$project/networks/$name/components/$type"
-									params={{
-										project,
-										name: network.name,
-										type: type.url_token,
-									}}
-								/>
-							}
-						>
-							<span className="flex min-w-0 items-center gap-1.5">
-								<span className="truncate">{type.component_type}</span>
-								{changed.has(type.url_token) && <DraftDot />}
-							</span>
-							<span className="text-muted-foreground text-xs tabular-nums">
-								{count}
-								<span className="sr-only">
-									{count === 1 ? " component" : " components"}
-								</span>
-							</span>
-						</SidebarMenuSubButton>
-					</SidebarMenuSubItem>
-				);
-			})}
+			{listed.map((type) => (
+				<SidebarMenuSubItem key={type.url_token}>
+					<SidebarMenuSubButton
+						isActive={type.url_token === currentType}
+						className="justify-between"
+						render={
+							<Link
+								to="/projects/$project/networks/$name/components/$type"
+								params={{
+									project,
+									name: network.name,
+									type: type.url_token,
+								}}
+							/>
+						}
+					>
+						<span className="flex min-w-0 items-center gap-1.5">
+							<span className="truncate">{type.component_type}</span>
+							{changed.has(type.url_token) && <DraftDot />}
+						</span>
+						<TreeCount count={countOf(type)} one="component" />
+					</SidebarMenuSubButton>
+				</SidebarMenuSubItem>
+			))}
 			{folded.length > 0 && (
 				<SidebarMenuSubItem>
 					<button
@@ -188,7 +229,7 @@ function TypeItems({
 						onClick={() => setUnfolded(true)}
 						className="px-2 py-1 text-muted-foreground text-xs hover:text-foreground"
 					>
-						+ {folded.length} empty {folded.length === 1 ? "type" : "types"}
+						+ {plural(folded.length, "empty type")}
 					</button>
 				</SidebarMenuSubItem>
 			)}

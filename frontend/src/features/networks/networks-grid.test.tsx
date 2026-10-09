@@ -1,17 +1,8 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
-import {
-	getDeleteNetworkMockHandler,
-	getListNetworksMockHandler,
-	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import {
-	getGetProjectMockHandler,
-	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
 import { tree } from "#/test/explorer";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import { serveIberiaWithBase } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
@@ -21,26 +12,6 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
-
-function iberiaWithBase() {
-	const state = { deleted: false };
-	const base = network("Iberia 2035", "iberia-base");
-	const other = network("Iberia 2035", "iberia-highvre");
-	server.use(
-		getListProjectsMockHandler(
-			projectPage([project("_unassigned"), project("Iberia 2035")]),
-		),
-		getGetProjectMockHandler(project("Iberia 2035")),
-		getListNetworksMockHandler(() =>
-			networkPage(state.deleted ? [other] : [base, other]),
-		),
-		getListNetworkVersionsMockHandler({ items: [] }),
-		getDeleteNetworkMockHandler(() => {
-			state.deleted = true;
-		}),
-	);
-	return state;
-}
 
 async function deleteFromRow(name: string) {
 	const actions = within(
@@ -61,7 +32,7 @@ async function deleteFromRow(name: string) {
 
 test("deleting a network from its row takes it out of the grid and the tree", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 	expect(
 		await tree().findByRole("link", { name: "iberia-base" }),
@@ -91,7 +62,7 @@ test("deleting a network from its row takes it out of the grid and the tree", as
 
 test("a row whose network someone else deleted counts as already deleted", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	server.use(
 		http.delete("*/projects/:project/networks/:name", () => {
 			state.deleted = true;
@@ -117,7 +88,7 @@ test("a row whose network someone else deleted counts as already deleted", async
 
 test("confirming again while a delete is in flight sends no second request", async () => {
 	// Arrange
-	const state = iberiaWithBase();
+	const state = serveIberiaWithBase();
 	let requests = 0;
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {

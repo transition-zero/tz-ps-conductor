@@ -34,7 +34,9 @@ from typing import Any, NamedTuple, TypeVar
 
 from pydantic import ValidationError
 from tz_ps_models import (
+    CopiedFrom,
     NetworkDiff,
+    NetworkDocument,
     NetworkKey,
     NetworkMetadata,
     NetworkModel,
@@ -161,6 +163,8 @@ class _Save:
     attempt_id: str | None = None
     """The attempt that produced this version, which is what the replay ref names."""
 
+    restored_from: str | None = None
+
     reader: SeriesReader | None = None
     """The parquet a solve or a person's change wrote, which this version copies into its
     own layout."""
@@ -173,6 +177,8 @@ class _Save:
     removed_series: frozenset[SeriesIdentity] = frozenset()
 
     kept_timesteps: tuple[int, ...] | None = None
+
+    copied_from: CopiedFrom | None = None
 
     @property
     def status(self) -> str:
@@ -195,6 +201,7 @@ class _WriteRequest:
     status: NetworkStatus | None
     title: str
     description: str
+    restored_from: VersionId | None = None
 
     @property
     def authored_by(self) -> RunAttempt | None:
@@ -257,11 +264,17 @@ def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetada
         created_at=metadata.created_at,
         parent_version_id=VersionId(metadata.parent_sha) if metadata.parent_sha else None,
         authoring_run_id=metadata.authoring_run_id if metadata.authoring_run_id else None,
+        restored_from=VersionId(metadata.restored_from) if metadata.restored_from else None,
         status=NetworkStatus(metadata.status),
+        copied_from=metadata.copied_from,
     )
 
 
 class GitJsonNetworkWarehouse(NetworkWarehouse):
+    @property
+    def keeps_history(self) -> bool:
+        return True
+
     def __init__(
         self,
         root: Path,
@@ -532,6 +545,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             authoring_run_id=save.authoring_run_id,
             status=save.status,
             authoring_attempt_id=save.attempt_id,
+            copied_from=save.copied_from,
+            restored_from=save.restored_from,
         )
 
     def _write_tree(self, name_segment: str, save: _Save) -> str:
@@ -564,23 +579,41 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     self._root, ProjectMirror(self._root), pending.project
                 )
 
-    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+    def add(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
+    ) -> VersionInfo:
         return self._write_after_any_pending_rename(
-            lambda: self._add_to_an_existing_project(network, title, description)
+            lambda: self._add_to_an_existing_project(network, title, description, copied_from)
         )
 
     def _add_to_an_existing_project(
-        self, network: NetworkModel, title: str, description: str
+        self,
+        network: NetworkModel,
+        title: str,
+        description: str,
+        copied_from: CopiedFrom | None,
     ) -> VersionInfo:
         with project_lock(self._root, network.project_name):
             if self._is_a_rename_pending(network.project_name):
                 raise _PendingRenameError(network.project_name)
             if not has_git_project(self._root, network.project_name):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
-            return self._create_the_first_version(network, title=title, description=description)
+            return self._create_the_first_version(
+                network, title=title, description=description, copied_from=copied_from
+            )
 
     def _create_the_first_version(
-        self, network: NetworkModel, *, title: str, description: str = ""
+        self,
+        network: NetworkModel,
+        *,
+        title: str,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
     ) -> VersionInfo:
         """Create the first version of a network record.
 
@@ -601,6 +634,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 description,
                 parent_sha=None,
                 current=_TipGuard(current_ref, _git.UNBORN),
+                copied_from=copied_from,
             ),
         ).info
         logger.info(
@@ -618,9 +652,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
     ) -> VersionInfo:
         validate_update_arguments(content, status, parent_version_id, expected_version_id)
-        write_request = _WriteRequest(key, content, status, title, description)
+        write_request = _WriteRequest(key, content, status, title, description, restored_from)
         if not isinstance(content, SolveResult):
             return self._write_after_any_pending_rename(
                 lambda: self._write_version_appended_by_a_person(
@@ -717,6 +752,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 current=current,
                 authoring_run_id=write_request.run_id,
                 attempt_id=write_request.attempt_id,
+                restored_from=write_request.restored_from,
                 reader=self._build_incoming_series_reader(write_request, document),
                 carried_from=self._build_carried_series(
                     write_request, document, parent_sha, Path(scratch)
@@ -852,13 +888,26 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
+        read = self._read_document(key, version_id)
+        logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
+        return SeriesIndex(read.record, read.series)
+
+    def get_document(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkDocument:
+        read = self._read_document(key, version_id)
+        logger.debug("read the document of network %r (project %r)", key.name, key.project)
+        return read
+
+    def _read_document(self, key: NetworkKey, version_id: VersionId | None) -> NetworkDocument:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
         record = self._read_record_at_commit(name, commit_sha)
-        held = list_held_series(self._read_document_at_commit(name, commit_sha))
-        logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
-        return SeriesIndex(
-            record if record.key == key else record.model_copy(update={"key": key}), tuple(held)
+        document = self._read_document_at_commit(name, commit_sha)
+        return NetworkDocument(
+            record if record.key == key else record.model_copy(update={"key": key}),
+            document,
+            tuple(list_held_series(document)),
         )
 
     def _write_the_handover(

@@ -1,3 +1,4 @@
+import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
@@ -12,6 +13,7 @@ import {
 	componentTypeSummaryPage,
 	field,
 } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import {
 	act,
 	renderWithRouter,
@@ -251,6 +253,29 @@ test("the Bus page lists the fields that name it, each linking to their type", a
 	).toHaveAttribute("href", "/frameworks/PyPSA/component-types/lines");
 });
 
+test("each section of the type page is named by its heading", async () => {
+	// Arrange
+	const link = componentTypeDescription("Link", "links", {
+		port_families: [
+			{ name: "bus", base: "bus1", input: true, references: BUS_REFERENCE },
+		],
+		referenced_by: [
+			{ component_type: "Generator", field: "bus", port_family: false },
+		],
+	});
+
+	// Act
+	await renderType("links", link);
+
+	// Assert
+	for (const name of ["Port families", "Referenced by", "Fields"]) {
+		const region = screen.getByRole("region", { name });
+		expect(
+			within(region).getByRole("heading", { level: 2, name }),
+		).toBeInTheDocument();
+	}
+});
+
 test("a type's port families show their base and what they name", async () => {
 	// Arrange
 	const link = componentTypeDescription("Link", "links", {
@@ -396,4 +421,57 @@ test("the fields export with their facts and references as text", async () => {
 	expect(lines).toContain(
 		'"bus","bus","","string","","","Input, Required","Bus (required)"',
 	);
+});
+
+test("a component type the framework does not declare renders the not-found state naming it", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(PYPSA_TYPES),
+		http.get("*/frameworks/:framework/component-types/:type", () =>
+			problemResponse(
+				404,
+				"component-type-not-found",
+				"no component type 'widgets'",
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/frameworks/pypsa/component-types/widgets",
+	});
+
+	// Assert
+	expect(
+		await screen.findByText("Component type not found"),
+	).toBeInTheDocument();
+	expect(
+		screen.getByText("widgets", { selector: "[data-slot=empty-description]" }),
+	).toBeInTheDocument();
+});
+
+test("a component type under a framework this deployment lacks renders the framework's not-found state", async () => {
+	// Arrange
+	const missing = () =>
+		problemResponse(404, "framework-not-found", "no framework 'calliope'");
+	server.use(
+		http.get("*/frameworks/:framework/component-types", missing),
+		http.get("*/frameworks/:framework/component-types/:type", missing),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/frameworks/calliope/component-types/buses",
+	});
+
+	// Assert
+	expect(await screen.findByText("Framework not found")).toBeInTheDocument();
+	expect(
+		screen.getByText("calliope", {
+			selector: "[data-slot=empty-description]",
+		}),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByText("Component type not found"),
+	).not.toBeInTheDocument();
 });

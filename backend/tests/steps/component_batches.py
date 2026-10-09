@@ -3,7 +3,6 @@ ids a scenario names from network_versions.py's ``versions_context``."""
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from typing import Any, cast
@@ -50,8 +49,8 @@ def _send_batch(
     headers = {} if if_match is None else {"If-Match": f'"{if_match}"'}
     response: Response = _client(context).post(
         f"{network_url(project, network)}/components:batch",
-        json=json.loads(body),
-        headers=headers,
+        content=body.encode("utf-8"),
+        headers={"Content-Type": "application/json", **headers},
     )
     context.response = response
 
@@ -76,6 +75,21 @@ def _(generator: str, project: str, network: str, bus: str) -> None:
     holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(project)
     held = holder.get_network(network)
     held.add_component("Generator", generator, bus=bus)
+    holder.save_network(held, title="import")
+
+
+@given(
+    parsers.parse(
+        'generator "{generator}" of "{project}"/"{network}" holds a marginal_cost curve '
+        "that does not reach 1"
+    )
+)
+def _(generator: str, project: str, network: str) -> None:
+    """Written below HTTP, as an import would write it: every save over HTTP refuses it."""
+    holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(project)
+    held = holder.get_network(network)
+    held.add_component("Bus", "b").add_component("Generator", generator, bus="b", p_nom=100)
+    held.get_component_handle("Generator", generator).set_curve(marginal_cost={0.0: 0.0, 0.5: 50.0})
     holder.save_network(held, title="import")
 
 
@@ -123,3 +137,8 @@ def _(batch_context: BatchContext, count: int) -> None:
 def _(lifecycle_context: LifecycleContext, text: str) -> None:
     detail: str = _body(lifecycle_context)["detail"]
     assert detail.startswith(text), detail
+
+
+@then(parsers.parse('the problem detail reads "{text}"'))
+def _(lifecycle_context: LifecycleContext, text: str) -> None:
+    assert _body(lifecycle_context)["detail"] == text, _body(lifecycle_context)["detail"]

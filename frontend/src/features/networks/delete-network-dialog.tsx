@@ -1,16 +1,14 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { problemSlug, readProblem } from "#/features/projects/problem";
-import { getListAllComponentsQueryKey } from "#/sdk/generated/components/components";
+import {
+	problemSlug,
+	readProblem,
+	toastProblem,
+} from "#/features/forms/problem";
 import {
 	getDeleteNetworkMutationKey,
-	getGetNetworkQueryKey,
-	getGetNetworkResultsQueryKey,
-	getGetNetworkSeriesIndexQueryKey,
-	getGetNetworkSeriesQueryKey,
 	getListNetworksQueryKey,
-	getListNetworkVersionsQueryKey,
 	useDeleteNetwork,
 } from "#/sdk/generated/networks/networks";
 import {
@@ -23,8 +21,9 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "#/ui/components/alert-dialog";
+import { isNetworkQuery } from "./network-query";
 
-export interface DeleteNetworkDialogProps {
+interface DeleteNetworkDialogProps {
 	project: string;
 	name: string;
 	open: boolean;
@@ -36,26 +35,8 @@ export function removeNetworkQueries(
 	project: string,
 	name: string,
 ) {
-	for (const queryKey of [
-		getGetNetworkQueryKey(project, name),
-		getListNetworkVersionsQueryKey(project, name),
-		getListAllComponentsQueryKey(project, name),
-		getGetNetworkResultsQueryKey(project, name),
-		getGetNetworkSeriesQueryKey(project, name),
-		getGetNetworkSeriesIndexQueryKey(project, name),
-	]) {
-		queryClient.removeQueries({ queryKey });
-	}
-	// A generated key is one URL string, so a type's list and a series item are
-	// matched by their prefix.
-	const prefixes = [
-		`${getListAllComponentsQueryKey(project, name)[0]}/`,
-		`${getGetNetworkSeriesQueryKey(project, name)[0]}/`,
-	];
 	queryClient.removeQueries({
-		predicate: ({ queryKey }) =>
-			typeof queryKey[0] === "string" &&
-			prefixes.some((prefix) => (queryKey[0] as string).startsWith(prefix)),
+		predicate: ({ queryKey }) => isNetworkQuery(queryKey, project, name),
 	});
 }
 
@@ -96,7 +77,7 @@ export function DeleteNetworkDialog({
 				problem === undefined ||
 				problemSlug(problem) !== "network-not-found"
 			) {
-				toast.error(problem?.detail ?? `Could not delete ${name}.`);
+				toastProblem(error, `Could not delete ${name}.`);
 				return;
 			}
 			done = `${name} was already deleted.`;

@@ -1,3 +1,4 @@
+import { formatCount } from "#/lib/format-number";
 export const FREQUENCIES = {
 	hourly: { label: "Hourly", milliseconds: 3_600_000 },
 	daily: { label: "Daily", milliseconds: 86_400_000 },
@@ -48,7 +49,7 @@ export function countProblem(count: string): string | undefined {
 		return "Enter a whole number of at least 1, or leave it empty.";
 	}
 	return Number(count) > MAX_TIMESTEPS
-		? `At most ${MAX_TIMESTEPS.toLocaleString("en-GB")} timesteps.`
+		? `At most ${formatCount(MAX_TIMESTEPS)} timesteps.`
 		: undefined;
 }
 

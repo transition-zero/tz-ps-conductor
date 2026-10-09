@@ -4,6 +4,13 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { FieldMessage } from "#/features/forms/field-message";
+import {
+	nameRefusal,
+	nextNewName,
+	projectNameProblem,
+} from "#/features/forms/names";
+import { shownError, useRefusal } from "#/features/forms/refusal";
 import type { Project } from "#/sdk/generated/model/project";
 import {
 	getListProjectsQueryKey,
@@ -27,16 +34,13 @@ import {
 } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
 import { Textarea } from "#/ui/components/textarea";
-import { FieldMessage } from "./field-message";
-import { nameInUse, nextNewName, projectNameProblem } from "./names";
-import { mapProblem, type ProblemMapping } from "./problem";
-import { FIRST_PROJECTS_PAGE, laterProjectPageParams } from "./project-pages";
+import { allProjectNames, FIRST_PROJECTS_PAGE } from "./project-pages";
 
 type ProjectField = "name" | "description";
 
 const FIELDS: readonly ProjectField[] = ["name", "description"];
 
-export interface NewProjectDialogProps {
+interface NewProjectDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -98,26 +102,17 @@ function NewProjectForm({
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const createProject = useCreateProject();
-	const [refusal, setRefusal] = useState<ProblemMapping<ProjectField>>({
-		fields: {},
-	});
+	const { refusal, reset, refuse, clear } = useRefusal<ProjectField>();
 
 	const first = useQuery(getListProjectsQueryOptions(FIRST_PROJECTS_PAGE));
-	const later = useQueries({
-		queries: laterProjectPageParams(first.data?.total ?? 0).map((params) =>
-			getListProjectsQueryOptions(params),
-		),
-	});
-	const names = [first, ...later].flatMap(
-		({ data }) => data?.items.map((project) => project.name) ?? [],
-	);
+	const names = useQueries(allProjectNames(first.data));
 	const suggestion = nextNewName("New project", names);
 	const [defaultName] = useState(suggestion);
 
 	const form = useForm({
 		defaultValues: { name: defaultName, description: "" },
 		onSubmit: async ({ value }) => {
-			setRefusal({ fields: {} });
+			reset();
 			onSubmittingChange(true);
 			try {
 				let created: Project;
@@ -126,7 +121,7 @@ function NewProjectForm({
 						data: { ...value, name: value.name.trim() },
 					});
 				} catch (error) {
-					setRefusal(mapProblem(error, FIELDS));
+					refuse(error, FIELDS);
 					return;
 				}
 				await queryClient.invalidateQueries({
@@ -150,12 +145,6 @@ function NewProjectForm({
 		}
 	}, [form, suggestion]);
 
-	const clearRefusal = (field: ProjectField) =>
-		setRefusal((current) => ({
-			...current,
-			fields: { ...current.fields, [field]: undefined },
-		}));
-
 	return (
 		<form
 			noValidate
@@ -176,23 +165,12 @@ function NewProjectForm({
 				<form.Field
 					name="name"
 					validators={{
-						onChange: ({ value }) => {
-							const held = nameInUse(value, names);
-							return (
-								projectNameProblem(value) ??
-								(held === undefined
-									? undefined
-									: `A project named ${held} already exists.`)
-							);
-						},
+						onChange: ({ value }) =>
+							nameRefusal(value, names, "project", projectNameProblem),
 					}}
 				>
 					{(field) => {
-						const message =
-							refusal.fields.name ??
-							(field.state.meta.isTouched
-								? field.state.meta.errors[0]
-								: undefined);
+						const message = shownError(refusal.fields.name, field.state.meta);
 						return (
 							<Field data-invalid={message !== undefined}>
 								<FieldLabel htmlFor="new-project-name">Name</FieldLabel>
@@ -201,7 +179,7 @@ function NewProjectForm({
 									value={field.state.value}
 									onBlur={field.handleBlur}
 									onChange={(event) => {
-										clearRefusal("name");
+										clear("name");
 										field.handleChange(event.target.value);
 									}}
 									aria-invalid={message !== undefined}
@@ -221,7 +199,7 @@ function NewProjectForm({
 								id="new-project-description"
 								value={field.state.value}
 								onChange={(event) => {
-									clearRefusal("description");
+									clear("description");
 									field.handleChange(event.target.value);
 								}}
 								onKeyDown={(event) => {

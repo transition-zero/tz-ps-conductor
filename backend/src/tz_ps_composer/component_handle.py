@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Generic, NamedTuple, Self, TypeVar
+from typing import TYPE_CHECKING, Generic, Self, TypeVar
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -12,12 +12,15 @@ from tz_ps_models import (
     ValueShapeError,
     get_series_fields,
 )
-from tz_ps_models.errors import AttributeCollisionError
+from tz_ps_models.errors import AttributeCollisionError, ValueCountError
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import (
+    Accepted,
     CurvePoints,
-    build_mapping_failure,
+    Refusal,
+    build_written_value,
     is_curve_value,
+    is_indexed_series,
     is_series_value,
     normalise_curve,
     normalise_series,
@@ -33,10 +36,6 @@ if TYPE_CHECKING:
 _ComponentT_co = TypeVar("_ComponentT_co", bound=ComponentModel, covariant=True)
 
 
-class _Refusal(NamedTuple):
-    failure: AttributeFailure
-
-
 def build_value_shape_error(
     component_type: str, name: str, failures: Sequence[AttributeFailure]
 ) -> ValueShapeError:
@@ -47,16 +46,17 @@ def build_value_shape_error(
     )
 
 
-def _raise_refusals(component: ComponentModel, refusals: Sequence[_Refusal]) -> None:
-    if not refusals:
-        return
-    raise build_value_shape_error(
-        component.component_type, component.name, [refusal.failure for refusal in refusals]
-    )
+def build_refusal_error(
+    component_type: str, name: str, refusals: Sequence[Refusal]
+) -> ValueCountError | ValueShapeError:
+    error = build_value_shape_error(component_type, name, [r.failure for r in refusals])
+    if all(refusal.wrong_count for refusal in refusals):
+        return ValueCountError(str(error), error.failures)
+    return error
 
 
-def _build_undeclared_refusal(component: ComponentModel, attribute: str) -> _Refusal:
-    return _Refusal(
+def _build_undeclared_refusal(component: ComponentModel, attribute: str) -> Refusal:
+    return Refusal(
         AttributeFailure(attribute, f"is not an attribute of {component.component_type}")
     )
 
@@ -67,14 +67,14 @@ def _name_item(position: int) -> str:
 
 def _build_validation_refusal(
     attribute: str, error: ValidationError, name_item: Callable[[int], str] = _name_item
-) -> _Refusal:
+) -> Refusal:
     # A union reports each of its alternatives against the same item, so one is kept.
     messages: dict[tuple[object, int | None], str] = {}
     for detail in error.errors():
         location = detail["loc"]
         position = next((part for part in location if isinstance(part, int)), None)
         messages.setdefault((location[:1], position), detail["msg"])
-    return _Refusal(
+    return Refusal(
         AttributeFailure(
             attribute,
             "; ".join(
@@ -98,13 +98,17 @@ class ComponentHandle(Generic[_ComponentT_co]):
     def set(self, **attributes: object) -> Self:
         self._validate_component_is_held()
         dry_run = self._held.model_copy()
-        refusals = [
-            refusal
-            for attribute, value in attributes.items()
-            if (refusal := self._find_set_refusal(dry_run, attribute, value)) is not None
-        ]
-        _raise_refusals(self._held, refusals)
+        refusals: list[Refusal] = []
+        written: dict[str, object] = {}
         for attribute, value in attributes.items():
+            outcome = self._build_set_outcome(dry_run, attribute, value)
+            if isinstance(outcome, Refusal):
+                refusals.append(outcome)
+            else:
+                written[attribute] = outcome.value
+        if refusals:
+            raise build_refusal_error(self._held.component_type, self._held.name, refusals)
+        for attribute, value in written.items():
             self._write(self._held, attribute, value)
         self._network.model.clear_results_including(self._held)
         return self
@@ -112,15 +116,16 @@ class ComponentHandle(Generic[_ComponentT_co]):
     def set_curve(self, **curves: CurvePoints) -> Self:
         self._validate_component_is_held()
         dry_run = self._held.model_copy()
-        refusals: list[_Refusal] = []
+        refusals: list[Refusal] = []
         parameters: list[Parameter] = []
         for attribute, curve in curves.items():
             built = self._build_curve_parameter(dry_run, attribute, curve)
-            if isinstance(built, _Refusal):
+            if isinstance(built, Refusal):
                 refusals.append(built)
             else:
                 parameters.append(built)
-        _raise_refusals(self._held, refusals)
+        if refusals:
+            raise build_refusal_error(self._held.component_type, self._held.name, refusals)
         for parameter in parameters:
             self._network.set_parameter(self._held, parameter)
         return self
@@ -133,7 +138,8 @@ class ComponentHandle(Generic[_ComponentT_co]):
             for attribute in attributes
             if (refusal := self._find_clear_refusal(dry_run, attribute)) is not None
         ]
-        _raise_refusals(self._held, refusals)
+        if refusals:
+            raise build_refusal_error(self._held.component_type, self._held.name, refusals)
         for attribute in attributes:
             self._clear(self._held, attribute)
         self._network.model.clear_results_including(self._held)
@@ -164,22 +170,29 @@ class ComponentHandle(Generic[_ComponentT_co]):
         resolved = get_series_fields(self._held, self._network.framework_name)
         return attribute in resolved or type(self._held).can_hold_series(attribute)
 
-    def _find_set_refusal(
+    def _build_set_outcome(
         self, target: ComponentModel, attribute: str, value: object
-    ) -> _Refusal | None:
-        if is_curve_value(value):
-            return _Refusal(build_mapping_failure(attribute))
+    ) -> Accepted | Refusal:
+        outcome = build_written_value(value, attribute, self._network.timesteps)
+        if isinstance(outcome, Refusal) and is_curve_value(value):
+            return outcome
         if not type(target).can_hold_attribute(attribute):
             return _build_undeclared_refusal(target, attribute)
-        if is_series_value(value) and not self._can_hold_series(attribute):
-            return _Refusal(AttributeFailure(attribute, "is not series-capable for this component"))
+        if (is_series_value(value) or is_indexed_series(value)) and not self._can_hold_series(
+            attribute
+        ):
+            return Refusal(AttributeFailure(attribute, "is not series-capable for this component"))
+        # A refusal of a list or a Series is returned only once the attribute is known to
+        # take a series. Before that, the count or the index would hide the real problem.
+        if isinstance(outcome, Refusal):
+            return outcome
         try:
-            self._write(target, attribute, value)
+            self._write(target, attribute, outcome.value)
         except ValidationError as error:
             return _build_validation_refusal(attribute, error)
         except AttributeCollisionError as error:
-            return _Refusal(AttributeFailure(attribute, str(error)))
-        return None
+            return Refusal(AttributeFailure(attribute, str(error)))
+        return outcome
 
     def _write(self, target: ComponentModel, attribute: str, value: object) -> None:
         held = target.find_parameter(attribute)
@@ -200,19 +213,17 @@ class ComponentHandle(Generic[_ComponentT_co]):
 
     def _build_curve_parameter(
         self, dry_run: ComponentModel, attribute: str, curve: object
-    ) -> Parameter | _Refusal:
+    ) -> Parameter | Refusal:
         if not type(dry_run).can_hold_attribute(attribute):
             return _build_undeclared_refusal(dry_run, attribute)
         if not type(dry_run).can_hold_curve(attribute):
-            return _Refusal(AttributeFailure(attribute, "takes no curve"))
+            return Refusal(AttributeFailure(attribute, "takes no curve"))
         if not is_curve_value(curve):
-            return _Refusal(
-                AttributeFailure(attribute, "takes a curve as a mapping of breakpoints")
-            )
+            return Refusal(AttributeFailure(attribute, "takes a curve as a mapping of breakpoints"))
         try:
             validate_written_breakpoints(attribute, curve)
         except ValueError as error:
-            return _Refusal(AttributeFailure(attribute, str(error)))
+            return Refusal(AttributeFailure(attribute, str(error)))
         x_values, values = normalise_curve(curve, attribute)
         try:
             parameter = Parameter(
@@ -227,7 +238,7 @@ class ComponentHandle(Generic[_ComponentT_co]):
         dry_run.set_parameter(parameter)
         return parameter
 
-    def _find_clear_refusal(self, target: ComponentModel, attribute: str) -> _Refusal | None:
+    def _find_clear_refusal(self, target: ComponentModel, attribute: str) -> Refusal | None:
         if not type(target).can_hold_attribute(attribute):
             return _build_undeclared_refusal(target, attribute)
         try:
@@ -244,4 +255,4 @@ class ComponentHandle(Generic[_ComponentT_co]):
             setattr(target, attribute, None)
 
 
-__all__ = ["ComponentHandle", "build_value_shape_error"]
+__all__ = ["ComponentHandle", "build_refusal_error", "build_value_shape_error"]
