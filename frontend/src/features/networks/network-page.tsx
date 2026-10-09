@@ -45,6 +45,7 @@ import {
 } from "./latest-run";
 import { NetworkActions } from "./network-actions";
 import { NetworkComponents } from "./network-components";
+import { NetworkLineage } from "./network-lineage";
 import { NetworkTimeAxis } from "./network-time-axis";
 import { NetworkVersion } from "./network-version";
 import { RunNetworkButton } from "./run-network";
@@ -182,6 +183,7 @@ export function NetworkPage({
 				<PageHeader>
 					<PageHeaderHeading className="grow">
 						<PageHeaderTitle>{network.name}</PageHeaderTitle>
+						<NetworkLineage network={network} />
 						<PageHeaderSubtitle className="flex items-center gap-2">
 							<Badge
 								variant="outline"
