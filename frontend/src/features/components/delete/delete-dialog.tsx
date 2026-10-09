@@ -32,13 +32,16 @@ export function DeleteComponentsDialog({
 	onConfirm,
 	onCancel,
 }: {
-	plan: DeletePlan;
+	plan: DeletePlan | undefined;
 	type: string;
 	componentType: string;
 	typeNames: TypeNames;
 	onConfirm: () => void;
 	onCancel: () => void;
 }) {
+	if (plan === undefined) {
+		return null;
+	}
 	const targets = plan.rows.filter((row) => row.target);
 	const [only] = targets;
 	const them = targets.length === 1 && only !== undefined ? only.name : "them";
