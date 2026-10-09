@@ -76,6 +76,9 @@ export function PreviewedRunPill({
 				{...props}
 			/>
 			<HoverCardContent align="start" className="w-[32rem] max-w-[90vw] p-0">
+				<p className="border-b px-3 py-2 text-muted-foreground text-xs">
+					Latest solver output
+				</p>
 				<LogPreview id={run.id} />
 			</HoverCardContent>
 		</HoverCard>
