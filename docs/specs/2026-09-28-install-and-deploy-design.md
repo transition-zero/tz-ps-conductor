@@ -343,8 +343,12 @@ it and act with those roles. A PR that edits only `preview_plan.py` cannot: the 
 every name the job acts on from the event, the PR number, the head commit and the
 repository variables, and fails when a plan output differs. A later step of `plan` could
 not do this, because the plan script can switch off the steps after it in its own job.
-The setup commands in the workflow's header keep their placeholders, so the move repeats
-them with the new project.
+The project's Terraform, in `transition-zero/scenario-builder-infra`, owns a shared
+Workload Identity pool named `github`. Previews use a pool of their own, `tz-ps-composer`,
+made by the header's commands and outside that Terraform, whose provider admits only
+`preview.yml` on a pull request ref. The setup commands keep their placeholders, so the
+move repeats them with the new project and deletes the pool with no change to that
+repository.
 
 **Dormant until set up.** The workflow reads five repository variables:
 `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`,

@@ -13,7 +13,10 @@ name: Preview
 # previews to a project of their own. The deployer's project-level roles/run.admin and
 # roles/iap.admin also reach every other Cloud Run service and IAP setting in that
 # project. A pull_request run uses the PR's own copy of this file, so until #648 anyone
-# who can push a branch here can edit it and act with those roles.
+# who can push a branch here can edit it and act with those roles. The project's
+# Terraform (transition-zero/scenario-builder-infra) owns a shared pool named github;
+# previews use their own pool, tz-ps-composer, made by the commands below and outside
+# that Terraform, so #648 can delete it without a change there.
 #
 # Dormant until set up: while any of GCP_PROJECT_ID, GCP_REGION,
 # GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT or PREVIEW_ACCESS_DOMAIN is unset,
@@ -31,18 +34,20 @@ name: Preview
 #     --location REGION --project PROJECT
 #   gcloud artifacts repositories set-cleanup-policies tz-ps-composer \
 #     --location REGION --project PROJECT --policy cleanup.json --no-dry-run
-#   gcloud iam workload-identity-pools create github --location global --project PROJECT
+#   gcloud iam workload-identity-pools create tz-ps-composer --location global --project PROJECT
 #   gcloud iam workload-identity-pools providers create-oidc tz-ps-composer \
-#     --workload-identity-pool github --location global --project PROJECT \
+#     --workload-identity-pool tz-ps-composer --location global --project PROJECT \
 #     --issuer-uri https://token.actions.githubusercontent.com \
 #     --attribute-mapping google.subject=assertion.sub,attribute.repository=assertion.repository \
-#     --attribute-condition "assertion.repository == 'transition-zero/tz-ps-composer'"
+#     --attribute-condition "assertion.repository == 'transition-zero/tz-ps-composer' &&
+#       assertion.job_workflow_ref.startsWith(
+#         'transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/pull/')"
 #   gcloud iam service-accounts create tz-ps-composer-deployer --project PROJECT
 #   gcloud iam service-accounts create tz-ps-composer-preview --project PROJECT
 #   gcloud iam service-accounts add-iam-policy-binding \
 #     tz-ps-composer-deployer@PROJECT.iam.gserviceaccount.com --project PROJECT \
 #     --role roles/iam.workloadIdentityUser \
-#     --member principalSet://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/transition-zero/tz-ps-composer
+#     --member principalSet://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/tz-ps-composer/attribute.repository/transition-zero/tz-ps-composer
 #   gcloud projects add-iam-policy-binding PROJECT --role roles/run.admin \
 #     --member serviceAccount:tz-ps-composer-deployer@PROJECT.iam.gserviceaccount.com
 #   gcloud projects add-iam-policy-binding PROJECT --role roles/iap.admin \
@@ -58,7 +63,7 @@ name: Preview
 #   gh variable set GCP_PROJECT_ID --body PROJECT
 #   gh variable set GCP_REGION --body REGION
 #   gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER \
-#     --body projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/tz-ps-composer
+#     --body projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/tz-ps-composer/providers/tz-ps-composer
 #   gh variable set GCP_SERVICE_ACCOUNT \
 #     --body tz-ps-composer-deployer@PROJECT.iam.gserviceaccount.com
 #   gh variable set PREVIEW_ACCESS_DOMAIN --body DOMAIN
