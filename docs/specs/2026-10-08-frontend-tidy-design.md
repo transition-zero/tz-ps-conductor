@@ -211,6 +211,25 @@ should not wait on a tidy-up.
 
 **Decided:** A, remove "Review changes", by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/662#issuecomment-6064486131).
 
+### Decided during the build
+
+The stack was built unattended. These five conventions were taken on the owner's behalf
+and then confirmed by @jdunkerley
+(https://github.com/transition-zero/tz-ps-composer/issues/662#issuecomment-6075638890).
+
+9. **`shortId` lives in `src/lib/short-id.ts` (#678).** No feature owns it: `versions`
+   and `runs` both cut an id to its first 8 characters.
+10. **`invalidateAll` lives in `src/lib/invalidate-all.ts` (#681).** Components,
+    networks and versions all call it, and `src/ui` may not import react-query.
+11. **`WRAPPED` and `referencesColumn` live in `features/frameworks/columns.tsx`, and
+    `heldTypes` in `components/type-label.ts` (#684).**
+12. **`Solved`, `solvedFrom` and `solvedNetworkQueryOptions` live in `runs/solved.ts`
+    (#686).** The run page's loader, the results rail and the download all need them,
+    without one importing the other's UI.
+13. **Decision 6 is met by `overlayRows(draft | undefined, …)` (#685).** Once
+    `overlayRows` accepted no draft, a separate `draftRows` would have been the same
+    function. No hook wraps a query builder.
+
 ## Changes by package
 
 - **`frontend/src/ui`**
@@ -259,6 +278,36 @@ should not wait on a tidy-up.
   - New `networks.ts`, with `serveIberiaWithBase` and `renderComponentGrid`.
 - **`frontend/CLAUDE.md`**: the Forms and Layout paths change, following decisions 3
   and 4.
+
+### As built
+
+The build added these beside the plan above:
+
+- **`src/lib`:** `short-id.ts` and `invalidate-all.ts` (decisions 9 and 10).
+- **`features/forms/refusal.ts`:** holds `useRefusal` and `shownError`. `nameRefusal`
+  is in `names.ts`.
+- **`features/components`:**
+  - `change-list.tsx` also holds `changesLabel` and `referrersLabel`.
+  - `delete/use-delete-components.ts` holds the delete flow.
+  - `grid/draft-edits.ts` holds the grid's edit callbacks.
+  - `add/sheet-field.tsx` exports `SheetField`, `NameField`, `SheetSection` and
+    `HeldNote`.
+  - `defaultPlaceholder` is in `grid/values.ts`.
+- **`features/runs`:** `solved.ts` (decision 12) beside `download-results.tsx` and
+  `solved-components.tsx`.
+- **`features/versions`:** `version-name.tsx` holds `VersionName`.
+  `compare-sections.tsx` also holds `seriesChangeCount`, `compareLink` and the section
+  components.
+- **`features/frameworks/columns.tsx`** (decision 11).
+- **`features/networks/run-trigger.tsx`:** holds `RunTrigger`. `recordStartedRun` is in
+  `latest-run.tsx`.
+- **`features/shell/project-picker.tsx`:** moved from `explorer/`.
+- **`src/test`:** `draft.ts` builds on `draftKey`, exported from `draft/store.ts`.
+  `draft/store.test.ts` keeps its literal keys, because it pins the stored format.
+- **The copies were more than counted above:**
+  - seven test files wrote drafts;
+  - five built a component reference;
+  - five tree counts, not four, used an inline plural.
 
 ## Test plan
 
