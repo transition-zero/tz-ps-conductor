@@ -645,3 +645,20 @@ test("a missing run renders the not-found state naming it", async () => {
 		screen.getByText("ghost", { selector: "[data-slot=empty-description]" }),
 	).toBeInTheDocument();
 });
+
+test("a 404 that is not about the run shows the error, not that the run is missing", async () => {
+	// Arrange
+	server.use(
+		http.get("*/runs/:id", () =>
+			problemResponse(404, "not-found", "no route for this path"),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/runs/r-1" });
+
+	// Assert
+	expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+	expect(screen.getByText("no route for this path")).toBeInTheDocument();
+	expect(screen.queryByText("Run not found")).not.toBeInTheDocument();
+});
