@@ -422,6 +422,32 @@ test("a server refusal of the name clears when another project is chosen", async
 	);
 });
 
+test("spaces around the name are warned about and trimmed before it is sent", async () => {
+	// Arrange
+	const state = iberia();
+	const sent = captureCopy(state);
+	const dialog = await openSaveAs();
+
+	// Act
+	await typeName(dialog, "  spaced  ");
+
+	// Assert
+	expect(
+		within(dialog).getByText(
+			"The spaces at the start and end will be removed.",
+		),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Created spaced in Iberia 2035."),
+	).toBeInTheDocument();
+	expect(sent.body).toMatchObject({ name: "spaced" });
+});
+
 test("the dialog stays open until a copy in flight settles", async () => {
 	// Arrange
 	const state = iberia();
