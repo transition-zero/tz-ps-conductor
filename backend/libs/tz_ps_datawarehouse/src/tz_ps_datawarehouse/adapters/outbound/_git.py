@@ -28,6 +28,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -766,9 +768,47 @@ _CACHED_COMMITS = 1024
 """Per kind of read, per warehouse. A commit's metadata is a few hundred bytes, and
 listing a network's versions reads every one."""
 
-_CACHED_DOCUMENTS = 32
-"""Per warehouse. A network's document holds every series short enough to stay inline,
-so this bounds memory rather than covering a long history."""
+_CACHED_DOCUMENT_BYTES = 32 * 1024 * 1024
+"""Per warehouse, the total size of the documents held. A network's document holds every
+series short enough to stay inline, so a count of documents would not bound memory."""
+
+_LARGEST_CACHED_DOCUMENT = 4 * 1024 * 1024
+"""A larger document is read from git every time, so one very large network cannot push
+every smaller one out. At least eight documents of this size fit the budget."""
+
+
+class _DocumentCache:
+    """Least recently read goes first. Shared by request and worker threads."""
+
+    def __init__(self, read: Callable[[str, str], bytes], budget: int, largest: int) -> None:
+        self._read = read
+        self._budget = budget
+        self._largest = largest
+        self._held: OrderedDict[tuple[str, str], bytes] = OrderedDict()
+        self._held_bytes = 0
+        self._lock = threading.Lock()
+
+    def __call__(self, commit_sha: str, entry_name: str) -> bytes:
+        key = (commit_sha, entry_name)
+        with self._lock:
+            if key in self._held:
+                self._held.move_to_end(key)
+                return self._held[key]
+        # Read outside the lock, so one slow git call does not hold up every other read.
+        content = self._read(commit_sha, entry_name)
+        if len(content) <= self._largest:
+            self._keep(key, content)
+        return content
+
+    def _keep(self, key: tuple[str, str], content: bytes) -> None:
+        with self._lock:
+            if key in self._held:
+                return
+            self._held[key] = content
+            self._held_bytes += len(content)
+            while self._held_bytes > self._budget:
+                _, evicted = self._held.popitem(last=False)
+                self._held_bytes -= len(evicted)
 
 
 class CachedReads:
@@ -789,8 +829,10 @@ class CachedReads:
         self._root_commits = lru_cache(maxsize=_CACHED_COMMITS)(
             lambda commit_sha: _read_root_commit(root, commit_sha)
         )
-        self._blobs_at_path = lru_cache(maxsize=_CACHED_DOCUMENTS)(
-            lambda commit_sha, entry_name: read_blob_at_path(root, commit_sha, entry_name)
+        self._blobs_at_path = _DocumentCache(
+            lambda commit_sha, entry_name: read_blob_at_path(root, commit_sha, entry_name),
+            _CACHED_DOCUMENT_BYTES,
+            _LARGEST_CACHED_DOCUMENT,
         )
         self._identity = lru_cache(maxsize=1)(lambda: _read_commit_identity(root))
 

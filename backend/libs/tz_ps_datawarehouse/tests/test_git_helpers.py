@@ -8,6 +8,7 @@ import logging
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound import _git
@@ -361,3 +362,67 @@ def test_series_extracted_to_leaves_out_a_partition_no_caller_wants(tmp_path: Pa
         "p",
     )
     assert _parse_partition_pair("part-0.parquet") == ("", "")
+
+
+class TestCachedDocumentsStayWithinTheirByteBudget:
+    @pytest.fixture()
+    def small_budget(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(_git, "_CACHED_DOCUMENT_BYTES", 300)
+        monkeypatch.setattr(_git, "_LARGEST_CACHED_DOCUMENT", 150)
+
+    @staticmethod
+    def _commit_document(repo: Path, content: bytes) -> str:
+        tree_sha = _git.write_tree(repo, {"doc.json": _git.write_object(repo, content)})
+        return _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
+
+    @staticmethod
+    def _git_calls_reading(
+        monkeypatch: pytest.MonkeyPatch, reads: _git.CachedReads, commit_sha: str
+    ) -> tuple[int, bytes]:
+        calls = 0
+        real_run = _git._run_git
+
+        def counting_run(*args: Any, **kwargs: Any) -> bytes:
+            nonlocal calls
+            calls += 1
+            return real_run(*args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(_git, "_run_git", counting_run)
+            content = reads.read_blob_at_path(commit_sha, "doc.json")
+        return calls, content
+
+    @pytest.mark.usefixtures("small_budget")
+    def test_reading_past_the_budget_lets_the_least_recent_documents_go(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        commits = [self._commit_document(repo, bytes([65 + index]) * 100) for index in range(5)]
+        reads = _git.CachedReads(repo)
+
+        # Act
+        for commit_sha in commits:
+            reads.read_blob_at_path(commit_sha, "doc.json")
+
+        # Assert
+        assert [self._git_calls_reading(monkeypatch, reads, sha)[0] for sha in commits[2:]] == [
+            0,
+            0,
+            0,
+        ]
+        assert self._git_calls_reading(monkeypatch, reads, commits[0]) == (1, b"A" * 100)
+
+    @pytest.mark.usefixtures("small_budget")
+    def test_a_document_over_the_largest_cached_size_is_read_from_git_every_time(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        commit_sha = self._commit_document(repo, b"Z" * 200)
+        reads = _git.CachedReads(repo)
+
+        # Act
+        first = self._git_calls_reading(monkeypatch, reads, commit_sha)
+        second = self._git_calls_reading(monkeypatch, reads, commit_sha)
+
+        # Assert
+        assert first == second == (1, b"Z" * 200)
