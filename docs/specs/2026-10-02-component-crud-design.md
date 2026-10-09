@@ -113,7 +113,7 @@ new backend work.
 | `PATCH …/series` (`:353-395`) | streamed `SeriesPatch` → `NetworkVersion` | 404, 409, 412, 415, 422, 500, 503 | optional `If-Match`; `ETag` | yes, `update series` (`:435`) |
 | `PATCH …/networks/{name}` (#429, `:298-332`) | `NetworkUpdate{description}` (`schemas.py:175-178`) → `Network` | 404, 409, 412, 422, 500, 503 | optional `If-Match`; `ETag` | yes, `change description` (`:326`); none if unchanged (`:319-322`) |
 | `DELETE /projects/{project}` (#431, `:203-215`) | `?cascade=true` → 204 | 404, 409 `project-has-networks`, 422, 503 | none | — |
-| `GET /frameworks/{f}/component-types/{type}` (#450–#453, `:751-770`) | → `ComponentTypeDescription` (`schemas.py:340-346`) | 422 | `ETag` = `Framework.revision`; 304 to `If-None-Match` (`:713-729`) | — |
+| `GET /frameworks/{f}/component-types/{type}` (#450–#453, `:751-770`) | → `ComponentTypeDescription` (`schemas.py:340-346`) | 404 `framework-not-found` / `component-type-not-found` | `ETag` = `Framework.revision`; 304 to `If-None-Match` (`:713-729`) | — |
 
 **What #428 and #429 settle for this epic:**
 - `If-Match` is one strong tag, parsed by `parse_if_match` (`routes.py:71-79`). A guarded write that loses answers 412, and an unguarded one 409. The guard is the warehouse's, never the route's (`backend/CLAUDE.md:414-424`; `routes.py:977-985`).
@@ -431,7 +431,7 @@ Sub-issues 2, 5 and 6 need an in-memory update. On the base, the only one is `ad
 | An edit drops results | BDD: solve, `PATCH` a generator; the network's status is `not_run` and `GET …/results` with no version still reports the solved version. |
 | Contract and routes agree | `api_contract_conformance.feature`, both ways (existing). |
 | A cascade removes the dependents | BDD: `DELETE …/buses/b?cascade=true` removes the bus, the generators and loads on it and the lines ending at it, in one version titled `delete bus b and 3 referrers`, and answers each one removed; a carrier a generator names is not removed; without `cascade` the same delete answers 409. |
-| The catalogue is served | BDD: `GET /frameworks/pypsa/component-types/line_types/standard-types` lists the shipped types, with the framework's `ETag`, and a 304 to it; an unknown framework answers 422. |
+| The catalogue is served | BDD: `GET /frameworks/pypsa/component-types/line_types/standard-types` lists the shipped types, with the framework's `ETag`, and a 304 to it; an unknown framework answers 404 `framework-not-found`. |
 
 Each pinning test is proven by breaking the code.
 
