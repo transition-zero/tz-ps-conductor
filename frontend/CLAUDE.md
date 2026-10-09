@@ -258,6 +258,8 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `pinned`, `hide` and `headerSubtitle` (a second line under the header's name) work
   in either edition, and the grid's `actions` slot puts controls in the toolbar
   beside Export CSV.
+- `first` keeps the rows it holds for above the rest under any sort, as the
+  projects grid keeps `<No Project>` first.
 - A long text column sets `wrapText` and `autoHeight`, so its rows grow to fit.
   `fitRows` sizes the grid to its rows instead of filling its parent, for a short
   list on a page that scrolls.

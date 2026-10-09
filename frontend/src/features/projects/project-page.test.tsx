@@ -40,7 +40,7 @@ function projectWith(name: string, networks: ReturnType<typeof network>[]) {
 		getListProjectsMockHandler(projectPage([project("_unassigned"), record])),
 		getGetProjectMockHandler(record),
 		getListNetworksMockHandler(networkPage(networks)),
-		getListNetworkVersionsMockHandler({ items: [] }),
+		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
 	);
 	return record;
 }
@@ -478,6 +478,7 @@ test("the networks grid shows each network's framework, version and status", asy
 	server.use(
 		getListNetworkVersionsMockHandler({
 			items: [version(1, "create network"), version(2, "Storage removed")],
+			keeps_history: true,
 		}),
 	);
 
@@ -540,7 +541,7 @@ function iberiaWithTwoNetworks() {
 		http.get("*/projects/:project/networks/:name", () =>
 			state.deleted ? gone() : Response.json(networks[0]),
 		),
-		getListNetworkVersionsMockHandler({ items: [] }),
+		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
 		getDeleteProjectMockHandler(({ request }) => {
 			state.cascades.push(new URL(request.url).searchParams.get("cascade"));
 			state.deleted = true;
@@ -973,7 +974,7 @@ test("deleting a project's last network leaves the plain delete dialog", async (
 		getListNetworksMockHandler(() =>
 			networkPage(networkDeleted ? [] : [network("Sandbox", "only")]),
 		),
-		getListNetworkVersionsMockHandler({ items: [] }),
+		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
 		getDeleteNetworkMockHandler(() => {
 			networkDeleted = true;
 		}),

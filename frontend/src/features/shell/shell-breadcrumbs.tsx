@@ -1,5 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useParams } from "@tanstack/react-router";
+import {
+	Link,
+	useLocation,
+	useMatchRoute,
+	useParams,
+} from "@tanstack/react-router";
 import { ProjectPicker } from "#/features/explorer/project-picker";
 import { FrameworkPicker } from "#/features/frameworks/framework-picker";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -18,7 +23,16 @@ import { SectionSwitcher } from "./section-switcher";
 
 export function ShellBreadcrumbs() {
 	const { project, name, framework, type, id } = useParams({ strict: false });
-	const section = sectionOf(useLocation({ select: (l) => l.pathname }));
+	const pathname = useLocation({ select: (l) => l.pathname });
+	const section = sectionOf(pathname);
+	const matchRoute = useMatchRoute();
+	const versions = matchRoute({
+		to: "/projects/$project/networks/$name/versions",
+		fuzzy: true,
+	});
+	const comparing = matchRoute({
+		to: "/projects/$project/networks/$name/versions/compare",
+	});
 	const root =
 		SECTIONS.find((entry) => entry.section === section) ?? SECTIONS[0];
 
@@ -26,14 +40,21 @@ export function ShellBreadcrumbs() {
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 text-sm">
 				<BreadcrumbItem>
-					{id === undefined ? (
-						<BreadcrumbLink render={<Link to={root.to} />}>
-							{root.label}
-						</BreadcrumbLink>
+					{id !== undefined ? (
+						<>
+							<BreadcrumbPage className="px-2 py-1">Runs</BreadcrumbPage>
+							<SectionSwitcher current={section} />
+						</>
+					) : pathname === root.to ? (
+						<SectionSwitcher current={section} label={root.label} />
 					) : (
-						<BreadcrumbPage className="px-2 py-1">Runs</BreadcrumbPage>
+						<>
+							<BreadcrumbLink render={<Link to={root.to} />}>
+								{root.label}
+							</BreadcrumbLink>
+							<SectionSwitcher current={section} />
+						</>
 					)}
-					<SectionSwitcher current={section} />
 				</BreadcrumbItem>
 				{id !== undefined && (
 					<>
@@ -48,19 +69,22 @@ export function ShellBreadcrumbs() {
 						<BreadcrumbSeparator>/</BreadcrumbSeparator>
 						<BreadcrumbItem>
 							{type === undefined ? (
-								<BreadcrumbPage className="px-2 py-1">
-									{framework}
-								</BreadcrumbPage>
+								<FrameworkPicker current={framework} label={framework} />
 							) : (
-								<BreadcrumbLink
-									render={
-										<Link to="/frameworks/$framework" params={{ framework }} />
-									}
-								>
-									{framework}
-								</BreadcrumbLink>
+								<>
+									<BreadcrumbLink
+										render={
+											<Link
+												to="/frameworks/$framework"
+												params={{ framework }}
+											/>
+										}
+									>
+										{framework}
+									</BreadcrumbLink>
+									<FrameworkPicker current={framework} />
+								</>
 							)}
-							<FrameworkPicker current={framework} />
 						</BreadcrumbItem>
 					</>
 				)}
@@ -79,17 +103,22 @@ export function ShellBreadcrumbs() {
 						<BreadcrumbSeparator>/</BreadcrumbSeparator>
 						<BreadcrumbItem>
 							{name === undefined ? (
-								<BreadcrumbPage className="px-2 py-1">
-									{projectLabel(project)}
-								</BreadcrumbPage>
+								<ProjectPicker
+									current={project}
+									label={projectLabel(project)}
+								/>
 							) : (
-								<BreadcrumbLink
-									render={<Link to="/projects/$project" params={{ project }} />}
-								>
-									{projectLabel(project)}
-								</BreadcrumbLink>
+								<>
+									<BreadcrumbLink
+										render={
+											<Link to="/projects/$project" params={{ project }} />
+										}
+									>
+										{projectLabel(project)}
+									</BreadcrumbLink>
+									<ProjectPicker current={project} />
+								</>
 							)}
-							<ProjectPicker current={project} />
 						</BreadcrumbItem>
 					</>
 				)}
@@ -97,7 +126,7 @@ export function ShellBreadcrumbs() {
 					<>
 						<BreadcrumbSeparator>/</BreadcrumbSeparator>
 						<BreadcrumbItem>
-							{type === undefined ? (
+							{type === undefined && !versions ? (
 								<BreadcrumbPage className="px-2 py-1">{name}</BreadcrumbPage>
 							) : (
 								<BreadcrumbLink
@@ -111,6 +140,35 @@ export function ShellBreadcrumbs() {
 									{name}
 								</BreadcrumbLink>
 							)}
+						</BreadcrumbItem>
+					</>
+				)}
+				{project !== undefined && name !== undefined && versions && (
+					<>
+						<BreadcrumbSeparator>/</BreadcrumbSeparator>
+						<BreadcrumbItem>
+							{comparing ? (
+								<BreadcrumbLink
+									render={
+										<Link
+											to="/projects/$project/networks/$name/versions"
+											params={{ project, name }}
+										/>
+									}
+								>
+									Versions
+								</BreadcrumbLink>
+							) : (
+								<BreadcrumbPage className="px-2 py-1">Versions</BreadcrumbPage>
+							)}
+						</BreadcrumbItem>
+					</>
+				)}
+				{project !== undefined && name !== undefined && comparing && (
+					<>
+						<BreadcrumbSeparator>/</BreadcrumbSeparator>
+						<BreadcrumbItem>
+							<BreadcrumbPage className="px-2 py-1">Compare</BreadcrumbPage>
 						</BreadcrumbItem>
 					</>
 				)}

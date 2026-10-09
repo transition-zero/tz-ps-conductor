@@ -4,6 +4,7 @@ import math
 import warnings
 from collections import Counter
 from collections.abc import Mapping, Set
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, NamedTuple, cast, overload
 
@@ -42,7 +43,7 @@ from tz_ps_models.framework import ComponentModelFramework, Framework, find_decl
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
 from tz_ps_models.references import UnresolvedReference, list_unresolved_references
 from tz_ps_models.run_result import OBJECTIVE
-from tz_ps_models.series_table import SeriesIdentity
+from tz_ps_models.series_table import HeldSeries, SeriesIdentity
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
@@ -1116,6 +1117,17 @@ class NetworkVersion(BaseModel):
 
     network: NetworkModel
     version: VersionInfo
+
+
+@dataclass(frozen=True)
+class NetworkDocument:
+    record: NetworkRecord
+    document: Mapping[str, Any]
+    """As stored: a solve's outputs are still in it, and a series held apart from it
+    carries its ``form`` and ``length`` tags in place of its values."""
+
+    series: tuple[HeldSeries, ...]
+    """The input series the version holds, as ``SeriesIndex.series`` lists them."""
 
 
 class NetworkDiff(BaseModel):

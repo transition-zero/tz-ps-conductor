@@ -32,11 +32,14 @@ export function RunNetworkButton({
 	network,
 	latest,
 	onStarted,
+	compact = false,
 }: {
 	project: string;
 	network: Network;
 	latest: Run | undefined;
 	onStarted: (run: Run) => void;
+	// A play icon alone, for a row in the tree.
+	compact?: boolean;
 }) {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
@@ -105,12 +108,53 @@ export function RunNetworkButton({
 
 	return (
 		<>
-			{isInFlight(latest) ? (
+			{compact ? (
+				isInFlight(latest) ? (
+					<span
+						role="img"
+						aria-label={`Status: ${latest?.status}`}
+						title={`Status: ${latest?.status}`}
+						className="size-2 shrink-0 rounded-full bg-primary motion-safe:animate-pulse"
+					/>
+				) : (
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						className="group/play"
+						aria-label={`${draft === undefined ? "Run" : "Save and run"} ${network.name}`}
+						title={draft === undefined ? "Run…" : "Save and run…"}
+						disabled={draft !== undefined && types.data === undefined}
+						onClick={() =>
+							openWith(
+								draft === undefined
+									? "confirm"
+									: draft.baseVersion === network.version_id
+										? "save"
+										: "rebase",
+							)
+						}
+					>
+						<PlayIcon
+							weight="fill"
+							className="size-3 text-muted-foreground group-hover/play:text-foreground"
+						/>
+					</Button>
+				)
+			) : isInFlight(latest) ? (
 				<Button size="lg" disabled>
 					Running…
 				</Button>
 			) : draft === undefined ? (
-				<Button size="lg" onClick={() => openWith("confirm")}>
+				<Button
+					size="lg"
+					disabled={network.status === "succeeded"}
+					title={
+						network.status === "succeeded"
+							? "This version is already solved."
+							: undefined
+					}
+					onClick={() => openWith("confirm")}
+				>
 					<PlayIcon weight="fill" />
 					Run…
 				</Button>

@@ -114,6 +114,7 @@ function arrange(answer: () => Response | ComponentBatchWrite) {
 				version(9, "Edit", { version_id: "v-9" }),
 				version(8, "Update series", { version_id: "v-8" }),
 			],
+			keeps_history: true,
 		}),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
@@ -206,7 +207,7 @@ test("save posts the operations in order with If-Match and the title, then clear
 		{
 			ifMatch: '"v-8"',
 			body: {
-				title: "Edit 2 generators, 1 bus",
+				title: "Edit 1 generator, 1 bus; delete 1 generator",
 				operations: [
 					{
 						op: "update",

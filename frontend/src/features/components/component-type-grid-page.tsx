@@ -5,7 +5,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, notFound } from "@tanstack/react-router";
+import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { readProblem } from "#/features/projects/problem";
@@ -67,6 +67,17 @@ import {
 import { singular } from "./type-label";
 import { useDraft } from "./use-draft";
 
+// `add` opens the Add sheet once the page shows, as a link from elsewhere asks.
+export interface ComponentTypeSearch {
+	add?: true;
+}
+
+export function readComponentTypeSearch(
+	search: Record<string, unknown>,
+): ComponentTypeSearch {
+	return search.add === true ? { add: true } : {};
+}
+
 export async function loadComponentTypeGridPage(
 	queryClient: QueryClient,
 	project: string,
@@ -125,11 +136,14 @@ export function ComponentTypeGridPage({
 	project,
 	network,
 	type,
+	add = false,
 }: {
 	project: string;
 	network: string;
 	type: string;
+	add?: boolean;
 }) {
+	const navigate = useNavigate();
 	const {
 		data: { framework, version_id: versionId },
 	} = useSuspenseQuery(getGetNetworkSuspenseQueryOptions(project, network));
@@ -166,8 +180,8 @@ export function ComponentTypeGridPage({
 		[description, bodies],
 	);
 	const defaults = useMemo(
-		() => defaultColumns(fields, bodies, series),
-		[fields, bodies, series],
+		() => defaultColumns(fields, bodies),
+		[fields, bodies],
 	);
 	const [visible, choose] = useColumnChoice(framework, type, defaults);
 	const tokens = useMemo(
@@ -175,7 +189,7 @@ export function ComponentTypeGridPage({
 			new Map(types.items.map((item) => [item.component_type, item.url_token])),
 		[types],
 	);
-	const [adding, setAdding] = useState(false);
+	const [adding, setAdding] = useState(add);
 	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
 	const queryClient = useQueryClient();
 	const [selection, setSelection] = useState<{ type: string; ids: string[] }>({
@@ -365,14 +379,6 @@ export function ComponentTypeGridPage({
 		startDelete,
 	]);
 
-	const addLabel = `Add ${singular(description.component_type)}`;
-	const addButton = (
-		<Button onClick={() => setAdding(true)}>
-			<PlusIcon />
-			{addLabel}
-		</Button>
-	);
-
 	return (
 		<PageBody>
 			<PageHeader>
@@ -391,12 +397,26 @@ export function ComponentTypeGridPage({
 						>
 							{network}
 						</Link>
-						<Badge variant="outline" className="font-mono">
+						<Badge
+							variant="outline"
+							className="font-mono"
+							render={
+								<Link
+									to="/frameworks/$framework/component-types/$type"
+									params={{ framework, type }}
+								/>
+							}
+						>
 							{type}
 						</Badge>
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
-				<PageHeaderActions>{addButton}</PageHeaderActions>
+				<PageHeaderActions>
+					<Button onClick={() => setAdding(true)}>
+						<PlusIcon />
+						Add {singular(description.component_type)}
+					</Button>
+				</PageHeaderActions>
 			</PageHeader>
 			<DataGrid
 				columns={columns}
@@ -427,12 +447,9 @@ export function ComponentTypeGridPage({
 					</>
 				}
 				empty={
-					<div className="flex flex-col items-start gap-3">
-						<p className="text-muted-foreground text-sm">
-							No {type.replaceAll("_", " ")} yet.
-						</p>
-						{addButton}
-					</div>
+					<p className="text-muted-foreground text-sm">
+						No {type.replaceAll("_", " ")} yet.
+					</p>
 				}
 			/>
 			{plan !== undefined && (
@@ -451,6 +468,14 @@ export function ComponentTypeGridPage({
 					setAdding(open);
 					if (!open) {
 						setSourced(undefined);
+						if (add) {
+							void navigate({
+								to: "/projects/$project/networks/$name/components/$type",
+								params: { project, name: network, type },
+								search: {},
+								replace: true,
+							});
+						}
 					}
 				}}
 				source={
@@ -469,7 +494,7 @@ export function ComponentTypeGridPage({
 				type={type}
 				componentType={description.component_type}
 				fields={fields}
-				gridDefaults={defaults}
+				shownColumns={visible}
 				rows={rows}
 				targetsOf={(field) => referenceTargets(field.references, tokens)}
 			/>
