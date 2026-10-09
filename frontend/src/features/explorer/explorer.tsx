@@ -1,4 +1,4 @@
-import { CaretRightIcon, DotsThreeIcon } from "@phosphor-icons/react";
+import { DotsThreeIcon } from "@phosphor-icons/react";
 import {
 	useQuery,
 	useSuspenseQueries,
@@ -6,10 +6,16 @@ import {
 } from "@tanstack/react-query";
 import { Link, useLocation, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { FrameworksTree } from "#/features/explorer/frameworks-tree";
 import { NetworkNode } from "#/features/explorer/network-node";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
+import {
+	TreeCount,
+	TreeMessage,
+	TreeToggle,
+	useOpenWhen,
+} from "#/features/explorer/tree";
 import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
 import { DeleteProjectDialog } from "#/features/projects/delete-project-dialog";
 import { NewProjectButton } from "#/features/projects/new-project-dialog";
@@ -124,7 +130,7 @@ function ProjectNode({
 	currentNetwork,
 	currentType,
 }: ProjectNodeProps) {
-	const [open, setOpen] = useState(current);
+	const [open, setOpen] = useOpenWhen(current);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [creating, setCreating] = useState(false);
 	const [deleting, setDeleting] = useState(false);
@@ -135,26 +141,10 @@ function ProjectNode({
 	const label = projectLabel(name);
 	const reserved = isReservedProject(name);
 
-	useEffect(() => {
-		if (current) {
-			setOpen(true);
-		}
-	}, [current]);
-
 	return (
 		<SidebarMenuItem>
 			<div className="flex items-center gap-0.5">
-				<button
-					type="button"
-					aria-expanded={open}
-					aria-label={`${open ? "Collapse" : "Expand"} ${label}`}
-					onClick={() => setOpen(!open)}
-					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent"
-				>
-					<CaretRightIcon
-						className={cn("size-3 transition-transform", open && "rotate-90")}
-					/>
-				</button>
+				<TreeToggle open={open} onOpenChange={setOpen} label={label} />
 				<SidebarMenuButton
 					isActive={current && currentNetwork === undefined}
 					onContextMenu={(event) => {
@@ -173,17 +163,14 @@ function ProjectNode({
 					<span>{label}</span>
 				</SidebarMenuButton>
 				{networks.data && (
-					<span
+					<TreeCount
+						count={networks.data.items.length}
+						one="network"
 						className={cn(
-							"px-2 text-muted-foreground text-xs tabular-nums group-focus-within/menu-item:invisible group-hover/menu-item:invisible",
+							"px-2 group-focus-within/menu-item:invisible group-hover/menu-item:invisible",
 							menuOpen && "invisible",
 						)}
-					>
-						{networks.data.items.length}
-						<span className="sr-only">
-							{networks.data.items.length === 1 ? " network" : " networks"}
-						</span>
-					</span>
+					/>
 				)}
 			</div>
 			<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -224,14 +211,10 @@ function ProjectNode({
 				<SidebarMenuSub className="ms-6 me-0">
 					{networks.isPending && <SidebarMenuSkeleton />}
 					{networks.isError && (
-						<li className="px-2 py-1 text-muted-foreground text-xs">
-							Networks could not be loaded.
-						</li>
+						<TreeMessage>Networks could not be loaded.</TreeMessage>
 					)}
 					{networks.data?.items.length === 0 && (
-						<li className="px-2 py-1 text-muted-foreground text-xs">
-							No networks.
-						</li>
+						<TreeMessage>No networks.</TreeMessage>
 					)}
 					{networks.data?.items.map((network) => (
 						<NetworkNode

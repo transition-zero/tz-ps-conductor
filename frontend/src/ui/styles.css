@@ -144,3 +144,7 @@
 @utility bg-content {
   @apply bg-stone-100 dark:bg-stone-900;
 }
+
+@utility text-link {
+  @apply text-primary hover:underline dark:text-foreground;
+}

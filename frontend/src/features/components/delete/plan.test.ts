@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
 import type { ComponentReferrers } from "#/sdk/generated/model/componentReferrers";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
-import { component, componentTypeDescription, field } from "#/test/fixtures";
+import {
+	component,
+	componentTypeDescription,
+	field,
+	fieldReference,
+} from "#/test/fixtures";
 import { createComponent, editField, emptyDraft } from "../draft/draft";
 import { type DeleteReading, type DraftReferences, planDeletes } from "./plan";
 
@@ -105,18 +109,6 @@ describe("a draft that already moved a referrer", () => {
 });
 
 describe("the draft's own creates", () => {
-	function reference(overrides: Partial<FieldReference>): FieldReference {
-		return {
-			kind: "component",
-			component_types: ["Bus"],
-			type_from_field: null,
-			component_type: null,
-			strength: "required",
-			also_catalogue: false,
-			...overrides,
-		};
-	}
-
 	const REFERENCES: DraftReferences = {
 		typeNames: new Map([
 			["buses", "Bus"],
@@ -130,12 +122,9 @@ describe("the draft's own creates", () => {
 				"generators",
 				componentTypeDescription("Generator", "generators", {
 					fields: [
-						field("bus", { references: reference({}) }),
+						field("bus", { references: fieldReference("Bus") }),
 						field("carrier", {
-							references: reference({
-								component_types: ["Carrier"],
-								strength: "advisory",
-							}),
+							references: fieldReference("Carrier", { strength: "advisory" }),
 						}),
 					],
 				}),
@@ -144,15 +133,15 @@ describe("the draft's own creates", () => {
 				"links",
 				componentTypeDescription("Link", "links", {
 					fields: [
-						field("bus0", { references: reference({}) }),
-						field("bus1", { references: reference({}) }),
+						field("bus0", { references: fieldReference("Bus") }),
+						field("bus1", { references: fieldReference("Bus") }),
 					],
 					port_families: [
 						{
 							name: "bus",
 							base: "bus1",
 							input: true,
-							references: reference({}),
+							references: fieldReference("Bus"),
 						},
 					],
 				}),
@@ -163,7 +152,7 @@ describe("the draft's own creates", () => {
 					fields: [
 						field("component", { value_type: "string" }),
 						field("idx", {
-							references: reference({
+							references: fieldReference("Bus", {
 								component_types: [],
 								type_from_field: "component",
 							}),

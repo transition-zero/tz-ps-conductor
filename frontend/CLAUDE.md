@@ -82,8 +82,9 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
-                   format-number.ts
-      test/        test helpers: render, server (MSW), setup, fixtures, problem, menu
+                   format-number.ts, short-id.ts, invalidate-all.ts
+      test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
+                   networks, explorer, download
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -192,7 +193,9 @@ hooks.
   no form, such as an edit in place or a confirmed delete, toasts the problem
   document's `detail` from `readProblem`.
 - Server refusals live in component state beside the TanStack Form, not in its error
-  map, and a field's refusal clears when that field is edited.
+  map, and a field's refusal clears when that field is edited. `useRefusal` in
+  `src/features/forms/refusal.ts` holds that state, and `shownError` shows a field's
+  refusal, else its first error once touched.
 - **Every field's message goes through `FieldMessage`** in
   `src/features/forms/field-message.tsx`. Its line keeps its height whether it
   shows an error, a warning, a description or nothing, so a message appearing does not
@@ -203,7 +206,8 @@ hooks.
   `projectNameProblem` in `src/features/forms/names.ts` check the trimmed name.
 - **A name already in use is refused in any case.** `nameInUse` compares the trimmed
   name, ignoring case, with the names already listed for that scope (all projects, or
-  the project's networks), and the message names the spelling held. The API compares
+  the project's networks), and the message names the spelling held. `nameRefusal` runs
+  the name check, then this one. The API compares
   exactly until it too ignores case; the listed names are all the check sees.
 - A create dialog suggests the next free `"New <thing> N"` with `nextNewName`, over
   the same listed names, ignoring case.
@@ -249,6 +253,22 @@ hooks.
 - No domain types in `src/ui`. If a component needs to know about a `Network`, a `Run`
   or a `Component`, it belongs in `src/features`. The check enforces this through the
   import ban on `src/sdk`; it does not police identifiers by name.
+
+### Shared pieces
+
+Use these rather than writing the markup again. A second copy of any of them is a review
+finding.
+
+| For | Use | From |
+| --- | --- | --- |
+| A status (run, network) | `StatusPill`, `StatusDot`, given a tone; the feature keeps only its status→tone map | `ui/components/status` |
+| An error banner | `Alert variant="destructive"`, not a hand-made `role="alert"` box | `ui/components/alert` |
+| A link inside text | the `text-link` utility class | `ui/styles.css` |
+| A page section and its heading | `PageSection` (named by its heading), `SectionLabel`, inside `PageBody` | `ui/components/page-header` |
+| A count with its noun | `plural(count, one, many?)`; a bare count is `formatCount` | `lib/format-number` |
+| A draft's list of changes | `ChangeList`, `ChangeRow`, `OpBadge` | `features/components/change-list` |
+| A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen` | `features/explorer/tree` |
+| A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 
 ## Grids
 
@@ -356,6 +376,12 @@ under jsdom, which fails every `renderWithRouter` test.
   `server.use(getListProjectsMockHandler(projectPage([...])))`. Never assert on names
   or `total` from a faker body: they are random, so `_unassigned` never appears in
   them and a listing's `total` is unrelated to its items.
+- `fieldReference(componentType, overrides?)` in `fixtures.ts` builds a required
+  component reference.
+- `storeDraft` and `storedDraft` in `src/test/draft.ts` write and read a draft under
+  the store's key (Iberia 2035 / iberia-base, `v-8`, by default).
+- `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
+  serve Iberia 2035's two networks and open a component grid on iberia-base.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.

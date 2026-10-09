@@ -12,6 +12,7 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
+import { storeDraft } from "#/test/draft";
 import {
 	network,
 	networkPage,
@@ -490,19 +491,16 @@ test("the dialog stays open until a copy in flight settles", async () => {
 test("the dialog says an open draft is not copied", async () => {
 	// Arrange
 	iberia();
-	localStorage.setItem(
-		"composer.draft.Iberia 2035/iberia-base",
-		JSON.stringify({
-			baseVersion: "v-7",
-			entries: [
-				{
-					op: "create",
-					type: "generators",
-					name: "solar",
-					body: { component_type: "Generator", name: "solar" },
-				},
-			],
-		}),
+	storeDraft(
+		[
+			{
+				op: "create",
+				type: "generators",
+				name: "solar",
+				body: { component_type: "Generator", name: "solar" },
+			},
+		],
+		{ baseVersion: "v-7" },
 	);
 
 	// Act

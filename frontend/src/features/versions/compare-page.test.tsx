@@ -352,6 +352,72 @@ test("two versions with the same content say so", async () => {
 	}
 });
 
+test("a type with two components added shows a row for each", async () => {
+	// Arrange
+	serve(() => ({
+		...NOTHING,
+		components: {
+			generators: {
+				added: [
+					{ name: "gen-a", body: { bus: "ES1" } },
+					{ name: "gen-b", body: { bus: "ES3" } },
+				],
+				removed: [],
+				changed: [],
+			},
+		},
+		summary: { added: 2, removed: 0, changed: 0 },
+	}));
+
+	// Act
+	await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
+
+	// Assert
+	await screen.findByRole("list", { name: "Summary" });
+	const generators = section("Generator");
+	expect(rowOf(generators, "gen-a")).toHaveTextContent("addedgen-abus ES1");
+	expect(rowOf(generators, "gen-b")).toHaveTextContent("addedgen-bbus ES3");
+});
+
+test("two versions differing only in a changed series show that series", async () => {
+	// Arrange
+	serve(() => ({
+		...NOTHING,
+		series: {
+			added: [],
+			removed: [],
+			changed: [
+				{
+					type: "loads",
+					component: "ES1",
+					attribute: "p_set",
+					from_length: 8760,
+					to_length: 17520,
+				},
+			],
+		},
+	}));
+
+	// Act
+	await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
+
+	// Assert
+	const series = await screen.findByRole("region", { name: "Input series" });
+	expect(within(series).getByRole("heading", { level: 2 })).toHaveTextContent(
+		"Input series · 1 changed",
+	);
+	expect(rowOf(series, "Load ES1 p_set")).toHaveTextContent(
+		"changedLoad ES1 p_set8,760 → 17,520 values",
+	);
+	expect(
+		screen.queryByText("These versions hold the same content."),
+	).toBeNull();
+});
+
 test("an unknown version says so and leads back to the versions", async () => {
 	// Arrange
 	serve(() =>

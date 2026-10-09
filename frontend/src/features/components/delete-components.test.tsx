@@ -5,7 +5,6 @@ import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWr
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentReferrers } from "#/sdk/generated/model/componentReferrers";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -13,6 +12,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -20,42 +20,22 @@ import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
+	fieldReference,
 	network,
 	networkPage,
 	version,
 } from "#/test/fixtures";
-import {
-	act,
-	renderWithRouter,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "#/test/render";
+import { renderComponentGrid } from "#/test/networks";
+import { act, screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
-
-const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
-
-function reference(
-	componentType: string,
-	strength: FieldReference["strength"] = "required",
-): FieldReference {
-	return {
-		kind: "component",
-		component_types: [componentType],
-		type_from_field: null,
-		component_type: null,
-		strength,
-		also_catalogue: false,
-	};
-}
+import { draftKey } from "./draft/store";
 
 const busField = (name: string) =>
 	field(name, {
 		display_name: name,
 		value_type: "string",
 		required: true,
-		references: reference("Bus"),
+		references: fieldReference("Bus"),
 	});
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
@@ -74,7 +54,7 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				display_name: "Carrier",
 				value_type: "string",
 				default: "",
-				references: reference("Carrier", "advisory"),
+				references: fieldReference("Carrier", { strength: "advisory" }),
 			}),
 		],
 	}),
@@ -222,23 +202,8 @@ function written(
 	};
 }
 
-function storeDraft(entries: unknown[]) {
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-8", entries }),
-	);
-}
-
-function storedDraft() {
-	const raw = localStorage.getItem(DRAFT_KEY);
-	return raw === null ? null : JSON.parse(raw);
-}
-
 async function renderGrid(type: string) {
-	await renderWithRouter({
-		initialLocation: `/projects/Iberia%202035/networks/iberia-base/components/${type}`,
-	});
-	await screen.findByRole("heading", { level: 1 });
+	await renderComponentGrid(type);
 	await screen.findByTestId(gridTestId.rowNode(SAVED[type]?.[0]?.name ?? ""));
 }
 
@@ -426,7 +391,11 @@ test("a referrer another tab moves off while the dialog is open leaves the delet
 	// Act
 	act(() => {
 		storeDraft([moved]);
-		window.dispatchEvent(new StorageEvent("storage", { key: DRAFT_KEY }));
+		window.dispatchEvent(
+			new StorageEvent("storage", {
+				key: draftKey("Iberia 2035", "iberia-base"),
+			}),
+		);
 	});
 	await userEvent.click(
 		await dialog.findByRole("button", { name: "Delete 3 components" }),

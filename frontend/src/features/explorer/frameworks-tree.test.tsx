@@ -133,3 +133,30 @@ test.each([
 		screen.queryByRole("navigation", { name: "Frameworks" }),
 	).not.toBeInTheDocument();
 });
+
+test("a framework's count of types is grouped, and names its noun for a screen reader", async () => {
+	// Arrange
+	server.use(
+		getListFrameworksMockHandler(
+			frameworkPage([
+				framework("PyPSA", { component_type_count: 1234 }),
+				framework("Toy", { component_type_count: 1 }),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/frameworks" });
+
+	// Assert
+	expect(
+		await frameworksTree().findByText(
+			(_, element) => element?.textContent === "1,234 component types",
+		),
+	).toBeInTheDocument();
+	expect(
+		frameworksTree().getByText(
+			(_, element) => element?.textContent === "1 component type",
+		),
+	).toBeInTheDocument();
+});

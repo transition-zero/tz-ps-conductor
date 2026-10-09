@@ -1,5 +1,6 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { useMemo } from "react";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
@@ -14,11 +15,14 @@ import {
 } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import {
+	PageBody,
 	PageHeader,
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { WRAPPED } from "./columns";
+
 export async function loadFrameworkPage(
 	queryClient: QueryClient,
 	framework: string,
@@ -48,7 +52,7 @@ export function FrameworkPage({ framework }: { framework: string }) {
 	const columns = useMemo(() => columnsFor(framework), [framework]);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
+		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading>
 					<PageHeaderTitle>{described.name}</PageHeaderTitle>
@@ -67,7 +71,7 @@ export function FrameworkPage({ framework }: { framework: string }) {
 				filterPlaceholder="Filter component types…"
 				exportFileName={`${framework}-component-types.csv`}
 			/>
-		</div>
+		</PageBody>
 	);
 }
 
@@ -89,7 +93,7 @@ function columnsFor(framework: string): DataGridColumn<ComponentTypeSummary>[] {
 						{data.component_type}
 					</Link>
 				) : null,
-			cellClass: "py-2 leading-5!",
+			cellClass: WRAPPED,
 			width: 200,
 		},
 		{
@@ -98,7 +102,7 @@ function columnsFor(framework: string): DataGridColumn<ComponentTypeSummary>[] {
 			field: "description",
 			wrapText: true,
 			autoHeight: true,
-			cellClass: "py-2 leading-5! text-muted-foreground",
+			cellClass: cn(WRAPPED, "text-muted-foreground"),
 			sortable: false,
 			flex: 1,
 		},
@@ -107,7 +111,7 @@ function columnsFor(framework: string): DataGridColumn<ComponentTypeSummary>[] {
 			headerName: "Fields",
 			field: "field_count",
 			numeric: true,
-			cellClass: "py-2 leading-5!",
+			cellClass: WRAPPED,
 			width: 110,
 		},
 	];

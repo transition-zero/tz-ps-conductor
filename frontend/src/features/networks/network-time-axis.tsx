@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { useId } from "react";
 import { formatCount } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesIndex";
 import { getGetNetworkSeriesIndexQueryOptions } from "#/sdk/generated/networks/networks";
+import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 
 function seriesCount(index: NetworkSeriesIndex): number {
@@ -17,17 +17,13 @@ function seriesCount(index: NetworkSeriesIndex): number {
 }
 
 export function NetworkTimeAxis({ network }: { network: Network }) {
-	const heading = useId();
 	const timesteps = network.timesteps ?? [];
 	const index = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(network.project, network.name),
 	);
 
 	return (
-		<section aria-labelledby={heading} className="flex flex-col gap-2">
-			<h2 id={heading} className="font-medium">
-				Time axis
-			</h2>
+		<PageSection title="Time axis">
 			{timesteps.length === 0 && (
 				<p className="text-muted-foreground text-sm">
 					No time axis. A solve uses the one its framework sets.
@@ -57,6 +53,6 @@ export function NetworkTimeAxis({ network }: { network: Network }) {
 					)}
 				</dd>
 			</dl>
-		</section>
+		</PageSection>
 	);
 }

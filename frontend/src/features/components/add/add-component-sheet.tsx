@@ -1,29 +1,7 @@
-import { CaretDownIcon } from "@phosphor-icons/react";
-import { cn } from "cn";
-import { type FormEvent, type ReactNode, useState } from "react";
-import { FieldMessage } from "#/features/forms/field-message";
+import { type FormEvent, useState } from "react";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Button } from "#/ui/components/button";
-import { Field, FieldGroup, FieldLabel } from "#/ui/components/field";
-import { Input } from "#/ui/components/input";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupInput,
-	InputGroupText,
-} from "#/ui/components/input-group";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "#/ui/components/popover";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "#/ui/components/select";
+import { FieldGroup } from "#/ui/components/field";
 import {
 	Sheet,
 	SheetContent,
@@ -43,18 +21,14 @@ import {
 import { updateDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import {
-	type NetworkScope,
-	ReferenceCommand,
-	type ReferenceTarget,
-	useListedNames,
-} from "../grid/editors";
-import {
 	nameProblem,
 	namesInUse,
 	nextFreeName,
 	parseValue,
 } from "../grid/values";
+import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular } from "../type-label";
+import { HeldNote, NameField, SheetField, SheetSection } from "./sheet-field";
 
 export interface AddComponentProps {
 	scope: NetworkScope;
@@ -110,12 +84,6 @@ function sourceTexts(
 				: [[field.name, String(value)]];
 		}),
 	);
-}
-
-function placeholderOf(field: FieldDescription): string | undefined {
-	return field.default === null || field.default === ""
-		? undefined
-		: `default ${String(field.default)}`;
 }
 
 export function AddComponentSheet({
@@ -318,73 +286,45 @@ function AddComponentForm({
 	return (
 		<form noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
 			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-				{source?.mode === "duplicate" && source.series.length > 0 && (
-					<p className="text-muted-foreground text-sm">
-						Series are not copied:{" "}
-						{fields
-							.filter((field) => series.has(field.name))
-							.map((field) => field.display_name)
-							.join(", ")}
-						.
-					</p>
+				{source?.mode === "duplicate" && (
+					<HeldNote
+						label="Series are not copied"
+						fields={fields.filter((field) => series.has(field.name))}
+					/>
 				)}
-				{heldSeries.length > 0 && (
-					<p className="text-muted-foreground text-sm">
-						Series are not edited here:{" "}
-						{heldSeries.map((field) => field.display_name).join(", ")}.
-					</p>
-				)}
-				{heldCurves.length > 0 && (
-					<p className="text-muted-foreground text-sm">
-						Curves are not edited here:{" "}
-						{heldCurves.map((field) => field.display_name).join(", ")}.
-					</p>
-				)}
+				<HeldNote label="Series are not edited here" fields={heldSeries} />
+				<HeldNote label="Curves are not edited here" fields={heldCurves} />
 				<FieldGroup className="gap-1">
-					<Field
-						data-invalid={(attempted || nameTouched) && nameError !== undefined}
-						className="gap-1.5"
-					>
-						<FieldRow
-							label="Name"
-							htmlFor="add-component-name"
-							hint="required"
-						/>
-						<Input
-							id="add-component-name"
-							value={name}
-							onChange={(event) => {
-								setName(event.target.value);
-								setNameTouched(true);
-							}}
-							aria-invalid={
-								(attempted || nameTouched) && nameError !== undefined
-							}
-						/>
-						<FieldMessage
-							error={attempted || nameTouched ? nameError : undefined}
-							value={name}
-						/>
-					</Field>
+					<NameField
+						value={name}
+						error={attempted || nameTouched ? nameError : undefined}
+						onChange={(value) => {
+							setName(value);
+							setNameTouched(true);
+						}}
+					/>
 					{required.map(renderField)}
 				</FieldGroup>
 				{usual.length > 0 && (
-					<Section title="Common fields">{usual.map(renderField)}</Section>
+					<SheetSection title="Common fields">
+						{usual.map(renderField)}
+					</SheetSection>
 				)}
-				{showAll
-					? others.length > 0 && (
-							<Section title="Other fields">{others.map(renderField)}</Section>
-						)
-					: others.length > 0 && (
-							<Button
-								type="button"
-								variant="link"
-								className="h-auto self-start p-0"
-								onClick={() => setShowAll(true)}
-							>
-								Show all {inputs.length} fields
-							</Button>
-						)}
+				{others.length > 0 &&
+					(showAll ? (
+						<SheetSection title="Other fields">
+							{others.map(renderField)}
+						</SheetSection>
+					) : (
+						<Button
+							type="button"
+							variant="link"
+							className="h-auto self-start p-0"
+							onClick={() => setShowAll(true)}
+						>
+							Show all {inputs.length} fields
+						</Button>
+					))}
 			</div>
 			<SheetFooter className="flex-row justify-end border-t">
 				<Button type="button" variant="outline" onClick={onDone}>
@@ -395,237 +335,5 @@ function AddComponentForm({
 				</Button>
 			</SheetFooter>
 		</form>
-	);
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-	return (
-		<section aria-label={title} className="flex flex-col gap-3">
-			<h3 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-				{title}
-			</h3>
-			<FieldGroup className="gap-1">{children}</FieldGroup>
-		</section>
-	);
-}
-
-function FieldRow({
-	label,
-	htmlFor,
-	hint,
-}: {
-	label: string;
-	htmlFor: string;
-	hint?: string;
-}) {
-	return (
-		<div className="flex items-baseline justify-between gap-2">
-			<FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
-			{hint !== undefined && (
-				<span className="text-muted-foreground text-xs">{hint}</span>
-			)}
-		</div>
-	);
-}
-
-function hintOf(
-	field: FieldDescription,
-	targets: readonly ReferenceTarget[],
-): string | undefined {
-	const parts = [
-		...(field.required === true ? ["required"] : []),
-		...(targets.length > 0
-			? [`→ ${targets.map((target) => target.componentType).join(" or ")}`]
-			: []),
-	];
-	return parts.length === 0 ? undefined : parts.join(" · ");
-}
-
-function SheetField({
-	scope,
-	field,
-	targets,
-	text,
-	error,
-	warning,
-	onText,
-	onWarning,
-	onListedError,
-}: {
-	scope: NetworkScope;
-	field: FieldDescription;
-	targets: readonly ReferenceTarget[];
-	text: string;
-	error: string | undefined;
-	warning: string | undefined;
-	onText: (text: string) => void;
-	onWarning: (warning: string | undefined) => void;
-	onListedError: (error: string | undefined) => void;
-}) {
-	const id = `add-component-${field.name}`;
-	const invalid = error !== undefined;
-	return (
-		<Field data-invalid={invalid} className="gap-1.5">
-			<FieldRow
-				label={field.display_name}
-				htmlFor={id}
-				hint={hintOf(field, targets)}
-			/>
-			{targets.length > 0 ? (
-				<ReferenceInput
-					id={id}
-					scope={scope}
-					field={field}
-					targets={targets}
-					text={text}
-					invalid={invalid}
-					onText={onText}
-					onWarning={onWarning}
-					onListedError={onListedError}
-				/>
-			) : field.value_type === "bool" ? (
-				<BoolInput id={id} field={field} text={text} onText={onText} />
-			) : (
-				<InputGroup>
-					<InputGroupInput
-						id={id}
-						value={text}
-						placeholder={placeholderOf(field)}
-						aria-invalid={invalid}
-						onChange={(event) => onText(event.target.value)}
-					/>
-					{field.unit !== null && (
-						<InputGroupAddon align="inline-end">
-							<InputGroupText>{field.unit}</InputGroupText>
-						</InputGroupAddon>
-					)}
-				</InputGroup>
-			)}
-			<FieldMessage error={error} warning={warning} />
-		</Field>
-	);
-}
-
-const DEFAULT_CHOICE = "default";
-
-function BoolInput({
-	id,
-	field,
-	text,
-	onText,
-}: {
-	id: string;
-	field: FieldDescription;
-	text: string;
-	onText: (text: string) => void;
-}) {
-	return (
-		<Select
-			value={text === "" ? null : text}
-			onValueChange={(next) =>
-				onText(next === null || next === DEFAULT_CHOICE ? "" : String(next))
-			}
-		>
-			<SelectTrigger id={id} className="w-full">
-				<SelectValue placeholder={placeholderOf(field) ?? "default"} />
-			</SelectTrigger>
-			<SelectContent>
-				<SelectItem value="true">true</SelectItem>
-				<SelectItem value="false">false</SelectItem>
-				<SelectItem value={DEFAULT_CHOICE}>
-					{placeholderOf(field) ?? "default"}
-				</SelectItem>
-			</SelectContent>
-		</Select>
-	);
-}
-
-function describeTargets(targets: readonly ReferenceTarget[]): string {
-	return targets.map((target) => singular(target.componentType)).join(" or ");
-}
-
-function ReferenceInput({
-	id,
-	scope,
-	field,
-	targets,
-	text,
-	invalid,
-	onText,
-	onWarning,
-	onListedError,
-}: {
-	id: string;
-	scope: NetworkScope;
-	field: FieldDescription;
-	targets: readonly ReferenceTarget[];
-	text: string;
-	invalid: boolean;
-	onText: (text: string) => void;
-	onWarning: (warning: string | undefined) => void;
-	onListedError: (error: string | undefined) => void;
-}) {
-	const [open, setOpen] = useState(false);
-	const strength = field.references?.strength ?? null;
-	const listed = useListedNames(
-		scope,
-		targets,
-		field.references?.also_catalogue === true,
-	);
-	const names = describeTargets(targets);
-
-	const pick = (value: string | null) => {
-		const chosen = value ?? "";
-		onText(chosen);
-		setOpen(false);
-		const dangling =
-			chosen !== "" && listed !== undefined && !listed.has(chosen);
-		onWarning(
-			dangling && strength === "advisory"
-				? `No ${names} named ${chosen} — saving will warn, not refuse.`
-				: undefined,
-		);
-		onListedError(
-			dangling && strength === "required"
-				? `No ${names} named ${chosen}.`
-				: undefined,
-		);
-	};
-
-	return (
-		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger
-				id={id}
-				role="combobox"
-				aria-invalid={invalid}
-				render={
-					<Button
-						type="button"
-						variant="outline"
-						className={cn(
-							"w-full justify-between font-normal",
-							text === "" && "text-muted-foreground",
-						)}
-					/>
-				}
-			>
-				<span className="truncate">
-					{text === "" ? (placeholderOf(field) ?? `Choose a ${names}`) : text}
-				</span>
-				<CaretDownIcon className="size-4 text-muted-foreground" />
-			</PopoverTrigger>
-			<PopoverContent align="start" className="w-(--anchor-width) p-1">
-				<ReferenceCommand
-					scope={scope}
-					field={field}
-					targets={targets}
-					current={text}
-					onPick={pick}
-					resetLabel={placeholderOf(field) ?? "Leave empty"}
-					free={strength !== "required"}
-					listed={listed}
-				/>
-			</PopoverContent>
-		</Popover>
 	);
 }

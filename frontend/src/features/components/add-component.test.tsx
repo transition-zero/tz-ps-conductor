@@ -3,7 +3,6 @@ import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -12,6 +11,7 @@ import {
 } from "#/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
 	component,
@@ -20,36 +20,16 @@ import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
+	fieldReference,
 	network,
 	networkPage,
 	project,
 	projectPage,
 	version,
 } from "#/test/fixtures";
-import {
-	renderWithRouter,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "#/test/render";
+import { renderComponentGrid } from "#/test/networks";
+import { screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
-
-const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
-
-function componentReference(
-	componentType: string,
-	strength: FieldReference["strength"],
-): FieldReference {
-	return {
-		kind: "component",
-		component_types: [componentType],
-		type_from_field: null,
-		component_type: null,
-		strength,
-		also_catalogue: false,
-	};
-}
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	generators: componentTypeDescription("Generator", "generators", {
@@ -58,13 +38,13 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				display_name: "Bus",
 				value_type: "string",
 				required: true,
-				references: componentReference("Bus", "required"),
+				references: fieldReference("Bus"),
 			}),
 			field("carrier", {
 				display_name: "Carrier",
 				value_type: "string",
 				default: "",
-				references: componentReference("Carrier", "advisory"),
+				references: fieldReference("Carrier", { strength: "advisory" }),
 			}),
 			field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
 			field("marginal_cost", {
@@ -152,25 +132,6 @@ function arrange(saved: Record<string, ComponentBody[]> = SAVED) {
 	return sent;
 }
 
-function storeDraft(entries: unknown[]) {
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-8", entries }),
-	);
-}
-
-function storedDraft() {
-	const raw = localStorage.getItem(DRAFT_KEY);
-	return raw === null ? null : JSON.parse(raw);
-}
-
-async function renderGrid(type = "generators") {
-	await renderWithRouter({
-		initialLocation: `/projects/Iberia%202035/networks/iberia-base/components/${type}`,
-	});
-	await screen.findByRole("heading", { level: 1 });
-}
-
 async function openSheet(label = "Add generator") {
 	await userEvent.click(await screen.findByRole("button", { name: label }));
 	return within(await screen.findByRole("dialog", { name: label }));
@@ -205,7 +166,7 @@ async function typeInto(
 test("Add puts a create in the draft, shown first in the grid, and the counts stay saved counts", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -255,7 +216,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 	storeDraft([{ op: "create", type: "loads", name: "ES1-load", body: {} }]);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	const types = tree().getByRole("list", { name: "iberia-base types" });
@@ -269,7 +230,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 test("the sheet offers the required and common fields first, then all, never series or outputs", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -300,7 +261,7 @@ test("a column the person shows is among the sheet's common fields", async () =>
 		"composer.columns.PyPSA/generators",
 		JSON.stringify(["bus", "efficiency"]),
 	);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	const sheet = await openSheet();
@@ -316,7 +277,7 @@ test("the name suggested is the next free New generator", async () => {
 	storeDraft([
 		{ op: "create", type: "generators", name: "New generator 2", body: {} },
 	]);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	const sheet = await openSheet();
@@ -330,7 +291,7 @@ test("the name suggested is the next free New generator", async () => {
 test("a name in use and an empty required field are refused in the sheet", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -347,7 +308,7 @@ test("a name in use and an empty required field are refused in the sheet", async
 test("a name that differs only in case is not in use", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -363,7 +324,7 @@ test("a name that differs only in case is not in use", async () => {
 test("a value that does not parse is refused with the reason", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -379,7 +340,7 @@ test("a value that does not parse is refused with the reason", async () => {
 test("an advisory reference that names nothing warns and is still added", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -403,7 +364,7 @@ test("an advisory reference that names nothing warns and is still added", async 
 test("a required reference offers only the names listed", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 
 	// Act
@@ -421,7 +382,7 @@ test("a required reference offers only the names listed", async () => {
 test("saving sends the create with only the fields set", async () => {
 	// Arrange
 	const sent = arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await openSheet();
 	await typeInto(sheet, "Name", "ES1-battery-gen");
 	await pick(sheet, "Bus", "ES2");
@@ -457,7 +418,7 @@ test("saving sends the create with only the fields set", async () => {
 test("a type with no components offers Add once", async () => {
 	// Arrange
 	arrange({ ...SAVED, generators: [] });
-	await renderGrid();
+	await renderComponentGrid();
 	await screen.findByText("No generators yet.");
 
 	// Act
@@ -497,7 +458,7 @@ test("Duplicate opens the sheet with the row's values as the draft shows them, a
 			before: { p_nom: 4200 },
 		},
 	]);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	const sheet = await duplicate("ES1-solar");
@@ -519,7 +480,7 @@ test("Duplicate opens the sheet with the row's values as the draft shows them, a
 test("Add from a duplicate puts a create with exactly the row's set fields", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await duplicate("ES1-solar");
 
 	// Act
@@ -554,7 +515,7 @@ test("a deleted row has no Duplicate", async () => {
 	]);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(
@@ -578,7 +539,7 @@ test("the sheet says a duplicated row's series are not copied", async () => {
 			series: { generators: { p_max_pu: { "ES1-solar": 8760 } } },
 		}),
 	);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	const sheet = await duplicate("ES1-solar");
@@ -610,7 +571,7 @@ test("Edit opens the sheet with the row's values as the draft shows them", async
 			before: { p_nom: 4200 },
 		},
 	]);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	const sheet = await edit("ES1-solar");
@@ -641,7 +602,7 @@ test("applying an edit with nothing changed writes nothing, even for a value the
 			component("Generator", "ES1-solar", { bus: "ES1", carrier: "" }),
 		],
 	});
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await edit("ES1-solar");
 
 	// Act
@@ -655,7 +616,7 @@ test("applying an edit with nothing changed writes nothing, even for a value the
 test("applying an edit puts exactly the changed fields in the draft, and saving sends only them", async () => {
 	// Arrange
 	const sent = arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await edit("ES1-solar");
 	await typeInto(sheet, "P Nom", "5000");
 	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
@@ -706,7 +667,7 @@ test("applying an edit puts exactly the changed fields in the draft, and saving 
 test("clearing a field in an edit resets it to its default", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await edit("ES1-solar");
 
 	// Act
@@ -732,7 +693,7 @@ test("renaming in an edit renames the row and a draft reference follows it", asy
 	storeDraft([
 		{ op: "create", type: "generators", name: "G-new", body: { bus: "ES1" } },
 	]);
-	await renderGrid("buses");
+	await renderComponentGrid("buses");
 	const sheet = await edit("ES1");
 
 	// Act
@@ -764,7 +725,7 @@ test("renaming in an edit renames the row and a draft reference follows it", asy
 test("the edit sheet refuses a name another component holds, not the row's own", async () => {
 	// Arrange
 	arrange();
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await edit("ES1-solar");
 
 	// Act
@@ -789,7 +750,7 @@ test("editing a row the draft creates updates the create", async () => {
 			body: { bus: "ES2", p_nom: 500 },
 		},
 	]);
-	await renderGrid();
+	await renderComponentGrid();
 	const sheet = await edit("ES1-battery-gen");
 
 	// Act
@@ -818,7 +779,7 @@ test("the edit sheet names the row's series, which it does not edit", async () =
 			series: { generators: { marginal_cost: { "ES1-solar": 8760 } } },
 		}),
 	);
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Act
 	const sheet = await edit("ES1-solar");
@@ -845,7 +806,7 @@ test("a deleted row has no Edit", async () => {
 	]);
 
 	// Act
-	await renderGrid();
+	await renderComponentGrid();
 
 	// Assert
 	expect(

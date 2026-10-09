@@ -27,7 +27,7 @@ export function TypeLink({
 		<Link
 			to="/frameworks/$framework/component-types/$type"
 			params={{ framework: tokens.framework, type: urlToken }}
-			className="text-primary hover:underline dark:text-foreground"
+			className="text-link"
 		>
 			{children}
 		</Link>

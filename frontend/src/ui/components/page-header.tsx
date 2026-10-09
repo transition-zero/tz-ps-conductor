@@ -1,7 +1,11 @@
-// Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md. The page
-// title row with a subtitle and an actions slot. `shadcn add` never touches it.
+// Not shadcn CLI output: hand-written under the rule in frontend/CLAUDE.md. PageBody,
+// the page's scrolling column; PageHeader, the title row with a subtitle and an actions
+// slot; PageSection, a section named by its own heading; SectionLabel, the small
+// uppercase label over a list. `shadcn add` never touches it.
+import { mergeProps } from "@base-ui/react/merge-props";
+import { useRender } from "@base-ui/react/use-render";
 import { cn } from "cn";
-import type { ComponentProps } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
 
 function PageBody({ className, ...props }: ComponentProps<"div">) {
 	return (
@@ -72,6 +76,63 @@ function PageHeaderActions({ className, ...props }: ComponentProps<"div">) {
 	);
 }
 
+function PageSection({
+	title,
+	actions,
+	className,
+	children,
+	...props
+}: Omit<ComponentProps<"section">, "title"> & {
+	title: ReactNode;
+	actions?: ReactNode;
+}) {
+	const heading = useId();
+	const titled = (
+		<h2 id={heading} className="font-medium">
+			{title}
+		</h2>
+	);
+	return (
+		<section
+			data-slot="page-section"
+			aria-labelledby={heading}
+			className={cn("flex flex-col gap-2", className)}
+			{...props}
+		>
+			{actions === undefined ? (
+				titled
+			) : (
+				<div className="flex items-center gap-3">
+					{titled}
+					{actions}
+				</div>
+			)}
+			{children}
+		</section>
+	);
+}
+
+function SectionLabel({
+	className,
+	render,
+	...props
+}: useRender.ComponentProps<"h2">) {
+	return useRender({
+		defaultTagName: "h2",
+		props: mergeProps<"h2">(
+			{
+				className: cn(
+					"text-muted-foreground text-xs uppercase tracking-wide",
+					className,
+				),
+			},
+			props,
+		),
+		render,
+		state: { slot: "section-label" },
+	});
+}
+
 export {
 	PageBody,
 	PageHeader,
@@ -79,4 +140,6 @@ export {
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
+	PageSection,
+	SectionLabel,
 };

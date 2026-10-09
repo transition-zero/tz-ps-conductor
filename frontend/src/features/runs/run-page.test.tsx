@@ -361,6 +361,21 @@ test("a failed run shows its reason in words and its error verbatim, which Copy 
 	expect(await screen.findByText("Copied.")).toBeInTheDocument();
 });
 
+test("a failed run's error sits in a section named by its reason", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(FAILED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	const failure = screen.getByRole("region", { name: "Infeasible" });
+	expect(within(failure).getByTestId("run-error").textContent).toBe(
+		FAILED.error,
+	);
+});
+
 test("a run that failed before it started times its duration from submission", async () => {
 	// Arrange
 	arrangeNetwork();

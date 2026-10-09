@@ -1,7 +1,7 @@
 import { ArrowCounterClockwiseIcon, PlayIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FieldMessage } from "#/features/forms/field-message";
 import { problemSlug, readProblem } from "#/features/forms/problem";
@@ -31,6 +31,7 @@ import {
 } from "#/ui/components/dialog";
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
+import { SectionLabel } from "#/ui/components/page-header";
 import { Textarea } from "#/ui/components/textarea";
 import { changeDetails } from "../change-details";
 import { ChangeList, ChangeRow, referrersLabel } from "../change-list";
@@ -96,6 +97,7 @@ export function SaveVersionDialog({
 	// isPending reaches React a tick after mutateAsync, so a second click can land first.
 	const sending = useRef(false);
 	const [expanded, setExpanded] = useState<string>();
+	const changesHeading = useId();
 	const save = useEditComponents({
 		mutation: {
 			mutationFn: ({ project, name, data }) =>
@@ -291,10 +293,16 @@ export function SaveVersionDialog({
 						onChange={(event) => setDescription(event.target.value)}
 					/>
 				</div>
-				<section aria-label="Changes" className="flex flex-col gap-1.5">
-					<h3 className="text-muted-foreground text-xs uppercase tracking-wide">
+				<section
+					aria-labelledby={changesHeading}
+					className="flex flex-col gap-1.5"
+				>
+					<SectionLabel
+						id={changesHeading}
+						render={(props) => <h3 {...props} />}
+					>
 						Changes
-					</h3>
+					</SectionLabel>
 					<ChangeList>
 						{sources.map((key) => {
 							const entry = findEntry(draft, key);

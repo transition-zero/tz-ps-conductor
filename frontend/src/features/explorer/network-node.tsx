@@ -1,10 +1,14 @@
-import { CaretRightIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 import { typeCounts } from "#/features/components/draft/draft";
 import { useDraft } from "#/features/components/use-draft";
+import {
+	TreeCount,
+	TreeMessage,
+	TreeToggle,
+	useOpenWhen,
+} from "#/features/explorer/tree";
 import {
 	invalidateLanded,
 	latestRunQueryOptions,
@@ -14,7 +18,7 @@ import { NetworkActions } from "#/features/networks/network-actions";
 import { NetworkStatusDot } from "#/features/networks/network-status";
 import { RunNetworkButton } from "#/features/networks/run-network";
 import { isInFlight } from "#/features/runs/run-format";
-import { formatCount, plural } from "#/lib/format-number";
+import { plural } from "#/lib/format-number";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
@@ -45,32 +49,16 @@ export function NetworkNode({
 		(sum, count) => sum + count,
 		0,
 	);
-	const [open, setOpen] = useState(current && currentType !== undefined);
+	const [open, setOpen] = useOpenWhen(current ? currentType : undefined);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
 		enabled: open,
 	});
 
-	useEffect(() => {
-		if (current && currentType !== undefined) {
-			setOpen(true);
-		}
-	}, [current, currentType]);
-
 	return (
 		<SidebarMenuSubItem>
 			<div className="flex items-center gap-0.5 pe-7">
-				<button
-					type="button"
-					aria-expanded={open}
-					aria-label={`${open ? "Collapse" : "Expand"} ${name}`}
-					onClick={() => setOpen(!open)}
-					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent"
-				>
-					<CaretRightIcon
-						className={cn("size-3 transition-transform", open && "rotate-90")}
-					/>
-				</button>
+				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuSubButton
 					isActive={current && currentType === undefined}
 					className="min-w-0 flex-1"
@@ -85,12 +73,7 @@ export function NetworkNode({
 					<span className="truncate">{name}</span>
 					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
-				<span className="shrink-0 ps-1 text-muted-foreground text-xs tabular-nums">
-					{formatCount(total)}
-					<span className="sr-only">
-						{total === 1 ? " component" : " components"}
-					</span>
-				</span>
+				<TreeCount count={total} one="component" className="shrink-0 ps-1" />
 				<span className="grid size-6 shrink-0 place-items-center">
 					<NetworkRunState project={project} network={network} />
 				</span>
@@ -113,9 +96,7 @@ export function NetworkNode({
 				>
 					{types.isPending && <SidebarMenuSkeleton />}
 					{types.isError && (
-						<li className="px-2 py-1 text-muted-foreground text-xs">
-							Component types could not be loaded.
-						</li>
+						<TreeMessage>Component types could not be loaded.</TreeMessage>
 					)}
 					{types.data !== undefined && (
 						<TypeItems
@@ -217,38 +198,30 @@ function TypeItems({
 
 	return (
 		<>
-			{listed.map((type) => {
-				const count = countOf(type);
-				return (
-					<SidebarMenuSubItem key={type.url_token}>
-						<SidebarMenuSubButton
-							isActive={type.url_token === currentType}
-							className="justify-between"
-							render={
-								<Link
-									to="/projects/$project/networks/$name/components/$type"
-									params={{
-										project,
-										name: network.name,
-										type: type.url_token,
-									}}
-								/>
-							}
-						>
-							<span className="flex min-w-0 items-center gap-1.5">
-								<span className="truncate">{type.component_type}</span>
-								{changed.has(type.url_token) && <DraftDot />}
-							</span>
-							<span className="text-muted-foreground text-xs tabular-nums">
-								{count}
-								<span className="sr-only">
-									{count === 1 ? " component" : " components"}
-								</span>
-							</span>
-						</SidebarMenuSubButton>
-					</SidebarMenuSubItem>
-				);
-			})}
+			{listed.map((type) => (
+				<SidebarMenuSubItem key={type.url_token}>
+					<SidebarMenuSubButton
+						isActive={type.url_token === currentType}
+						className="justify-between"
+						render={
+							<Link
+								to="/projects/$project/networks/$name/components/$type"
+								params={{
+									project,
+									name: network.name,
+									type: type.url_token,
+								}}
+							/>
+						}
+					>
+						<span className="flex min-w-0 items-center gap-1.5">
+							<span className="truncate">{type.component_type}</span>
+							{changed.has(type.url_token) && <DraftDot />}
+						</span>
+						<TreeCount count={countOf(type)} one="component" />
+					</SidebarMenuSubButton>
+				</SidebarMenuSubItem>
+			))}
 			{folded.length > 0 && (
 				<SidebarMenuSubItem>
 					<button

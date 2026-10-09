@@ -403,12 +403,22 @@ export function restoreComponent(draft: Draft, key: EntryKey): Draft {
 	return entry === undefined ? draft : replaceEntry(draft, entry, undefined);
 }
 
+const unchanged = (body: ComponentBody): DraftRow => ({
+	key: body.name,
+	changed: [],
+	body,
+	saved: body,
+});
+
 export function overlayRows(
-	draft: Draft,
+	draft: Draft | undefined,
 	type: string,
 	componentType: string,
 	saved: readonly ComponentBody[],
 ): DraftRow[] {
+	if (draft === undefined) {
+		return saved.map(unchanged);
+	}
 	const created = draft.entries
 		.filter((entry): entry is CreateEntry => entry.op === "create")
 		.filter((entry) => entry.type === type)
@@ -445,7 +455,7 @@ export function overlayRows(
 				saved: body,
 			};
 		}
-		return { key: body.name, changed: [], body, saved: body };
+		return unchanged(body);
 	});
 	return [...created, ...overlaid];
 }
