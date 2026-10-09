@@ -593,12 +593,12 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
-- **A framework or component type missing from a `/frameworks/…` path is 404; one a body
-  or a filter names is 422.** The framework reads turn `UnknownFrameworkError` and
-  `UnknownComponentTypeError` into `FrameworkNotFoundError` (`framework-not-found`) and
-  `ComponentTypeNotFoundError` (`component-type-not-found`), since the path names the
-  resource being read. Everywhere else, `unknown-framework` and `unknown-component-type`
-  stay 422.
+- **A framework or component type missing from a `/frameworks/…` path is 404; one named
+  anywhere else (a body, a filter, or a `/projects/…` path) stays 422.** The framework
+  reads turn `UnknownFrameworkError` and `UnknownComponentTypeError` into
+  `FrameworkNotFoundError` (`framework-not-found`) and `ComponentTypeNotFoundError`
+  (`component-type-not-found`), since the path names the resource being read. Everywhere
+  else, `unknown-framework` and `unknown-component-type` stay 422.
 - **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
   A series the body does not name is carried forward; `PUT` on a network is a replace, so
   a merge under that verb would give one word two meanings. An empty array or `null`

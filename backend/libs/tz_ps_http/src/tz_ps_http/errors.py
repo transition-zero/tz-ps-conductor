@@ -14,13 +14,14 @@ class ComponentTypeMismatchError(HttpError):
 
 
 class FrameworkNotFoundError(HttpError):
-    """A framework read by its path found none. A framework a body names is
-    ``UnknownFrameworkError`` instead."""
+    """A framework missing from a ``/frameworks/…`` path. One named anywhere else (a
+    body, a filter, or a ``/projects/…`` path) is ``UnknownFrameworkError`` instead."""
 
 
 class ComponentTypeNotFoundError(HttpError):
-    """A component type read by its path found none. One a body or a filter names is
-    ``UnknownComponentTypeError`` instead."""
+    """A component type missing from a ``/frameworks/…`` path. One named anywhere else
+    (a body, a filter, or a ``/projects/…`` path) is ``UnknownComponentTypeError``
+    instead."""
 
 
 class UnreportableObjectiveError(HttpError):
