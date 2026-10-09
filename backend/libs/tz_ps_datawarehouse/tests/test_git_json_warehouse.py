@@ -7,6 +7,7 @@ from a non-tip ancestor, and history surviving that).
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -534,6 +535,57 @@ class TestAWarehouseSeesAnotherWritersVersion:
         assert warehouse.get_version(KEY).network == changed
         assert warehouse.get_record(KEY).version == written
         assert warehouse.list_versions(KEY)[-1] == written
+
+
+def _count_ref_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    read: list[str] = []
+    real = subprocess.run
+
+    def _counting(args: list[str], *rest: Any, **kwargs: Any) -> Any:
+        if args[:2] in (["git", "rev-parse"], ["git", "for-each-ref"]):
+            read.append(args[1])
+        return real(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", _counting)
+    return read
+
+
+class TestASaveReadsItsRefsOncePerStep:
+    """Once to prepare the save and once under the network lock, however many refs each
+    step checks."""
+
+    def test_an_update_naming_its_parent(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        v1 = warehouse._create_the_first_version(_network(), title="v1")
+        changed = _network().model_copy(update={"components": [_component("bus0")]})
+        read = _count_ref_reads(monkeypatch)
+
+        # Act
+        warehouse.update(
+            KEY,
+            changed,
+            "v2",
+            parent_version_id=v1.version_id,
+            expected_version_id=v1.version_id,
+        )
+
+        # Assert
+        assert len(read) == 2
+
+    def test_a_first_version(
+        self, tmp_path: Path, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        GitJsonProjectWarehouse(tmp_path, warehouse).create(_project())
+        read = _count_ref_reads(monkeypatch)
+
+        # Act
+        warehouse.add(_network(), "v1")
+
+        # Assert
+        assert len(read) == 2
 
 
 class TestRecords:

@@ -186,13 +186,34 @@ def commit_tree(
     )
 
 
-def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
-    """(ref, sha) pairs for every ref under `prefix`."""
+def list_refs(root: Path, *patterns: str) -> list[tuple[str, str]]:
+    """(ref, sha) pairs for every ref a pattern names, in one ``for-each-ref``. A pattern
+    is a whole ref name or a prefix ending in ``/``; git reads one holding ``*``, ``?``
+    or ``[`` as a glob."""
     output = _run_git(
-        ["for-each-ref", "--format=%(refname) %(objectname)", prefix], cwd=root
+        ["for-each-ref", "--format=%(refname) %(objectname)", *patterns], cwd=root
     ).decode("utf-8")
 
     return [_parse_ref_sha(line) for line in output.splitlines() if line]
+
+
+class RefSnapshot:
+    """The refs one operation read together. Never keep one past that operation: another
+    process may move any of them the moment after the read."""
+
+    def __init__(self, held: list[tuple[str, str]]) -> None:
+        self._held = dict(held)
+
+    def find(self, ref: str) -> str | None:
+        return self._held.get(ref)
+
+    def list_under(self, prefix: str) -> list[tuple[str, str]]:
+        return [(ref, sha) for ref, sha in self._held.items() if ref.startswith(prefix)]
+
+
+def read_refs(root: Path, *patterns: str) -> RefSnapshot:
+    """See ``list_refs`` for what a pattern may be."""
+    return RefSnapshot(list_refs(root, *patterns))
 
 
 def find_ref_sha(root: Path, ref: str) -> str | None:
