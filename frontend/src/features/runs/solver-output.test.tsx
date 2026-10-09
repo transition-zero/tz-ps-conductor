@@ -1,10 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Run } from "#/sdk/generated/model/run";
-import type { RunLogAttempt } from "#/sdk/generated/model/runLogAttempt";
-import type { RunLogLine } from "#/sdk/generated/model/runLogLine";
-import type { RunLogLineSource } from "#/sdk/generated/model/runLogLineSource";
-import { getGetRunLogMockHandler } from "#/sdk/generated/runs/runs.msw";
 import { captureDownloads } from "#/test/download";
 import { run } from "#/test/fixtures";
 import {
@@ -16,6 +12,7 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
+import { FakeLog } from "#/test/run-log";
 import { server } from "#/test/server";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
@@ -47,71 +44,6 @@ function arrangeRun(...answers: Run[]) {
 			return HttpResponse.json(answers[Math.min(reads, answers.length) - 1]);
 		}),
 	);
-}
-
-// Answers as the API does: no `after` reads the last `limit` lines, and the log is
-// complete once the run has ended and a page reaches its last line.
-class FakeLog {
-	lines: (RunLogLine & { attempt: RunLogAttempt })[] = [];
-	ended = false;
-	reads: URLSearchParams[] = [];
-	private seq = 0;
-	private attempt: RunLogAttempt = { job_id: "job-1", attempt: 1 };
-
-	write(
-		texts: string[],
-		source: RunLogLineSource = "solver",
-	): FakeLog["lines"] {
-		const written = texts.map((text) => {
-			this.seq += 1;
-			return {
-				seq: this.seq,
-				at: "2026-10-07T14:02:13Z",
-				source,
-				text,
-				attempt: this.attempt,
-			};
-		});
-		this.lines.push(...written);
-		return written;
-	}
-
-	numbered(from: number, to: number) {
-		return this.write(
-			Array.from({ length: to - from + 1 }, (_, i) => `line ${from + i}`),
-		);
-	}
-
-	retry(job_id: string, attempt: number) {
-		this.attempt = { job_id, attempt };
-	}
-
-	serve() {
-		server.use(
-			getGetRunLogMockHandler(({ request }) => {
-				const params = new URL(request.url).searchParams;
-				this.reads.push(params);
-				const limit = Number(params.get("limit") ?? 1000);
-				const after = params.get("after");
-				const latest = this.lines.at(-1)?.attempt ?? null;
-				const ofLatest = this.lines.filter((line) => line.attempt === latest);
-				const page =
-					after === null
-						? ofLatest.slice(-limit)
-						: ofLatest
-								.filter((line) => line.seq > Number(after))
-								.slice(0, limit);
-				return {
-					lines: page.map(({ attempt: _, ...line }) => line),
-					next_after:
-						page.at(-1)?.seq ?? (after === null ? null : Number(after)),
-					complete: this.ended && (after === null || page.length < limit),
-					attempt: latest,
-				};
-			}),
-		);
-		return this;
-	}
 }
 
 async function renderRun() {
