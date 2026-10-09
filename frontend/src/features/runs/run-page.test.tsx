@@ -284,7 +284,7 @@ test("a run whose network names no version reads no versions", async () => {
 	expect(versionReads).toEqual([]);
 });
 
-test("a queued run opens on its Log, with Results disabled, the queue step current, and where solver output will go", async () => {
+test("a queued run opens on its Log, with Results disabled, the queue step current, and the solver output waiting for it to start", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -302,7 +302,9 @@ test("a queued run opens on its Log, with Results disabled, the queue step curre
 		"Finished",
 	]);
 	expect(
-		screen.getByText(/Solver output isn't captured yet\./),
+		within(screen.getByRole("log", { name: "Solver output" })).getByText(
+			"Waiting for the solver to start.",
+		),
 	).toBeInTheDocument();
 });
 
