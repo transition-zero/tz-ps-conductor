@@ -1,9 +1,10 @@
 import { PlusIcon, SpinnerIcon } from "@phosphor-icons/react";
-import { useForm, useStore } from "@tanstack/react-form";
+import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { readProblem } from "#/features/forms/problem";
@@ -268,7 +269,7 @@ function NewNetworkForm({
 		}
 	};
 
-	const form = useForm({
+	const form = useAppForm({
 		defaultValues: {
 			mode: "empty" as Mode,
 			name: defaultName,

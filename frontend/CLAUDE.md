@@ -195,6 +195,13 @@ hooks.
 
 ## Forms
 
+- **A form is made with `useAppForm`** from `src/features/forms/app-form.ts`, never
+  TanStack's `useForm`. That file is the one `createFormHook` call, and also exports
+  `withForm`, for a part of one form, and `withFieldGroup`, for fields that several
+  forms share, typed by their own shape and mounted under a key of the form's values:
+  `<TimeAxisFields form={form} fields="timeAxis" />`. Either takes `form` as a typed
+  prop; never cast `form`. Its `fieldComponents` and `formComponents` stay empty until
+  a second form needs the same field component.
 - A form's refusal goes through `mapProblem` in
   `src/features/forms/problem.ts`: to the field its `location` names (with the `body.`
   or `query.` prefix stripped, since an import's name and framework travel in the
