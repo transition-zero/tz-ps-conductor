@@ -81,6 +81,7 @@ class NetworkImport(BaseModel):
     request: ImportRequest
     status: ImportStatus
     created_at: datetime
+    workflow_id: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
     outcome: ImportOutcome | None = None

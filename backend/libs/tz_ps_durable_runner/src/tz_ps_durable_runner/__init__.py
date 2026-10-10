@@ -20,7 +20,7 @@ from tz_ps_durable_runner.runtime import (
     stop_durable_runtime,
 )
 from tz_ps_durable_runner.storage import WORKFLOWS_DATABASE, build_workflows_url
-from tz_ps_durable_runner.sweep import mark_stranded_jobs_failed
+from tz_ps_durable_runner.sweep import mark_stranded_jobs_failed, submit_stranded_imports
 
 __all__ = [
     "APP_NAME",
@@ -37,4 +37,5 @@ __all__ = [
     "mark_stranded_jobs_failed",
     "start_durable_runtime",
     "stop_durable_runtime",
+    "submit_stranded_imports",
 ]

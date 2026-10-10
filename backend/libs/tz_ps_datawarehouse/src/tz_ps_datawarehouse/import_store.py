@@ -24,6 +24,12 @@ class ImportStore(Protocol):
         nothing may be enqueued."""
         ...
 
+    def list_pending_dispatches(self) -> list[NetworkImport]:
+        """The imports with no outcome, in submission order, each carrying the workflow
+        dispatched for it, or None when no dispatch ever claimed it. Must not filter on
+        the workflow id: an import nothing claimed is one the start-up sweep must submit."""
+        ...
+
     def mark_running(self, import_id: str) -> ImportStatus:
         """Answers the status the import holds after the write. A finished import stays
         finished, and a repeated start keeps the first ``started_at``."""

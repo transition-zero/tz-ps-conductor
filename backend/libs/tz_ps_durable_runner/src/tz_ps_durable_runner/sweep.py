@@ -1,6 +1,9 @@
 """DBOS recovers a workflow only when its executor id and application version match
 the current process, so bumping the pinned version leaves in-flight jobs with nothing
-that will ever answer them. This sweep fails those and nothing else.
+that will ever answer them. The job sweep fails those and nothing else.
+
+An import whose process stopped before its workflow was enqueued has no workflow at all;
+the import sweep submits it again, since its staged file is still on disk.
 """
 
 from __future__ import annotations
@@ -8,9 +11,10 @@ from __future__ import annotations
 import logging
 
 from dbos import DBOS, WorkflowStatus, WorkflowStatusString
-from tz_ps_datawarehouse import DurableRunStore
-from tz_ps_models import FailureReason, Job, Outcome
+from tz_ps_datawarehouse import DurableRunStore, ImportStore
+from tz_ps_models import FailureReason, Job, NetworkImport, Outcome
 
+from tz_ps_durable_runner.executor import DbosImportExecutor, submit_import_workflow
 from tz_ps_durable_runner.runtime import JobCompletion
 
 logger = logging.getLogger(__name__)
@@ -65,3 +69,32 @@ def _build_stranded_outcome(job_id: str) -> Outcome:
     return Outcome.build_failure(
         FailureReason.DISPATCH_ERROR, detail=f"job {job_id}: no workflow will run it"
     )
+
+
+def submit_stranded_imports(store: ImportStore) -> list[str]:
+    """An import claimed under a workflow id is submitted under that same id, so a
+    submission racing this sweep starts the one workflow, not two."""
+    stranded = [pending for pending in store.list_pending_dispatches() if _has_no_workflow(pending)]
+    executor = DbosImportExecutor(store)
+    submitted = []
+    for pending in stranded:
+        if _has_finished_import(store, pending.import_id):
+            # list_pending_dispatches() is a snapshot, and a submission that failed to
+            # enqueue records its outcome while this sweep runs.
+            continue
+        if pending.workflow_id is None:
+            executor.submit_import(pending.import_id)
+        else:
+            submit_import_workflow(pending.import_id, pending.workflow_id)
+        submitted.append(pending.import_id)
+    if submitted:
+        logger.warning("submitted %d stranded imports again: %s", len(submitted), submitted)
+    return submitted
+
+
+def _has_no_workflow(pending: NetworkImport) -> bool:
+    return pending.workflow_id is None or DBOS.get_workflow_status(pending.workflow_id) is None
+
+
+def _has_finished_import(store: ImportStore, import_id: str) -> bool:
+    return store.get(import_id).outcome is not None
