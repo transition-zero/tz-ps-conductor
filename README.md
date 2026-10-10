@@ -61,7 +61,7 @@ Everything is kept under `~/tz-ps-composer`:
 | --- | --- |
 | `projects/` | The current version of each project and its networks, one directory per record. |
 | `.git/` | Every version of each of them. |
-| `state/` | The run, job and import records, and the checkpoints that resume a solve or an import after a restart. |
+| `state/` | The run, job and import records, and the checkpoints that resume a solve or an import after a restart, when the restarted server runs the same workflow version. |
 | `objects/` | What a solve reads and writes while it runs. |
 | `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
 | `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
@@ -214,8 +214,11 @@ An import is a job. The API accepts the file, stores it in the `imports/` direct
 under the storage root (`/data/imports/` in Docker), and answers before it reads the
 file. The import then runs in the background. If you close the dialog, the import
 continues, and a message tells you when it ends. If the server stops, the import
-starts again from the stored file when the server starts again. The file is deleted
-when the import ends, whether it succeeded or failed.
+starts again from the stored file when the server starts again, as long as the new
+server runs the same workflow version (`APPLICATION_VERSION`). After an upgrade that
+changes it, the import stays `running` and keeps its file. The file is deleted when
+the import ends, whether it succeeded or failed, unless the server stops between
+recording the outcome and deleting the file, which leaves the file in `imports/`.
 
 The server refuses a file larger than `http_server.max_import_bytes`, with 413
 `file-too-large`. The default is 1 GiB (1073741824 bytes). To change the limit, set it in
