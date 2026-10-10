@@ -18,7 +18,8 @@ does and it's the only one (``LastVersionError``). ``title``, ``description``,
 ``parent_version_id`` and a ``SolveResult``'s ``authored_by`` are accepted (the
 Protocol requires them) but never stored or echoed back - ``version_number`` is always 1,
 ``parent_version_id`` is always ``None``, and ``title``/``description`` are
-always ``""``.
+always ``""``. An ``authoring_import_id`` is kept until the next write, so an import
+replayed after its save finds the network it saved.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -87,6 +88,7 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import (
 )
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.stored_network import (
+    AUTHORING_IMPORT_KEY,
     SERIES_KEY,
     VERSION_KEY,
     SplitRecord,
@@ -182,23 +184,20 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> VersionInfo:
         """There is no version genealogy for this adapter: version_number, title,
         description and parent_version_id are always the same fixed values."""
+        payload = StoredNetwork.payload_in(path)
         return VersionInfo(
-            version_id=self._read_version_id(path),
+            version_id=_read_version_id_in(payload, path),
             version_number=1,
             title="",
             description="",
             created_at=created_at,
             parent_version_id=None,
             status=status,
+            authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
         )
 
     def _read_version_id(self, path: Path) -> VersionId:
-        """The token the last write stored. A record written before tokens has none,
-        and its mtime stands in until its next write."""
-        token = StoredNetwork.payload_in(path).get(VERSION_KEY)
-        if isinstance(token, str):
-            return VersionId(token)
-        return VersionId(str(path.stat().st_mtime_ns))
+        return _read_version_id_in(StoredNetwork.payload_in(path), path)
 
     def _read_record(self, path: Path) -> NetworkRecord:
         # version_id is read from the file apart from the document, so it is read under
@@ -226,10 +225,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         path: Path,
         network: NetworkModel,
         created_at: datetime,
+        authoring_import_id: str | None = None,
     ) -> None:
-        self._write_record(
-            path, StoredNetwork(network, created_at).serialize(self._max_inline_length)
-        )
+        record = StoredNetwork(network, created_at).serialize(self._max_inline_length)
+        if authoring_import_id is not None:
+            record = replace(
+                record, payload={**record.payload, AUTHORING_IMPORT_KEY: authoring_import_id}
+            )
+        self._write_record(path, record)
 
     def _write_document(
         self,
@@ -282,7 +285,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with project_lock(self._root, network.project_name):
             if not has_json_project(self._root, network.project_name):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
-            return self._create_the_first_version(network, title=title, description=description)
+            return self._create_the_first_version(
+                network,
+                title=title,
+                description=description,
+                authoring_import_id=authoring_import_id,
+            )
 
     def _finish_any_pending_rename_naming(self, project: str) -> None:
         """Building the project warehouse finishes every pending rename. Call with no
@@ -298,6 +306,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         title: str,
         description: str = "",
         created_at: datetime | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo:
         """Create the first version of a network record.
 
@@ -309,7 +318,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             if path.exists():
                 raise_logged(logger, NetworkAlreadyExistsError(network.network_key))
             created_at = created_at or datetime.now(UTC)
-            self._write(path, network, created_at)
+            self._write(path, network, created_at, authoring_import_id)
             info = self._build_version_info(path, created_at, network.status)
         logger.info(
             "created network %r (project %r) version %d",
@@ -639,3 +648,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             except FileNotFoundError:
                 continue
             yield key
+
+
+def _read_version_id_in(payload: dict[str, Any], path: Path) -> VersionId:
+    """The token the last write stored. A record written before tokens has none, and its
+    mtime stands in until its next write."""
+    token = payload.get(VERSION_KEY)
+    if isinstance(token, str):
+        return VersionId(token)
+    return VersionId(str(path.stat().st_mtime_ns))
