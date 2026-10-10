@@ -306,6 +306,10 @@ finding.
 | Saving a `Blob` as a file | `saveFile(fileName, blob)` | `features/runs/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |
+| A write's `If-Match`, and refreshing every read under the network after it | `ifMatch(version)`, `settle(queryClient, network)` | `features/series/series-write` |
+| A whole series, read in windows at one version, and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
+| A series CSV or its template, and reading a CSV back | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
+| A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
 
 ## Grids
 

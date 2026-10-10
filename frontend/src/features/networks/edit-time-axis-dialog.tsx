@@ -3,11 +3,7 @@ import {
 	PencilSimpleIcon,
 	WarningIcon,
 } from "@phosphor-icons/react";
-import {
-	type QueryClient,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
@@ -19,6 +15,7 @@ import {
 	readProblem,
 } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { ifMatch, settle } from "#/features/series/series-write";
 import { formatCount, plural } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesIndex";
@@ -26,7 +23,6 @@ import {
 	getGetNetworkQueryOptions,
 	getGetNetworkSeriesIndexQueryKey,
 	getGetNetworkSeriesIndexQueryOptions,
-	getListNetworksQueryKey,
 	useSliceNetworkTimesteps,
 	useWriteNetworkTimesteps,
 } from "#/sdk/generated/networks/networks";
@@ -56,7 +52,6 @@ import {
 import { SectionLabel } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { LabelPicker } from "./label-picker";
-import { isNetworkQuery } from "./network-query";
 import {
 	defaultTimeAxis,
 	Mono,
@@ -98,23 +93,7 @@ function seriesInTheWay(problem: Problem): HeldSeries[] {
 	});
 }
 
-async function settle(queryClient: QueryClient, network: Network) {
-	await Promise.all([
-		queryClient.invalidateQueries({
-			predicate: ({ queryKey }) =>
-				isNetworkQuery(queryKey, network.project, network.name),
-		}),
-		queryClient.invalidateQueries({
-			queryKey: getListNetworksQueryKey(network.project),
-		}),
-	]);
-}
-
 const LISTED = 6;
-
-function ifMatch(version: Network["version_id"]): Record<string, string> {
-	return version ? { "If-Match": `"${version}"` } : {};
-}
 
 function AxisNow({ timesteps }: { timesteps: readonly string[] }) {
 	const first = timesteps[0];

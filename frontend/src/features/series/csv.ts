@@ -1,4 +1,5 @@
 import Papa from "papaparse";
+import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 
 export interface CsvRow {
 	/** The row's 1-based number in the file, blank rows counted. */
@@ -94,4 +95,23 @@ export function readLabels(text: string): LabelsRead {
 		seen.set(label, row);
 	}
 	return { labels: body.map(({ label }) => label), header };
+}
+
+export function seriesHeader(attribute: string, unit: string | null): string {
+	return unit === null ? attribute : `${attribute} [${unit}]`;
+}
+
+// Without `values` it is the template: every label, each value left empty.
+export function writeSeriesCsv(
+	header: string,
+	labels: readonly string[],
+	values?: readonly ExtendedFloat[],
+): string {
+	return Papa.unparse({
+		fields: ["timestep", header],
+		data: labels.map((label, index) => [
+			label,
+			values === undefined ? "" : String(values[index] ?? ""),
+		]),
+	});
 }
