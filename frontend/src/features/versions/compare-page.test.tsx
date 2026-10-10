@@ -453,25 +453,33 @@ test("a compare with no versions chosen asks for two, not a missing one", async 
 	expect(screen.queryByText("Version not found")).toBeNull();
 });
 
-test("an all-digit version id typed into the address is read as an id", async () => {
-	// Arrange
-	const digits = version(2, "Solar profiles refreshed", {
-		version_id: "20261005",
-	});
-	const asked = serve(() => ({ ...COMPARISON, from: digits }), [V4, digits]);
+const NANOSECONDS = "1696754321123456789";
 
-	// Act
-	const { router } = await renderWithRouter({
-		initialLocation: `${COMPARE_PAGE}?from=20261005&to=${V4.version_id}`,
-	});
+test.each([
+	["bare", NANOSECONDS],
+	["quoted", JSON.stringify(NANOSECONDS)],
+])(
+	"a 19-digit version id typed %s into the address is compared exactly",
+	async (_form, typed) => {
+		// Arrange
+		const digits = version(2, "Solar profiles refreshed", {
+			version_id: NANOSECONDS,
+		});
+		const asked = serve(() => ({ ...COMPARISON, from: digits }), [V4, digits]);
 
-	// Assert
-	expect(
-		await screen.findByRole("article", { name: "From" }),
-	).toHaveTextContent("From v2");
-	expect(router.state.matches.at(-1)?.search).toEqual({
-		from: "20261005",
-		to: V4.version_id,
-	});
-	expect(asked).toEqual([{ from: "20261005", to: V4.version_id }]);
-});
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: `${COMPARE_PAGE}?from=${encodeURIComponent(typed)}&to=${V4.version_id}`,
+		});
+
+		// Assert
+		expect(
+			await screen.findByRole("article", { name: "From" }),
+		).toHaveTextContent("From v2");
+		expect(router.state.matches.at(-1)?.search).toEqual({
+			from: NANOSECONDS,
+			to: V4.version_id,
+		});
+		expect(asked).toEqual([{ from: NANOSECONDS, to: V4.version_id }]);
+	},
+);

@@ -1,7 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
 import {
 	createRouter as createTanStackRouter,
+	parseSearchWith,
 	type RouterHistory,
+	stringifySearchWith,
 } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
 
@@ -22,6 +24,16 @@ export function createQueryClient() {
 	});
 }
 
+// Throws on anything but a quoted string, which leaves a bare value as typed:
+// JSON.parse would round an all-digit id above Number.MAX_SAFE_INTEGER.
+function parseQuotedString(value: string): string {
+	const parsed: unknown = JSON.parse(value);
+	if (typeof parsed !== "string") {
+		throw new TypeError("not a quoted string");
+	}
+	return parsed;
+}
+
 export function getRouter(
 	queryClient: QueryClient = createQueryClient(),
 	history?: RouterHistory,
@@ -30,6 +42,8 @@ export function getRouter(
 		routeTree,
 		context: { queryClient },
 		history,
+		parseSearch: parseSearchWith(parseQuotedString),
+		stringifySearch: stringifySearchWith(JSON.stringify, parseQuotedString),
 		basepath: import.meta.env.BASE_URL,
 		scrollRestoration: true,
 		defaultPreload: "intent",
