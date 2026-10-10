@@ -4,6 +4,7 @@ launched in this process against the same SQLite files and staged file.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
@@ -11,7 +12,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import StorageConfig, build_import_store
+from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_import_store
 from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
@@ -32,6 +33,7 @@ from tests.support.durable_import_child import (
     build_runner,
 )
 from tz_ps_composer import NetworkImports
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 _CHILD = Path(__file__).parent / "support" / "durable_import_child.py"
 _TIMEOUT_SECONDS = 60.0
@@ -124,10 +126,17 @@ def test_an_import_killed_mid_flight_completes_from_its_staged_file(
     assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
 
 
+@pytest.mark.parametrize("warehouse_kind", list(WarehouseKind))
 def test_an_import_killed_after_its_save_succeeds_with_the_version_it_saved(
-    tmp_path: Path, relaunch: Callable[[], NetworkImports]
+    tmp_path: Path,
+    relaunch: Callable[[], NetworkImports],
+    monkeypatch: pytest.MonkeyPatch,
+    warehouse_kind: WarehouseKind,
 ) -> None:
     # Arrange
+    storage = {"root_path": str(tmp_path), "warehouse_kind": warehouse_kind.value}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+    clear_dependencies()
     import_id = _kill_child_mid_import(tmp_path, AFTER_SAVE)
 
     # Act
