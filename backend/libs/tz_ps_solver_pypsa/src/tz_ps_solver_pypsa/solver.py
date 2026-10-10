@@ -17,6 +17,8 @@ from tz_ps_ports import (
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
 
+from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
+
 if TYPE_CHECKING:
     import linopy
     import pypsa
@@ -54,6 +56,11 @@ class PyPSASolver(Solver):
         # so `dependencies.object_store` has nothing to do here.
         self._limits = dependencies.limits
         self._log_poll_seconds = dependencies.log_poll_seconds
+        # The composition root creates this once, before the durable runtime can resume
+        # a solve. Without limits the logs are in the system temp directory, which other
+        # processes share, so nothing is swept there.
+        if self._limits is not None:
+            discard_left_scratch_files(self._limits.spill_directory)
 
     def is_provisioned(self) -> bool:
         return _is_pypsa_importable()
