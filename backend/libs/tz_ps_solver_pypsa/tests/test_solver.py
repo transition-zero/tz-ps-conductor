@@ -604,6 +604,61 @@ def test_a_scratch_file_that_cannot_be_removed_is_logged_as_a_warning(
     ] == [logging.WARNING]
 
 
+def test_creating_the_solver_deletes_every_file_left_in_its_log_directory(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    log_directory = tmp_path / "solver-logs"
+    log_directory.mkdir()
+    for name in ("a.log", "b.log"):
+        (log_directory / name).write_text("a killed solve's output")
+    spilled = tmp_path / "spilled.tmp"
+    spilled.write_text("")
+
+    # Act
+    _logging_solver(tmp_path)
+
+    # Assert
+    assert (list(log_directory.iterdir()), spilled.exists()) == ([], True)
+
+
+def test_creating_the_solver_without_a_log_directory_makes_none(tmp_path: Path) -> None:
+    # Act
+    _logging_solver(tmp_path)
+
+    # Assert
+    assert not (tmp_path / "solver-logs").exists()
+
+
+def test_a_left_file_that_cannot_be_deleted_is_logged_and_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    log_directory = tmp_path / "solver-logs"
+    log_directory.mkdir()
+    held = log_directory / "held.log"
+    for path in (held, log_directory / "free.log"):
+        path.write_text("")
+    unlink = Path.unlink
+
+    def refuse_held(path: Path, missing_ok: bool = False) -> None:
+        if path == held:
+            raise PermissionError(32, "The process cannot access the file", str(path))
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse_held)
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_solver_pypsa"):
+        _logging_solver(tmp_path)
+
+    # Assert
+    assert (list(log_directory.iterdir()), [record.levelno for record in caplog.records]) == (
+        [held],
+        [logging.WARNING],
+    )
+
+
 @requires_pypsa
 def test_output_reaches_the_log_while_the_solve_runs(tmp_path: Path) -> None:
     # Arrange

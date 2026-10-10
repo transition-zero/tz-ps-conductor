@@ -70,6 +70,29 @@ class SqliteImportStore(ImportStore):
         logger.info("import %r dispatched as workflow %r", import_id, workflow_id)
         return RecordResult.APPLIED
 
+    def record_redispatch(self, import_id: str, held_by: str, workflow_id: str) -> RecordResult:
+        with self._engine.begin() as connection:
+            moved = connection.execute(
+                IMPORTS.update()
+                .where(
+                    IMPORTS.c.import_id == import_id,
+                    IMPORTS.c.workflow_id == held_by,
+                    IMPORTS.c.status.in_(_LIVE_STATUSES),
+                )
+                .values(workflow_id=workflow_id)
+            ).rowcount
+            if not moved:
+                _get_import(connection, import_id)
+                logger.info("import %r is not held by workflow %r", import_id, held_by)
+                return RecordResult.DUPLICATE
+        logger.info(
+            "import %r dispatched again as workflow %r, in place of %r",
+            import_id,
+            workflow_id,
+            held_by,
+        )
+        return RecordResult.APPLIED
+
     def list_pending_dispatches(self) -> list[NetworkImport]:
         with self._engine.connect() as connection:
             rows = connection.execute(

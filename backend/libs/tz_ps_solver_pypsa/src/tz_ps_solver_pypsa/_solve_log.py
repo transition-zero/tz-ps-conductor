@@ -195,6 +195,18 @@ def collect_solve_output(
         _discard_scratch_file(path)
 
 
+def discard_left_scratch_files(scratch: Path) -> None:
+    """Deletes every file in ``scratch``'s log directory, a running solve's included, so
+    it must run before any solve using that directory starts."""
+    try:
+        paths = list((scratch / _SCRATCH_DIRECTORY).iterdir())
+    except FileNotFoundError:
+        return
+    for path in paths:
+        if path.is_file():
+            _discard_scratch_file(path)
+
+
 def _discard_scratch_file(path: Path) -> None:
     """Windows refuses to delete a file a solver still holds open, and the solve's
     outcome must not depend on that."""

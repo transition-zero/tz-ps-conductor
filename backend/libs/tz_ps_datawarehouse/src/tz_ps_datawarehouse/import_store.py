@@ -24,6 +24,12 @@ class ImportStore(Protocol):
         nothing may be enqueued."""
         ...
 
+    def record_redispatch(self, import_id: str, held_by: str, workflow_id: str) -> RecordResult:
+        """Moves the claim to ``workflow_id`` in one write, and only while ``held_by``
+        holds it and the import has no outcome; ``DUPLICATE`` means it moved nothing and
+        nothing may be enqueued."""
+        ...
+
     def list_pending_dispatches(self) -> list[NetworkImport]:
         """The imports with no outcome, in submission order, each carrying the workflow
         dispatched for it, or None when no dispatch ever claimed it. Must not filter on
