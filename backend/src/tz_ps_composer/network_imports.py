@@ -171,8 +171,7 @@ class _NetworkFileWarningHandler(logging.Handler):
 
 @contextmanager
 def _capture_network_file_warnings(warnings: list[NetworkFileWarning]) -> Iterator[None]:
-    """Appends to ``warnings`` each one the reader logs on this thread. A logger whose level
-    is above WARNING makes no record, so its warnings are not captured."""
+    """Appends to ``warnings`` each one the reader logs on this thread."""
     with add_log_handler(_NetworkFileWarningHandler(warnings)):
         yield
 

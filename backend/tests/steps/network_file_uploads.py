@@ -26,7 +26,7 @@ from tests.steps.api_client import (
     networks_url,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
-from tz_ps_composer import Network
+from tz_ps_composer import Network, NetworkImports, Project
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import (
     ENV_VAR,
@@ -34,6 +34,8 @@ from tz_ps_composer.dependencies import (
     get_import_executor,
     get_import_staging_space,
     get_import_store,
+    get_series_staging_space,
+    get_warehouse,
 )
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -268,6 +270,18 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 def _() -> None:
     (staged,) = _list_staged_files()
     staged.unlink()
+
+
+@when("the waiting import saves its network and stops before recording its outcome")
+def _(held_imports: HeldImports) -> None:
+    (import_id,) = held_imports.import_ids
+    imports = NetworkImports(
+        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        store=get_import_store(),
+        staging=get_import_staging_space(),
+        executor=held_imports,
+    )
+    imports.import_staged_file(import_id)
 
 
 @when("the waiting imports are run")

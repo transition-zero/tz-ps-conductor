@@ -120,7 +120,9 @@ def configure_logging(config: LoggingConfig) -> None:
             file_handler.setFormatter(formatter)
             handlers.append(file_handler)
 
-        lowest_level = min(handler.level for handler in handlers)
+        # Never above WARNING: an import's warning capture needs the record made even when
+        # every handler here drops it.
+        lowest_level = min(*(handler.level for handler in handlers), logging.WARNING)
         for name in _list_logger_names():
             logger = logging.getLogger(name)
             for handler in list(logger.handlers):
