@@ -117,6 +117,38 @@ export function generateTimesteps(span: AxisSpan): string[] {
 	);
 }
 
+function stepOf(ms: number): Pick<AxisSpan, "step" | "hours"> | undefined {
+	const named = (Object.keys(STEPS) as Step[]).find(
+		(step) => STEPS[step].ms === ms,
+	);
+	if (named !== undefined) {
+		return { step: named, hours: "3" };
+	}
+	return ms > 0 && ms % HOUR === 0
+		? { step: "nh", hours: String(ms / HOUR) }
+		: undefined;
+}
+
+/** The span that generates exactly these labels, if one does. */
+export function spanOf(labels: readonly string[]): AxisSpan | undefined {
+	const [first, second] = labels;
+	const start = first === undefined ? undefined : parseLabel(first);
+	if (first === undefined || start === undefined) {
+		return undefined;
+	}
+	const next = second === undefined ? start + HOUR : parseLabel(second);
+	const step = next === undefined ? undefined : stepOf(next - start);
+	if (next === undefined || step === undefined) {
+		return undefined;
+	}
+	const regular = labels.every(
+		(value, index) => value === label(start + index * (next - start)),
+	);
+	return regular
+		? { start: first, end: labels[labels.length - 1] ?? first, ...step }
+		: undefined;
+}
+
 export function labelsProblem(labels: readonly string[]): string | undefined {
 	return labels.length > MAX_TIMESTEPS
 		? `At most ${formatCount(MAX_TIMESTEPS)} timesteps; the file has ${formatCount(labels.length)}.`

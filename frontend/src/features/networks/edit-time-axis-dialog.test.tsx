@@ -1,0 +1,361 @@
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import type { Network } from "#/sdk/generated/model/network";
+import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getSliceNetworkTimestepsMockHandler,
+	getWriteNetworkTimestepsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import {
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	network,
+	version,
+} from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import {
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+
+const TIMESTEPS = "*/projects/:project/networks/:name/timesteps";
+
+const HOURS = [
+	"2030-01-01T00:00",
+	"2030-01-01T01:00",
+	"2030-01-01T02:00",
+	"2030-01-01T03:00",
+	"2030-01-01T04:00",
+];
+
+interface Sent {
+	ifMatch: string | null;
+	body: unknown;
+}
+
+function serveAxis(timesteps: string[], series: NetworkSeriesIndexSeries = {}) {
+	const state = {
+		network: network("Iberia 2035", "iberia-base", {
+			version_id: "v-7",
+			timesteps,
+		}) as Network,
+		series,
+		written: [] as Sent[],
+		sliced: [] as Sent[],
+	};
+	server.use(
+		getGetNetworkMockHandler(() => state.network),
+		getGetNetworkSeriesIndexMockHandler(() => ({
+			version_id: state.network.version_id ?? "",
+			series: state.series,
+		})),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Load", "loads"),
+				componentTypeSummary("StorageUnit", "storage_units"),
+			]),
+		),
+		getWriteNetworkTimestepsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as { timesteps: string[] };
+			state.written.push({ ifMatch: request.headers.get("If-Match"), body });
+			state.network = {
+				...state.network,
+				version_id: "v-8",
+				timesteps: body.timesteps,
+			};
+			return version(8, "Replaced the time axis");
+		}),
+		getSliceNetworkTimestepsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as { keep: string[] };
+			state.sliced.push({ ifMatch: request.headers.get("If-Match"), body });
+			state.network = {
+				...state.network,
+				version_id: "v-8",
+				timesteps: body.keep,
+			};
+			return version(8, "Sliced the time axis");
+		}),
+	);
+	return state;
+}
+
+function timeAxisOf() {
+	return within(screen.getByRole("region", { name: "Time axis" }));
+}
+
+async function openEditor() {
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await screen.findByRole("heading", { name: "Time axis" });
+	await userEvent.click(
+		await timeAxisOf().findByRole("button", { name: "Edit time axis" }),
+	);
+	return screen.findByRole("dialog", { name: "Edit time axis" });
+}
+
+async function choose(dialog: HTMLElement, field: string, label: string) {
+	await userEvent.click(within(dialog).getByLabelText(field));
+	await userEvent.click(await screen.findByRole("option", { name: label }));
+}
+
+const EIGHT_SERIES: NetworkSeriesIndexSeries = {
+	generators: {
+		p_max_pu: { wind_north: 5, solar_south: 5 },
+		marginal_cost: { gas_ccgt: 5 },
+	},
+	loads: { p_set: { load_city: 5, load_industry: 5 } },
+	storage_units: { inflow: { hydro_duero: 5, hydro_tajo: 5, hydro_ebro: 5 } },
+};
+
+test("with no input series, Edit time axis opens on the current axis and replaces it with the version's If-Match", async () => {
+	// Arrange
+	const state = serveAxis(HOURS);
+	const dialog = await openEditor();
+
+	// Assert
+	expect(within(dialog).getByLabelText("Start")).toHaveValue(
+		"2030-01-01T00:00",
+	);
+	expect(within(dialog).getByLabelText("End (inclusive)")).toHaveValue(
+		"2030-01-01T04:00",
+	);
+	expect(within(dialog).getByLabelText("Step")).toHaveTextContent("1 hour");
+	expect(
+		await within(dialog).findByText(
+			"No input series use the axis, so it can be replaced.",
+		),
+	).toBeInTheDocument();
+
+	// Act
+	fireEvent.change(within(dialog).getByLabelText("End (inclusive)"), {
+		target: { value: "2030-01-01T02:00" },
+	});
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Replace time axis" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Replaced the time axis of iberia-base."),
+	).toBeInTheDocument();
+	expect(state.written).toEqual([
+		{
+			ifMatch: '"v-7"',
+			body: { timesteps: HOURS.slice(0, 3) },
+		},
+	]);
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(await timeAxisOf().findByText("2030-01-01T02:00")).toBeInTheDocument();
+});
+
+test.each([
+	["labels with seconds", ["2030-01-01 00:00:00", "2030-01-01 01:00:00"]],
+	[
+		"an irregular axis",
+		["2030-01-01T00:00", "2030-01-01T01:00", "2030-01-01T03:00"],
+	],
+	[
+		"a step the dialog does not offer",
+		["2030-01-01T00:00", "2030-01-01T00:05"],
+	],
+])("%s opens on Upload CSV and names the current axis", async (_, labels) => {
+	// Arrange
+	serveAxis(labels);
+
+	// Act
+	const dialog = await openEditor();
+
+	// Assert
+	expect(
+		within(dialog).getByRole("tab", { name: "Upload CSV" }),
+	).toHaveAttribute("aria-selected", "true");
+	expect(within(dialog).queryByRole("tab", { name: "None" })).toBeNull();
+	expect(dialog).toHaveTextContent(
+		`Now ${labels.length} timesteps, ${labels[0]} to ${labels.at(-1)}.`,
+	);
+});
+
+test("with input series held, the dialog names the series in the way and slices to the chosen range", async () => {
+	// Arrange
+	const state = serveAxis(HOURS, EIGHT_SERIES);
+	const dialog = await openEditor();
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"8 input series use this axis, so it cannot be replaced",
+		),
+	).toBeInTheDocument();
+	expect(
+		within(dialog)
+			.getAllByRole("listitem")
+			.map((item) => item.textContent),
+	).toEqual([
+		"Generatorwind_north · p_max_pu",
+		"Generatorsolar_south · p_max_pu",
+		"Generatorgas_ccgt · marginal_cost",
+		"Loadload_city · p_set",
+		"Loadload_industry · p_set",
+		"StorageUnithydro_duero · inflow",
+		"+2 more",
+	]);
+	expect(
+		within(dialog).queryByRole("button", { name: "Replace time axis" }),
+	).toBeNull();
+
+	// Act
+	await choose(dialog, "From", "2030-01-01T01:00");
+	await choose(dialog, "To (inclusive)", "2030-01-01T03:00");
+
+	// Assert
+	expect(dialog).toHaveTextContent(
+		"Keeps 3 of 5 timesteps and cuts all 8 series to match, in one version.",
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Slice to range" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Sliced iberia-base to 3 timesteps."),
+	).toBeInTheDocument();
+	expect(state.sliced).toEqual([
+		{ ifMatch: '"v-7"', body: { keep: HOURS.slice(1, 4) } },
+	]);
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(await timeAxisOf().findByText("2030-01-01T01:00")).toBeInTheDocument();
+	expect(timeAxisOf().getByText("2030-01-01T03:00")).toBeInTheDocument();
+});
+
+test("a range ending before it starts is refused before it is sent", async () => {
+	// Arrange
+	const state = serveAxis(HOURS, EIGHT_SERIES);
+	const dialog = await openEditor();
+	await within(dialog).findByText(
+		"8 input series use this axis, so it cannot be replaced",
+	);
+
+	// Act
+	await choose(dialog, "From", "2030-01-01T03:00");
+	await choose(dialog, "To (inclusive)", "2030-01-01T01:00");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Slice to range" }),
+	);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("The end is before the start."),
+	).toBeInTheDocument();
+	expect(state.sliced).toEqual([]);
+});
+
+test("a replace refused for the series it would orphan shows them and offers the slice", async () => {
+	// Arrange
+	serveAxis(HOURS);
+	server.use(
+		http.put(TIMESTEPS, () => {
+			return problemResponse(
+				409,
+				"timesteps-have-series",
+				"the network holds 1 input series aligned to its timesteps",
+				{
+					errors: [
+						{
+							location: "Generator.wind.north.p_max_pu",
+							message: "holds a series on the timesteps",
+						},
+					],
+				},
+			);
+		}),
+	);
+	const dialog = await openEditor();
+	await within(dialog).findByText(
+		"No input series use the axis, so it can be replaced.",
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Replace time axis" }),
+	);
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"1 input series uses this axis, so it cannot be replaced",
+		),
+	).toBeInTheDocument();
+	expect(
+		within(dialog)
+			.getAllByRole("listitem")
+			.map((item) => item.textContent),
+	).toEqual(["Generatorwind.north · p_max_pu"]);
+	expect(
+		within(dialog).getByRole("button", { name: "Slice to range" }),
+	).toBeInTheDocument();
+});
+
+test("a stale version offers to reload, and the next replace names the version reloaded", async () => {
+	// Arrange
+	const state = serveAxis(HOURS);
+	server.use(
+		http.put(TIMESTEPS, async ({ request }) => {
+			const ifMatch = request.headers.get("If-Match");
+			state.written.push({ ifMatch, body: await request.json() });
+			if (ifMatch === '"v-7"') {
+				state.network = { ...state.network, version_id: "v-9" };
+				return problemResponse(412, "precondition-failed", "stale");
+			}
+			return HttpResponse.json(version(10, "Replaced the time axis"));
+		}),
+	);
+	const dialog = await openEditor();
+	await within(dialog).findByText(
+		"No input series use the axis, so it can be replaced.",
+	);
+	fireEvent.change(within(dialog).getByLabelText("End (inclusive)"), {
+		target: { value: "2030-01-01T02:00" },
+	});
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Replace time axis" }),
+	);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("iberia-base changed since you opened it."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await waitFor(() =>
+		expect(
+			within(dialog).queryByText("iberia-base changed since you opened it."),
+		).toBeNull(),
+	);
+	fireEvent.change(within(dialog).getByLabelText("End (inclusive)"), {
+		target: { value: "2030-01-01T02:00" },
+	});
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Replace time axis" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Replaced the time axis of iberia-base."),
+	).toBeInTheDocument();
+	expect(state.written.map((sent) => sent.ifMatch)).toEqual(['"v-7"', '"v-9"']);
+});
