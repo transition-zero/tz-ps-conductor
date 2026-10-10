@@ -221,7 +221,7 @@ function checkInvariants(
 		report(
 			"msw-unhandled",
 			setup,
-			'MSW must listen with onUnhandledRequest: "error"',
+			'MSW must listen with onUnhandledFrame: "error"',
 		);
 	}
 
@@ -597,10 +597,10 @@ function listensWithUnhandledError({ program }: Source) {
 		}
 		return true;
 	});
-	return options.length > 0 && options.every(setsUnhandledRequestToError);
+	return options.length > 0 && options.every(setsUnhandledFrameToError);
 }
 
-function setsUnhandledRequestToError(options: Node | undefined) {
+function setsUnhandledFrameToError(options: Node | undefined) {
 	if (options?.type !== "ObjectExpression") {
 		return false;
 	}
@@ -608,7 +608,7 @@ function setsUnhandledRequestToError(options: Node | undefined) {
 	for (const property of options.properties) {
 		if (property.type === "SpreadElement") {
 			effective = undefined;
-		} else if (propertyName(property) === "onUnhandledRequest") {
+		} else if (propertyName(property) === "onUnhandledFrame") {
 			effective =
 				property.method || property.shorthand
 					? undefined
