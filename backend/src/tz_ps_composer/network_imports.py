@@ -167,7 +167,10 @@ def _build_detail(failure: Exception, request: ImportRequest, path: Path) -> str
     """Names the file as it was uploaded: the staged path is the server's own business."""
     # A KeyError's str() is the repr of its message.
     text = str(failure.args[0]) if isinstance(failure, KeyError) and failure.args else str(failure)
-    return text.replace(str(path), request.file_name)
+    # An OSError's str() holds repr(filename), which doubles each backslash.
+    for rendering in dict.fromkeys((repr(str(path))[1:-1], str(path), path.as_posix())):
+        text = text.replace(rendering, request.file_name)
+    return text
 
 
 def _find_load_failure_reason(failure: Exception) -> str | None:
