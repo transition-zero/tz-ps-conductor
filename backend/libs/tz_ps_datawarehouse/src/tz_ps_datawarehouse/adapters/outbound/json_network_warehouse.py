@@ -276,6 +276,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         description: str = "",
         copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo:
         self._finish_any_pending_rename_naming(network.project_name)
         with project_lock(self._root, network.project_name):

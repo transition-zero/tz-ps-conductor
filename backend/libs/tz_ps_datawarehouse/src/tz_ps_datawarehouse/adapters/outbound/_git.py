@@ -85,6 +85,9 @@ that fail the same way in the same second are still two versions rather than one
 _RESTORED_FROM_TRAILER = "Restored-From"
 """Absent on a version no restore wrote."""
 
+_AUTHORING_IMPORT_TRAILER = "Authoring-Import"
+"""On the first commit of a network a file import created, and absent on every other."""
+
 _STATUS_TRAILER = "Status"
 
 _COPIED_FROM_PROJECT_TRAILER = "Copied-From-Project"
@@ -171,6 +174,7 @@ def commit_tree(
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
     identity: CommitIdentity | None = None,
+    authoring_import_id: str | None = None,
 ) -> str:
     return _commit_tree(
         root,
@@ -185,6 +189,7 @@ def commit_tree(
         copied_from=copied_from,
         restored_from=restored_from,
         identity=identity,
+        authoring_import_id=authoring_import_id,
     )
 
 
@@ -429,6 +434,7 @@ def _build_message(
     authoring_attempt_id: str | None = None,
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
+    authoring_import_id: str | None = None,
 ) -> str:
     parts = [title]
     if description:
@@ -445,6 +451,8 @@ def _build_message(
         parts.append(f"{_COPIED_FROM_VERSION_TRAILER}: {copied_from.version_id}")
     if restored_from is not None:
         parts.append(f"{_RESTORED_FROM_TRAILER}: {restored_from}")
+    if authoring_import_id is not None:
+        parts.append(f"{_AUTHORING_IMPORT_TRAILER}: {authoring_import_id}")
     parts.append(f"{_STATUS_TRAILER}: {status}")
     parts.append(f"{_WRITTEN_AT_TRAILER}: {written_at.isoformat()}")
     parts.append(f"{_VERSION_NUMBER_TRAILER}: {version_number}")
@@ -465,6 +473,7 @@ def _commit_tree(
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
     identity: CommitIdentity | None = None,
+    authoring_import_id: str | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
@@ -483,6 +492,7 @@ def _commit_tree(
         authoring_attempt_id,
         copied_from,
         restored_from,
+        authoring_import_id,
     )
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
@@ -520,6 +530,7 @@ class CommitMetadata:
     authoring_attempt_id: str | None
     copied_from: CopiedFrom | None = None
     restored_from: str | None = None
+    authoring_import_id: str | None = None
 
 
 def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
@@ -546,6 +557,7 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
         authoring_attempt_id=parsed.authoring_attempt_id,
         copied_from=parsed.copied_from,
         restored_from=parsed.restored_from,
+        authoring_import_id=parsed.authoring_import_id,
     )
 
 
@@ -560,6 +572,7 @@ class _ParsedMessage:
     authoring_attempt_id: str | None = None
     copied_from: CopiedFrom | None = None
     restored_from: str | None = None
+    authoring_import_id: str | None = None
 
 
 def _parse_message(message: str) -> _ParsedMessage:
@@ -572,6 +585,7 @@ def _parse_message(message: str) -> _ParsedMessage:
     written_at = _parse_written_at(trailers.get(_WRITTEN_AT_TRAILER))
     copied_from = _parse_copied_from(trailers)
     restored_from = trailers.get(_RESTORED_FROM_TRAILER)
+    authoring_import_id = trailers.get(_AUTHORING_IMPORT_TRAILER)
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
@@ -585,6 +599,7 @@ def _parse_message(message: str) -> _ParsedMessage:
             attempt_id,
             copied_from,
             restored_from,
+            authoring_import_id,
         )
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
@@ -599,6 +614,7 @@ def _parse_message(message: str) -> _ParsedMessage:
         attempt_id,
         copied_from,
         restored_from,
+        authoring_import_id,
     )
 
 
@@ -646,6 +662,7 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
         _AUTHORING_RUN_TRAILER,
         _AUTHORING_ATTEMPT_TRAILER,
         _RESTORED_FROM_TRAILER,
+        _AUTHORING_IMPORT_TRAILER,
         _STATUS_TRAILER,
         _WRITTEN_AT_TRAILER,
         _COPIED_FROM_PROJECT_TRAILER,

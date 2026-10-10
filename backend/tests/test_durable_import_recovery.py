@@ -22,6 +22,7 @@ from tz_ps_durable_runner import (
 from tz_ps_models import ImportOutcome, ImportStatus, NetworkImport
 
 from tests.support.durable_import_child import (
+    AFTER_SAVE,
     ATTEMPTS,
     IMPORT_ID,
     NETWORK,
@@ -83,8 +84,8 @@ def _wait_until(predicate: Callable[[], bool], waiting_for: str) -> None:
     raise AssertionError(f"timed out waiting for {waiting_for}")
 
 
-def _kill_child_mid_import(state_dir: Path) -> str:
-    child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir)])
+def _kill_child_mid_import(state_dir: Path, *arguments: str) -> str:
+    child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir), *arguments])
     try:
         _wait_until((state_dir / SENTINEL).exists, "the child to start importing")
     finally:
@@ -120,4 +121,22 @@ def test_an_import_killed_mid_flight_completes_from_its_staged_file(
     assert network.version.version_id == imported.outcome.version_id
     assert not staged.exists()
     # Two entries means the import step itself ran again, not that a record was re-read.
+    assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
+
+
+def test_an_import_killed_after_its_save_succeeds_with_the_version_it_saved(
+    tmp_path: Path, relaunch: Callable[[], NetworkImports]
+) -> None:
+    # Arrange
+    import_id = _kill_child_mid_import(tmp_path, AFTER_SAVE)
+
+    # Act
+    imports = relaunch()
+
+    # Assert
+    imported = _wait_for_the_outcome(imports, import_id)
+    assert imported.status is ImportStatus.SUCCEEDED, imported
+    assert imported.outcome is not None
+    versions = imports.projects.get(PROJECT).list_versions(NETWORK)
+    assert [version.version_id for version in versions] == [imported.outcome.version_id]
     assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]

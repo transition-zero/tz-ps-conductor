@@ -15,6 +15,7 @@ from tz_ps_models import (
     NetworkImport,
     NetworkKey,
     UnknownFrameworkError,
+    VersionId,
 )
 from tz_ps_ports import ImportExecutor, NetworkLoadError
 
@@ -94,16 +95,30 @@ class NetworkImports:
         request = self.store.get(import_id).request
         path = self.staging.build_path(request.staged_file)
         try:
-            saved = self.projects.get(request.project).import_network(
+            saved = self._save_network(import_id, request, path)
+        except Exception as failure:
+            return _build_failure(import_id, failure, request, path)
+        return ImportOutcome.build_success(saved)
+
+    def _save_network(self, import_id: str, request: ImportRequest, path: Path) -> VersionId:
+        """A replay after a stop between the save and the step's checkpoint finds the
+        network it saved, and answers that version rather than ``network-exists``."""
+        project = self.projects.get(request.project)
+        try:
+            return project.import_network(
                 request.name,
                 path,
                 framework=request.framework,
                 title=request.title or f"Import {request.file_name}",
                 description=request.description or "",
-            )
-        except Exception as failure:
-            return _build_failure(import_id, failure, request, path)
-        return ImportOutcome.build_success(saved.version_id)
+                import_id=import_id,
+            ).version_id
+        except NetworkAlreadyExistsError:
+            first = project.list_versions(request.name)[0]
+            if first.authoring_import_id != import_id:
+                raise
+            logger.info("import %r found the network it saved before it stopped", import_id)
+            return first.version_id
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
         staged_file = self.store.get(import_id).request.staged_file

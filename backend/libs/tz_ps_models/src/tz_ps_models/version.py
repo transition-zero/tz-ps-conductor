@@ -67,6 +67,10 @@ class VersionInfo(BaseModel):
     copied_from: CopiedFrom | None = None
     """Set on a copy's first version alone, and only by a backend that keeps genealogy."""
 
+    authoring_import_id: str | None = None
+    """The file import that created the network, set on its first version alone, and
+    only by a backend that keeps genealogy."""
+
     status: NetworkStatus = NetworkStatus.NOT_RUN
     """What the solve that wrote this version made of it.
 

@@ -180,6 +180,8 @@ class _Save:
 
     copied_from: CopiedFrom | None = None
 
+    authoring_import_id: str | None = None
+
     @property
     def status(self) -> str:
         return str(self.document[_STATUS])
@@ -267,6 +269,7 @@ def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetada
         restored_from=VersionId(metadata.restored_from) if metadata.restored_from else None,
         status=NetworkStatus(metadata.status),
         copied_from=metadata.copied_from,
+        authoring_import_id=metadata.authoring_import_id,
     )
 
 
@@ -549,6 +552,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             copied_from=save.copied_from,
             restored_from=save.restored_from,
             identity=self._reads.read_commit_identity(),
+            authoring_import_id=save.authoring_import_id,
         )
 
     def _write_tree(self, name_segment: str, save: _Save) -> str:
@@ -588,9 +592,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         *,
         description: str = "",
         copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo:
         return self._write_after_any_pending_rename(
-            lambda: self._add_to_an_existing_project(network, title, description, copied_from)
+            lambda: self._add_to_an_existing_project(
+                network, title, description, copied_from, authoring_import_id
+            )
         )
 
     def _add_to_an_existing_project(
@@ -599,6 +606,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         title: str,
         description: str,
         copied_from: CopiedFrom | None,
+        authoring_import_id: str | None,
     ) -> VersionInfo:
         with project_lock(self._root, network.project_name):
             if self._is_a_rename_pending(network.project_name):
@@ -606,7 +614,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if not has_git_project(self._root, network.project_name):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             return self._create_the_first_version(
-                network, title=title, description=description, copied_from=copied_from
+                network,
+                title=title,
+                description=description,
+                copied_from=copied_from,
+                authoring_import_id=authoring_import_id,
             )
 
     def _create_the_first_version(
@@ -616,6 +628,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         title: str,
         description: str = "",
         copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo:
         """Create the first version of a network record.
 
@@ -637,6 +650,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 parent_sha=None,
                 current=_TipGuard(current_ref, _git.UNBORN),
                 copied_from=copied_from,
+                authoring_import_id=authoring_import_id,
             ),
         ).info
         logger.info(

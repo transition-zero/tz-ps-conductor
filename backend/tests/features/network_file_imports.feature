@@ -54,6 +54,17 @@ Feature: Running a network file import
     And the import failed as "network-exists" with no load failure
     And no file is staged
 
+  Scenario: A name another import took while this one waited fails the import
+    Given a running API whose imports wait to be run
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the waiting imports are run one after another
+    And the import is polled until it ends
+    Then the import reads "failed" for network "iberia" of "acme" from file "example_3.nc"
+    And the import failed as "network-exists" with no load failure
+    And no file is staged
+
   Scenario: An import nothing will queue fails at once
     Given a running API whose imports cannot be queued
     And project "acme" exists for uploads

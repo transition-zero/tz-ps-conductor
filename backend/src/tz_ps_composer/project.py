@@ -687,13 +687,23 @@ class Project:
         )
 
     def import_network(
-        self, name: str, path: Path, *, framework: str, title: str, description: str = ""
+        self,
+        name: str,
+        path: Path,
+        *,
+        framework: str,
+        title: str,
+        description: str = "",
+        import_id: str,
     ) -> VersionInfo:
         """Saves the file as version 1 of a new network called ``name``, whatever name the
-        file itself holds."""
+        file itself holds, naming ``import_id`` as the version's ``authoring_import_id``."""
         network = Network.load_network_file(framework, path)
         network.name = name
-        return self.save_network(network, title=title, description=description)
+        network.project_name = self.name
+        return self._warehouse.networks.add(
+            network.model, title, description=description, authoring_import_id=import_id
+        )
 
     def _write_the_saved_version(
         self,

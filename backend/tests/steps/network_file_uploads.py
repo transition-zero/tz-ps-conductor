@@ -31,6 +31,7 @@ from tz_ps_composer.dependencies import (
     clear_dependencies,
     get_import_executor,
     get_import_staging_space,
+    get_import_store,
 )
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -245,6 +246,17 @@ def _(held_imports: HeldImports) -> None:
     assert held_imports.import_ids, "no import is waiting"
     for import_id in held_imports.import_ids:
         get_import_executor().submit_import(import_id)
+
+
+@when("the waiting imports are run one after another")
+def _(held_imports: HeldImports) -> None:
+    assert held_imports.import_ids, "no import is waiting"
+    for import_id in held_imports.import_ids:
+        get_import_executor().submit_import(import_id)
+        deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+        while get_import_store().get(import_id).outcome is None:
+            assert time.monotonic() < deadline, f"import {import_id} never ended"
+            time.sleep(0.02)
 
 
 @when("the import is polled until it ends")
