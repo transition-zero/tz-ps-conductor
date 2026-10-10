@@ -160,6 +160,16 @@ def _(lifecycle_context: LifecycleContext) -> None:
     _start(lifecycle_context, build_client(lifecycle_context.stack, overrides))
 
 
+@given("the server's home directory has a backslash in its path")
+def _(isolated_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # An OSError renders its filename with repr(), which doubles a backslash on any OS.
+    home = isolated_home / "back\\slash"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    clear_dependencies()
+
+
 @given("a running API whose imports wait to be run")
 def _(lifecycle_context: LifecycleContext, held_imports: HeldImports) -> None:
     _start_holding_imports(lifecycle_context, held_imports)
@@ -396,9 +406,11 @@ def _(lifecycle_context: LifecycleContext, failure_reason: str) -> None:
 
 @then(parsers.parse('the import\'s error names "{file_name}" and not the staged file'))
 def _(lifecycle_context: LifecycleContext, file_name: str) -> None:
-    error = _body(lifecycle_context)["error"]
+    body = _body(lifecycle_context)
+    staged_file = get_import_store().get(body["id"]).request.staged_file
+    error = body["error"]
     assert file_name in error, error
-    assert str(get_import_staging_space().directory) not in error, error
+    assert Path(staged_file).stem not in error, error
 
 
 @then("the import reports no warnings")

@@ -52,6 +52,17 @@ Feature: Running a network file import
     Then the import failed as "network-file-unreadable" with load failure "file_not_found"
     And the import's error names "example_3.nc" and not the staged file
 
+  Scenario: A staged file gone from a path holding a backslash is not named either
+    Given the server's home directory has a backslash in its path
+    And a running API whose imports wait to be run
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the staged file is deleted
+    And the waiting imports are run
+    And the import is polled until it ends
+    Then the import failed as "network-file-unreadable" with load failure "file_not_found"
+    And the import's error names "example_3.nc" and not the staged file
+
   Scenario: A name taken while the import waited fails the import
     Given a running API whose imports wait to be run
     And project "acme" exists for uploads
