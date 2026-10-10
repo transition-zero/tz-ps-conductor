@@ -16,8 +16,8 @@ type Tree = Record<string, string | null>;
 const CLEAN: Tree = {
 	"tsconfig.json": `{
 		/* comments are legal in tsconfig */
-		"compilerOptions": { "paths": { "#/*": ["./src/*"], "@/*": ["./src/*"] } }
-	}`,
+		"compilerOptions": { "paths": { "#/*": ["./src/*"], "@/*": ["./src/*",], }, },
+	} // and so are trailing commas`,
 	"package.json": JSON.stringify({
 		dependencies: {
 			react: "^19.2.0",
@@ -179,6 +179,17 @@ test("ui globbing its own layer and excluding sdk passes", () => {
 
 	// Assert
 	expect(violations).toEqual([]);
+});
+
+test("a tsconfig with a statement after the object is rejected", () => {
+	// Arrange
+	const tree: Tree = { "tsconfig.json": `{"compilerOptions":{}}\n);foo;(0` };
+
+	// Act
+	const act = () => check(tree);
+
+	// Assert
+	expect(act).toThrow("tsconfig.json: not JSON");
 });
 
 test("the script checks the tree when run through a symlinked path", () => {
