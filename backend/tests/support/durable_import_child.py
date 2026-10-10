@@ -1,7 +1,8 @@
 """Child process for the import recovery test: submit an import, then block inside its
-import step so the parent can kill this process mid-flight.
+import step so the parent can kill this process mid-flight. Given ``after-save``, it
+blocks once the network is saved, before the step's result is checkpointed.
 
-Run: python durable_import_child.py <state_dir>
+Run: python durable_import_child.py <state_dir> [after-save]
 """
 
 from __future__ import annotations
@@ -36,13 +37,15 @@ NETWORK = "iberia"
 SENTINEL = "importing.sentinel"
 IMPORT_ID = "import_id.txt"
 ATTEMPTS = "attempts.log"
+AFTER_SAVE = "after-save"
 _BLOCK_SECONDS = 600
 
 
 class BlockingImportSteps:
-    def __init__(self, imports: NetworkImports, state_dir: Path) -> None:
+    def __init__(self, imports: NetworkImports, state_dir: Path, *, after_save: bool) -> None:
         self._imports = imports
         self._state_dir = state_dir
+        self._after_save = after_save
 
     def mark_running(self, import_id: str) -> None:
         self._imports.mark_running(import_id)
@@ -50,6 +53,8 @@ class BlockingImportSteps:
     def import_staged_file(self, import_id: str) -> ImportOutcome:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("child\n")
+        if self._after_save:
+            self._imports.import_staged_file(import_id)
         (self._state_dir / SENTINEL).write_text("importing")
         time.sleep(_BLOCK_SECONDS)
         return self._imports.import_staged_file(import_id)
@@ -83,7 +88,7 @@ def build_runner(storage: StorageConfig) -> Runner:
     )
 
 
-def main(state_dir: Path) -> None:
+def main(state_dir: Path, *, after_save: bool) -> None:
     storage = StorageConfig(root_path=str(state_dir))
     imports = build_network_imports(storage)
     start_durable_runtime(
@@ -91,7 +96,7 @@ def main(state_dir: Path) -> None:
             system_database_url=build_workflows_url(storage),
             work=build_runner(storage).worker,
             config=DurableConfig(),
-            imports=BlockingImportSteps(imports, state_dir),
+            imports=BlockingImportSteps(imports, state_dir, after_save=after_save),
         )
     )
     imports.projects.create(PROJECT)
@@ -108,4 +113,4 @@ def main(state_dir: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), after_save=sys.argv[2:] == [AFTER_SAVE])
