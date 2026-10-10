@@ -314,7 +314,9 @@ the run page's Log tab shows them as they arrive.
   lines that attempt wrote before are dropped, and a `composer` line says so.
 - **The file.** HiGHS writes to a file under `<storage.root_path>/solve-spill/solver-logs/`,
   which is read every `log_poll_seconds` and deleted when the solve ends. A process
-  killed part way through a solve leaves its file there.
+  killed part way through a solve leaves its file there, and so can a solve on Windows.
+  At start-up, before any solve runs, the service deletes every file in that directory.
+  A file it cannot delete is logged as a warning and left.
 - **The console.** HiGHS still writes to the server's console too, so the terminal or
   `docker logs` shows every solve's output, interleaved when solves run at once.
 
