@@ -96,7 +96,11 @@ const STEP_ITEMS = (Object.entries(STEPS) as [Step, { label: string }][]).map(
 const PREVIEWED = 3;
 
 function Mono({ children }: { children: string }) {
-	return <span className="font-mono text-[0.8rem]">{children}</span>;
+	return (
+		<span className="whitespace-nowrap font-mono text-[0.8rem]">
+			{children}
+		</span>
+	);
 }
 
 function LabelsPreview({

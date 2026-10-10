@@ -366,77 +366,79 @@ function NewNetworkForm({
 				</Alert>
 			)}
 			<FieldGroup>
-				<form.Field
-					name="name"
-					validators={{
-						onChange: ({ value }) => nameRefusal(value, names, "network"),
-					}}
-				>
-					{(field) => {
-						const message = shownError(refusal.fields.name, field.state.meta);
-						return (
-							<Field data-invalid={message !== undefined}>
-								<FieldLabel htmlFor="new-network-name">Name</FieldLabel>
-								<Input
-									id="new-network-name"
-									value={field.state.value}
-									onBlur={field.handleBlur}
-									onChange={(event) => {
-										clear("name");
-										field.handleChange(event.target.value);
-									}}
-									aria-invalid={message !== undefined}
-								/>
-								<FieldMessage error={message} value={field.state.value} />
-							</Field>
-						);
-					}}
-				</form.Field>
-				<form.Field
-					name="framework"
-					validators={{ onChange: ({ value }) => frameworkProblem(value) }}
-				>
-					{(field) => {
-						const message = shownError(
-							refusal.fields.framework,
-							field.state.meta,
-						);
-						return (
-							<Field data-invalid={message !== undefined}>
-								<FieldLabel htmlFor="new-network-framework">
-									Framework
-								</FieldLabel>
-								<Select
-									value={field.state.value === "" ? null : field.state.value}
-									onValueChange={(next) => {
-										clear("framework");
-										field.handleChange(next ?? "");
-									}}
-								>
-									<SelectTrigger
-										id="new-network-framework"
-										className="w-full"
+				<div className="grid grid-cols-2 gap-4">
+					<form.Field
+						name="name"
+						validators={{
+							onChange: ({ value }) => nameRefusal(value, names, "network"),
+						}}
+					>
+						{(field) => {
+							const message = shownError(refusal.fields.name, field.state.meta);
+							return (
+								<Field data-invalid={message !== undefined}>
+									<FieldLabel htmlFor="new-network-name">Name</FieldLabel>
+									<Input
+										id="new-network-name"
+										value={field.state.value}
 										onBlur={field.handleBlur}
+										onChange={(event) => {
+											clear("name");
+											field.handleChange(event.target.value);
+										}}
 										aria-invalid={message !== undefined}
+									/>
+									<FieldMessage error={message} value={field.state.value} />
+								</Field>
+							);
+						}}
+					</form.Field>
+					<form.Field
+						name="framework"
+						validators={{ onChange: ({ value }) => frameworkProblem(value) }}
+					>
+						{(field) => {
+							const message = shownError(
+								refusal.fields.framework,
+								field.state.meta,
+							);
+							return (
+								<Field data-invalid={message !== undefined}>
+									<FieldLabel htmlFor="new-network-framework">
+										Framework
+									</FieldLabel>
+									<Select
+										value={field.state.value === "" ? null : field.state.value}
+										onValueChange={(next) => {
+											clear("framework");
+											field.handleChange(next ?? "");
+										}}
 									>
-										<SelectValue placeholder="Select a framework" />
-									</SelectTrigger>
-									<SelectContent>
-										{frameworks.map((framework) => (
-											<SelectItem key={framework} value={framework}>
-												{framework}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-								<FieldMessage
-									error={message}
-									description="The framework the network is modelled in."
-								/>
-							</Field>
-						);
-					}}
-				</form.Field>
+										<SelectTrigger
+											id="new-network-framework"
+											className="w-full"
+											onBlur={field.handleBlur}
+											aria-invalid={message !== undefined}
+										>
+											<SelectValue placeholder="Select a framework" />
+										</SelectTrigger>
+										<SelectContent>
+											{frameworks.map((framework) => (
+												<SelectItem key={framework} value={framework}>
+													{framework}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+									<FieldMessage
+										error={message}
+										description="The framework the network is modelled in."
+									/>
+								</Field>
+							);
+						}}
+					</form.Field>
+				</div>
 				{loading ? (
 					<form.Field
 						name="file"
