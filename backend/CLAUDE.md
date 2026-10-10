@@ -1110,7 +1110,8 @@ repeated here.
   listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
   `title`, `description`, `restored_from` and `copied_from` because the Protocol requires
   them, and stores none; its answer names no run and no parent, a replay
-  rewrites the one version, and `update()` is last-write-wins: a solve that raced an
+  rewrites the one version, an `authoring_import_id` is kept until the next write so a
+  replayed import finds the network it saved, and `update()` is last-write-wins: a solve that raced an
   edit overwrites it. A person's save that names an `expected_version_id` is checked
   against the record's `version_id` under the record lock, and refused when another
   write landed first. A run version is authored onto whatever is stored when the publish
