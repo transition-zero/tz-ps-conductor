@@ -361,7 +361,7 @@ repeated here.
   (`tz_ps_datawarehouse`), through `DurableConfig.log_cap` and
   `build_run_store(storage, log_cap)`; `log_poll_seconds` (1.0) reaches the solver as
   `SolverDependencies.log_poll_seconds`, because it is fixed at creation as `SolveLimits`
-  is (both delegated, #717). Neither goes on `StorageConfig`, `SolveRequest` or the sink.
+  is. Neither goes on `StorageConfig`, `SolveRequest` or the sink.
 - **DuckDB always gets a memory cap.** Left alone its `memory_limit` is about 80% of the
   machine, so a query over a year of hourly results grows until the OS kills the
   process. The warehouse's cap is `StorageConfig.duckdb_memory_limit_bytes`, travelling
@@ -785,7 +785,7 @@ repeated here.
   the lines it read. **The route reads the run's status before the log**, because an
   attempt writes its last line before it ends; read after, a line could slip between.
   The route calls `runner.runs.read_log` directly. The line's wire schema is the domain
-  `RunLogLine` (delegated, #717), so a change to that model changes the body. An unknown
+  `RunLogLine`, so a change to that model changes the body. An unknown
   run is 404 `run-not-found`.
 
 ### Domain model
@@ -1375,8 +1375,7 @@ lost.
 - **The solver log is rows of `run_log_lines`, written by `RunStore.append_log(job_id,
   attempt, lines)` and read by `RunStore.read_log(run_id, *, after=, limit, attempt=)`.**
   Its line types (`LogLine`, `RunLogLine`, `LogSource`, `JobAttempt`, `RunLog`) live in
-  `tz_ps_models.run_log`, because the solver sink in `tz_ps_ports` needs `LogLine` too
-  (delegated, #717).
+  `tz_ps_models.run_log`, because the solver sink in `tz_ps_ports` needs `LogLine` too.
   - `seq` is one sequence over the whole table, never per attempt, so a cursor runs on
     across a restart and a new attempt without meeting a number it already passed.
   - `read_log` with no `attempt` reads the attempt that wrote the run's most recent line,
@@ -1483,7 +1482,7 @@ lost.
   input number becomes a Python object in this process.
 - **The worker keeps a solve's output through `RunLogWriter`** (`tz_ps_runner.worker`:
   `append_log`, `restart_log`), which `RunStore` satisfies: `Runner` hands the worker its
-  own `run_store`. The log methods are not on `JobLifecycle` (delegated, #717). Per
+  own `run_store`. The log methods are not on `JobLifecycle`. Per
   attempt it calls `restart_log` before the solve, every time, so a recovered attempt that
   writes nothing still loses its stale lines, and it hands the solver a `SolverLog` that
   writes to that (job, attempt). A failed log write is a warning, never a failed solve.
@@ -1641,10 +1640,20 @@ DuckDB binds that solver alone.
   under `<spill_directory>/solver-logs/` (the system temp directory with no
   `SolveLimits`), reads it every `log_poll_seconds` on a thread, and routes the `pypsa`
   and `linopy` records to the solve that made them through a contextvar, not a thread
-  filter (delegated, #717), lowering those loggers to INFO while any solve runs. **Do not
+  filter, lowering those loggers to INFO while any solve runs. **Do not
   pass `log_to_console=False`:** the owner chose to keep HiGHS on the server's console.
   HiGHS writes from C to file descriptor 1, so never redirect it to capture the output;
   that would take every concurrent solve's and the server's own.
+- **The PyPSA solver deletes every file in `<spill_directory>/solver-logs/` when it is
+  created** (owner, 2026-10-10). A file is left there by a process killed mid-solve, or
+  on Windows when HiGHS still held it as the solve ended; the delete at the solve's end is
+  best effort and logs a warning. The composition root creates the solver once, in
+  `build_runner`, before `start_durable_runtime` launches DBOS, so no solve of this
+  process is running yet; a file that cannot be deleted logs a warning and is skipped.
+  **Never create a second solver with the same `SolveLimits` while the first can be
+  solving:** its sweep would delete the running solve's file. With no `SolveLimits`
+  nothing is swept, because the system temp directory is shared.
+  `tests/test_dependencies.py` checks that the files are gone when DBOS launches.
 - **A solver writes status `succeeded` and no other.** A failed solve raises and writes
   no handover (`SolveAttempt.handover = None`); the runner then writes the failed
   attempt's version as `update` with content None and a status. The runner must not

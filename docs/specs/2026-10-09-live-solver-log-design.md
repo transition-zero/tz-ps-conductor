@@ -269,8 +269,8 @@ data-loading rules prefer generated builders over hand-written accumulation.
 
 ### Decided during the build
 
-The stack was built unattended. These conventions were taken on the owner's behalf and
-wait for the owner's confirmation:
+The stack was built unattended. These conventions were taken on the owner's behalf, and
+the owner confirmed decisions 10 to 17 on 10 Oct 2026:
 
 10. **The cap reaches the store as a `LogCap` (#718).** `DurableConfig.log_cap` builds it
     and the composition root passes it to `build_run_store`, as `DuckdbLimits` travels. Not
@@ -285,6 +285,17 @@ wait for the owner's confirmation:
     `RunStore` satisfies; `JobLifecycle` gains no log methods.
 15. **The line on the wire is the domain `RunLogLine` (#720),** not a copy in
     `tz_ps_http.schemas`.
+16. **A solver package's logger is found through the `tz_ps_runner.solvers` entry point
+    (#731),** as a framework package's is through its own, so `logging_config` names no
+    solver package.
+17. **The PyPSA solver sweeps `solver-logs/` when it is created (#731).** The owner chose
+    a start-up sweep for the file a killed process, or a solve on Windows, leaves behind.
+    The solver package owns the directory's name and is handed the spill directory in
+    `SolveLimits`, so it deletes every file in `<spill_directory>/solver-logs/` in its
+    constructor, and a file it cannot delete logs a warning and is skipped. The composition
+    root creates the solver once, in `build_runner`, before DBOS launches, so no solve has
+    started. Not taken: a method on the `Solver` port that the start-up calls, or moving
+    the directory's name into `SolveLimits` so the composer sweeps it.
 
 ### Where the build differs from the plan above
 
@@ -297,7 +308,8 @@ wait for the owner's confirmation:
   wrote the run's most recent line, so a retry shows the previous attempt until it writes.
 - **The scratch file is `<spill_directory>/solver-logs/<random>.log`,** not
   `<scratch>/<job>/<attempt>.log`, because `SolveRequest` carries no job or attempt. The
-  solver deletes it when the solve ends; the worker does not.
+  solver deletes it when the solve ends; the worker does not. What a killed process or a
+  Windows solve leaves is deleted at the next start-up (decision 17).
 - **While a solve runs, the `pypsa` and `linopy` loggers are lowered to INFO,** or the
   records that frame the output are never made.
 - **`GET /runs/{id}/log` also answers `attempt` (`{job_id, attempt}`, nullable).** `limit`
