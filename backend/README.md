@@ -332,4 +332,5 @@ reason `retries_exhausted`.
   it to a constant. Bump that constant whenever a step is added, removed or
   reordered in the solve workflow, because recovery replays by step position.
   Bumping it does strand whatever was in flight; the start-up sweep fails those
-  jobs with a reason rather than leaving them in `RUNNING` for good.
+  jobs with a reason rather than leaving them in `RUNNING` for good. An import it
+  strands is not failed, and stays `running`.

@@ -1117,11 +1117,16 @@ repeated here.
   built from a commit, so a later version of the copy names none. It is not rewritten
   when the source's project is renamed or the source deleted, so it can name a version
   no read reaches.
+- **An imported network's first version names its import,**
+  `VersionInfo.authoring_import_id`, passed to `NetworkWarehouse.add` as
+  `authoring_import_id` (delegated, #325). Git writes it as an `Authoring-Import` trailer
+  on that commit alone.
 - **A `NON_VERSIONED` backend keeps one version and no genealogy,** and
   `NetworkWarehouse.keeps_history` says so (git True, JSON False), which the versions
   listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
-  `title`, `description`, `restored_from` and `copied_from` because the Protocol requires
-  them, and stores none; its answer names no run and no parent, a replay
+  `title`, `description`, `restored_from`, `copied_from` and `authoring_import_id`
+  because the Protocol requires them, and stores none; its answer names no run and no
+  parent, a replay
   rewrites the one version, and `update()` is last-write-wins: a solve that raced an
   edit overwrites it. A person's save that names an `expected_version_id` is checked
   against the record's `version_id` under the record lock, and refused when another
@@ -1217,8 +1222,8 @@ repeated here.
 
 The git adapter commits the `NetworkModel` document alone, split by the same series
 codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`,
-`description`, `version_number`, `parent_version_id`, `copied_from`) lives in commit
-trailers and the commit graph.
+`description`, `version_number`, `parent_version_id`, `copied_from`,
+`authoring_import_id`) lives in commit trailers and the commit graph.
 
 - **A write guards on the old value, not on a read.** It passes the expected old sha to
   `git update-ref --stdin`, then re-reads the ref to tell a lost update from git
@@ -1478,8 +1483,9 @@ lost.
   parameter of `solve_durably` or `import_durably` without a bump replays into the wrong
   step or raises `TypeError`. A change to a type a step returns needs one too, because
   DBOS replays the recorded value: `ImportOutcome` gaining `warnings` was the bump to 8.
-  `mark_stranded_jobs_failed` fails whatever a bump strands of the solves; nothing yet
-  sweeps a stranded import.
+  `mark_stranded_jobs_failed` fails whatever a bump strands of the solves. Nothing
+  handles an import a bump strands: its workflow exists but will never be recovered, so
+  it stays `running` and its staged file stays.
 - **The retry loop lives in the workflow body, not in the step.** Each attempt is a
   separate step, so the attempt count survives a restart. **Do not turn on
   `retries_allowed`:** it is an in-process count that neither survives a restart nor
@@ -1516,13 +1522,27 @@ lost.
   and not the system temp directory, which may be small or the container layer.
   `record_outcome` records first and then discards the file, success or failure. Nothing
   yet sweeps a file whose request was never recorded (a kill between the two).
+- **Start-up submits again every import with no outcome and no workflow.**
+  `submit_stranded_imports` (`tz_ps_durable_runner.sweep`), called by
+  `start_durable_runner` right after `mark_stranded_jobs_failed`, reads
+  `ImportStore.list_pending_dispatches()`. An import claimed under a
+  `NetworkImport.workflow_id` that DBOS does not know is submitted under that same id
+  through `submit_import_workflow`, so DBOS starts one workflow however many submit it; an
+  unclaimed one goes through `DbosImportExecutor.submit_import`. It checks for an outcome
+  first, because the listing is a snapshot.
+- **A replayed save answers the network it saved, not `network-exists`** (delegated,
+  #325). `Project.import_network` takes the `import_id` and passes it to
+  `NetworkWarehouse.add` as `authoring_import_id`. `NetworkImports._save_network` treats
+  `NetworkAlreadyExistsError` as success when the network's first version carries this
+  import's id, and re-raises otherwise. A `NON_VERSIONED` backend stores no id, so there a
+  replay still reads `network-exists`.
 - **`import_staged_file` reports a failure, never raises it,** or the import would stay
   `running`. `Project.import_network` loads the file, sets the network's name to the
   requested one (never the name inside the file) and saves version 1, titled
   `Import <file_name>` unless the request has a title. `_REASON_BY_ERROR` maps the error,
   first match winning: `NetworkLoadError` is `network-file-unreadable` with its
   `LoadFailureReason` as `load_failure_reason`; `NetworkAlreadyExistsError`
-  `network-exists` (another write took the name while the import waited);
+  `network-exists` (another write took the name while the import waited, not a replay of this import's own save);
   `ProjectNotFoundError` `project-not-found`; `InvalidNetworkValuesError`
   `invalid-network-values`; a leftover `ValueError` or `TypeError`
   `network-file-unreadable` (a file that reads but cannot be modelled). Anything else is
