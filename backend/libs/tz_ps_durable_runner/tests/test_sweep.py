@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from dbos import DBOS
+from dbos import DBOS, SetEnqueueOptions, SetWorkflowID, WorkflowStatusString
 from tz_ps_datawarehouse import ImportStore, StorageConfig, build_import_store
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_durable_runner import (
@@ -21,6 +21,7 @@ from tz_ps_durable_runner import (
     stop_durable_runtime,
     submit_stranded_imports,
 )
+from tz_ps_durable_runner.runtime import IMPORT_QUEUE_NAME, import_durably
 from tz_ps_models import (
     FailureReason,
     ImportOutcome,
@@ -34,6 +35,7 @@ from tz_ps_models import (
 
 RUN = "run-1"
 _TIMEOUT_SECONDS = 30.0
+_OLDER_VERSION = "0"
 
 
 class RecordingCompletion:
@@ -182,9 +184,34 @@ def test_an_import_whose_workflow_is_running_is_left_alone(
     import_id = _submit_import(imports)
     DbosImportExecutor(imports).submit_import(import_id)
     assert import_steps.started.wait(timeout=_TIMEOUT_SECONDS)
+    workflow_id = imports.get(import_id).workflow_id
 
     # Act
     submitted = submit_stranded_imports(imports)
 
     # Assert
-    assert submitted == []
+    assert (submitted, imports.get(import_id).workflow_id) == ([], workflow_id)
+
+
+def test_an_import_whose_workflow_an_older_version_wrote_runs_again_under_a_new_one(
+    imports: ImportStore, import_steps: ImportSteps
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    stranded = f"{import_id}:00000000"
+    imports.record_dispatch(import_id, stranded)
+    with SetWorkflowID(stranded), SetEnqueueOptions(app_version=_OLDER_VERSION):
+        DBOS.enqueue_workflow(IMPORT_QUEUE_NAME, import_durably, import_id)
+    import_steps.release.set()
+
+    # Act
+    submitted = submit_stranded_imports(imports)
+
+    # Assert
+    assert submitted == [import_id]
+    _wait_for_the_outcome(imports, import_id)
+    rerun = imports.get(import_id)
+    assert rerun.status is ImportStatus.SUCCEEDED
+    assert rerun.workflow_id not in (None, stranded)
+    old = DBOS.get_workflow_status(stranded)
+    assert old is not None and old.status == WorkflowStatusString.CANCELLED.value

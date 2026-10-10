@@ -113,14 +113,57 @@ def test_only_the_first_dispatch_claims_an_import(store: ImportStore) -> None:
     assert (first, second) == (RecordResult.APPLIED, RecordResult.DUPLICATE)
 
 
+def test_a_redispatch_moves_the_claim_from_the_workflow_that_holds_it(
+    store: ImportStore,
+) -> None:
+    # Arrange
+    import_id = _submit(store)
+    store.record_dispatch(import_id, "workflow-1")
+
+    # Act
+    result = store.record_redispatch(import_id, "workflow-1", "workflow-2")
+
+    # Assert
+    assert (result, store.get(import_id).workflow_id) == (RecordResult.APPLIED, "workflow-2")
+
+
+def test_a_redispatch_from_a_workflow_that_no_longer_holds_the_claim_moves_nothing(
+    store: ImportStore,
+) -> None:
+    # Arrange
+    import_id = _submit(store)
+    store.record_dispatch(import_id, "workflow-1")
+    store.record_redispatch(import_id, "workflow-1", "workflow-2")
+
+    # Act
+    result = store.record_redispatch(import_id, "workflow-1", "workflow-3")
+
+    # Assert
+    assert (result, store.get(import_id).workflow_id) == (RecordResult.DUPLICATE, "workflow-2")
+
+
+def test_a_redispatch_of_a_finished_import_moves_nothing(store: ImportStore) -> None:
+    # Arrange
+    import_id = _submit(store)
+    store.record_dispatch(import_id, "workflow-1")
+    store.record_outcome(import_id, _SUCCEEDED)
+
+    # Act
+    result = store.record_redispatch(import_id, "workflow-1", "workflow-2")
+
+    # Assert
+    assert (result, store.get(import_id).workflow_id) == (RecordResult.DUPLICATE, "workflow-1")
+
+
 @pytest.mark.parametrize(
     "write",
     [
         lambda store: store.mark_running("nope"),
         lambda store: store.record_outcome("nope", _SUCCEEDED),
         lambda store: store.record_dispatch("nope", "workflow-1"),
+        lambda store: store.record_redispatch("nope", "workflow-1", "workflow-2"),
     ],
-    ids=["mark_running", "record_outcome", "record_dispatch"],
+    ids=["mark_running", "record_outcome", "record_dispatch", "record_redispatch"],
 )
 def test_a_write_to_an_import_nobody_submitted_is_refused(
     store: ImportStore, write: Callable[[ImportStore], object]

@@ -2,8 +2,9 @@
 the current process, so bumping the pinned version leaves in-flight jobs with nothing
 that will ever answer them. The job sweep fails those and nothing else.
 
-An import whose process stopped before its workflow was enqueued has no workflow at all;
-the import sweep submits it again, since its staged file is still on disk.
+An import whose process stopped before its workflow was enqueued has no workflow at all,
+and one whose workflow an older version wrote will never be recovered; the import sweep
+runs either again, since its staged file is still on disk.
 """
 
 from __future__ import annotations
@@ -12,10 +13,10 @@ import logging
 
 from dbos import DBOS, WorkflowStatus, WorkflowStatusString
 from tz_ps_datawarehouse import DurableRunStore, ImportStore
-from tz_ps_models import FailureReason, Job, NetworkImport, Outcome
+from tz_ps_models import FailureReason, Job, NetworkImport, Outcome, RecordResult
 
 from tz_ps_durable_runner.executor import DbosImportExecutor, submit_import_workflow
-from tz_ps_durable_runner.runtime import JobCompletion
+from tz_ps_durable_runner.runtime import JobCompletion, build_workflow_id
 
 logger = logging.getLogger(__name__)
 
@@ -72,28 +73,47 @@ def _build_stranded_outcome(job_id: str) -> Outcome:
 
 
 def submit_stranded_imports(store: ImportStore) -> list[str]:
-    """An import claimed under a workflow id is submitted under that same id, so a
-    submission racing this sweep starts the one workflow, not two."""
-    stranded = [pending for pending in store.list_pending_dispatches() if _has_no_workflow(pending)]
+    """An import claimed under a workflow id with no workflow is submitted under that
+    same id, so a submission racing this sweep starts the one workflow, not two."""
     executor = DbosImportExecutor(store)
     submitted = []
-    for pending in stranded:
+    for pending in store.list_pending_dispatches():
         if _has_finished_import(store, pending.import_id):
             # list_pending_dispatches() is a snapshot, and a submission that failed to
             # enqueue records its outcome while this sweep runs.
             continue
-        if pending.workflow_id is None:
-            executor.submit_import(pending.import_id)
-        else:
-            submit_import_workflow(pending.import_id, pending.workflow_id)
-        submitted.append(pending.import_id)
+        if _submit_if_stranded(store, executor, pending):
+            submitted.append(pending.import_id)
     if submitted:
         logger.warning("submitted %d stranded imports again: %s", len(submitted), submitted)
     return submitted
 
 
-def _has_no_workflow(pending: NetworkImport) -> bool:
-    return pending.workflow_id is None or DBOS.get_workflow_status(pending.workflow_id) is None
+def _submit_if_stranded(
+    store: ImportStore, executor: DbosImportExecutor, pending: NetworkImport
+) -> bool:
+    if pending.workflow_id is None:
+        executor.submit_import(pending.import_id)
+        return True
+    status = DBOS.get_workflow_status(pending.workflow_id)
+    if status is None:
+        submit_import_workflow(pending.import_id, pending.workflow_id)
+        return True
+    if status.status in _LIVE_STATUSES and not _is_recoverable(status):
+        return _rerun_import(store, pending.import_id, pending.workflow_id)
+    return False
+
+
+def _rerun_import(store: ImportStore, import_id: str, stranded: str) -> bool:
+    """Claims before it cancels: a start-up that stops between the two leaves the new
+    claim with no workflow, which the next sweep submits. Cancelled first, the import
+    would hold a cancelled workflow that no sweep takes for stranded."""
+    workflow_id = build_workflow_id(import_id)
+    if store.record_redispatch(import_id, stranded, workflow_id) is not RecordResult.APPLIED:
+        return False
+    DBOS.cancel_workflow(stranded)
+    submit_import_workflow(import_id, workflow_id)
+    return True
 
 
 def _has_finished_import(store: ImportStore, import_id: str) -> bool:
