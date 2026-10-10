@@ -411,6 +411,10 @@ wait for the owner's confirmation:
     that ends after its dialog closed is announced by a toast; a one-off landing summary
     travels in router state (`HistoryState.imported`); `src/test/setup.ts` swaps jsdom's
     `FormData` for Node's.
+22. **The import id is carried as genealogy, like `copied_from` (#741):**
+    `NetworkWarehouse.add(..., authoring_import_id=)`, read back as
+    `VersionInfo.authoring_import_id`. A replayed save that meets `network-exists`
+    succeeds when the network's first version carries its own import's id.
 
 ### Where the build differs from the plan above
 
@@ -450,9 +454,20 @@ wait for the owner's confirmation:
   `worker_concurrency`. `APPLICATION_VERSION` went to 7 for the workflow and to 8 for
   `ImportOutcome.warnings`. The record's migrations are 0006, 0007 and 0008, with 0006 on
   0004 until #718's 0005 lands; whichever lands second re-points its `down_revision`.
-- **No sweep fails a stranded import.** An import a later version bump strands stays
-  `running`, and its file stays. A kill between the warehouse write and the step's
-  checkpoint replays as `network-exists`, although the network landed.
+- **Start-up submits again an import a stop left with no workflow (#741).**
+  `submit_stranded_imports` runs after `mark_stranded_jobs_failed` and takes every import
+  with no outcome whose workflow DBOS does not know. A claimed one is submitted under its
+  claimed workflow id, so DBOS starts it once; an unclaimed one goes through
+  `DbosImportExecutor.submit_import`.
+- **A replayed save answers the network it saved (#741).** The import id is genealogy on
+  the network's first version, `VersionInfo.authoring_import_id` (git: an
+  `Authoring-Import` trailer). A kill between the warehouse write and the step's
+  checkpoint replays into `NetworkAlreadyExistsError`, which `_save_network` answers with
+  that version when the id is this import's. The JSON warehouse stores no id, so there it
+  still fails `network-exists`, although the network landed.
+- **An import a later version bump strands stays `running`,** and its file stays: its
+  workflow exists, so the start-up sweep leaves it, but DBOS will not recover it. Whether
+  to fail it or submit it again waits on the owner.
 - **`GET /imports/{id}` answers the network at the recorded version under the requested
   name,** so `network` is `null` once the network is renamed or deleted. There is no
   listing of imports.
