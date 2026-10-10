@@ -158,7 +158,7 @@ components:
         The plural path segment for a component type, e.g. `links`, as the
         `url_token` of GET /frameworks/{framework}/component-types names it
         for the network's framework. A token that framework does not define
-        is rejected with 422.
+        is 404 (`component-type-not-found`).
     FrameworkName:
       name: framework
       in: path
