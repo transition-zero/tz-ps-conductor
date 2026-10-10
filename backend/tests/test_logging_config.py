@@ -99,6 +99,12 @@ class TestConfigureLogging:
         assert not logger.isEnabledFor(logging.DEBUG)
         assert logger.isEnabledFor(logging.INFO)
 
+    def test_an_error_console_still_makes_warning_records(self) -> None:
+        configure_logging(LoggingConfig(console_level="ERROR"))
+        logger = logging.getLogger(_LOGGER_NAME)
+        assert logger.isEnabledFor(logging.WARNING)
+        assert logger.handlers[0].level == logging.ERROR
+
     def test_a_debug_console_enables_debug(self) -> None:
         configure_logging(LoggingConfig(console_level="DEBUG"))
         assert logging.getLogger(_LOGGER_NAME).isEnabledFor(logging.DEBUG)
