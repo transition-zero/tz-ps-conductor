@@ -55,13 +55,8 @@ export interface CompareSearch {
 	to: string;
 }
 
-// The router parses each search value as JSON, so an all-digit id typed into the
-// address arrives as a number.
 function readId(value: unknown): string {
-	if (typeof value === "string") {
-		return value;
-	}
-	return typeof value === "number" ? String(value) : "";
+	return typeof value === "string" ? value : "";
 }
 
 export function readCompareSearch(
