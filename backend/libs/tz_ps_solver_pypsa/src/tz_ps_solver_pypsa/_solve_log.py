@@ -20,6 +20,8 @@ from pathlib import Path
 from tz_ps_models import LogLine, LogSource
 from tz_ps_ports import SolverLog
 
+logger = logging.getLogger(__name__)
+
 _LOGGER_SOURCES = {"pypsa": LogSource.PYPSA, "linopy": LogSource.LINOPY}
 _SCRATCH_DIRECTORY = "solver-logs"
 
@@ -175,7 +177,8 @@ class _Tail:
 def collect_solve_output(
     log: SolverLog, scratch: Path | None, poll_seconds: float
 ) -> Iterator[Path]:
-    """Answers the file to pass as ``log_fn``, and removes it when the block exits.
+    """Answers the file to pass as ``log_fn``, and removes it when the block exits. The
+    block must have closed the solver's handle on it by then, or Windows keeps the file.
 
     New lines reach ``log`` every ``poll_seconds``, and the rest when the block exits,
     whether or not it raised.
@@ -189,4 +192,13 @@ def collect_solve_output(
     finally:
         _current.reset(token)
         output.flush(is_final=True)
+        _discard_scratch_file(path)
+
+
+def _discard_scratch_file(path: Path) -> None:
+    """Windows refuses to delete a file a solver still holds open, and the solve's
+    outcome must not depend on that."""
+    try:
         path.unlink(missing_ok=True)
+    except OSError as error:
+        logger.warning("Left the solver's scratch file %s: %s", path, error)

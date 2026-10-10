@@ -559,6 +559,51 @@ def test_the_solvers_scratch_file_is_removed_when_the_solve_ends(
     assert list(tmp_path.rglob("*.log")) == []
 
 
+@pytest.fixture
+def refused_log_removal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuses to delete a solver log as Windows does while a process holds it open."""
+    unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if path.parent.name == "solver-logs":
+            raise PermissionError(32, "The process cannot access the file", str(path))
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+
+
+@requires_pypsa
+@pytest.mark.usefixtures("refused_log_removal")
+def test_a_scratch_file_that_cannot_be_removed_does_not_fail_the_solve(tmp_path: Path) -> None:
+    # Arrange
+    request = _request_for(_single_bus_network(generator_capacity=2000))
+
+    # Act
+    written = _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert _topology_of(written)["status"] == "succeeded"
+
+
+@requires_pypsa
+@pytest.mark.usefixtures("refused_log_removal")
+def test_a_scratch_file_that_cannot_be_removed_is_logged_as_a_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    request = _request_for(_single_bus_network(generator_capacity=2000))
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_solver_pypsa"):
+        _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    [scratch_file] = tmp_path.rglob("*.log")
+    assert [
+        record.levelno for record in caplog.records if str(scratch_file) in record.getMessage()
+    ] == [logging.WARNING]
+
+
 @requires_pypsa
 def test_output_reaches_the_log_while_the_solve_runs(tmp_path: Path) -> None:
     # Arrange

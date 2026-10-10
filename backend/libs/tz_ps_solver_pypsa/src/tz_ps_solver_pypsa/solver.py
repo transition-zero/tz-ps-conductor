@@ -18,6 +18,7 @@ from tz_ps_ports import (
 from tz_ps_pypsa import FRAMEWORK_NAME
 
 if TYPE_CHECKING:
+    import linopy
     import pypsa
 
     from tz_ps_solver_pypsa.statics import SolvedNetwork
@@ -35,6 +36,14 @@ def _as_failure_reason(condition: str) -> FailureReason:
     if condition.startswith("infeasible"):
         return FailureReason.INFEASIBLE
     return FailureReason.SOLVER_ERROR
+
+
+def _clear_highs_log_file(linopy_model: linopy.Model) -> None:
+    """HiGHS holds ``log_fn`` open for the life of its instance, which linopy keeps. An
+    empty ``log_file`` closes it, so the file can be deleted on Windows."""
+    highs = linopy_model.solver_model
+    if highs is not None:
+        highs.setOptionValue("log_file", "")
 
 
 class PyPSASolver(Solver):
@@ -97,6 +106,7 @@ class PyPSASolver(Solver):
         status, condition = pypsa_network.optimize(
             include_objective_constant=False, log_fn=str(log_file)
         )
+        _clear_highs_log_file(pypsa_network.model)
         if status != _OPTIMAL_STATUS:
             raise SolveError(
                 _as_failure_reason(condition), detail=f"pypsa solve {status}: {condition}"
