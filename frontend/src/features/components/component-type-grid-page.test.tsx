@@ -990,9 +990,18 @@ test("a type with no components says so", async () => {
 	expect(await screen.findByText("No generators yet.")).toBeInTheDocument();
 });
 
-test("a type the framework does not declare is not found", async () => {
+test("a type the framework does not declare renders the not-found state naming it", async () => {
 	// Arrange
 	arrange();
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			problemResponse(
+				404,
+				"component-type-not-found",
+				"no component type 'widgets'",
+			),
+		),
+	);
 
 	// Act
 	await renderWithRouter({
@@ -1001,5 +1010,10 @@ test("a type the framework does not declare is not found", async () => {
 	});
 
 	// Assert
-	expect(await screen.findByText("Page not found")).toBeInTheDocument();
+	expect(
+		await screen.findByText("Component type not found"),
+	).toBeInTheDocument();
+	expect(
+		screen.getByText("widgets", { selector: "[data-slot=empty-description]" }),
+	).toBeInTheDocument();
 });

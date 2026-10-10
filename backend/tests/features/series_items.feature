@@ -99,12 +99,12 @@ Feature: Reading, replacing and deleting one series
       | deleted                  |
       | put as [30.0, 20.0]      |
 
-  Scenario Outline: A url token the framework does not declare is refused by a <method>
+  Scenario Outline: A url token the framework does not declare is not found by a <method>
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the series item "widgets/p_set/demand" is <method>
-    Then the API answers 422
-    And the problem is a "unknown-component-type"
+    Then the API answers 404
+    And the problem is a "component-type-not-found"
 
     Examples:
       | method              |

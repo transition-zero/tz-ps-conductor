@@ -22,7 +22,7 @@ Feature: Every API error is an RFC 9457 problem document
       | an unknown network                      | 404    | network-not-found      |
       | an unknown run                          | 404    | run-not-found          |
       | a framework this deployment lacks       | 422    | unknown-framework      |
-      | a component type nothing declares       | 422    | unknown-component-type |
+      | a component type nothing declares       | 404    | component-type-not-found |
       | a body naming a different type          | 422    | component-type-mismatch |
       | an attribute nothing declares           | 422    | invalid-component-attributes |
       | an attribute of the wrong type          | 422    | invalid-component-attributes |

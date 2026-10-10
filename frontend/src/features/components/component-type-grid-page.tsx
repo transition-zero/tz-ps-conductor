@@ -4,7 +4,7 @@ import {
 	useQuery,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, notFound, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
@@ -68,12 +68,9 @@ export async function loadComponentTypeGridPage(
 		void queryClient.prefetchQuery(
 			getGetNetworkSeriesIndexQueryOptions(project, network),
 		);
-		const types = await queryClient.ensureQueryData(
+		await queryClient.ensureQueryData(
 			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 		);
-		if (!types.items.some((item) => item.url_token === type)) {
-			throw notFound();
-		}
 		await Promise.all([
 			queryClient.ensureQueryData(
 				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
@@ -83,7 +80,7 @@ export async function loadComponentTypeGridPage(
 			),
 		]);
 	} catch (error) {
-		throw notFoundFrom(error, { project, network });
+		throw notFoundFrom(error, { project, network, componentType: type });
 	}
 }
 

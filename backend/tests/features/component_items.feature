@@ -53,6 +53,26 @@ Feature: One component, and the version every component route answers
     Then the API answers 404
     And the problem is a "component-not-found"
 
+  Scenario Outline: A type the framework does not declare is not found by a <method> of a component
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "widgets/w" of "acme"/"baseline" is <action>
+    Then the API answers 404
+    And the problem is a "component-type-not-found"
+
+    Examples:
+      | method | action                           |
+      | read   | read                             |
+      | patch  | patched with {"marginal_cost": 1} |
+      | delete | deleted                          |
+
+  Scenario: A type the framework does not declare is not found by a list
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the "widgets" of "acme"/"baseline" are listed
+    Then the API answers 404
+    And the problem is a "component-type-not-found"
+
   Scenario Outline: A create answers the version it wrote, the component and no warnings on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline"
