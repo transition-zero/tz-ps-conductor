@@ -232,15 +232,15 @@ hooks.
   `field.handleChange(event.target.files?.[0])` and checked by its `onChange` validator,
   as `fileProblem` in `src/features/networks/network-import.ts` checks the import's
   file. The generated mutation takes it as `data: { file }` and sends `FormData`.
-- **A long job is polled with a plain loop over the generated call, not `useQuery`**
-  (delegated, #325): `settleImport` reads `getImport` every `IMPORT_POLL_MS` (2 s) until
+- **A long job is polled with a plain loop over the generated call, not `useQuery`**:
+  `settleImport` reads `getImport` every `IMPORT_POLL_MS` (2 s) until
   the import ends, so the wait survives the dialog unmounting. The upload holds the
   dialog as any submit does; once the API has accepted the file the footer offers
   "Continue in background". An import that ends after the dialog closed is announced by
-  a toast (delegated, #325): "Imported <name>." with an Open action, or "Could not
+  a toast: "Imported <name>." with an Open action, or "Could not
   import <file>." with `importFailureWords`' reason. A reload loses it.
-- **A one-off landing summary travels in router state,** not the cache or the URL
-  (delegated, #325): the import passes the finished `NetworkImport` as
+- **A one-off landing summary travels in router state,** not the cache or the URL:
+  the import passes the finished `NetworkImport` as
   `HistoryState.imported`, declared in `network-import.ts`, and `ImportedSummary` on the
   network page reads it and clears it on Dismiss by replacing the history entry.
 - A form dialog stays open while it submits: Cancel is disabled and the dialog ignores
@@ -397,8 +397,8 @@ under jsdom, which fails every `renderWithRouter` test.
   its own `createRouter` call, so the router options tests run under cannot drift
   from the app's.
 - `src/test/setup.ts` shims what jsdom lacks (`matchMedia`, `ResizeObserver`,
-  `scrollIntoView`, `getAnimations`, `scrollTo`), swaps jsdom's `FormData` for Node's
-  (delegated, #325), and clears `localStorage`, the
+  `scrollIntoView`, `getAnimations`, `scrollTo`), swaps jsdom's `FormData` for Node's,
+  and clears `localStorage`, the
   root's classes and Sonner's toasts after each test.
 - `src/test/server.ts` composes the generated per-tag handlers; override one endpoint
   for a single test with `server.use(...)`.

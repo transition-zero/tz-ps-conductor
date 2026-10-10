@@ -364,8 +364,8 @@ repeated here.
   is. Neither goes on `StorageConfig`, `SolveRequest` or the sink.
 - **`http_server.max_import_bytes`** (default 1 GiB, at least 1) is the largest file
   `POST …/networks:import` takes. The route reads it through the FastAPI dependency
-  `read_max_import_bytes` and passes it to `NetworkImports.submit` as `max_bytes`
-  (delegated, #325); `ImportStagingSpace` counts the bytes as it writes them. The
+  `read_max_import_bytes` and passes it to `NetworkImports.submit` as `max_bytes`;
+  `ImportStagingSpace` counts the bytes as it writes them. The
   frontend's `MAX_IMPORT_BYTES` repeats the default, so a raised limit reaches only an
   API client.
 - **DuckDB always gets a memory cap.** Left alone its `memory_limit` is about 80% of the
@@ -805,8 +805,8 @@ repeated here.
   `unsupported-media-type`; a missing `file` part is 422 at `body.file`. A file the
   framework cannot read is not refused here: the import fails in the job.
   - **The route parses the form itself** (`tz_ps_http.multipart.open_file_part`, over
-    `python_multipart.MultipartParser`) rather than through `UploadFile` (delegated,
-    #325). Starlette's parser spools the whole file to the system temp directory before
+    `python_multipart.MultipartParser`) rather than through `UploadFile`.
+    Starlette's parser spools the whole file to the system temp directory before
     the route runs, so the size limit could not stop it and the file would land outside
     the storage root. `open_file_part` reads the body up to the file part's headers, so
     the project, name and framework are checked after those headers arrive, and the limit
@@ -1138,7 +1138,7 @@ repeated here.
   no read reaches.
 - **An imported network's first version names its import,**
   `VersionInfo.authoring_import_id`, passed to `NetworkWarehouse.add` as
-  `authoring_import_id` (delegated, #325). Git writes it as an `Authoring-Import` trailer
+  `authoring_import_id`. Git writes it as an `Authoring-Import` trailer
   on that commit alone.
 - **A `NON_VERSIONED` backend keeps one version and no genealogy,** and
   `NetworkWarehouse.keeps_history` says so (git True, JSON False), which the versions
@@ -1423,7 +1423,7 @@ lost.
     no lines, so a caller may call it before every attempt's first write. The cap counts
     every line except the drop marker.
 - **An import's record is the `imports` table in `jobs.sqlite`, behind its own
-  `ImportStore` port** in `tz_ps_datawarehouse` (delegated, #325), with
+  `ImportStore` port** in `tz_ps_datawarehouse`, with
   `SqliteImportStore` built by `build_import_store(storage)` and reached through
   `get_import_store()`. It is not a run: a run solves a stored version, and an import has
   none until it ends. Revisions 0006 (the table), 0007 (dispatch, times and outcome) and
@@ -1516,9 +1516,9 @@ lost.
   parameter of `solve_durably` or `import_durably` without a bump replays into the wrong
   step or raises `TypeError`. A change to a type a step returns needs one too, because
   DBOS replays the recorded value: `ImportOutcome` gaining `warnings` was the bump to 8.
-  `mark_stranded_jobs_failed` fails whatever a bump strands of the solves. Nothing
-  handles an import a bump strands: its workflow exists but will never be recovered, so
-  it stays `running` and its staged file stays.
+  `mark_stranded_jobs_failed` fails whatever a bump strands of the solves.
+  `submit_stranded_imports` runs again whatever it strands of the imports, under a new
+  workflow, from the staged file (owner, 2026-10-10).
 - **The retry loop lives in the workflow body, not in the step.** Each attempt is a
   separate step, so the attempt count survives a restart. **Do not turn on
   `retries_allowed`:** it is an in-process count that neither survives a restart nor
@@ -1544,7 +1544,7 @@ lost.
 - **An import is a durable job of its own, not a run.** `NetworkImports`
   (`tz_ps_composer.network_imports`) stages the file, records the request with the
   `ImportStore`, and hands the id to an `ImportExecutor`. `ImportExecutor.submit_import`
-  is a port of its own in `tz_ps_ports`, beside `Executor` (delegated, #325), because a
+  is a port of its own in `tz_ps_ports`, beside `Executor`, because a
   solve-only executor owes an import nothing; `DbosImportExecutor` claims the import with
   `record_dispatch` and enqueues `import_durably` on the `tz-ps-import` queue, whose
   `worker_concurrency` is the solve queue's, so an import never waits behind a long
@@ -1553,17 +1553,17 @@ lost.
 - **`import_durably(import_id)` is three steps: `_mark_import_running`,
   `_import_staged_file`, `_record_import_outcome`.** It takes the id alone, so a replay
   reads the request and the staged file again. The steps call an `ImportSteps`
-  (`tz_ps_ports`), which `NetworkImports` satisfies (delegated, #325);
+  (`tz_ps_ports`), which `NetworkImports` satisfies;
   `_build_import_steps()` in `dependencies.py` builds it, importing `NetworkImports` inside
   the function because `project.py` imports `dependencies.py`. `DurableRuntime.imports` is
-  optional (delegated, #325), and an import recovered into a runtime without one raises
+  optional, and an import recovered into a runtime without one raises
   `ImportStepsNotBoundError`.
 - **The staged file waits under `<root>/imports/<uuid>.nc`** (`ImportStagingSpace`,
   `IMPORT_STAGING_DIRECTORY`), not the object store, because the reader opens a path,
   and not the system temp directory, which may be small or the container layer.
   `record_outcome` records first and then discards the file, success or failure. Nothing
   yet sweeps a file whose request was never recorded (a kill between the two).
-- **Start-up submits again every import with no outcome and no workflow.**
+- **Start-up submits again every import with no outcome that no workflow will run.**
   `submit_stranded_imports` (`tz_ps_durable_runner.sweep`), called by
   `start_durable_runner` right after `mark_stranded_jobs_failed`, reads
   `ImportStore.list_pending_dispatches()`. An import claimed under a
@@ -1571,8 +1571,19 @@ lost.
   through `submit_import_workflow`, so DBOS starts one workflow however many submit it; an
   unclaimed one goes through `DbosImportExecutor.submit_import`. It checks for an outcome
   first, because the listing is a snapshot.
-- **A replayed save answers the network it saved, not `network-exists`** (delegated,
-  #325). `Project.import_network` takes the `import_id` and passes it to
+  An import whose workflow is live but not recoverable here, because another application
+  version or executor wrote it (the predicate `mark_stranded_jobs_failed` uses), is run
+  again under a new workflow id: `ImportStore.record_redispatch(import_id, held_by,
+  workflow_id)` moves the claim in one write guarded on the old id and on no outcome, so
+  it stays the guard as `record_dispatch` is; then the old workflow is cancelled and
+  `import_durably` is enqueued under the new id. **Claim before you cancel:** a stop
+  between the two leaves a claim DBOS does not know, which the next start-up submits; a
+  cancelled workflow is not live, so no sweep would take it. A save that landed before the
+  bump is answered by its `authoring_import_id`, as the next bullet says, so in the git
+  warehouse the re-run succeeds without a second version. A live, current workflow is
+  left alone. `record_redispatch` is a delegated convention (spec decision 23).
+- **A replayed save answers the network it saved, not `network-exists`**.
+  `Project.import_network` takes the `import_id` and passes it to
   `NetworkWarehouse.add` as `authoring_import_id`. `NetworkImports._save_network` treats
   `NetworkAlreadyExistsError` as success when the network's first version carries this
   import's id, and re-raises otherwise. A `NON_VERSIONED` backend stores no id, so there a
@@ -1592,9 +1603,9 @@ lost.
   reader's own, with the staged path replaced by the uploaded file name.
 - **A reader reports what it could not carry over by logging, with a location.** It logs
   at WARNING or above with `extra=NetworkFileWarning.build_log_extra(component_type,
-  name, attribute)` (delegated, #325); a record without that extra is not reported.
+  name, attribute)`; a record without that extra is not reported.
   `import_staged_file` captures those records on its own thread, through
-  `logging_config.add_log_handler` (delegated, #325), which attaches a handler to the root
+  `logging_config.add_log_handler`, which attaches a handler to the root
   and to each package logger `configure_logging` stopped propagating; a root-only handler
   would see nothing from `tz_ps_pypsa`. Each becomes a `WriteWarning` of type
   `network-file-warning`, located as `Type.name.attribute` with the framework's type

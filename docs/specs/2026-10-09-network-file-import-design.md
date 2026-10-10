@@ -380,8 +380,8 @@ table takes the next free number when it is built.
 
 ### Decided during the build
 
-The stack was built unattended. These conventions were taken on the owner's behalf and
-wait for the owner's confirmation:
+The stack was built unattended. These conventions were taken on the owner's behalf, and
+the owner confirmed decisions 13 to 22 on 10 Oct 2026:
 
 13. **The route parses the form itself (#726),** through python-multipart's
     `MultipartParser` in `tz_ps_http.multipart`, not FastAPI's `UploadFile`. Starlette
@@ -415,6 +415,15 @@ wait for the owner's confirmation:
     `NetworkWarehouse.add(..., authoring_import_id=)`, read back as
     `VersionInfo.authoring_import_id`. A replayed save that meets `network-exists`
     succeeds when the network's first version carries its own import's id.
+
+Taken on the owner's behalf while building the owner's 10 Oct decision below, and waiting
+for the owner's confirmation:
+
+23. **The claim moves with `ImportStore.record_redispatch(import_id, held_by,
+    workflow_id)` (#740),** one guarded update that answers `DUPLICATE` unless `held_by`
+    holds the claim and the import has no outcome, so the claim stays the guard against a
+    second workflow. Not taken: clearing the claim and calling `record_dispatch` again,
+    which leaves a window where nothing holds it.
 
 ### Where the build differs from the plan above
 
@@ -465,9 +474,16 @@ wait for the owner's confirmation:
   checkpoint replays into `NetworkAlreadyExistsError`, which `_save_network` answers with
   that version when the id is this import's. The JSON warehouse stores no id, so there it
   still fails `network-exists`, although the network landed.
-- **An import a later version bump strands stays `running`,** and its file stays: its
-  workflow exists, so the start-up sweep leaves it, but DBOS will not recover it. Whether
-  to fail it or submit it again waits on the owner.
+- **An import a later version bump strands is run again at start-up (#740),** as the
+  owner chose on 10 Oct, with no second upload. DBOS will not recover a workflow another
+  application version wrote, so `submit_stranded_imports` also takes an import with no
+  outcome whose workflow is live (enqueued, pending or delayed) but fails the predicate
+  `mark_stranded_jobs_failed` uses. It moves the claim to a new workflow id
+  (decision 23), cancels the old workflow, and enqueues `import_durably` under the new
+  id. It claims before it cancels, because a cancelled workflow is not live and no sweep
+  would take it. A save that landed before the bump is answered by its
+  `authoring_import_id` in the git warehouse; the JSON warehouse still fails it
+  `network-exists`. Solves are unchanged: the job sweep fails them.
 - **`GET /imports/{id}` answers the network at the recorded version under the requested
   name,** so `network` is `null` once the network is renamed or deleted. There is no
   listing of imports.

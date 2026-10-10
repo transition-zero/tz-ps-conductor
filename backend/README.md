@@ -355,4 +355,5 @@ reason `retries_exhausted`.
   reordered in the solve workflow, because recovery replays by step position.
   Bumping it does strand whatever was in flight; the start-up sweep fails those
   jobs with a reason rather than leaving them in `RUNNING` for good. An import it
-  strands is not failed, and stays `running`.
+  strands is run again at start-up from its staged file, under a new workflow, so it
+  needs no second upload.
