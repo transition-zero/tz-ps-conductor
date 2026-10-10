@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from tz_ps_datawarehouse import (
     DurableRunStore,
+    ImportStore,
     NetworkWarehouse,
     ProjectWarehouse,
     StorageConfig,
@@ -16,6 +17,7 @@ from tz_ps_durable_runner import (
     mark_stranded_jobs_failed,
     start_durable_runtime,
     stop_durable_runtime,
+    submit_stranded_imports,
 )
 from tz_ps_ports import ImportSteps, ObjectStore
 from tz_ps_runner import (
@@ -36,11 +38,13 @@ class DurableRunnerDependencies:
     solvers: SolverRegistry
     config: DurableConfig
     imports: ImportSteps
+    import_store: ImportStore
 
 
 def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
-    """Starting also fails whatever the previous process left with no workflow to run
-    it, which is what a bump of the pinned application version leaves behind."""
+    """Starting also fails whatever jobs the previous process left with no workflow to
+    run them, which is what a bump of the pinned application version leaves behind, and
+    submits again the imports it stopped before enqueueing."""
     handover = HandoverSpace(dependencies.object_store)
     runner = Runner(
         run_store=dependencies.runs,
@@ -63,6 +67,7 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
         )
     )
     mark_stranded_jobs_failed(dependencies.runs, runner)
+    submit_stranded_imports(dependencies.import_store)
     discard_orphan_handovers(handover, dependencies.runs)
     return runner
 

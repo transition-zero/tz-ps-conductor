@@ -52,5 +52,11 @@ class DbosImportExecutor(ImportExecutor):
         workflow_id = build_workflow_id(import_id)
         if self._dispatches.record_dispatch(import_id, workflow_id) is not RecordResult.APPLIED:
             return
-        with SetWorkflowID(workflow_id):
-            DBOS.enqueue_workflow(IMPORT_QUEUE_NAME, import_durably, import_id)
+        submit_import_workflow(import_id, workflow_id)
+
+
+def submit_import_workflow(import_id: str, workflow_id: str) -> None:
+    """DBOS takes the workflow id as an idempotency key, so a second submission under an
+    id it already holds starts nothing."""
+    with SetWorkflowID(workflow_id):
+        DBOS.enqueue_workflow(IMPORT_QUEUE_NAME, import_durably, import_id)

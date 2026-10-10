@@ -316,6 +316,7 @@ def _build_durable_runner_dependencies(
         solvers=build_solvers(storage, object_store),
         config=get_config(DurableConfig),
         imports=_build_import_steps(),
+        import_store=get_import_store(),
     )
 
 

@@ -67,6 +67,17 @@ class SqliteImportStore(ImportStore):
         logger.info("import %r dispatched as workflow %r", import_id, workflow_id)
         return RecordResult.APPLIED
 
+    def list_pending_dispatches(self) -> list[NetworkImport]:
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                select(IMPORTS)
+                .where(IMPORTS.c.status.in_(_LIVE_STATUSES))
+                .order_by(IMPORTS.c.sequence)
+            )
+            pending = [_build_import(row) for row in rows]
+        logger.debug("listed pending import dispatches: %d found", len(pending))
+        return pending
+
     def mark_running(self, import_id: str) -> ImportStatus:
         with self._engine.begin() as connection:
             # A redelivered start must not move the time the import first started.
@@ -158,6 +169,7 @@ def _build_import(row: Row[Any]) -> NetworkImport:
         request=request,
         status=status,
         created_at=datetime.fromisoformat(row.created_at),
+        workflow_id=row.workflow_id,
         started_at=_parse_timestamp(row.started_at),
         finished_at=_parse_timestamp(row.finished_at),
         outcome=_build_outcome(row, status),
