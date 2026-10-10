@@ -121,7 +121,7 @@ def test_an_import_killed_mid_flight_completes_from_its_staged_file(
     network = imports.projects.get(PROJECT).get_network_record(NETWORK)
     assert imported.outcome is not None
     assert network.version.version_id == imported.outcome.version_id
-    assert not staged.exists()
+    _wait_until(lambda: not staged.exists(), "the staged file to be discarded")
     # Two entries means the import step itself ran again, not that a record was re-read.
     assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
 

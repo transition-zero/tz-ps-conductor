@@ -112,6 +112,13 @@ def _list_staged_files() -> list[Path]:
     return sorted(directory.iterdir()) if directory.exists() else []
 
 
+def _wait_until(predicate: Callable[[], bool], waiting_for: str) -> None:
+    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+    while not predicate():
+        assert time.monotonic() < deadline, f"timed out waiting for {waiting_for}"
+        time.sleep(0.02)
+
+
 def _start_holding_imports(context: LifecycleContext, held: HeldImports) -> None:
     overrides = {get_import_executor_dependency: lambda: held}
     _start(context, build_client(context.stack, overrides))
@@ -320,7 +327,8 @@ def _(file_name: str) -> None:
 
 @then("no file is staged")
 def _() -> None:
-    assert _list_staged_files() == []
+    # An import records its outcome before it discards its file, so a poll can see both.
+    _wait_until(lambda: _list_staged_files() == [], "the staged file to be discarded")
 
 
 @then(parsers.parse('the refusal names the field "{location}"'))
