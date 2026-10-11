@@ -329,15 +329,15 @@ export function SeriesGridPage({
 			? { component: focused.colId, index: Number(focused.rowId) }
 			: undefined;
 	const paste = useCallback(
-		(text: string, at: GridCell) => {
+		(text: string, at: GridCell, shown: string[]) => {
 			if (!names.includes(at.colId)) {
 				return;
 			}
 			const { edits, dropped } = pastedEdits(
 				text,
-				{ component: at.colId, index: Number(at.rowId) },
+				at.colId,
 				names,
-				labelList.length,
+				shown.map(Number),
 			);
 			apply(edits);
 			if (dropped > 0) {
@@ -346,7 +346,7 @@ export function SeriesGridPage({
 				);
 			}
 		},
-		[names, labelList.length, apply],
+		[names, apply],
 	);
 	const problems = badCells(edits);
 	const elsewhere =

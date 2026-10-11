@@ -44,13 +44,30 @@ interface DataGridProps<TRow> {
 	// Rows it holds for stay above the rest under any sort, in the sort's order.
 	first?: (row: TRow) => boolean;
 	onCellFocused?: (cell: GridCell | undefined) => void;
-	// Text pasted while a cell has focus and no editor is open.
-	onPaste?: (text: string, at: GridCell) => void;
+	// Text pasted while a cell has focus and no editor is open. `rows` holds the ids of
+	// the rows shown from the focused one down, in their order, so a filtered-out row
+	// is never written.
+	onPaste?: (text: string, at: GridCell, rows: string[]) => void;
 }
 
 export interface GridCell {
 	rowId: string;
 	colId: string;
+}
+
+function shownFrom(api: GridApi | undefined, rowIndex: number): string[] {
+	const ids: string[] = [];
+	for (
+		let index = rowIndex;
+		index < (api?.getDisplayedRowCount() ?? 0);
+		index++
+	) {
+		const id = api?.getDisplayedRowAtIndex(index)?.id;
+		if (id !== undefined) {
+			ids.push(id);
+		}
+	}
+	return ids;
 }
 
 function focusedCell(api: GridApi | undefined): GridCell | undefined {
@@ -276,13 +293,18 @@ export function DataGrid<TRow>({
 				onPaste={
 					onPaste &&
 					((event) => {
-						const at = focusedCell(grid.current?.api);
+						const api = grid.current?.api;
+						const at = focusedCell(api);
 						const typing =
 							event.target instanceof HTMLInputElement ||
 							event.target instanceof HTMLTextAreaElement;
 						if (at !== undefined && !typing) {
 							event.preventDefault();
-							onPaste(event.clipboardData.getData("text/plain"), at);
+							onPaste(
+								event.clipboardData.getData("text/plain"),
+								at,
+								shownFrom(api, api?.getFocusedCell()?.rowIndex ?? 0),
+							);
 						}
 					})
 				}

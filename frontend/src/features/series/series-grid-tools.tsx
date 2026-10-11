@@ -32,28 +32,29 @@ import { readValue } from "./csv";
 import type { BadCell, CellEdit } from "./series-draft";
 
 // Tab-separated cells, a line per row, as a spreadsheet copies them, written from
-// `at` down and right. The line break a spreadsheet ends a copy with is not a row;
-// cells past the grid's edge are counted in `dropped`.
+// `component` right and down the timestep `rows` (indexes, in the order shown). The
+// line break a spreadsheet ends a copy with is not a row; cells past the grid's edge
+// are counted in `dropped`.
 export function pastedEdits(
 	text: string,
-	at: { component: string; index: number },
+	component: string,
 	components: readonly string[],
-	length: number,
+	rows: readonly number[],
 ): { edits: CellEdit[]; dropped: number } {
-	const first = components.indexOf(at.component);
+	const first = components.indexOf(component);
 	const cells = text
 		.replace(/\r?\n$/, "")
 		.split(/\r?\n/)
 		.flatMap((line, row) =>
 			line.split("\t").map((cell, column) => ({
 				component: components[first + column],
-				index: at.index + row,
+				index: rows[row],
 				text: cell,
 			})),
 		);
 	const edits = cells.filter(
 		(cell): cell is CellEdit =>
-			cell.component !== undefined && cell.index < length,
+			cell.component !== undefined && cell.index !== undefined,
 	);
 	return { edits, dropped: cells.length - edits.length };
 }

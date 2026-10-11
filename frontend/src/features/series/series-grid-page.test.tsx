@@ -400,6 +400,38 @@ test("a paste from Excel fills the cells from the focused one down and right", a
 	expect(screen.getByText("4 cells edited")).toBeInTheDocument();
 });
 
+test("with the timestep filter on, a paste writes only into the rows shown, in their order", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.5, 0.2, 0.5] });
+	await renderPage();
+	const filter = await screen.findByRole("textbox", {
+		name: "Filter timesteps…",
+	});
+	await userEvent.type(filter, "0.5");
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("1", "ES1-solar")),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await userEvent.click(await cell(0, "ES1-solar"));
+	await userEvent.paste("0.7\n0.8\n0.9");
+
+	// Assert
+	expect(
+		await screen.findByText("1 pasted cell past the grid's edge left out."),
+	).toBeInTheDocument();
+	await userEvent.clear(filter);
+	await waitFor(async () =>
+		expect(await cell(2, "ES1-solar")).toHaveTextContent("0.8"),
+	);
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.7");
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.2");
+	expect(screen.getByText("2 cells edited")).toBeInTheDocument();
+});
+
 test("Fill down copies the focused cell to every timestep down to the one chosen", async () => {
 	// Arrange
 	arrangeSeries();
