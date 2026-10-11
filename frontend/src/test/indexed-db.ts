@@ -3,6 +3,7 @@
 // and keeps values structured-cloned. Clearing empties every store, as a fresh
 // profile would, while an open database stays usable.
 const databases = new Map<string, Map<string, Map<IDBValidKey, unknown>>>();
+const writes = { refuse: false, refused: 0 };
 
 interface FakeRequest<T> {
 	result: T;
@@ -26,6 +27,22 @@ function request<T>(answer: () => T): FakeRequest<T> {
 	return pending;
 }
 
+// As a browser over its quota, or in a private window that keeps no storage, does.
+function refusal<T>(): FakeRequest<T> {
+	const pending: FakeRequest<T> = {
+		result: undefined as T,
+		error: null,
+		onsuccess: null,
+		onerror: null,
+	};
+	setTimeout(() => {
+		writes.refused += 1;
+		pending.error = new DOMException("Quota exceeded", "QuotaExceededError");
+		pending.onerror?.();
+	});
+	return pending;
+}
+
 function database(stores: Map<string, Map<IDBValidKey, unknown>>) {
 	return {
 		objectStoreNames: { contains: (name: string) => stores.has(name) },
@@ -42,14 +59,18 @@ function database(stores: Map<string, Map<IDBValidKey, unknown>>) {
 					get: (key: IDBValidKey) =>
 						request(() => structuredClone(store.get(key))),
 					put: (value: unknown, key: IDBValidKey) =>
-						request(() => {
-							store.set(key, structuredClone(value));
-							return key;
-						}),
+						writes.refuse
+							? refusal()
+							: request(() => {
+									store.set(key, structuredClone(value));
+									return key;
+								}),
 					delete: (key: IDBValidKey) =>
-						request(() => {
-							store.delete(key);
-						}),
+						writes.refuse
+							? refusal()
+							: request(() => {
+									store.delete(key);
+								}),
 				};
 			},
 		}),
@@ -81,7 +102,17 @@ export function installIndexedDb(): void {
 	} as unknown as IDBFactory;
 }
 
+export function refuseIndexedDbWrites(): void {
+	writes.refuse = true;
+}
+
+export function refusedIndexedDbWrites(): number {
+	return writes.refused;
+}
+
 export function clearIndexedDb(): void {
+	writes.refuse = false;
+	writes.refused = 0;
 	for (const stores of databases.values()) {
 		for (const store of stores.values()) {
 			store.clear();

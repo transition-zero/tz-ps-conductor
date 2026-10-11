@@ -1,6 +1,10 @@
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import {
+	refusedIndexedDbWrites,
+	refuseIndexedDbWrites,
+} from "#/test/indexed-db";
+import {
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -72,6 +76,30 @@ test("an edit is kept in the series draft and survives a reload", async () => {
 		expect(await cell(1, "ES1-solar")).toHaveTextContent("0.5"),
 	);
 	expect(screen.getByText("1 cell edited")).toBeInTheDocument();
+});
+
+test("when the browser refuses to store the draft, a warning says once that a reload loses the edits", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	refuseIndexedDbWrites();
+	await renderPage();
+
+	// Act
+	await editCell(1, "ES1-solar", "0.5");
+	await editCell(2, "ES1-solar", "0.6");
+	await waitFor(() => expect(refusedIndexedDbWrites()).toBe(2));
+
+	// Assert
+	expect(
+		await screen.findByText("This browser would not store your edits"),
+	).toBeInTheDocument();
+	expect(
+		screen.getAllByText(
+			"They are kept in this tab only and will be lost if the page reloads. Save them soon.",
+		),
+	).toHaveLength(1);
+	expect(screen.getByText("2 cells edited")).toBeInTheDocument();
 });
 
 test("a cell that is not a number is kept and marked", async () => {

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
 import { changedSeries, isSeriesDraft, type SeriesDraft } from "./series-draft";
 
 // IndexedDB rather than localStorage: a draft can hold a year of edits per column,
@@ -14,6 +15,7 @@ const loaded = new Map<string, LoadedDraft>();
 const loading = new Set<string>();
 const listeners = new Set<() => void>();
 let opened: Promise<IDBDatabase> | undefined;
+let warned = false;
 // Reads queue behind writes, so a page loaded after an edit reads the edit.
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -91,7 +93,19 @@ export function useSeriesDraft(
 	return useSyncExternalStore(subscribe, () => readLoaded(key));
 }
 
-// A write the browser refuses leaves the draft in memory, lost on reload.
+function warnUnstored() {
+	if (warned) {
+		return;
+	}
+	warned = true;
+	toast.warning("This browser would not store your edits", {
+		description:
+			"They are kept in this tab only and will be lost if the page reloads. Save them soon.",
+	});
+}
+
+// A write the browser refuses leaves the draft in memory, lost on reload, and warns
+// once per page load.
 export function writeSeriesDraft(
 	project: string,
 	network: string,
@@ -105,7 +119,7 @@ export function writeSeriesDraft(
 		kept === undefined
 			? run("readwrite", (store) => store.delete(key))
 			: run("readwrite", (store) => store.put(kept, key));
-	saved.catch(() => undefined);
+	saved.catch(warnUnstored);
 }
 
 export function editSeriesDraft(
@@ -123,4 +137,5 @@ export function editSeriesDraft(
 // A page load starts with nothing read; tests call this to read the store again.
 export function forgetLoadedSeriesDrafts(): void {
 	loaded.clear();
+	warned = false;
 }
