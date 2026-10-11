@@ -228,11 +228,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         authoring_import_id: str | None = None,
     ) -> None:
         record = StoredNetwork(network, created_at).serialize(self._max_inline_length)
-        if authoring_import_id is not None:
-            record = replace(
-                record, payload={**record.payload, AUTHORING_IMPORT_KEY: authoring_import_id}
-            )
-        self._write_record(path, record)
+        self._write_record(path, _with_import_id(record, authoring_import_id))
 
     def _write_document(
         self,
@@ -243,21 +239,20 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         carried_from: StoredSeries | None = None,
         removed_series: frozenset[SeriesIdentity] = frozenset(),
         kept_timesteps: tuple[int, ...] | None = None,
+        authoring_import_id: str | None = None,
     ) -> None:
         """The same write, for a caller that holds the stored document and never builds
         a NetworkModel."""
-        self._write_record(
-            path,
-            build_split_record(
-                document,
-                created_at,
-                self._max_inline_length,
-                reader,
-                carried_from,
-                removed_series,
-                kept_timesteps,
-            ),
+        record = build_split_record(
+            document,
+            created_at,
+            self._max_inline_length,
+            reader,
+            carried_from,
+            removed_series,
+            kept_timesteps,
         )
+        self._write_record(path, _with_import_id(record, authoring_import_id))
 
     def _write_record(self, path: Path, record: SplitRecord) -> None:
         fresh = build_fresh_series_name()
@@ -657,3 +652,9 @@ def _read_version_id_in(payload: dict[str, Any], path: Path) -> VersionId:
     if isinstance(token, str):
         return VersionId(token)
     return VersionId(str(path.stat().st_mtime_ns))
+
+
+def _with_import_id(record: SplitRecord, authoring_import_id: str | None) -> SplitRecord:
+    if authoring_import_id is None:
+        return record
+    return replace(record, payload={**record.payload, AUTHORING_IMPORT_KEY: authoring_import_id})
