@@ -35,7 +35,7 @@ pypsa = ["tz-ps-pypsa", "tz-ps-reader-pypsa", "tz-ps-solver-pypsa"]
 pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
 # The Calliope framework. It is not in the published wheel (_NOT_RELEASED in
 # ci_scripts/generate_release_manifest.py), so only a workspace install has it.
-calliope = ["tz-ps-calliope", "tz-ps-reader-calliope"]
+calliope = ["tz-ps-calliope", "tz-ps-reader-calliope", "tz-ps-solver-calliope"]
 # Read a Calliope NetCDF file without Calliope itself, as pypsa-import does for PyPSA.
 calliope-import = ["tz-ps-calliope", "tz-ps-reader-calliope"]
 # No `http` extra: tz-ps-http depends on this package, so an extra here would make
@@ -53,8 +53,6 @@ calliope-registry = ["calliope==0.7.0"]
 dev = [
     "ipykernel>=7.3.0",
     "pypsa==1.3.0",
-    # The Calliope registry check compares its artefact with this pin until the Calliope
-    # solver package exists to pin it.
     "calliope==0.7.0",
     "pytest>=8",
     "pytest-cov>=5",
@@ -141,6 +139,7 @@ mypy_path = [
     "libs/tz_ps_reader_support/src",
     "libs/tz_ps_reader_calliope/src",
     "libs/tz_ps_solver_support/src",
+    "libs/tz_ps_solver_calliope/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.12/3.13) type-checks against its own version, so a stub that
@@ -185,6 +184,7 @@ root_packages = [
     "tz_ps_reader_support",
     "tz_ps_reader_calliope",
     "tz_ps_solver_support",
+    "tz_ps_solver_calliope",
 ]
 
 # tz_ps_testing ships pytest fixtures and is only ever in a dev group, so a shipped
@@ -210,6 +210,7 @@ source_modules = [
     "tz_ps_reader_support",
     "tz_ps_reader_calliope",
     "tz_ps_solver_support",
+    "tz_ps_solver_calliope",
 ]
 forbidden_modules = ["tz_ps_testing"]
 
@@ -230,6 +231,7 @@ source_modules = [
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
     "tz_ps_reader_calliope",
+    "tz_ps_solver_calliope",
 ]
 forbidden_modules = ["tz_ps_datawarehouse.adapters"]
 # Without this, the library's own root -> factories -> adapter chain counts as an
@@ -253,6 +255,7 @@ source_modules = [
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
     "tz_ps_reader_calliope",
+    "tz_ps_solver_calliope",
 ]
 forbidden_modules = ["tz_ps_local_objectstore"]
 # tz_ps_http -> tz_ps_composer -> tz_ps_local_objectstore is the composition root's own
@@ -270,7 +273,7 @@ layers = [
     "tz_ps_app",
     "tz_ps_http",
     "tz_ps_composer",
-    "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_reader_calliope | tz_ps_runner | tz_ps_durable_runner",
+    "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_solver_calliope | tz_ps_reader_calliope | tz_ps_runner | tz_ps_durable_runner",
     "tz_ps_pypsa | tz_ps_calliope | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
@@ -286,7 +289,7 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "a solver must not import the warehouse"
 type = "forbidden"
-source_modules = ["tz_ps_solver_pypsa", "tz_ps_solver_support"]
+source_modules = ["tz_ps_solver_pypsa", "tz_ps_solver_support", "tz_ps_solver_calliope"]
 forbidden_modules = ["tz_ps_datawarehouse"]
 
 # The composer names no framework: it discovers them by entry point, so it works with
@@ -304,6 +307,7 @@ forbidden_modules = [
     "tz_ps_reader_pypsa",
     "tz_ps_calliope",
     "tz_ps_reader_calliope",
+    "tz_ps_solver_calliope",
 ]
 
 # The runner reaches a framework only through the Solver contract, resolved by entry
@@ -318,6 +322,7 @@ forbidden_modules = [
     "tz_ps_reader_pypsa",
     "tz_ps_calliope",
     "tz_ps_reader_calliope",
+    "tz_ps_solver_calliope",
 ]
 
 # The HTTP adapter stays solver-agnostic: it may use the composer, but binding a
@@ -332,6 +337,7 @@ forbidden_modules = [
     "tz_ps_reader_pypsa",
     "tz_ps_calliope",
     "tz_ps_reader_calliope",
+    "tz_ps_solver_calliope",
 ]
 
 # The durable adapters must not reach the runner they plug into, nor any entry point,
@@ -349,6 +355,7 @@ forbidden_modules = [
     "tz_ps_reader_pypsa",
     "tz_ps_calliope",
     "tz_ps_reader_calliope",
+    "tz_ps_solver_calliope",
 ]
 
 # Calliope and xarray stay in the reader and the solver: the framework package describes
@@ -384,6 +391,7 @@ forbidden_modules = [
     "tz_ps_reader_pypsa",
     "tz_ps_calliope",
     "tz_ps_reader_calliope",
+    "tz_ps_solver_calliope",
 ]
 
 [tool.coverage.run]
@@ -405,6 +413,7 @@ source = [
     "tz_ps_reader_support",
     "tz_ps_reader_calliope",
     "tz_ps_solver_support",
+    "tz_ps_solver_calliope",
 ]
 branch = true
 
@@ -432,3 +441,4 @@ tz-ps-calliope = { workspace = true }
 tz-ps-reader-support = { workspace = true }
 tz-ps-reader-calliope = { workspace = true }
 tz-ps-solver-support = { workspace = true }
+tz-ps-solver-calliope = { workspace = true }

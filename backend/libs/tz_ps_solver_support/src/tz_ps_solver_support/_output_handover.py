@@ -73,13 +73,18 @@ def _build_free_index_name(frames: tuple[SolvedFrame, ...]) -> str:
 
 def _build_every_frame_query(frames: tuple[SolvedFrame, ...], index: str) -> str:
     """DuckDB reads each frame's numpy buffers where they are, so no solved number
-    becomes a Python float. UNPIVOT does the wide-to-long turn in the engine."""
+    becomes a Python float. UNPIVOT does the wide-to-long turn in the engine.
+
+    DuckDB reads a pandas NaN as NULL, and UNPIVOT drops a NULL unless told to include
+    it, which would leave a timestep missing and the warehouse refusing the series. Only
+    the standard UNPIVOT form takes INCLUDE NULLS; the projection turns NULL back into NaN.
+    """
     if not frames:
         return _NO_ROWS
     return " UNION ALL BY NAME ".join(
-        f"SELECT {_build_projection(solved_frame, index)} FROM (UNPIVOT "
-        f"{_build_registered_name(position)} ON COLUMNS(* EXCLUDE ({index})) "
-        "INTO NAME name VALUE value)"
+        f"SELECT {_build_projection(solved_frame, index)} FROM (FROM "
+        f"{_build_registered_name(position)} UNPIVOT INCLUDE NULLS "
+        f"(value FOR name IN (COLUMNS(* EXCLUDE ({index})))))"
         for position, solved_frame in enumerate(frames)
     )
 
@@ -98,7 +103,7 @@ def _build_projection(solved_frame: SolvedFrame, index: str) -> str:
         "component_name": "name",
         "attribute": encode_sql_literal(solved_frame.attribute),
         "timestep_index": index,
-        "value": "value",
+        "value": "coalesce(value, 'NaN'::DOUBLE)",
     }
     return ", ".join(f"{expressions[name]} AS {name}" for name in SERIES_COLUMNS)
 

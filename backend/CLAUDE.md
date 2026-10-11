@@ -51,7 +51,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA runtime and the Calliope framework) and start the HTTP API outside Docker. |
+| `make serve` | Install (with the PyPSA and Calliope frameworks, solvers and runtimes) and start the HTTP API outside Docker. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -968,8 +968,10 @@ repeated here.
   float; never parse Calliope maths with plain `yaml.safe_load`. A parameter is
   series-capable when it has a `resample_method` and an expression indexed over
   `timesteps` names it. The generator imports `tz_ps_calliope`, so its CI job syncs the
-  workspace first. Calliope's packages are in `_NOT_RELEASED` in
-  `generate_release_manifest.py`, so the published wheel holds none of them.
+  workspace first. Its skew check compares the artefact with the `calliope==` pin in
+  `libs/tz_ps_solver_calliope/pyproject.toml`, the Calliope the solver runs. Calliope's
+  packages are in `_NOT_RELEASED` in `generate_release_manifest.py`, so the published
+  wheel holds none of them.
 - **When a registry description changes, check whether the code changed too.** The
   checks compare type, status and default only. PyPSA's `fix(docs):` usually means the
   old description was wrong rather than the behaviour new.
@@ -1051,6 +1053,14 @@ repeated here.
     writes no file: `math_files` carries each custom maths file for the solver to write.
     Calliope resolves `math_paths` against `definition_path` itself unless that path is
     an existing file, so pass the directory the files are in.
+  - **`tz_ps_solver_calliope` checks R5 to R10 again before it builds anything**, because
+    a handover may come from a client that never called `validate()`. It places each
+    result by its dimensions: over `nodes` on the `Node`, over `techs` on the `Tech`, over
+    both on the `TechNode`, or on a transmission `Tech` with `nodes=` in the name, and
+    over neither in the solved version's `metadata`, a non-finite value as its sentinel.
+    A result goes only on a component the network holds, and only when the registry
+    declares it an output. Calliope is imported inside the solve, so the entry point loads
+    and `is_provisioned()` answers `False` on a host without it.
 
 ### Storage: shape of the contracts
 
@@ -1661,6 +1671,15 @@ DuckDB binds that solver alone.
   attempt's version as `update` with content None and a status. The runner must not
   write a failure handover itself, which would teach it the warehouse's document format.
   Where a handover exists, the publish passes no status and the document decides.
+- **A solver accepts a closed set of run-parameter keys and fails the run naming any
+  other**, with `FailureReason.SOLVER_ERROR` and the accepted keys in the detail,
+  so a misspelt option never solves with the default. Calliope's set is
+  `tz_ps_solver_calliope.parameters.ACCEPTED_PARAMETERS`; PyPSA applies the rule when it
+  takes params (#39). The run route takes no params, so only `Network.solve` passes any.
+- **A solved frame may hold NaN, and the output handover keeps its row.** DuckDB reads a
+  pandas NaN as NULL and a plain `UNPIVOT` drops a NULL, so a timestep would go missing
+  and the warehouse would refuse the series. `_output_handover` unpivots with `INCLUDE
+  NULLS` and writes NaN back; the results read then leaves that series out whole.
 - **A solver reads series from the parquet object, never from the document.** When it
   rebuilds a `NetworkModel` from the topology it keeps the fields `Parameter` declares
   (`tz_ps_solver_support._input_document._PARAMETER_FIELDS`) — an allow list, not a deny list of the

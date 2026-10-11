@@ -1,0 +1,304 @@
+"""Steps for solving a Calliope network. A run is submitted and read over HTTP; a network
+is imported from a file through Python, because no route imports one, and a run with
+params is submitted through ``Network.solve``, because the run route takes none."""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pytest_bdd import given, parsers, then, when
+from tz_ps_calliope.attribute_names import parse_attribute_name
+
+from tests.steps.api_client import (
+    PROJECT,
+    build_client,
+    components_url,
+    create_network,
+    create_project,
+    get,
+    network_url,
+    poll_until_terminal,
+    post,
+    put,
+)
+from tests.steps.api_lifecycle import LifecycleContext
+from tests.steps.calliope_components import (
+    FRAMEWORK,
+    NOTEBOOK_COMPONENTS,
+    TIMESTEPS,
+    URL_TOKENS,
+)
+from tz_ps_composer import Project
+from tz_ps_composer.dependencies import get_runner, get_series_staging_space, get_warehouse
+from tz_ps_composer.network import Network
+
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "calliope"
+_NETWORK = "baseline"
+_DEMAND = "demand_power@region2"
+
+
+@dataclass
+class CalliopeSolveContext:
+    fixture: str = ""
+    run_id: str = ""
+    run: dict[str, Any] = field(default_factory=dict)
+    held_before: set[tuple[str, str]] = field(default_factory=set)
+    capacity: float | None = None
+
+
+@pytest.fixture
+def calliope_solve_context() -> CalliopeSolveContext:
+    return CalliopeSolveContext()
+
+
+def _client(context: LifecycleContext) -> Any:
+    if context.client is None:
+        context.client = build_client(context.stack)
+    return context.client
+
+
+def _project() -> Project:
+    return Project.build_factory(get_warehouse(), get_series_staging_space()).get(PROJECT)
+
+
+def _list_held(context: LifecycleContext) -> set[tuple[str, str]]:
+    return {
+        (token, item["name"])
+        for token in URL_TOKENS.values()
+        for item in get(_client(context), components_url(token)).json()["items"]
+    }
+
+
+def _read_results(context: LifecycleContext, solve: CalliopeSolveContext) -> dict[str, Any]:
+    response = get(_client(context), f"/api/runs/{solve.run_id}/results")
+    assert response.status_code == 200, response.json()
+    results: dict[str, Any] = response.json()
+    return results
+
+
+def _write_notebook_network(context: LifecycleContext, *, with_global: bool) -> None:
+    """The notebook's network with its demand written as a 48-value series, as the
+    notebook writes it: Calliope builds no model without a time-varying input."""
+    client = _client(context)
+    assert create_project(client).status_code == 201
+    created = create_network(client, framework=FRAMEWORK, timesteps=TIMESTEPS)
+    assert created.status_code == 201, created.json()
+    for body in NOTEBOOK_COMPONENTS:
+        if body["component_type"] == "Global" and not with_global:
+            continue
+        if body["name"] == _DEMAND:
+            body = {key: value for key, value in body.items() if key != "sink_use_equals"}
+        written = post(client, components_url(URL_TOKENS[body["component_type"]]), body)
+        assert written.status_code == 201, written.json()
+    url = f"{network_url()}/series/tech_nodes/sink_use_equals/{_DEMAND}"
+    demand = put(client, url, {"values": [1000.0] * len(TIMESTEPS)})
+    assert demand.status_code == 200, demand.json()
+
+
+def _submit_and_poll(context: LifecycleContext, solve: CalliopeSolveContext) -> None:
+    solve.held_before = _list_held(context)
+    submitted = post(_client(context), f"{network_url()}/runs")
+    assert submitted.status_code == 202, submitted.json()
+    solve.run_id = submitted.json()["id"]
+    solve.run = poll_until_terminal(_client(context), solve.run_id).json()
+
+
+def _solve_directly(fixture: str) -> float:
+    import calliope.model
+
+    model = calliope.model.read_netcdf(_FIXTURES / f"{fixture}.nc")
+    model.build(backend="highs")
+    model.solve()
+    return float(model.results[model.config.build.objective])
+
+
+@given(parsers.re(r'the Calliope example "(?P<fixture>[^"]+)" imported and saved(?:, with .+)?$'))
+def _(
+    lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolveContext, fixture: str
+) -> None:
+    _client(lifecycle_context)
+    network = Network.load_network_file("calliope", _FIXTURES / f"{fixture}.nc")
+    network.name = _NETWORK
+    project = Project.build_factory(get_warehouse(), get_series_staging_space()).create(PROJECT)
+    project.save_network(network, title="import")
+    calliope_solve_context.fixture = fixture
+
+
+@given(
+    parsers.re(
+        r"the notebook network with its demand as a series, "
+        r"(?P<variant>as the two-region notebook builds it|built without its Global)$"
+    )
+)
+def _(lifecycle_context: LifecycleContext, variant: str) -> None:
+    _write_notebook_network(
+        lifecycle_context, with_global=variant == "as the two-region notebook builds it"
+    )
+
+
+@given(
+    parsers.re(
+        r"the notebook network with its demand as a series, with ccgt flow_cap_max "
+        r"(?P<capacity>[\d.]+) against a demand of 1000$"
+    )
+)
+def _(lifecycle_context: LifecycleContext, capacity: str) -> None:
+    _write_notebook_network(lifecycle_context, with_global=True)
+    url = f"{components_url('tech_nodes')}/ccgt@region1"
+    patched = _client(lifecycle_context).patch(
+        url,
+        content=json.dumps({"flow_cap_max": float(capacity)}).encode("utf-8"),
+        headers={"Content-Type": "application/merge-patch+json"},
+    )
+    assert patched.status_code == 200, patched.json()
+
+
+@given(parsers.re(r"Global ensure_feasibility (?P<setting>true|false)$"))
+def _(lifecycle_context: LifecycleContext, setting: str) -> None:
+    patched = _client(lifecycle_context).patch(
+        f"{components_url('globals')}/global",
+        content=json.dumps({"ensure_feasibility": json.loads(setting)}).encode("utf-8"),
+        headers={"Content-Type": "application/merge-patch+json"},
+    )
+    assert patched.status_code == 200, patched.json()
+
+
+@when("a client submits a run for the Calliope network and polls it to completion")
+def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolveContext) -> None:
+    _submit_and_poll(lifecycle_context, calliope_solve_context)
+
+
+@when(
+    parsers.re(
+        r"a run is submitted for the Calliope network with params (?P<params>\{.*\}) and "
+        r"polled to completion$"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolveContext, params: str
+) -> None:
+    network = _project().get_network(_NETWORK)
+    calliope_solve_context.run_id = network.solve(params=json.loads(params)).run_id
+    calliope_solve_context.run = poll_until_terminal(
+        _client(lifecycle_context), calliope_solve_context.run_id
+    ).json()
+
+
+@then("the Calliope run succeeds")
+def _(calliope_solve_context: CalliopeSolveContext) -> None:
+    assert calliope_solve_context.run["status"] == "succeeded", calliope_solve_context.run
+
+
+@then(parsers.re(r'the Calliope run fails with failure reason "(?P<reason>[^"]+)"$'))
+def _(calliope_solve_context: CalliopeSolveContext, reason: str) -> None:
+    run = calliope_solve_context.run
+    assert (run["status"], run["failure_reason"]) == ("failed", reason), run
+
+
+@then(parsers.re(r'the run\'s error names "(?P<named>[^"]+)"$'))
+def _(calliope_solve_context: CalliopeSolveContext, named: str) -> None:
+    assert named in calliope_solve_context.run["error"], calliope_solve_context.run
+
+
+@then("its objective equals a direct Calliope 0.7.0 HiGHS solve of the same file to 1e-6 relative")
+def _(calliope_solve_context: CalliopeSolveContext) -> None:
+    expected = _solve_directly(calliope_solve_context.fixture)
+    assert calliope_solve_context.run["objective"] == pytest.approx(expected, rel=1e-6)
+
+
+@then(
+    "each TechNode reads back flow_cap and a flow_out series for every carrier its Tech "
+    "holds true in carrier_out"
+)
+def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolveContext) -> None:
+    client = _client(lifecycle_context)
+    techs = {item["name"]: item for item in get(client, components_url("techs")).json()["items"]}
+    tech_nodes = get(client, components_url("tech_nodes")).json()["items"]
+    results = _read_results(lifecycle_context, calliope_solve_context)
+    outputs = results["outputs"]["tech_nodes"]
+    checked = 0
+    for tech_node in tech_nodes:
+        for carrier in _list_carriers_out(techs[tech_node["tech"]]):
+            capacity = outputs[f"flow_cap[carriers={carrier}]"][tech_node["name"]]
+            flows = outputs[f"flow_out[carriers={carrier}]"][tech_node["name"]]
+            assert len(flows) == len(results["snapshots"]) == len(capacity)
+            checked += 1
+    assert checked > 0
+
+
+def _list_carriers_out(tech: dict[str, Any]) -> list[str]:
+    carriers = []
+    for attribute, value in tech.items():
+        if attribute.startswith("carrier_out[") and value is True:
+            carriers.append(dict(parse_attribute_name(attribute).dimensions)["carriers"])
+    return carriers
+
+
+@then(parsers.re(r'"(?P<attribute>[^"]+)" is a numeric metadata entry of the solved version$'))
+def _(calliope_solve_context: CalliopeSolveContext, attribute: str) -> None:
+    solved = _project().get_results(_NETWORK)
+    value = solved.model.metadata[attribute]
+    assert isinstance(value, float) and math.isfinite(value), value
+
+
+@then(parsers.re(r'the run result lists "(?P<attribute>[^"]+)" as a run attribute$'))
+def _(calliope_solve_context: CalliopeSolveContext, attribute: str) -> None:
+    result = get_runner().get_result(calliope_solve_context.run_id)
+    assert isinstance(result.attribute(attribute), float)
+
+
+@then("no component was added by the solve")
+def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolveContext) -> None:
+    assert _list_held(lifecycle_context) == calliope_solve_context.held_before
+
+
+@then(
+    parsers.re(
+        r'Tech "(?P<tech>[^"]+)" reads back "(?P<first>[^"]+)" and "(?P<second>[^"]+)" with '
+        r"different values$"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    calliope_solve_context: CalliopeSolveContext,
+    tech: str,
+    first: str,
+    second: str,
+) -> None:
+    outputs = _read_results(lifecycle_context, calliope_solve_context)["outputs"]["techs"]
+    assert outputs[first][tech] != outputs[second][tech]
+
+
+@then(parsers.re(r'every output of Tech "(?P<tech>[^"]+)" naming nodes names region1 or region2$'))
+def _(
+    lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolveContext, tech: str
+) -> None:
+    outputs = _read_results(lifecycle_context, calliope_solve_context)["outputs"]["techs"]
+    named = {
+        dict(parse_attribute_name(attribute).dimensions).get("nodes")
+        for attribute, by_component in outputs.items()
+        if tech in by_component
+    }
+    assert named - {None} == {"region1", "region2"}
+
+
+@then(
+    parsers.re(
+        r'the Calliope run succeeds and Node "(?P<node>[^"]+)" reads back an '
+        r'"(?P<attribute>[^"]+)" series with a value above 0$'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    calliope_solve_context: CalliopeSolveContext,
+    node: str,
+    attribute: str,
+) -> None:
+    assert calliope_solve_context.run["status"] == "succeeded", calliope_solve_context.run
+    outputs = _read_results(lifecycle_context, calliope_solve_context)["outputs"]["nodes"]
+    assert max(outputs[attribute][node]) > 0

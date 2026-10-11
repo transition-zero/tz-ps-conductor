@@ -166,7 +166,8 @@ This runs `scripts/serve.sh`, which syncs the workspace with
 `--package tz-ps-http --extra pypsa --extra calliope` and starts the API on
 `http://127.0.0.1:8080`. The `pypsa` extra
 brings the framework, its solver, and the pypsa runtime, so a submitted run is
-solved for real. The `calliope` extra brings the Calliope framework. Change the address under `http_server` in the config file (see
+solved for real. The `calliope` extra brings the Calliope framework, its solver and the
+Calliope runtime, which solves with HiGHS. Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 
 ```bash
@@ -249,6 +250,7 @@ backend/
 - `tz_ps_reader_pypsa` — the PyPSA file reader: `load_pypsa_network`, which satisfies the `FileLoader` contract.
 - `tz_ps_calliope` — the Calliope framework package: four component types built from the vendored Calliope registry, the whole-network rules, and both directions of the mapping (`import_network`, `build_model_definition`). Imports neither `calliope` nor `xarray`.
 - `tz_ps_reader_calliope` — the Calliope file reader: `load_calliope_model` reads a NetCDF file with xarray, with no Calliope installed.
+- `tz_ps_solver_calliope` — the Calliope solver adapter: checks the Calliope rules, builds and solves the model with Calliope (HiGHS by default), and places each result on the component its dimensions name. The only package that imports `calliope`, and not in the published wheel.
 - `tz_ps_reader_support` — what every file reader does before it knows the framework: refuse a URL or a directory, open the NetCDF file with xarray, and turn a failure into a `LoadFailureReason`. It names no framework.
 - `tz_ps_solver_support` — what every in-process solver does around its framework's solve: read the input handover into a `NetworkModel` and wide frames, build the output document, and write the output handover, discarding it if the write fails. It names no framework.
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.

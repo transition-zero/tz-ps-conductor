@@ -39,10 +39,9 @@ OUTPUT = (
     / "registry"
     / "calliope.gen.json"
 )
-# The skew check reads the `dev` group's pin until the Calliope solver package exists to
-# pin the runtime; then it reads that package's dependency, as generate_registry.py does.
-RUNTIME_PYPROJECT = PYPROJECT
-RUNTIME_GROUP = "dev"
+# The skew check compares the artefact with the Calliope the solver runs, as
+# generate_registry.py does for PyPSA.
+RUNTIME_PYPROJECT = BACKEND_DIR / "libs" / "tz_ps_solver_calliope" / "pyproject.toml"
 RAW_BASE = "https://raw.githubusercontent.com/calliope-project/calliope"
 SCHEMA_VERSION = 1
 
@@ -85,28 +84,37 @@ class RegistryError(RuntimeError):
     """Raised when the registry cannot be generated."""
 
 
-def _pinned_version(pyproject: Path, group: str) -> str:
-    with pyproject.open("rb") as stream:
-        data = tomllib.load(stream)
-    requirements: list[str] = data.get("dependency-groups", {}).get(group, [])
+def _find_pin(requirements: list[str]) -> str | None:
     for requirement in requirements:
         if isinstance(requirement, str):
             match = re.fullmatch(r"calliope==(\d+(?:\.\d+)*)", requirement.strip())
             if match:
                 return match.group(1)
-    raise RegistryError(
-        f"no `calliope==X.Y.Z` pin found in the `{group}` dependency-group of {pyproject}"
-    )
+    return None
+
+
+def _read_pyproject(pyproject: Path) -> dict[str, Any]:
+    with pyproject.open("rb") as stream:
+        return tomllib.load(stream)
 
 
 def pinned_calliope_version(pyproject: Path) -> str:
-    return _pinned_version(pyproject, "calliope-registry")
+    group = "calliope-registry"
+    found = _find_pin(_read_pyproject(pyproject).get("dependency-groups", {}).get(group, []))
+    if found is None:
+        raise RegistryError(
+            f"no `calliope==X.Y.Z` pin found in the `{group}` dependency-group of {pyproject}"
+        )
+    return found
 
 
 def pinned_runtime_version(pyproject: Path) -> str:
     """The exact Calliope version the runtime is pinned to. A lower bound is refused:
     the artefact comes from one exact version, so a range gives nothing to compare."""
-    return _pinned_version(pyproject, RUNTIME_GROUP)
+    found = _find_pin(_read_pyproject(pyproject).get("project", {}).get("dependencies", []))
+    if found is None:
+        raise RegistryError(f"no `calliope==X.Y.Z` pin found in the dependencies of {pyproject}")
+    return found
 
 
 def artefact_version(artefact: Path) -> str:
