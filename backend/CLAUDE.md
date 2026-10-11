@@ -1,7 +1,7 @@
 # Backend
 
 Python backend for the TZ Power System Composer. Managed with **uv** and built
-with **hatchling**. Requires Python >=3.11,<3.14.
+with **hatchling**. Requires Python >=3.12,<3.14.
 
 ## Layout (src layout)
 
@@ -92,7 +92,7 @@ repeated here.
 
 ### Tooling
 
-- **Linting:** ruff with rules `E, F, I, UP, B, SIM`, line length 100, target py311.
+- **Linting:** ruff with rules `E, F, I, UP, B, SIM`, line length 100, target py312.
   Format with `ruff format`.
 - **Typing:** mypy `strict = true`. New code must type-check clean.
 - **Maintainability:** keep functions small and simple; every source file must stay
