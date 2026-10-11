@@ -1039,6 +1039,17 @@ repeated here.
   - **Renaming a `Tech` or `Node` does not rename its `TechNode`s.** The references
     follow, the name does not, and R6 refuses the save; rename both in one
     `components:batch`.
+  - **A file becomes a network in two steps.** `tz_ps_reader_calliope` reads a NetCDF
+    file with xarray, no Calliope, into a `ReadModel`, refusing what Composer cannot
+    represent with `NetworkLoadError` naming why. `CalliopeFramework.import_network`
+    then trusts it: a value over nodes and techs goes on the `Tech` when every active
+    node holds it exactly equal, otherwise on each `TechNode`. Every explicit value is
+    kept, including one equal to the default, because custom maths can change a default.
+  - **`export.build_model_definition` resolves inheritance itself**, so no two data
+    tables set one Calliope coordinate and table order cannot undo a node override. It
+    writes no file: `math_files` carries each custom maths file for the solver to write.
+    Calliope resolves `math_paths` against `definition_path` itself unless that path is
+    an existing file, so pass the directory the files are in.
 
 ### Storage: shape of the contracts
 

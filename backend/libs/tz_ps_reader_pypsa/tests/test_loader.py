@@ -244,12 +244,12 @@ def test_a_file_with_no_version_attribute_but_real_content_loads(
     assert len(buses.static) == 2
 
 
-def _must_not_be_called(path: Path) -> Any:
+def _must_not_be_called(path: Path, group: str | None = None) -> Any:
     raise AssertionError(f"the reader was invoked for {path}")
 
 
 def _raising(error: Exception) -> Any:
-    def _raise(path: Path) -> Any:
+    def _raise(path: Path, group: str | None = None) -> Any:
         raise error
 
     return _raise

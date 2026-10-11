@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+import pandas as pd
+import yaml
+from tz_ps_calliope import CalliopeFramework
+from tz_ps_calliope.export import build_model_definition
+
+from tz_ps_composer import Network
+
+_MATH = """\
+extra_a:
+  parameters:
+    a: {default: 1}
+milp: null
+base:
+  parameters:
+    flow_out_eff: {default: 0.5}
+extra_b:
+  parameters:
+    b: {default: 2}
+"""
+
+
+def test_global_math_exports_in_mapping_order() -> None:
+    # Arrange
+    network = Network("model", "calliope")
+    network.add_component("Global", "global", math=_MATH)
+
+    # Act
+    exported = build_model_definition(network.model, {})
+
+    # Assert
+    init = exported.definition["config"]["init"]
+    assert init["math_paths"] == {
+        "extra_a": "math/extra_a.yaml",
+        "base": "math/base.yaml",
+        "extra_b": "math/extra_b.yaml",
+    }
+    assert init["extra_math"] == ["extra_a", "milp", "extra_b"]
+    assert exported.math_files == {
+        "math/extra_a.yaml": {"parameters": {"a": {"default": 1}}},
+        "math/base.yaml": {"parameters": {"flow_out_eff": {"default": 0.5}}},
+        "math/extra_b.yaml": {"parameters": {"b": {"default": 2}}},
+    }
+
+
+def test_a_replacement_for_the_mode_is_not_in_extra_math() -> None:
+    network = Network("model", "calliope")
+    network.add_component("Global", "global", mode="base", math="base:\n  parameters: {}\n")
+
+    init = build_model_definition(network.model, {}).definition["config"]["init"]
+
+    assert init["math_paths"] == {"base": "math/base.yaml"}
+    assert init["mode"] == "base"
+    assert "extra_math" not in init
+
+
+def _build_two_node_network() -> Network:
+    network = Network("model", "calliope")
+    network.timesteps = list(pd.date_range("2005-01-01", periods=2, freq="h"))
+    network.add_component("Global", "global", ensure_feasibility=True)
+    network.add_component("Node", "region1", latitude=40.0)
+    network.add_component("Node", "region2")
+    tech = CalliopeFramework().build_component(
+        {
+            "component_type": "Tech",
+            "name": "ccgt",
+            "base_tech": "supply",
+            "unmapped": {"name": "Gas", "color": "#E37A72"},
+            "flow_cap_max": 100.0,
+            "carrier_out[carriers=power]": True,
+            "carrier_out[carriers=gas]": False,
+            "cost_flow_cap[costs=monetary]": 750.0,
+        }
+    )
+    network.add_component(tech)
+    network.add_component("TechNode", "ccgt@region1", tech="ccgt", node="region1")
+    network.add_component(
+        "TechNode", "ccgt@region2", tech="ccgt", node="region2", flow_cap_max=50.0
+    )
+    return network
+
+
+def test_a_tech_definition_holds_its_settings_and_free_text() -> None:
+    exported = build_model_definition(_build_two_node_network().model, {})
+
+    assert exported.definition["techs"] == {
+        "ccgt": {
+            "base_tech": "supply",
+            "carrier_out": ["power"],
+            "name": "Gas",
+            "color": "#E37A72",
+        }
+    }
+    assert exported.definition["nodes"] == {
+        "region1": {"techs": {"ccgt": None}},
+        "region2": {"techs": {"ccgt": None}},
+    }
+    assert exported.definition["config"]["build"] == {"ensure_feasibility": True}
+
+
+def test_a_value_any_tech_node_holds_is_exported_per_node_only() -> None:
+    exported = build_model_definition(_build_two_node_network().model, {})
+
+    rows = {
+        name: table["value"].to_dict()
+        for name, table in exported.data_tables.items()
+        if name.startswith("constant__")
+    }
+    assert rows == {
+        "constant__nodes__number": {("region1", "latitude"): 40.0},
+        "constant__nodes_techs__number": {
+            ("region1", "ccgt", "flow_cap_max"): 100.0,
+            ("region2", "ccgt", "flow_cap_max"): 50.0,
+        },
+        "constant__costs_techs__number": {("monetary", "ccgt", "cost_flow_cap"): 750.0},
+    }
+    assert exported.definition["data_tables"]["constant__nodes_techs__number"] == {
+        "table": "constant__nodes_techs__number",
+        "rows": ["nodes", "techs", "inputs"],
+    }
+
+
+def test_a_series_comes_from_the_frames_given() -> None:
+    network = _build_two_node_network()
+    frames = {
+        ("TechNode", "source_use_max"): pd.DataFrame(
+            {"ccgt@region1": [1.0, 2.0]}, index=list(network.model.timesteps)
+        )
+    }
+
+    exported = build_model_definition(network.model, frames)
+
+    table = exported.data_tables["series__nodes_techs"]
+    assert table.columns.names == ["nodes", "techs", "inputs"]
+    assert table[("region1", "ccgt", "source_use_max")].tolist() == [1.0, 2.0]
+    assert list(table.index) == list(pd.date_range("2005-01-01", periods=2, freq="h"))
+    assert exported.definition["data_tables"]["series__nodes_techs"] == {
+        "table": "series__nodes_techs",
+        "rows": "timesteps",
+        "columns": ["nodes", "techs", "inputs"],
+    }
+
+
+def test_math_files_hold_the_content_calliope_reads() -> None:
+    network = Network("model", "calliope")
+    network.add_component(
+        "Global", "global", math="custom:\n  parameters:\n    x: {default: .inf}\n"
+    )
+
+    exported = build_model_definition(network.model, {})
+
+    assert yaml.safe_load(yaml.safe_dump(exported.math_files["math/custom.yaml"])) == {
+        "parameters": {"x": {"default": float("inf")}}
+    }
+
+
+def test_a_value_with_no_dimension_is_keyed_by_its_name_alone() -> None:
+    # Calliope turns a one-level MultiIndex into a tuple-named input, ("bigM",).
+    network = Network("model", "calliope")
+    network.add_component("Global", "global", bigM=1e6)
+
+    exported = build_model_definition(network.model, {})
+
+    table = exported.data_tables["constant__no_dimensions__number"]
+    assert not isinstance(table.index, pd.MultiIndex)
+    assert table["value"].to_dict() == {"bigM": 1e6}
