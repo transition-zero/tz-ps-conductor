@@ -314,6 +314,8 @@ finding.
 | Timestep and value pairs put in axis order, date-times matched with or without seconds | `matchTimesteps` | `features/series/match` |
 | Filling a series' gaps forward, back, linearly or with a constant | `fillGaps` | `features/series/fill` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
+| Writing one series from a dialog: the locked dialog, the save (If-Match, no-op skip, stale Reload, refusals), the version title and description following the dialog's text until edited, the footer | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
+| Whether another network's axis is the same, and the series a network offers to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
 | A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
 
 ## Grids

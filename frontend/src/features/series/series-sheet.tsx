@@ -47,6 +47,7 @@ import {
 	SheetTitle,
 } from "#/ui/components/sheet";
 import { Skeleton } from "#/ui/components/skeleton";
+import { CopySeriesDialog } from "./copy-series-dialog";
 import { seriesHeader, writeSeriesCsv } from "./csv";
 import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";
@@ -116,6 +117,10 @@ function SeriesPanel({
 	const header = seriesHeader(field.name, field.unit);
 	const labels = network.timesteps ?? [];
 	const [uploading, setUploading] = useState(false);
+	const [copying, setCopying] = useState(false);
+	const writable =
+		labels.length > 0 && (held === undefined || series.data !== undefined);
+	const heldSeries = held === undefined ? undefined : series.data;
 
 	return (
 		<>
@@ -169,32 +174,42 @@ function SeriesPanel({
 						<Button
 							variant="outline"
 							size="sm"
-							disabled={
-								labels.length === 0 ||
-								(held !== undefined && series.data === undefined)
-							}
+							disabled={!writable}
 							onClick={() => setUploading(true)}
 						>
 							<UploadSimpleIcon data-icon="inline-start" />
 							Upload CSV…
 						</Button>
-						<Button variant="outline" size="sm" disabled>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={!writable}
+							onClick={() => setCopying(true)}
+						>
 							<CopyIcon data-icon="inline-start" />
 							Copy from…
 						</Button>
 					</div>
-					<p className="text-muted-foreground text-xs">
-						{labels.length === 0
-							? `${network.name} has no time axis to upload against.`
-							: "Copy is coming next."}
-					</p>
+					{labels.length === 0 && (
+						<p className="text-muted-foreground text-xs">
+							{network.name} has no time axis to upload or copy against.
+						</p>
+					)}
 					<UploadSeriesDialog
 						network={network}
 						address={address}
 						unit={field.unit}
-						held={held === undefined ? undefined : series.data}
+						held={heldSeries}
 						open={uploading}
 						onOpenChange={setUploading}
+					/>
+					<CopySeriesDialog
+						network={network}
+						address={address}
+						unit={field.unit}
+						held={heldSeries}
+						open={copying}
+						onOpenChange={setCopying}
 					/>
 				</Section>
 				<Section title="Download">
