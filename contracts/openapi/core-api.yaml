@@ -126,6 +126,27 @@ components:
         412 `precondition-failed` otherwise. Leave it out to write whatever the
         current version is. A weak tag, a list of tags, `*` and a tag starting with
         `@` are refused with 422.
+    SeriesWriteTitle:
+      name: title
+      in: query
+      required: false
+      schema: {type: string, minLength: 1, pattern: '^[^\r\n]*$'}
+      description: >-
+        The saved version's title, such as how the series was made. A blank title,
+        or one with a line break, is refused with 422 `validation-failed` at
+        `query.title`, since a version keeps only its title's first line. Left
+        out, the server titles the version after the write, as `update series`,
+        `update series loads demand p_set` or `delete series loads demand p_set`.
+        It travels in the query because the body is a series change whose keys
+        are url tokens.
+    SeriesWriteDescription:
+      name: description
+      in: query
+      required: false
+      schema: {type: string}
+      description: >-
+        The saved version's description. Left out or blank, it is the request's
+        note, `request urn:uuid:<id>`.
     PageLimit:
       name: limit
       in: query
@@ -2557,6 +2578,8 @@ paths:
         to write or remove, is refused with 422 `malformed-series-change`.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/SeriesWriteTitle'
+        - $ref: '#/components/parameters/SeriesWriteDescription'
       requestBody:
         required: true
         content:
@@ -2595,7 +2618,8 @@ paths:
         '422':
           description: |
             The body holds a series this network cannot take, or is not a series
-            change at all, or the `If-Match` is not one strong entity-tag.
+            change at all, the `If-Match` is not one strong entity-tag, or the
+            `title` is blank or holds a line break.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2794,6 +2818,8 @@ paths:
         the previous version are dropped, as they are for any other edit.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/SeriesWriteTitle'
+        - $ref: '#/components/parameters/SeriesWriteDescription'
       requestBody:
         required: true
         content:
@@ -2835,8 +2861,9 @@ paths:
           description: |
             The series cannot be taken (`invalid-uploaded-series`), the body is not
             one series' values (`malformed-series-change`), the url token names no
-            component type the framework declares (`unknown-component-type`), or
-            the `If-Match` is not one strong entity-tag.
+            component type the framework declares (`unknown-component-type`), the
+            `If-Match` is not one strong entity-tag, or the `title` is blank or
+            holds a line break.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2860,6 +2887,8 @@ paths:
         current version does not hold answers 404 `series-not-found`.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/SeriesWriteTitle'
+        - $ref: '#/components/parameters/SeriesWriteDescription'
       responses:
         '200':
           description: The version the removal saved.
@@ -2890,8 +2919,8 @@ paths:
         '422':
           description: |
             The url token names no component type the framework declares
-            (`unknown-component-type`), or the `If-Match` is not one strong
-            entity-tag.
+            (`unknown-component-type`), the `If-Match` is not one strong
+            entity-tag, or the `title` is blank or holds a line break.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
