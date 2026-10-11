@@ -281,6 +281,11 @@ repeated here.
   component capability is its own choice — PyPSA generates a typed class per component;
   a framework may instead keep generic `ComponentModel`s keyed by attribute and declare
   capability from a vendored registry. `get_series_fields` resolves both.
+- **Code two frameworks' readers or solvers share goes in a support package, which names
+  no framework.** `tz_ps_reader_support` holds the NetCDF opener. The `the support
+  packages do not know about frameworks` import contract forbids every framework package
+  in it, and `tests/test_import_contracts.py` fails when a `tz_ps_*_support` member or a
+  package declaring a framework, file loader or solver entry point is missing from it.
 - **The OpenTelemetry SDK is configured at the composition root, and nothing below it
   imports the SDK.** `tz_ps_composer.telemetry` sets the global providers once per
   process. A package below the composer takes its tracer, meter or logger from
@@ -1625,8 +1630,8 @@ DuckDB binds that solver alone.
 - **Neither direction of a handover copy makes a Python object of a number.** Stored
   parquet goes to the handover in one `COPY` and back the same way; only a series held
   inline passes through Python, at most `DEFAULT_MAX_INLINE_SERIES_LENGTH` long.
-- **No `.nc` file passes between packages.** `tz_ps_reader_pypsa` opens one at the edge
-  with xarray and discards it.
+- **No `.nc` file passes between packages.** A reader opens one at the edge with
+  `tz_ps_reader_support.open_dataset` and discards it.
 
 #### Solvers
 

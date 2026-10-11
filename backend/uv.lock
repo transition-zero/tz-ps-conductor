@@ -22,6 +22,7 @@ members = [
     "tz-ps-ports",
     "tz-ps-pypsa",
     "tz-ps-reader-pypsa",
+    "tz-ps-reader-support",
     "tz-ps-runner",
     "tz-ps-solver-pypsa",
     "tz-ps-testing",
@@ -3153,11 +3154,31 @@ name = "tz-ps-reader-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_reader_pypsa" }
 dependencies = [
-    { name = "netcdf4" },
     { name = "pandas" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
+    { name = "tz-ps-reader-support" },
+    { name = "xarray" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pandas", specifier = ">=3.0.5" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
+    { name = "tz-ps-reader-support", editable = "libs/tz_ps_reader_support" },
+    { name = "xarray", specifier = ">=2023.1" },
+]
+
+[[package]]
+name = "tz-ps-reader-support"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_reader_support" }
+dependencies = [
+    { name = "netcdf4" },
+    { name = "tz-ps-ports" },
     { name = "validators" },
     { name = "xarray" },
 ]
@@ -3165,10 +3186,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "netcdf4", specifier = ">=1.6" },
-    { name = "pandas", specifier = ">=3.0.5" },
-    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
-    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "validators", specifier = ">=0.20" },
     { name = "xarray", specifier = ">=2023.1" },
 ]

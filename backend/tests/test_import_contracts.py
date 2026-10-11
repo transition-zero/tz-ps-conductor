@@ -187,6 +187,27 @@ def test_tz_ps_calliope_is_forbidden_calliope_and_xarray() -> None:
     )
 
 
+def test_every_framework_package_is_forbidden_in_the_support_packages() -> None:
+    # A support package is shared by every framework's reader or solver, so naming one
+    # framework would make the others install it.
+    libs = _PYPROJECT.parent / "libs"
+    support = sorted(member.name for member in libs.glob("tz_ps_*_support") if member.is_dir())
+    assert "tz_ps_reader_support" in support
+
+    contract = next(
+        (
+            contract
+            for contract in _import_linter_config()["contracts"]
+            if contract["type"] == "forbidden" and set(contract["source_modules"]) <= set(support)
+        ),
+        None,
+    )
+
+    assert contract is not None, "no forbidden contract has a support package as its source"
+    assert sorted(contract["source_modules"]) == support
+    assert set(_list_entry_point_packages(_PYPROJECT.parent)) <= set(contract["forbidden_modules"])
+
+
 # The composition root configures the OpenTelemetry SDK once; code below it records
 # signals through opentelemetry-api alone. import-linter cannot forbid a subpackage of
 # an external package, so this scan is what holds the rule.

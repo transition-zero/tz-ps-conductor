@@ -4,21 +4,16 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.14"
 # No pypsa. The file is read through xarray and described by the vendored registry in
 # tz-ps-pypsa, so a host that only accepts and validates an upload installs neither the
-# framework runtime nor its solver stack.
-# netcdf4 is the backend xarray opens these files with, declared rather than hoped for:
-# without it xarray reports the bytes as unreadable, which reads as a corrupt file.
-# validators decides whether a path is a URL a reader would fetch, which this refuses
-# before anything is opened.
+# framework runtime nor its solver stack. tz-ps-reader-support opens the file.
 dependencies = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-pypsa",
+    "tz-ps-reader-support",
     # Imported directly by the projection, not merely reached through xarray: a
     # transitive arrival is not a dependency this package may rely on.
     "pandas>=3.0.5",
     "xarray>=2023.1",
-    "netcdf4>=1.6",
-    "validators>=0.20",
 ]
 
 # Advertised rather than imported: the composer must name no framework package, which
@@ -37,6 +32,7 @@ packages = ["src/tz_ps_reader_pypsa"]
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }
+tz-ps-reader-support = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
