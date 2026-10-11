@@ -349,10 +349,12 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
   does. Do not hand the grid API to features through the column context. If a second
   grid wants the same control, move it into the wrapper as a column option.
-- Community has no clipboard or range selection. `onPaste(text, cell)` hands over the
-  text pasted while a cell has focus and no editor is open, read from the paste event
-  (not the async clipboard API, so a test drives it with `userEvent.paste`), and
-  `onCellFocused` reports the focused cell; what a paste or a range does is the caller's.
+- Community has no clipboard or range selection. `onPaste(text, cell, rows)` hands over
+  the text pasted while a cell has focus and no editor is open, read from the paste event
+  (not the async clipboard API, so a test drives it with `userEvent.paste`), with the ids
+  of the rows shown from that cell down, in their order, so a paste can skip the rows a
+  filter hides. `onCellFocused` reports the focused cell; what a paste or a range does is
+  the caller's.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and
