@@ -314,6 +314,23 @@ test("a one-column file delimited by semicolons reads decimal commas", () => {
 	});
 });
 
+test("a two-column file delimited by semicolons reads decimal commas", () => {
+	// Act
+	const read = readSeriesCsv(
+		"timestep;p_max_pu\n2030-01-01T00:00;0,5\n2030-01-01T01:00;0,25\n",
+	);
+
+	// Assert
+	expect(read).toEqual({
+		columns: 2,
+		pairs: [
+			{ label: "2030-01-01T00:00", value: 0.5, row: 2 },
+			{ label: "2030-01-01T01:00", value: 0.25, row: 3 },
+		],
+		header: { text: "p_max_pu", name: "p_max_pu", unit: undefined },
+	});
+});
+
 test("a decimal comma quoted in a file delimited by commas is refused", () => {
 	// Act
 	const column = readSeriesCsv('p_max_pu\n"0,5"\n"0,25"\n');
