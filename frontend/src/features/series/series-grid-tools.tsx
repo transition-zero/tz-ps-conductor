@@ -1,4 +1,5 @@
 import { WarningCircleIcon } from "@phosphor-icons/react";
+import { useState } from "react";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
 import { shownError } from "#/features/forms/refusal";
@@ -118,6 +119,8 @@ function RangeForm({
 	onCancel: () => void;
 }) {
 	const fill = request.mode === "fill";
+	const unreadable = fill && readValue(request.value) === undefined;
+	const [refused, setRefused] = useState(false);
 	const indexOf = (label: string) => labels.indexOf(label.trim());
 	const form = useAppForm({
 		defaultValues: {
@@ -127,6 +130,10 @@ function RangeForm({
 			value: request.value,
 		},
 		onSubmit: ({ value }) => {
+			if (unreadable) {
+				setRefused(true);
+				return;
+			}
 			const from = indexOf(value.from) + (fill ? 1 : 0);
 			const to = indexOf(value.to);
 			onApply(
@@ -233,6 +240,9 @@ function RangeForm({
 					</Field>
 				)}
 			</form.Field>
+			{refused && (
+				<FieldMessage error="Not a number, so it cannot be filled down." />
+			)}
 			{!fill && (
 				<form.Field
 					name="value"

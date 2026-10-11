@@ -8,6 +8,7 @@ import {
 } from "#/test/indexed-db";
 import { problemResponse } from "#/test/problem";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -455,6 +456,27 @@ test("Fill down copies the focused cell to every timestep down to the one chosen
 	expect(screen.getByText("1 cell edited")).toBeInTheDocument();
 });
 
+test("Fill down refuses a focused cell that is not a number", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await editCell(0, "ES1-solar", "abc");
+	await userEvent.click(await cell(0, "ES1-solar"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Fill down…" }));
+	const dialog = within(await screen.findByRole("dialog"));
+	await userEvent.click(dialog.getByRole("button", { name: "Fill" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Not a number, so it cannot be filled down."),
+	).toBeInTheDocument();
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.2");
+	expect(screen.getByText("1 cell edited")).toBeInTheDocument();
+});
+
 test("Set range writes one value over a span of timesteps", async () => {
 	// Arrange
 	arrangeSeries();
@@ -515,6 +537,32 @@ test("Undo takes back the last action", async () => {
 	);
 	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
 	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.9");
+});
+
+test("Undo forgets the actions taken on another network", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	writeSeriesDraft("Iberia 2035", "iberia-copy", {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 0: "0.6" } } } },
+	});
+	const { router } = await renderPage();
+	await editCell(2, "ES1-solar", "0.9");
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled(),
+	);
+
+	// Act
+	await act(() =>
+		router.navigate({ to: PAGE.replace("iberia-base", "iberia-copy") }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(0, "ES1-solar")).toHaveTextContent("0.6"),
+	);
+	expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
 });
 
 test("an invalid cell is listed above the grid, and Go to focuses it", async () => {

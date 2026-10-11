@@ -240,8 +240,14 @@ export function SeriesGridPage({
 		[held, sources, edits],
 	);
 	const base = held?.version_id;
-	// The drafts before each action on this page, for Undo.
+	// The drafts before each action on this page, for Undo. They are whole drafts of
+	// one network, so a move to another network (the page stays mounted) drops them.
 	const [history, setHistory] = useState<(SeriesDraft | undefined)[]>([]);
+	const [historyOf, setHistoryOf] = useState({ project, network });
+	if (historyOf.project !== project || historyOf.network !== network) {
+		setHistoryOf({ project, network });
+		setHistory([]);
+	}
 	useEffect(() => {
 		if (draft === undefined) {
 			setHistory([]);
