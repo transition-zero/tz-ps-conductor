@@ -77,7 +77,7 @@ export interface NetworkImport {
      */
   started_at?: string | null;
   /**
-     * When the import succeeded or failed. Null until it does, and for an import that failed before it started.
+     * When the import succeeded or failed. Null until it does. An import that failed before it started has this and no `started_at`.
      * @nullable
      */
   finished_at?: string | null;
