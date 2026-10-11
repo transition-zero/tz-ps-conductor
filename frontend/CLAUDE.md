@@ -317,6 +317,7 @@ finding.
 | Writing one series from a dialog: the locked dialog, the save (If-Match, no-op skip, stale Reload, refusals), the version title and description following the dialog's text until edited, the footer | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
 | Writing many whole series as one `PATCH …/series`: If-Match, an empty patch not sent, stale Reload, refusals listed by component | `useSeriesPatch`, `SaveProblems` (`problems`) | `features/series/series-save` |
 | One attribute across a type as a CSV: `timestep` then a column per component headed `name [unit]`, read back and planned against the held series (one match, one fill, no-op columns left out) | `writeWideCsv`, `readWideCsv`, `planWideUpload`, `WideUploadDialog` | `features/series/csv`, `wide-upload`, `wide-upload-dialog` |
+| The wide template, Download all and Upload for all buttons, shared by the series sheet and the grid page | `WideTemplateButton`, `wideTemplate`, `DownloadAllButton`, `UploadAllButton`, `saveCsv` | `features/series/wide-series-actions` |
 | Whether another network's axis is the same, and the series a network offers to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
 | A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
 | One attribute's series across a type, read in windows at one version | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |

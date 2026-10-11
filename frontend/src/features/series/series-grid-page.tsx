@@ -43,6 +43,7 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { Separator } from "#/ui/components/separator";
 import { Skeleton } from "#/ui/components/skeleton";
 import { readValue } from "./csv";
 import {
@@ -67,6 +68,12 @@ import {
 	type RangeRequest,
 } from "./series-grid-tools";
 import { attributeSeriesQueryOptions } from "./series-read";
+import {
+	DownloadAllButton,
+	UploadAllButton,
+	WideTemplateButton,
+	wideTemplate,
+} from "./wide-series-actions";
 
 export async function loadSeriesGridPage(
 	queryClient: QueryClient,
@@ -499,6 +506,28 @@ export function SeriesGridPage({
 										<ArrowCounterClockwiseIcon data-icon="inline-start" />
 										Undo
 									</Button>
+									{field !== undefined && (
+										<>
+											<Separator orientation="vertical" className="h-5" />
+											<WideTemplateButton
+												template={wideTemplate(type, field, names)}
+												labels={networkRead.timesteps ?? []}
+											/>
+											<DownloadAllButton
+												network={networkRead}
+												type={type}
+												field={field}
+												components={names}
+											/>
+											<UploadAllButton
+												network={networkRead}
+												type={type}
+												componentType={description.component_type}
+												field={field}
+												components={names}
+											/>
+										</>
+									)}
 								</>
 							}
 							filterPlaceholder="Filter timesteps…"

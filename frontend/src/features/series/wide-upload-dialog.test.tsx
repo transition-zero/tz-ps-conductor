@@ -1,7 +1,13 @@
 import { expect, test } from "vitest";
 import { captureDownloads } from "#/test/download";
 import { problemResponse } from "#/test/problem";
-import { screen, userEvent, waitFor, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import {
 	arrangeSeries,
 	capturePatches,
@@ -144,6 +150,63 @@ test("changed columns are saved as one PATCH with If-Match, a title counting the
 			body: { generators: { p_max_pu: { "ES1-ccgt": [0.5, 0.6, 0.7] } } },
 		},
 	]);
+});
+
+test("the grid page's toolbar offers the wide template, Download all and Upload for all", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const patches = capturePatches();
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu",
+	});
+	await screen.findByRole("heading", { level: 1, name: /p_max_pu/ });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Download template" }),
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Download all generators" }),
+	);
+	await waitFor(() => expect(downloads).toHaveLength(2));
+	await userEvent.click(
+		screen.getByRole("button", { name: "Upload for all generators…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Upload p_max_pu for every generator",
+		}),
+	);
+	await choose(
+		dialog,
+		csv(
+			"timestep,ES1-ccgt",
+			"2030-01-01T00:00,0.5",
+			"2030-01-01T01:00,0.6",
+			"2030-01-01T02:00,0.7",
+		),
+	);
+	await userEvent.click(save(dialog));
+
+	// Assert
+	expect(downloads.map(({ fileName }) => fileName)).toEqual([
+		"generators-p_max_pu-template.csv",
+		"generators-p_max_pu.csv",
+	]);
+	expect(await downloads[0]?.text).toBe(
+		[
+			HEADER,
+			"2030-01-01T00:00,,",
+			"2030-01-01T01:00,,",
+			"2030-01-01T02:00,,",
+		].join("\r\n"),
+	);
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]?.body).toEqual({
+		generators: { p_max_pu: { "ES1-ccgt": [0.5, 0.6, 0.7] } },
+	});
 });
 
 test("a column naming a component the type does not hold is refused, and Save stays off", async () => {
