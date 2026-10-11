@@ -198,8 +198,13 @@ export const VersionTextFields = withFieldGroup({
 		onEdit,
 	}) {
 		const { title: autoTitle, description: autoDescription } = auto;
-		const last = useRef(auto);
+		// The form's own defaults count as the dialog's text.
+		const last = useRef<VersionText | undefined>(undefined);
 		useEffect(() => {
+			last.current ??= {
+				title: group.getFieldValue("title"),
+				description: group.getFieldValue("description"),
+			};
 			if (group.getFieldValue("title") === last.current.title) {
 				group.setFieldValue("title", autoTitle);
 			}

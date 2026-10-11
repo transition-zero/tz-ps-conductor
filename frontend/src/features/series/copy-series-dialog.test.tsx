@@ -294,3 +294,34 @@ test("a 412 offers to reload, and a save after it sends the version read then", 
 	await waitFor(() => expect(writes).toHaveLength(2));
 	expect(writes.map(({ ifMatch }) => ifMatch)).toEqual(['"v-7"', '"v-8"']);
 });
+
+test("reopened with its source already read, the dialog still writes the title", async () => {
+	// Arrange
+	arrange({
+		"iberia-base": {
+			generators: { p_max_pu: { "ES1-solar": 3 }, p_set: { "ES1-ccgt": 3 } },
+		},
+	});
+	serveSource("iberia-base", "p_set", "ES1-ccgt", [300, 310, 320]);
+	let dialog = await openCopy();
+	await waitFor(() => expect(stat(dialog, "Mean")).toHaveTextContent("310"));
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Copy from another series" }),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Copy from…" }));
+	dialog = within(
+		await screen.findByRole("dialog", { name: "Copy from another series" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Version title")).toHaveValue(
+			"Copy p_set of ES1-ccgt into p_max_pu of ES1-solar",
+		),
+	);
+});
