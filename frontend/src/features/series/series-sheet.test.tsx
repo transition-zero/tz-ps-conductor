@@ -1,153 +1,22 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
-import {
-	getGetNetworkMockHandler,
-	getGetNetworkSeriesIndexMockHandler,
-	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import {
-	getGetFrameworkComponentTypeMockHandler,
-	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
 import { captureDownloads } from "#/test/download";
-import {
-	component,
-	componentPage,
-	componentTypeDescription,
-	componentTypeSummary,
-	componentTypeSummaryPage,
-	field,
-	network,
-	networkPage,
-} from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import { screen, userEvent, waitFor, within } from "#/test/render";
+import {
+	arrangeSeries,
+	LABELS,
+	openSheet,
+	serveSeries,
+	stat,
+} from "#/test/series";
 import { server } from "#/test/server";
 import { SERIES_WINDOW } from "./series-read";
 
 const downloads = captureDownloads();
-
-const GENERATOR = componentTypeDescription("Generator", "generators", {
-	fields: [
-		field("bus", { display_name: "Bus", value_type: "string", required: true }),
-		field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
-		field("p_max_pu", {
-			display_name: "P Max Pu",
-			description: "Maximum output per snapshot, per unit of p_nom.",
-			unit: "per unit",
-			default: 1,
-			series_support: "optional",
-		}),
-		field("p_set", {
-			display_name: "P Set",
-			unit: "MW",
-			series_support: "optional",
-		}),
-		field("p", {
-			display_name: "P",
-			unit: "MW",
-			is_output: true,
-			series_support: "optional",
-		}),
-	],
-});
-
-const GENERATORS = [
-	component("Generator", "ES1-solar", { bus: "ES1", p_nom: 4200 }),
-	component("Generator", "ES1-ccgt", { bus: "ES1", p_set: 300 }),
-];
-
-const LABELS = ["2030-01-01T00:00", "2030-01-01T01:00", "2030-01-01T02:00"];
-
-function arrange({
-	series = { generators: { p_max_pu: { "ES1-solar": 3 } } },
-	timesteps = LABELS,
-}: {
-	series?: NetworkSeriesIndexSeries;
-	timesteps?: string[];
-} = {}) {
-	const iberia = network("Iberia 2035", "iberia-base", {
-		version_id: "v-7",
-		timesteps,
-		component_counts: { generators: GENERATORS.length },
-	});
-	const reads = { index: 0 };
-	server.use(
-		getGetNetworkMockHandler(iberia),
-		getListNetworksMockHandler(networkPage([iberia])),
-		getListFrameworkComponentTypesMockHandler(
-			componentTypeSummaryPage([
-				componentTypeSummary("Generator", "generators"),
-			]),
-		),
-		getGetFrameworkComponentTypeMockHandler(GENERATOR),
-		getListComponentsMockHandler(componentPage(GENERATORS)),
-		getGetNetworkSeriesIndexMockHandler(() => {
-			reads.index += 1;
-			return { version_id: "v-7", series };
-		}),
-	);
-	localStorage.setItem(
-		"composer.columns.PyPSA/generators",
-		JSON.stringify(["bus", "p_nom", "p_max_pu", "p_set"]),
-	);
-	return reads;
-}
-
-interface Read {
-	offset: string | null;
-	limit: string | null;
-	version: string | null;
-}
-
-function serveSeries(values: ExtendedFloat[], labels: readonly string[]) {
-	const reads: Read[] = [];
-	server.use(
-		http.get(
-			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
-			({ request }) => {
-				const query = new URL(request.url).searchParams;
-				reads.push({
-					offset: query.get("offset"),
-					limit: query.get("limit"),
-					version: query.get("version"),
-				});
-				const offset = Number(query.get("offset") ?? 0);
-				const limit = Number(query.get("limit") ?? values.length);
-				return HttpResponse.json({
-					version_id: "v-7",
-					timesteps: labels.slice(offset, offset + limit),
-					values: values.slice(offset, offset + limit),
-				});
-			},
-		),
-	);
-	return reads;
-}
-
-async function openSheet(name: string) {
-	await renderComponentGrid();
-	const button = await within(
-		await screen.findByTestId(gridTestId.cell(...cellOf(name))),
-	).findByRole("button", { name });
-	await userEvent.click(button);
-	return within(await screen.findByRole("dialog"));
-}
-
-function cellOf(name: string): [string, string] {
-	const [, attribute, row] =
-		/(?:Open the|Add a) (\S+) series (?:of|for) (\S+)/.exec(name) ?? [];
-	return [row ?? "", attribute ?? ""];
-}
-
-function stat(sheet: ReturnType<typeof within>, label: string) {
-	return sheet.getByText(label, { selector: "dt" }).nextElementSibling;
-}
 
 test("the series chip opens a sheet with the series' statistics, read in windows at one version", async () => {
 	// Arrange
@@ -161,7 +30,7 @@ test("the series chip opens a sheet with the series' statistics, read in windows
 	values[2] = 0.05;
 	values[3] = 0.95;
 	const labels = Array.from({ length }, (_, index) => `t${index}`);
-	arrange({
+	arrangeSeries({
 		series: { generators: { p_max_pu: { "ES1-solar": length } } },
 		timesteps: labels,
 	});
@@ -203,7 +72,7 @@ test("the series chip opens a sheet with the series' statistics, read in windows
 
 test("an optional field with no series opens the sheet from + Series, saying none is held and what it falls back to", async () => {
 	// Arrange
-	arrange();
+	arrangeSeries();
 
 	// Act
 	const sheet = await openSheet("Add a p_max_pu series for ES1-ccgt");
@@ -225,7 +94,7 @@ test("an optional field with no series opens the sheet from + Series, saying non
 
 test("the static value a component sets is the one its series falls back to", async () => {
 	// Arrange
-	arrange();
+	arrangeSeries();
 
 	// Act
 	const sheet = await openSheet("Add a p_set series for ES1-ccgt");
@@ -238,7 +107,7 @@ test("the static value a component sets is the one its series falls back to", as
 
 test("a field that takes no series offers no way into the sheet", async () => {
 	// Arrange
-	arrange();
+	arrangeSeries();
 
 	// Act
 	await renderComponentGrid();
@@ -265,7 +134,7 @@ test("a field that takes no series offers no way into the sheet", async () => {
 
 test("Download CSV saves the series under a header naming the attribute and its unit", async () => {
 	// Arrange
-	arrange();
+	arrangeSeries();
 	serveSeries([0.5, "NaN", 1], LABELS);
 	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
 	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
@@ -289,7 +158,7 @@ test("Download CSV saves the series under a header naming the attribute and its 
 
 test("the template holds every axis label with an empty value, under the same header", async () => {
 	// Arrange
-	arrange();
+	arrangeSeries();
 	const sheet = await openSheet("Add a p_max_pu series for ES1-ccgt");
 
 	// Act
@@ -316,7 +185,7 @@ test("the template holds every axis label with an empty value, under the same he
 
 test("Remove series asks first, then sends DELETE with If-Match and refreshes the grid's series", async () => {
 	// Arrange
-	const reads = arrange();
+	const reads = arrangeSeries();
 	serveSeries([0.5, 0.6, 0.7], LABELS);
 	const deletes: (string | null)[] = [];
 	server.use(
@@ -360,7 +229,7 @@ test("Remove series asks first, then sends DELETE with If-Match and refreshes th
 
 test("a refused removal says why and keeps the sheet open", async () => {
 	// Arrange
-	arrange();
+	arrangeSeries();
 	serveSeries([0.5, 0.6, 0.7], LABELS);
 	server.use(
 		http.delete(

@@ -1,0 +1,151 @@
+import { HttpResponse, http } from "msw";
+import { gridTestId } from "#/lib/data-grid/testing";
+import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "#/sdk/generated/registry/registry.msw";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	network,
+	networkPage,
+} from "./fixtures";
+import { renderComponentGrid } from "./networks";
+import { screen, userEvent, within } from "./render";
+import { server } from "./server";
+
+const GENERATOR = componentTypeDescription("Generator", "generators", {
+	fields: [
+		field("bus", { display_name: "Bus", value_type: "string", required: true }),
+		field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+		field("p_max_pu", {
+			display_name: "P Max Pu",
+			description: "Maximum output per snapshot, per unit of p_nom.",
+			unit: "per unit",
+			default: 1,
+			series_support: "optional",
+		}),
+		field("p_set", {
+			display_name: "P Set",
+			unit: "MW",
+			series_support: "optional",
+		}),
+		field("p", {
+			display_name: "P",
+			unit: "MW",
+			is_output: true,
+			series_support: "optional",
+		}),
+	],
+});
+
+const GENERATORS = [
+	component("Generator", "ES1-solar", { bus: "ES1", p_nom: 4200 }),
+	component("Generator", "ES1-ccgt", { bus: "ES1", p_set: 300 }),
+];
+
+export const LABELS = [
+	"2030-01-01T00:00",
+	"2030-01-01T01:00",
+	"2030-01-01T02:00",
+];
+
+export function arrangeSeries({
+	series = { generators: { p_max_pu: { "ES1-solar": 3 } } },
+	timesteps = LABELS,
+}: {
+	series?: NetworkSeriesIndexSeries;
+	timesteps?: string[];
+} = {}) {
+	const iberia = network("Iberia 2035", "iberia-base", {
+		version_id: "v-7",
+		timesteps,
+		component_counts: { generators: GENERATORS.length },
+	});
+	const reads = { index: 0 };
+	server.use(
+		getGetNetworkMockHandler(iberia),
+		getListNetworksMockHandler(networkPage([iberia])),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		getGetFrameworkComponentTypeMockHandler(GENERATOR),
+		getListComponentsMockHandler(componentPage(GENERATORS)),
+		getGetNetworkSeriesIndexMockHandler(() => {
+			reads.index += 1;
+			return { version_id: "v-7", series };
+		}),
+	);
+	localStorage.setItem(
+		"composer.columns.PyPSA/generators",
+		JSON.stringify(["bus", "p_nom", "p_max_pu", "p_set"]),
+	);
+	return reads;
+}
+
+export interface SeriesRead {
+	offset: string | null;
+	limit: string | null;
+	version: string | null;
+}
+
+export function serveSeries(
+	values: ExtendedFloat[],
+	labels: readonly string[],
+) {
+	const reads: SeriesRead[] = [];
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
+			({ request }) => {
+				const query = new URL(request.url).searchParams;
+				reads.push({
+					offset: query.get("offset"),
+					limit: query.get("limit"),
+					version: query.get("version"),
+				});
+				const offset = Number(query.get("offset") ?? 0);
+				const limit = Number(query.get("limit") ?? values.length);
+				return HttpResponse.json({
+					version_id: "v-7",
+					timesteps: labels.slice(offset, offset + limit),
+					values: values.slice(offset, offset + limit),
+				});
+			},
+		),
+	);
+	return reads;
+}
+
+export async function openSheet(name: string) {
+	await renderComponentGrid();
+	const button = await within(
+		await screen.findByTestId(gridTestId.cell(...cellOf(name))),
+	).findByRole("button", { name });
+	await userEvent.click(button);
+	return within(await screen.findByRole("dialog"));
+}
+
+function cellOf(name: string): [string, string] {
+	const [, attribute, row] =
+		/(?:Open the|Add a) (\S+) series (?:of|for) (\S+)/.exec(name) ?? [];
+	return [row ?? "", attribute ?? ""];
+}
+
+export function stat(sheet: ReturnType<typeof within>, label: string) {
+	return sheet.getByText(label, { selector: "dt" }).nextElementSibling;
+}
