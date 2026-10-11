@@ -152,3 +152,28 @@ test("rows off the axis are listed in file order and kept out of the values", ()
 		],
 	});
 });
+
+test("two exact axis labels that read alike each take their own row", () => {
+	// Act
+	const match = matchTimesteps(
+		["2030-01-01T01:00", "2030-01-01T01:00:00"],
+		[pair("2030-01-01T01:00:00", 2, 2), pair("2030-01-01T01:00", 1, 3)],
+	);
+
+	// Assert
+	expect(match).toEqual({ values: [1, 2], rows: [3, 2], offAxis: [] });
+});
+
+test("a label that reads like two axis labels but is neither is refused as ambiguous", () => {
+	// Act
+	const match = matchTimesteps(
+		["2030-01-01T01:00", "2030-01-01T01:00:00"],
+		[pair("2030-01-01 01:00", 1, 2)],
+	);
+
+	// Assert
+	expect(match).toEqual({
+		problem:
+			"Row 2's timestep 2030-01-01 01:00 matches more than one label on the time axis. Write it as the axis does.",
+	});
+});

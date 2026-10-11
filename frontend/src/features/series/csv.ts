@@ -227,6 +227,7 @@ export type SeriesCsv =
 	| ({ columns: 1 } & ValueColumn)
 	| {
 			columns: 2;
+			delimiter: string;
 			pairs: TimestepValue[];
 			header: SeriesHeaderRead | undefined;
 	  };
@@ -251,7 +252,7 @@ function readTwoColumns(
 		}
 		pairs.push({ label, value, row });
 	}
-	return { columns: 2, pairs, header: column.header };
+	return { columns: 2, delimiter, pairs, header: column.header };
 }
 
 /** One column of values in axis order, or two: a timestep and its value. */

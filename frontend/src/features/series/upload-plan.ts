@@ -56,7 +56,7 @@ export function planUpload(
 		match.values,
 		axis,
 		fill === "constant"
-			? { method: fill, value: readValue(constant) }
+			? { method: fill, value: readValue(constant, read.delimiter) }
 			: { method: fill },
 	);
 	const offAxisAllowed = match.offAxis.length === 0 || ignoreOffAxis;

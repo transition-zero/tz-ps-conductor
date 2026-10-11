@@ -39,18 +39,18 @@ function keyOf(label: string): Key {
 	return { key: `${date}T${minute}${seconds}` };
 }
 
-function axisIndex(axis: readonly string[]): Map<string, number> {
-	const index = new Map<string, number>();
+function axisIndex(axis: readonly string[]): Map<string, number[]> {
+	const index = new Map<string, number[]>();
 	for (const [position, label] of axis.entries()) {
 		const found = keyOf(label);
 		const key = "key" in found ? found.key : label;
-		if (!index.has(key)) {
-			index.set(key, position);
-		}
+		index.set(key, [...(index.get(key) ?? []), position]);
 	}
 	return index;
 }
 
+// An exact axis label wins over a look-alike spelling, so an axis holding both
+// `T01:00` and `T01:00:00` keeps them apart; a spelling that fits several is refused.
 export function matchTimesteps(
 	axis: readonly string[],
 	pairs: readonly TimestepValue[],
@@ -60,7 +60,7 @@ export function matchTimesteps(
 	const values: (ExtendedFloat | undefined)[] = axis.map(() => undefined);
 	const rows: (number | undefined)[] = axis.map(() => undefined);
 	const offAxis: OffAxisRow[] = [];
-	const seen = new Map<string, number>();
+	const seenOffAxis = new Map<string, number>();
 	for (const { label, value, row } of pairs) {
 		const found = keyOf(label);
 		if ("zoned" in found && !exact.has(label)) {
@@ -69,15 +69,25 @@ export function matchTimesteps(
 			};
 		}
 		const key = "key" in found ? found.key : label;
-		const earlier = seen.get(key);
+		let position = exact.get(label);
+		if (position === undefined) {
+			const candidates = normalised.get(key) ?? [];
+			if (candidates.length > 1) {
+				return {
+					problem: `Row ${row}'s timestep ${label} matches more than one label on the time axis. Write it as the axis does.`,
+				};
+			}
+			position = candidates[0];
+		}
+		const earlier =
+			position === undefined ? seenOffAxis.get(key) : rows[position];
 		if (earlier !== undefined) {
 			return {
 				problem: `Row ${row} repeats the timestep ${label} from row ${earlier}. Each timestep takes one row.`,
 			};
 		}
-		seen.set(key, row);
-		const position = exact.get(label) ?? normalised.get(key);
 		if (position === undefined) {
+			seenOffAxis.set(key, row);
 			offAxis.push({ row, label });
 		} else {
 			values[position] = value;

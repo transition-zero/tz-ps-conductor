@@ -388,6 +388,30 @@ test("a constant fill sends the constant typed, and Save waits for a number", as
 	expect(writes[0]?.body).toEqual({ values: [0.2, 0.9, 0.6] });
 });
 
+test("a constant fill reads a decimal comma in a file delimited by semicolons", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(
+		dialog,
+		"timestep;p_max_pu\n2030-01-01T00:00;0,2\n2030-01-01T02:00;0,6\n",
+	);
+	await dialog.findByText("2 rows matched by timestep");
+
+	// Act
+	await userEvent.click(dialog.getByRole("radio", { name: "Constant" }));
+	const constant = dialog.getByLabelText("Constant value");
+	await userEvent.clear(constant);
+	await userEvent.type(constant, "0,9");
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [0.2, 0.9, 0.6] });
+});
+
 test("a fill that cannot reach a gap at the end says why and leaves Save off", async () => {
 	// Arrange
 	arrangeSeries();

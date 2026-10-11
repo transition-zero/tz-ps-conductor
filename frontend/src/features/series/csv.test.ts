@@ -323,6 +323,7 @@ test("a two-column file delimited by semicolons reads decimal commas", () => {
 	// Assert
 	expect(read).toEqual({
 		columns: 2,
+		delimiter: ";",
 		pairs: [
 			{ label: "2030-01-01T00:00", value: 0.5, row: 2 },
 			{ label: "2030-01-01T01:00", value: 0.25, row: 3 },
@@ -361,6 +362,7 @@ test("a file with a second column is read as timestep and value pairs, its heade
 	// Assert
 	expect(read).toEqual({
 		columns: 2,
+		delimiter: ",",
 		pairs: [
 			{ label: "2030-01-01T01:00", value: 0.5, row: 2 },
 			{ label: "2030-01-01T00:00", value: "NaN", row: 3 },
@@ -380,6 +382,7 @@ test("a two-column file with no header starts with a pair", () => {
 	// Assert
 	expect(read).toEqual({
 		columns: 2,
+		delimiter: ";",
 		pairs: [
 			{ label: "winter peak", value: 1.5, row: 1 },
 			{ label: "summer night", value: 2, row: 2 },
@@ -397,6 +400,7 @@ test("a timestep whose value is left blank, as in a part-filled template, is a g
 	// Assert
 	expect(read).toMatchObject({
 		columns: 2,
+		delimiter: ",",
 		pairs: [
 			{ label: "2030-01-01T00:00", value: 1, row: 2 },
 			{ label: "2030-01-01T02:00", value: 3, row: 4 },
