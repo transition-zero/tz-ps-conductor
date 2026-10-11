@@ -2,8 +2,10 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
+import { forgetLoadedSeriesDrafts } from "#/features/series/series-draft-store";
 import { registerGridModules } from "#/lib/data-grid";
 import { configureGridForTests } from "#/lib/data-grid/testing";
+import { clearIndexedDb, installIndexedDb } from "./indexed-db";
 import { server } from "./server";
 
 // jsdom lacks these. The sidebar and next-themes read matchMedia, the resizable
@@ -50,6 +52,7 @@ Element.prototype.getBoundingClientRect = function () {
 };
 
 configureGridForTests();
+installIndexedDb();
 
 beforeAll(async () => {
 	await registerGridModules();
@@ -62,6 +65,8 @@ afterEach(() => {
 	cleanup();
 	server.resetHandlers();
 	localStorage.clear();
+	clearIndexedDb();
+	forgetLoadedSeriesDrafts();
 	document.documentElement.className = "";
 });
 

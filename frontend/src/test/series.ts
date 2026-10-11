@@ -152,3 +152,39 @@ function cellOf(name: string): [string, string] {
 export function stat(sheet: ReturnType<typeof within>, label: string) {
 	return sheet.getByText(label, { selector: "dt" }).nextElementSibling;
 }
+
+// Answers `GET …/series` for the generators' p_max_pu, windowed as the API does.
+export function serveTypeSeries(
+	series: Record<string, ExtendedFloat[]>,
+	labels: readonly string[] = LABELS,
+	version = "v-7",
+) {
+	const reads: SeriesRead[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			reads.push({
+				offset: query.get("offset"),
+				limit: query.get("limit"),
+				version: query.get("version"),
+			});
+			const offset = Number(query.get("offset") ?? 0);
+			const end = offset + Number(query.get("limit") ?? labels.length);
+			return HttpResponse.json({
+				version_id: version,
+				timesteps: labels.slice(offset, end),
+				series: {
+					generators: {
+						p_max_pu: Object.fromEntries(
+							Object.entries(series).map(([name, values]) => [
+								name,
+								values.slice(offset, end),
+							]),
+						),
+					},
+				},
+			});
+		}),
+	);
+	return reads;
+}

@@ -3,10 +3,12 @@ import {
 	CopyIcon,
 	DownloadSimpleIcon,
 	FileCsvIcon,
+	TableIcon,
 	TrashIcon,
 	UploadSimpleIcon,
 } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { displayValue } from "#/features/components/format-value";
@@ -29,7 +31,7 @@ import {
 	AlertDialogTitle,
 } from "#/ui/components/alert-dialog";
 import { Badge } from "#/ui/components/badge";
-import { Button } from "#/ui/components/button";
+import { Button, buttonVariants } from "#/ui/components/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -189,6 +191,19 @@ function SeriesPanel({
 							<CopyIcon data-icon="inline-start" />
 							Copy from…
 						</Button>
+						<Link
+							to="/projects/$project/networks/$name/components/$type/series/$attribute"
+							params={{
+								project: network.project,
+								name: network.name,
+								type,
+								attribute: field.name,
+							}}
+							className={buttonVariants({ variant: "outline", size: "sm" })}
+						>
+							<TableIcon data-icon="inline-start" />
+							Edit in grid
+						</Link>
 					</div>
 					{labels.length === 0 && (
 						<p className="text-muted-foreground text-xs">

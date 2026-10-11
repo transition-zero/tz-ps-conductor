@@ -1,0 +1,352 @@
+import {
+	type QueryClient,
+	useQuery,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
+import { Link, notFound } from "@tanstack/react-router";
+import { cn } from "cn";
+import { useMemo } from "react";
+import { TextEditor } from "#/features/components/grid/editors";
+import { isSeriesCapable } from "#/features/components/grid/grid-fields";
+import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
+import { singular, typeLabel } from "#/features/components/type-label";
+import { readProblem } from "#/features/forms/problem";
+import { Mono } from "#/features/networks/time-axis-fields";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
+import {
+	DataGrid,
+	type DataGridCellProps,
+	type DataGridColumn,
+	type DataGridEditorProps,
+} from "#/lib/data-grid";
+import { formatCount, plural } from "#/lib/format-number";
+import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import { getGetNetworkSuspenseQueryOptions } from "#/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeSuspenseQueryOptions,
+	getListFrameworkComponentTypesSuspenseQueryOptions,
+} from "#/sdk/generated/registry/registry";
+import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
+import { Badge } from "#/ui/components/badge";
+import {
+	PageBody,
+	PageHeader,
+	PageHeaderHeading,
+	PageHeaderSubtitle,
+	PageHeaderTitle,
+} from "#/ui/components/page-header";
+import { Skeleton } from "#/ui/components/skeleton";
+import { readValue } from "./csv";
+import { fallbackOf, type SeriesCells, withEdits } from "./series-draft";
+import { editSeriesDraft, useSeriesDraft } from "./series-draft-store";
+import { attributeSeriesQueryOptions } from "./series-read";
+
+export async function loadSeriesGridPage(
+	queryClient: QueryClient,
+	project: string,
+	network: string,
+	type: string,
+	attribute: string,
+): Promise<void> {
+	try {
+		const { framework } = await queryClient.ensureQueryData(
+			getGetNetworkSuspenseQueryOptions(project, network),
+		);
+		const types = await queryClient.ensureQueryData(
+			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
+		);
+		if (!types.items.some((item) => item.url_token === type)) {
+			throw notFound();
+		}
+		const [description, rows] = await Promise.all([
+			queryClient.ensureQueryData(
+				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
+			),
+			queryClient.ensureQueryData(
+				componentRowsQueryOptions(project, network, type),
+			),
+		]);
+		const field = description.fields.find((item) => item.name === attribute);
+		if (field === undefined || !isSeriesCapable(field)) {
+			throw notFound();
+		}
+		void queryClient.prefetchQuery(
+			attributeSeriesQueryOptions(
+				{ project, network, type, attribute },
+				rows.items.length,
+			),
+		);
+	} catch (error) {
+		throw notFoundFrom(error, { project, network });
+	}
+}
+
+type CellState = "held" | "fallback" | "empty" | "edited" | "invalid";
+
+interface Cell {
+	text: string;
+	state: CellState;
+}
+
+interface TimestepRow {
+	index: number;
+	label: string;
+	cells: Record<string, Cell>;
+}
+
+interface Column {
+	component: string;
+	held: readonly ExtendedFloat[] | undefined;
+	fallback: ExtendedFloat | undefined;
+}
+
+const CELL_CLASSES: Record<CellState, string | undefined> = {
+	held: undefined,
+	fallback: "text-muted-foreground",
+	empty: undefined,
+	edited: "bg-warning/15! font-semibold",
+	invalid:
+		"bg-destructive/15! font-semibold text-destructive ring-1 ring-destructive ring-inset",
+};
+
+function cellOf(
+	{ held, fallback }: Column,
+	index: number,
+	edited: string | undefined,
+): Cell {
+	if (edited !== undefined) {
+		return {
+			text: edited,
+			state: readValue(edited) === undefined ? "invalid" : "edited",
+		};
+	}
+	const value = held?.[index];
+	if (value !== undefined) {
+		return { text: String(value), state: "held" };
+	}
+	return fallback === undefined
+		? { text: "", state: "empty" }
+		: { text: String(fallback), state: "fallback" };
+}
+
+function timestepRows(
+	labels: readonly string[],
+	columns: readonly Column[],
+	edits: Readonly<Record<string, SeriesCells>>,
+): TimestepRow[] {
+	return labels.map((label, index) => ({
+		index,
+		label,
+		cells: Object.fromEntries(
+			columns.map((column) => [
+				column.component,
+				cellOf(column, index, edits[column.component]?.[index]),
+			]),
+		),
+	}));
+}
+
+function ValueCell({ data, colDef }: DataGridCellProps<TimestepRow>) {
+	const cell =
+		colDef?.colId === undefined ? undefined : data?.cells[colDef.colId];
+	return (
+		<span aria-invalid={cell?.state === "invalid" || undefined}>
+			{cell?.text}
+		</span>
+	);
+}
+
+const rowId = (row: TimestepRow) => String(row.index);
+
+const NO_EDITS: Record<string, SeriesCells> = {};
+
+export function SeriesGridPage({
+	project,
+	network,
+	type,
+	attribute,
+}: {
+	project: string;
+	network: string;
+	type: string;
+	attribute: string;
+}) {
+	const { data: networkRead } = useSuspenseQuery(
+		getGetNetworkSuspenseQueryOptions(project, network),
+	);
+	const { framework } = networkRead;
+	const { data: description } = useSuspenseQuery(
+		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
+	);
+	const { data: saved } = useSuspenseQuery(
+		componentRowsQueryOptions(project, network, type),
+	);
+	const field = description.fields.find((item) => item.name === attribute);
+	const series = useQuery(
+		attributeSeriesQueryOptions(
+			{ project, network, type, attribute },
+			saved.items.length,
+		),
+	);
+	const loaded = useSeriesDraft(project, network);
+	const draft = loaded?.draft;
+	const edits = draft?.changes[type]?.[attribute] ?? NO_EDITS;
+
+	const held = series.data;
+	const sources = useMemo<Column[]>(
+		() =>
+			field === undefined
+				? []
+				: saved.items.map((body) => ({
+						component: body.name,
+						held: held?.series[body.name],
+						fallback: fallbackOf(field, body[attribute]),
+					})),
+		[field, saved, held, attribute],
+	);
+	const rows = useMemo(
+		() => timestepRows(held?.timesteps ?? [], sources, edits),
+		[held, sources, edits],
+	);
+	const base = held?.version_id;
+	const columns = useMemo<DataGridColumn<TimestepRow>[]>(() => {
+		const edit = (component: string, row: TimestepRow, text: string) => {
+			if (base === undefined || text.trim() === row.cells[component]?.text) {
+				return;
+			}
+			editSeriesDraft(project, network, (current) =>
+				withEdits(current, base, type, attribute, [
+					{ component, index: row.index, text },
+				]),
+			);
+		};
+		const editor = (component: string) =>
+			function SeriesCellEditor({
+				row,
+				close,
+				cell,
+			}: DataGridEditorProps<TimestepRow>) {
+				return (
+					<TextEditor
+						label={`${component} at ${row.label}`}
+						initial={row.cells[component]?.text ?? ""}
+						numeric
+						cell={cell}
+						check={(text) => ({ value: text })}
+						onCommit={(text) => edit(component, row, String(text))}
+						close={close}
+					/>
+				);
+			};
+		return [
+			{
+				colId: "timestep",
+				headerName: "Timestep",
+				valueGetter: ({ data }) => data?.label,
+				pinned: "left",
+				width: 190,
+				cellClass: "font-mono text-[0.8rem] text-muted-foreground",
+			},
+			...sources.map(
+				({ component, held }): DataGridColumn<TimestepRow> => ({
+					colId: component,
+					headerName: component,
+					headerSubtitle: [
+						field?.unit ?? undefined,
+						held === undefined ? "no series" : undefined,
+					]
+						.filter(Boolean)
+						.join(" · "),
+					valueGetter: ({ data }) => data?.cells[component]?.text,
+					cellRenderer: ValueCell,
+					numeric: true,
+					sortable: false,
+					width: 180,
+					editable: true,
+					editor: editor(component),
+					cellClass: (row) =>
+						cn(row && CELL_CLASSES[row.cells[component]?.state ?? "empty"]),
+				}),
+			),
+		];
+	}, [sources, field, base, project, network, type, attribute]);
+
+	const editedCount = Object.values(edits).reduce(
+		(count, cells) => count + Object.keys(cells).length,
+		0,
+	);
+	const labels = held?.timesteps.length ?? networkRead.timesteps?.length ?? 0;
+
+	return (
+		<PageBody>
+			<PageHeader>
+				<PageHeaderHeading>
+					<PageHeaderTitle className="flex items-baseline gap-2">
+						<Mono>{attribute}</Mono>
+						<span className="font-normal text-base text-muted-foreground">
+							by timestep,{" "}
+							{plural(
+								saved.items.length,
+								singular(description.component_type),
+								typeLabel(type),
+							)}
+						</span>
+					</PageHeaderTitle>
+					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
+						<Link
+							to="/projects/$project/networks/$name"
+							params={{ project, name: network }}
+							className="text-link"
+						>
+							{network}
+						</Link>
+						<Badge
+							variant="outline"
+							className="font-mono"
+							render={
+								<Link
+									to="/projects/$project/networks/$name/components/$type"
+									params={{ project, name: network, type }}
+								/>
+							}
+						>
+							{type}
+						</Badge>
+						<span>
+							{[field?.unit, `${formatCount(labels)} timesteps`]
+								.filter(Boolean)
+								.join(" · ")}
+						</span>
+					</PageHeaderSubtitle>
+				</PageHeaderHeading>
+			</PageHeader>
+			{series.isError ? (
+				<Alert variant="destructive">
+					<AlertTitle>Could not read the series.</AlertTitle>
+					<AlertDescription>
+						{readProblem(series.error)?.detail ?? "Try again later."}
+					</AlertDescription>
+				</Alert>
+			) : held === undefined || loaded === undefined ? (
+				<Skeleton className="h-64 w-full" />
+			) : (
+				<DataGrid
+					columns={columns}
+					rows={rows}
+					rowId={rowId}
+					filterPlaceholder="Filter timesteps…"
+					summary={
+						editedCount === 0
+							? undefined
+							: `${plural(editedCount, "cell")} edited`
+					}
+					empty={
+						<p className="text-muted-foreground text-sm">
+							{network} has no time axis.
+						</p>
+					}
+				/>
+			)}
+		</PageBody>
+	);
+}

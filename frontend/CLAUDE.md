@@ -84,7 +84,7 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
                    format-number.ts, short-id.ts, invalidate-all.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
-                   networks, explorer, download, run-log, series
+                   networks, explorer, download, run-log, series, indexed-db
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -317,6 +317,9 @@ finding.
 | Writing one series from a dialog: the locked dialog, the save (If-Match, no-op skip, stale Reload, refusals), the version title and description following the dialog's text until edited, the footer | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
 | Whether another network's axis is the same, and the series a network offers to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
 | A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
+| One attribute's series across a type, read in windows at one version | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |
+| A network's series draft, held in IndexedDB | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft` | `features/series/series-draft-store` |
+| A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 
 ## Grids
 
@@ -432,7 +435,11 @@ under jsdom, which fails every `renderWithRouter` test.
 - `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
   serve Iberia 2035's two networks and open a component grid on iberia-base.
 - `arrangeSeries()`, `serveSeries(values, labels)` and `openSheet(buttonName)` in
-  `src/test/series.ts` serve a generators grid with a series and open its side sheet.
+  `src/test/series.ts` serve a generators grid with a series and open its side sheet;
+  `serveTypeSeries(series)` answers the generators' p_max_pu across components.
+- jsdom has no IndexedDB, so `src/test/indexed-db.ts` stands in for the calls the series
+  draft store makes, and `setup.ts` empties it after each test. A reload is
+  `unmount()`, then `forgetLoadedSeriesDrafts()`, then a fresh render.
 - `new FakeLog().serve()` in `src/test/run-log.ts` answers `GET /runs/{id}/log` as the API
   does; `write`, `numbered`, `retry` and `ended` drive it, and `reads` records each query.
   `src/test/server.ts` answers every other run with an empty, complete log, because the
