@@ -126,18 +126,31 @@ def test_an_import_killed_mid_flight_completes_from_its_staged_file(
     assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
 
 
-@pytest.mark.parametrize("warehouse_kind", list(WarehouseKind))
+def _use_warehouse(monkeypatch: pytest.MonkeyPatch, root: Path, kind: WarehouseKind) -> None:
+    storage = {"root_path": str(root), "warehouse_kind": kind.value}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+    clear_dependencies()
+
+
+@pytest.mark.parametrize(
+    ("saved_under", "replayed_under"),
+    [
+        (WarehouseKind.GIT, WarehouseKind.GIT),
+        (WarehouseKind.NON_VERSIONED, WarehouseKind.NON_VERSIONED),
+        (WarehouseKind.GIT, WarehouseKind.NON_VERSIONED),
+    ],
+)
 def test_an_import_killed_after_its_save_succeeds_with_the_version_it_saved(
     tmp_path: Path,
     relaunch: Callable[[], NetworkImports],
     monkeypatch: pytest.MonkeyPatch,
-    warehouse_kind: WarehouseKind,
+    saved_under: WarehouseKind,
+    replayed_under: WarehouseKind,
 ) -> None:
     # Arrange
-    storage = {"root_path": str(tmp_path), "warehouse_kind": warehouse_kind.value}
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
-    clear_dependencies()
+    _use_warehouse(monkeypatch, tmp_path, saved_under)
     import_id = _kill_child_mid_import(tmp_path, AFTER_SAVE)
+    _use_warehouse(monkeypatch, tmp_path, replayed_under)
 
     # Act
     imports = relaunch()

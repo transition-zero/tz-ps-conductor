@@ -9,7 +9,8 @@ via git plumbing. Every write that moves current also publishes it through
 network is readable there with no separate step; a write that does not move current -
 a run's version a person's save overtook - publishes nothing. Version metadata (title,
 description, parent) still lives only in the commit message and commit graph - the
-mirror carries none of it.
+mirror carries none of it but ``authoring_import_id``, which a replayed import reads
+under NON_VERSIONED to find the network it saved.
 
 Construction reconciles the mirror in both directions: ``_git.ensure_repo`` imports a
 record written under NON_VERSIONED, and ``_reconcile_a_missing_mirror`` below settles
@@ -393,6 +394,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 carried_from=_git.extract_series(
                     self._root, commit_sha, Path(scratch), self._limits
                 ),
+                authoring_import_id=self._reads.read_commit_metadata(
+                    commit_sha
+                ).authoring_import_id,
             )
         _git.record_mirror_publish(
             self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
@@ -450,6 +454,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     carried_from=save.carried_from,
                     removed_series=save.removed_series,
                     kept_timesteps=save.kept_timesteps,
+                    authoring_import_id=save.authoring_import_id,
                 )
                 _git.record_mirror_publish(
                     self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
