@@ -88,6 +88,17 @@ test("a row of two columns is refused", () => {
 	});
 });
 
+test("an empty cell after the label, as a spreadsheet can save, is not a second column", () => {
+	// Act
+	const read = readLabels("timestep,\nwinter peak,\nsummer night,\n");
+
+	// Assert
+	expect(read).toEqual({
+		labels: ["winter peak", "summer night"],
+		header: "timestep",
+	});
+});
+
 test.each([
 	["an empty file", ""],
 	["a header alone", "timestep\n"],
