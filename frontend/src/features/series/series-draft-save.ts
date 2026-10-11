@@ -65,10 +65,14 @@ export async function draftPatch(
 			);
 			for (const [component, cells] of Object.entries(components)) {
 				const body = rows.items.find((row) => row.name === component);
+				if (body === undefined) {
+					problems.push(`${component} is no longer in ${name}.`);
+					continue;
+				}
 				const values = editedSeries(
 					held.series[component],
 					held.timesteps.length,
-					field && fallbackOf(field, body?.[attribute]),
+					field && fallbackOf(field, body[attribute]),
 					cells,
 				);
 				const missing = values.filter((value) => value === undefined).length;

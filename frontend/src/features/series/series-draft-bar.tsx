@@ -58,7 +58,7 @@ export function SeriesDraftBar({
 	const { project, name } = network;
 	const count = changedSeries(draft).length;
 	const stale =
-		network.version_id !== null && draft.baseVersion !== network.version_id;
+		network.version_id != null && draft.baseVersion !== network.version_id;
 	const invalid = changedSeries(draft).some(({ cells }) =>
 		Object.values(cells).some((text) => readValue(text) === undefined),
 	);
@@ -104,7 +104,7 @@ export function SeriesDraftBar({
 				<Button variant="outline" size="sm" onClick={() => setOpen("discard")}>
 					Discard
 				</Button>
-				{stale && network.version_id !== null ? (
+				{stale ? (
 					<Button
 						size="sm"
 						onClick={() =>

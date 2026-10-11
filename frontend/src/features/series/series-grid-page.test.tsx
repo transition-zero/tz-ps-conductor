@@ -21,7 +21,10 @@ import {
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
-import { forgetLoadedSeriesDrafts } from "./series-draft-store";
+import {
+	forgetLoadedSeriesDrafts,
+	writeSeriesDraft,
+} from "./series-draft-store";
 
 const PAGE =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu";
@@ -269,6 +272,65 @@ test("a stale save keeps the changes on the newer version and saves against it",
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(2));
 	expect(patches.map((patch) => patch.ifMatch)).toEqual(['"v-7"', '"v-8"']);
+});
+
+test("a draft is not stale while the network reports no version", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: undefined,
+					timesteps: [
+						"2030-01-01T00:00",
+						"2030-01-01T01:00",
+						"2030-01-01T02:00",
+					],
+					component_counts: { generators: 2 },
+				}),
+			),
+		),
+	);
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
+	});
+
+	// Act
+	await renderPage();
+
+	// Assert
+	const bar = await draftBar();
+	expect(within(bar).getByText("DRAFT")).toBeInTheDocument();
+	expect(
+		within(bar).getByRole("button", { name: "Save as version…" }),
+	).toBeEnabled();
+});
+
+test("a draft for a component removed since names it and saves nothing", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const patches = capturePatches();
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-wind": { 1: "0.5" } } } },
+	});
+	await renderPage();
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	expect(
+		await dialog.findByText("ES1-wind is no longer in iberia-base."),
+	).toBeInTheDocument();
+	expect(patches).toHaveLength(0);
 });
 
 test("a refusal names the column it concerns", async () => {
