@@ -11,8 +11,8 @@ from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import SERIES_COLUMNS
 from tz_ps_ports import NetworkHandover, SolveLimits
 
-from tz_ps_solver_pypsa._duckdb import encode_sql_literal, open_connection
-from tz_ps_solver_pypsa.statics import SolvedFrame, SolvedNetwork
+from tz_ps_solver_support._duckdb import encode_sql_literal, open_connection
+from tz_ps_solver_support._output_document import SolvedFrame, SolvedNetwork
 
 if TYPE_CHECKING:
     import duckdb
@@ -31,9 +31,15 @@ it to discover which series the handover holds and does not ask whether it is th
 def write_output_handover(
     handover: NetworkHandover, solved: SolvedNetwork, limits: SolveLimits | None
 ) -> None:
-    _write_topology(handover, solved.document)
-    with open_connection(handover, limits) as connection:
-        _write_series(connection, solved.frames)
+    try:
+        _write_topology(handover, solved.document)
+        with open_connection(handover, limits) as connection:
+            _write_series(connection, solved.frames)
+    except Exception:
+        # A write through a handover commits when its stream closes, so a half
+        # written object outlives the failure unless this takes it back out.
+        handover.discard()
+        raise
 
 
 def _write_topology(handover: NetworkHandover, document: dict[str, Any]) -> None:
@@ -101,7 +107,7 @@ def _build_indexed_frame(frame: DataFrame, index: str) -> DataFrame:
     """The frame with its snapshot position as a column, because a pandas index is not
     one and the long table is positional against the network's timesteps.
 
-    A shallow copy, so the solved numbers are not copied and pypsa's own frame does not
+    A shallow copy, so the solved numbers are not copied and the solver's own frame does not
     grow a column. Do not reach for ``stack`` or a ``reset_index`` that mixes dtypes:
     both copy the frame and start building Python objects for the component names.
     """

@@ -28,9 +28,9 @@ from tz_ps_ports import (
     WritableBinaryStream,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_solver_pypsa._duckdb import open_connection
 from tz_ps_solver_pypsa.solver import PyPSASolver, _as_failure_reason
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_pypsa_network, build_solved_network
+from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 _GENERATOR = ComponentKey(name="gen_1", component_type="Generator")

@@ -1,4 +1,4 @@
-"""The DuckDB connection this solver reads and writes a handover through."""
+"""The DuckDB connection a solver reads and writes a handover through."""
 
 from __future__ import annotations
 

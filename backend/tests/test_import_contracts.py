@@ -208,6 +208,52 @@ def test_every_framework_package_is_forbidden_in_the_support_packages() -> None:
     assert set(_list_entry_point_packages(_PYPROJECT.parent)) <= set(contract["forbidden_modules"])
 
 
+def _imports_module(path: Path, module: str) -> bool:
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names = [node.module]
+        else:
+            continue
+        if any(name == module or name.startswith(f"{module}.") for name in names):
+            return True
+    return False
+
+
+def test_every_pypsa_solver_module_imports_pypsa() -> None:
+    # Code that never touches pypsa belongs in tz_ps_solver_support, where a second
+    # framework's solver can reach it without installing pypsa.
+    package = _PYPROJECT.parent / "libs" / "tz_ps_solver_pypsa" / "src" / "tz_ps_solver_pypsa"
+    modules = sorted(path for path in package.rglob("*.py") if path.name != "__init__.py")
+    assert modules, package
+
+    assert [
+        path.relative_to(package).as_posix()
+        for path in modules
+        if not _imports_module(path, "pypsa")
+    ] == []
+
+
+def test_every_solver_package_is_in_the_warehouse_contract() -> None:
+    libs = _PYPROJECT.parent / "libs"
+    solvers = sorted(member.name for member in libs.glob("tz_ps_solver_*") if member.is_dir())
+    assert "tz_ps_solver_pypsa" in solvers
+
+    contract = next(
+        (
+            contract
+            for contract in _import_linter_config()["contracts"]
+            if contract["name"] == "a solver must not import the warehouse"
+        ),
+        None,
+    )
+
+    assert contract is not None
+    assert sorted(contract["source_modules"]) == solvers
+    assert contract["forbidden_modules"] == ["tz_ps_datawarehouse"]
+
+
 # The composition root configures the OpenTelemetry SDK once; code below it records
 # signals through opentelemetry-api alone. import-linter cannot forbid a subpackage of
 # an external package, so this scan is what holds the rule.

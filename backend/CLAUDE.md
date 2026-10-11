@@ -282,7 +282,8 @@ repeated here.
   a framework may instead keep generic `ComponentModel`s keyed by attribute and declare
   capability from a vendored registry. `get_series_fields` resolves both.
 - **Code two frameworks' readers or solvers share goes in a support package, which names
-  no framework.** `tz_ps_reader_support` holds the NetCDF opener. The `the support
+  no framework.** `tz_ps_reader_support` holds the NetCDF opener; `tz_ps_solver_support`
+  reads an input handover into a model and wide frames and writes the output handover. The `the support
   packages do not know about frameworks` import contract forbids every framework package
   in it, and `tests/test_import_contracts.py` fails when a `tz_ps_*_support` member or a
   package declaring a framework, file loader or solver entry point is missing from it.
@@ -1600,7 +1601,8 @@ DuckDB binds that solver alone.
   rule:** fsspec gives `close` no exception state, and DuckDB closes the handle itself.
   **A caller whose DuckDB write raises must `discard`** — `NetworkHandover.discard`
   removes both objects and never raises. Both `write_handover` implementations hold this
-  in the adapter, not the codec.
+  in the adapter, not the codec, and `tz_ps_solver_support.write_output_handover` holds it
+  for every solver.
 - **Every `COPY ... TO` through the bridge carries `PARQUET_COPY_OPTIONS`**
   (`FORMAT PARQUET, USE_TMP_FILE FALSE`). Without it DuckDB writes `tmp_<name>` beside an
   existing target and renames, which neither filesystem serves, so a retried attempt
@@ -1661,10 +1663,11 @@ DuckDB binds that solver alone.
   Where a handover exists, the publish passes no status and the document decides.
 - **A solver reads series from the parquet object, never from the document.** When it
   rebuilds a `NetworkModel` from the topology it keeps the fields `Parameter` declares
-  (`_input_handover._PARAMETER_FIELDS`) — an allow list, not a deny list of the
+  (`tz_ps_solver_support._input_document._PARAMETER_FIELDS`) — an allow list, not a deny list of the
   warehouse's tags.
-- **Sort before you reshape, and sort the column list the same way.** The solver
-  reshapes one `fetchnumpy` array into pypsa's wide frames (a `PIVOT` cannot spill). A
+- **Sort before you reshape, and sort the column list the same way.**
+  `tz_ps_solver_support.read_wide_frames` reshapes one `fetchnumpy` array into wide frames
+  (a `PIVOT` cannot spill). A
   reshape over physical order puts one component's numbers in another's column **and
   reports no error**, because `DISTINCT … ORDER BY` is lexical (`gen_10` before
   `gen_2`). `_wide_frames._read_values` carries `ORDER BY timestep_index,

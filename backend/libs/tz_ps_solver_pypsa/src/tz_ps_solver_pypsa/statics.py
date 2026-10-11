@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from typing import Any
 
 import pypsa
-from pandas import DataFrame
 from tz_ps_models import (
     OBJECTIVE,
     SOLVE_TIME,
@@ -21,10 +20,15 @@ from tz_ps_models import (
     ExtendedFloat,
     Framework,
     NetworkModel,
-    NetworkStatus,
     Parameter,
 )
 from tz_ps_models.parameter import ValueKind
+from tz_ps_solver_support import (
+    SolvedFrame,
+    SolvedNetwork,
+    SolvedParameter,
+    build_output_document,
+)
 
 
 def build_pypsa_network(model: NetworkModel) -> pypsa.Network:
@@ -75,12 +79,6 @@ class SolveMeasurements:
     seconds: float
 
 
-@dataclass(frozen=True)
-class SolvedNetwork:
-    document: dict[str, Any]
-    frames: tuple[SolvedFrame, ...]
-
-
 def build_solved_network(
     model: NetworkModel, solved: pypsa.Network, outcome: SolveMeasurements
 ) -> SolvedNetwork:
@@ -98,31 +96,16 @@ def _build_output_document(
     declared_types: Mapping[str, ComponentType],
     outcome: SolveMeasurements,
 ) -> dict[str, Any]:
-    return {
-        "framework_name": model.framework_name,
-        "status": NetworkStatus.SUCCEEDED.value,
-        "metadata": {OBJECTIVE: outcome.objective, SOLVE_TIME: outcome.seconds},
-        "timesteps": [str(snapshot) for snapshot in solved.snapshots],
-        "parameters": _build_static_parameters(model, solved, declared_types),
-    }
-
-
-def _build_static_parameters(
-    model: NetworkModel,
-    solved: pypsa.Network,
-    declared_types: Mapping[str, ComponentType],
-) -> list[dict[str, Any]]:
-    """The statics alone. The warehouse discovers each solved series from the parquet
-    object itself, and drops any document entry naming the same series."""
-    return [
-        {
-            "component_type": component.component_type,
-            "component_name": component.name,
-            **parameter.model_dump(),
-        }
-        for component in model.components
-        for parameter in _build_whole_horizon_outputs(declared_types, solved, component)
-    ]
+    return build_output_document(
+        framework_name=model.framework_name,
+        metadata={OBJECTIVE: outcome.objective, SOLVE_TIME: outcome.seconds},
+        timesteps=[str(snapshot) for snapshot in solved.snapshots],
+        parameters=(
+            SolvedParameter(component.component_type, component.name, parameter)
+            for component in model.components
+            for parameter in _build_whole_horizon_outputs(declared_types, solved, component)
+        ),
+    )
 
 
 def _build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
@@ -158,16 +141,6 @@ def list_output_attributes(component_type: ComponentType, attributes: Iterable[A
         for attribute in attributes
         if component_type.is_output_attribute(str(attribute))
     ]
-
-
-@dataclass(frozen=True)
-class SolvedFrame:
-    """One solved output as pypsa holds it: a wide frame, snapshots down and one column
-    per component."""
-
-    component_type: str
-    attribute: str
-    frame: DataFrame
 
 
 def _build_solved_frames(
