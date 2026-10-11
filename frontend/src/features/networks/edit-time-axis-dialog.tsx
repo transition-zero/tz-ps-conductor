@@ -54,14 +54,8 @@ import {
 	FieldSet,
 } from "#/ui/components/field";
 import { SectionLabel } from "#/ui/components/page-header";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "#/ui/components/select";
 import { Skeleton } from "#/ui/components/skeleton";
+import { LabelPicker } from "./label-picker";
 import { isNetworkQuery } from "./network-query";
 import {
 	defaultTimeAxis,
@@ -479,7 +473,6 @@ function SliceForm({
 		request: { headers: ifMatch(version) },
 	});
 	const labels = network.timesteps ?? [];
-	const items = labels.map((label) => ({ value: label, label }));
 
 	const form = useAppForm({
 		defaultValues: {
@@ -526,7 +519,7 @@ function SliceForm({
 		},
 	});
 
-	const labelSelect = (
+	const labelPicker = (
 		field: "from" | "to",
 		title: string,
 		message: string | undefined,
@@ -535,26 +528,13 @@ function SliceForm({
 	) => (
 		<Field data-invalid={message !== undefined}>
 			<FieldLabel htmlFor={`slice-${field}`}>{title}</FieldLabel>
-			<Select
+			<LabelPicker
+				id={`slice-${field}`}
+				labels={labels}
 				value={value}
-				onValueChange={(next) => onChange(next ?? value)}
-				items={items}
-			>
-				<SelectTrigger
-					id={`slice-${field}`}
-					className="w-full font-mono"
-					aria-invalid={message !== undefined}
-				>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{labels.map((label) => (
-						<SelectItem key={label} value={label} className="font-mono">
-							{label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+				invalid={message !== undefined}
+				onChange={onChange}
+			/>
 			<FieldMessage error={message} />
 		</Field>
 	);
@@ -576,7 +556,7 @@ function SliceForm({
 				<div className="grid grid-cols-2 gap-4">
 					<form.Field name="from">
 						{(field) =>
-							labelSelect(
+							labelPicker(
 								"from",
 								"From",
 								undefined,
@@ -598,7 +578,7 @@ function SliceForm({
 						}}
 					>
 						{(field) =>
-							labelSelect(
+							labelPicker(
 								"to",
 								"To (inclusive)",
 								shownError(undefined, field.state.meta),

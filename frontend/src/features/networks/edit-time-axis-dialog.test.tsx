@@ -104,8 +104,19 @@ async function openEditor() {
 }
 
 async function choose(dialog: HTMLElement, field: string, label: string) {
-	await userEvent.click(within(dialog).getByLabelText(field));
+	await userEvent.click(within(dialog).getByRole("combobox", { name: field }));
+	await userEvent.type(
+		await screen.findByRole("combobox", { name: "Find a timestep" }),
+		label,
+	);
 	await userEvent.click(await screen.findByRole("option", { name: label }));
+}
+
+function hourlyLabels(count: number): string[] {
+	const start = Date.UTC(2030, 0, 1);
+	return Array.from({ length: count }, (_, hour) =>
+		new Date(start + hour * 3_600_000).toISOString().slice(0, 16),
+	);
 }
 
 const EIGHT_SERIES: NetworkSeriesIndexSeries = {
@@ -259,6 +270,45 @@ test("a range ending before it starts is refused before it is sent", async () =>
 		await within(dialog).findByText("The end is before the start."),
 	).toBeInTheDocument();
 	expect(state.sliced).toEqual([]);
+});
+
+test("on a 100,000-step axis the From picker lists 50 labels and narrows to the ones typed", async () => {
+	// Arrange
+	serveAxis(hourlyLabels(100_000), EIGHT_SERIES);
+	const dialog = await openEditor();
+	await within(dialog).findByText(
+		"8 input series use this axis, so it cannot be replaced",
+	);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("combobox", { name: "From" }));
+	const search = await screen.findByRole("combobox", {
+		name: "Find a timestep",
+	});
+
+	// Assert
+	expect(screen.getAllByRole("option")).toHaveLength(50);
+	expect(
+		screen.getByText("Showing 50 of 100,000 timesteps. Type to narrow."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.type(search, "2035-06-01T0");
+
+	// Assert
+	expect(
+		screen.getAllByRole("option").map((option) => option.textContent),
+	).toEqual(Array.from({ length: 10 }, (_, hour) => `2035-06-01T0${hour}:00`));
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("option", { name: "2035-06-01T05:00" }),
+	);
+
+	// Assert
+	expect(
+		within(dialog).getByRole("combobox", { name: "From" }),
+	).toHaveTextContent("2035-06-01T05:00");
 });
 
 test("a replace refused for the series it would orphan shows them and offers the slice", async () => {
