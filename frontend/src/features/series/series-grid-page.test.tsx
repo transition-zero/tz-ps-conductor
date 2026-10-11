@@ -477,6 +477,25 @@ test("Fill down refuses a focused cell that is not a number", async () => {
 	expect(screen.getByText("1 cell edited")).toBeInTheDocument();
 });
 
+test("Fill down from the last timestep is refused, and the dialog stays open", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await userEvent.click(await cell(2, "ES1-solar"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Fill down…" }));
+	const dialog = within(await screen.findByRole("dialog"));
+	await userEvent.click(dialog.getByRole("button", { name: "Fill" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Comes at or before the cell it fills from."),
+	).toBeInTheDocument();
+	expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
 test("Set range writes one value over a span of timesteps", async () => {
 	// Arrange
 	arrangeSeries();
@@ -580,5 +599,30 @@ test("an invalid cell is listed above the grid, and Go to focuses it", async () 
 	// Assert
 	expect(problem).toHaveTextContent("1 cell is not a number");
 	expect(problem).toHaveTextContent("ES1-ccgt at 2030-01-01T02:00: “abc”");
+	await waitFor(async () => expect(await cell(2, "ES1-ccgt")).toHaveFocus());
+});
+
+test("Go to clears the timestep filter when it hides the cell", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await editCell(2, "ES1-ccgt", "abc");
+	const filter = await screen.findByRole("textbox", {
+		name: "Filter timesteps…",
+	});
+	await userEvent.type(filter, "T00:00");
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("2", "ES1-ccgt")),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	const problem = await screen.findByRole("alert");
+	await userEvent.click(within(problem).getByRole("button", { name: "Go to" }));
+
+	// Assert
+	expect(filter).toHaveValue("");
 	await waitFor(async () => expect(await cell(2, "ES1-ccgt")).toHaveFocus());
 });

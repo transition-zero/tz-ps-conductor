@@ -37,7 +37,8 @@ interface DataGridProps<TRow> {
 	fitRows?: boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
-	// Scrolled to and focused when it is set or changes, and once the rows render.
+	// Scrolled to and focused when it is set or changes, and once the rows render. A
+	// quick filter that hides its row is cleared first.
 	focusCell?: { rowId: string; colId: string };
 	// Adds a checkbox column. The grid's checks follow `selected`, by row id.
 	selection?: DataGridSelection;
@@ -208,8 +209,18 @@ export function DataGrid<TRow>({
 		[rowClasses],
 	);
 
+	// A filtered-out row has no index until the grid has refiltered.
+	const focusAfterFilter = useRef<GridCell>(undefined);
 	useEffect(() => {
-		focusOn(grid.current?.api, focusCell);
+		const api = grid.current?.api;
+		const node =
+			focusCell === undefined ? undefined : api?.getRowNode(focusCell.rowId);
+		if (node != null && node.rowIndex == null && api?.isQuickFilterPresent()) {
+			focusAfterFilter.current = focusCell;
+			setQuickFilter("");
+			return;
+		}
+		focusOn(api, focusCell);
 	}, [focusCell]);
 
 	const selected = selection?.selected;
@@ -330,6 +341,12 @@ export function DataGrid<TRow>({
 						selection === undefined ? undefined : SELECTION_COLUMN
 					}
 					onSelectionChanged={onSelectionChanged}
+					onModelUpdated={({ api }) => {
+						if (focusAfterFilter.current !== undefined) {
+							focusOn(api, focusAfterFilter.current);
+							focusAfterFilter.current = undefined;
+						}
+					}}
 					onCellFocused={
 						onCellFocused &&
 						(({ api }: CellFocusedEvent<TRow>) =>

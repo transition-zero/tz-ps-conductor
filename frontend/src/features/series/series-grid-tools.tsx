@@ -147,6 +147,14 @@ function RangeForm({
 	});
 	const labelProblem = (label: string) =>
 		indexOf(label) < 0 ? "Not a timestep of this network." : undefined;
+	const orderProblem = (to: string, from: string) => {
+		if (fill) {
+			return indexOf(to) <= indexOf(from)
+				? "Comes at or before the cell it fills from."
+				: undefined;
+		}
+		return indexOf(to) < indexOf(from) ? "Comes before From." : undefined;
+	};
 
 	return (
 		<form
@@ -222,9 +230,7 @@ function RangeForm({
 				validators={{
 					onSubmit: ({ value, fieldApi }) =>
 						labelProblem(value) ??
-						(indexOf(value) < indexOf(fieldApi.form.getFieldValue("from"))
-							? "Comes before From."
-							: undefined),
+						orderProblem(value, fieldApi.form.getFieldValue("from")),
 				}}
 			>
 				{(field) => (
