@@ -7,7 +7,9 @@ export interface CsvRow {
 	cells: string[];
 }
 
-export type CsvRead = { rows: CsvRow[] } | { problem: string };
+export type CsvRead =
+	| { rows: CsvRow[]; delimiter: string }
+	| { problem: string };
 
 export type LabelsRead =
 	| { labels: string[]; header: string | undefined }
@@ -47,7 +49,7 @@ export function parseCsv(text: string): CsvRead {
 	while (rows.length > 0 && isBlank(rows[rows.length - 1]?.cells ?? [])) {
 		rows.pop();
 	}
-	return { rows };
+	return { rows, delimiter };
 }
 
 function isLabelsHeader(first: string, second: string | undefined): boolean {
@@ -114,6 +116,8 @@ export type ValueColumnRead = ValueColumn | { problem: string };
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
+const DECIMAL_COMMA = /^[+-]?(\d+,?\d*|,\d+)(e[+-]?\d+)?$/i;
+
 const INFINITY = /^\+?inf(inity)?$/i;
 
 const NEGATIVE_INFINITY = /^-inf(inity)?$/i;
@@ -123,11 +127,20 @@ const UNIT_SUFFIX = /^(.*?)\s*\[([^\]]*)\]$/;
 const NAMED = 5;
 
 // NaN and the infinities in any case, `inf` as pandas writes it; a number past a
-// double's range is refused rather than sent as an infinity nobody wrote.
-export function readValue(cell: string): ExtendedFloat | undefined {
+// double's range is refused rather than sent as an infinity nobody wrote. A decimal
+// comma is read only from a file delimited by `;`, where it cannot split a cell.
+export function readValue(
+	cell: string,
+	delimiter = ",",
+): ExtendedFloat | undefined {
 	const text = cell.trim();
-	if (NUMBER.test(text)) {
-		const value = Number(text);
+	const number = NUMBER.test(text)
+		? text
+		: delimiter === ";" && DECIMAL_COMMA.test(text)
+			? text.replace(",", ".")
+			: undefined;
+	if (number !== undefined) {
+		const value = Number(number);
 		return Number.isFinite(value) ? value : undefined;
 	}
 	if (/^nan$/i.test(text)) {
@@ -163,10 +176,11 @@ function rowsWord(rows: readonly number[]): string {
 export function readValueColumn(
 	rows: readonly CsvRow[],
 	column: number,
+	delimiter: string,
 ): ValueColumnRead {
 	const first = rows[0]?.cells[column] ?? "";
 	const header =
-		first.trim() !== "" && readValue(first) === undefined
+		first.trim() !== "" && readValue(first, delimiter) === undefined
 			? readSeriesHeader(first)
 			: undefined;
 	const body = header === undefined ? rows : rows.slice(1);
@@ -176,7 +190,7 @@ export function readValueColumn(
 	const values: ExtendedFloat[] = [];
 	const refused: number[] = [];
 	for (const { row, cells } of body) {
-		const value = readValue(cells[column] ?? "");
+		const value = readValue(cells[column] ?? "", delimiter);
 		if (value === undefined) {
 			refused.push(row);
 		} else {
@@ -208,7 +222,7 @@ export function readOneColumn(text: string): ValueColumnRead {
 			problem: `Row ${wide.row} has ${width(wide.cells)} columns. Upload one column of values; uploads of a timestep and a value column come next.`,
 		};
 	}
-	return readValueColumn(read.rows, 0);
+	return readValueColumn(read.rows, 0, read.delimiter);
 }
 
 export function seriesHeader(attribute: string, unit: string | null): string {

@@ -127,6 +127,7 @@ test("rows are numbered as in the file and the delimiter is detected", () => {
 			{ row: 1, cells: ["timestep", "p_max_pu"] },
 			{ row: 2, cells: ["2030-01-01T00:00", "0.5"] },
 		],
+		delimiter: ";",
 	});
 });
 
@@ -175,6 +176,42 @@ test.each([
 	expect(read).toBeUndefined();
 });
 
+test.each([
+	["0,5", 0.5],
+	["-1,25e2", -125],
+	[",25", 0.25],
+	["0.5", 0.5],
+])(
+	"in a file delimited by semicolons the cell %j reads as %j",
+	(cell, value) => {
+		// Act
+		const read = readValue(cell, ";");
+
+		// Assert
+		expect(read).toBe(value);
+	},
+);
+
+test.each([
+	["a thousands separator with a decimal comma", "1.000,5"],
+	["a space between thousands", "1 000,5"],
+	["two commas", "1,000,000"],
+])("in a file delimited by semicolons %s is not a value", (_, cell) => {
+	// Act
+	const read = readValue(cell, ";");
+
+	// Assert
+	expect(read).toBeUndefined();
+});
+
+test("a decimal comma in a file delimited by commas is not a value", () => {
+	// Act
+	const read = readValue("0,5", ",");
+
+	// Assert
+	expect(read).toBeUndefined();
+});
+
 test("a header's unit in brackets is read apart from its name", () => {
 	// Act
 	const header = readSeriesHeader(" p_max_pu [per unit] ");
@@ -205,7 +242,7 @@ test("a column's values keep their file rows, under a header that is not a numbe
 	if ("problem" in read) throw new Error(read.problem);
 
 	// Act
-	const column = readValueColumn(read.rows, 1);
+	const column = readValueColumn(read.rows, 1, read.delimiter);
 
 	// Assert
 	expect(column).toEqual({
@@ -272,6 +309,26 @@ test("a file with a second column is refused, since a one-column upload takes va
 		problem:
 			"Row 3 has 2 columns. Upload one column of values; uploads of a timestep and a value column come next.",
 	});
+});
+
+test("a one-column file delimited by semicolons reads decimal commas", () => {
+	// Act
+	const column = readOneColumn("p_max_pu;\n0,5;\n0,25;\n");
+
+	// Assert
+	expect(column).toEqual({
+		values: [0.5, 0.25],
+		rows: [2, 3],
+		header: { text: "p_max_pu", name: "p_max_pu", unit: undefined },
+	});
+});
+
+test("a decimal comma quoted in a file delimited by commas is refused", () => {
+	// Act
+	const column = readOneColumn('p_max_pu\n"0,5"\n"0,25"\n');
+
+	// Assert
+	expect(column).toEqual({ problem: "Rows 2 and 3 hold no number." });
 });
 
 test("an empty cell after the value, as a spreadsheet can save, is not a second column", () => {
