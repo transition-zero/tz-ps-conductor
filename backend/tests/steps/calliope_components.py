@@ -17,6 +17,7 @@ from tests.steps.api_client import (
     components_url,
     create_network,
     create_project,
+    delete,
     get,
     network_url,
     post,
@@ -96,6 +97,7 @@ _REQUIRED_BY_TYPE: dict[str, dict[str, Any]] = {
 @dataclass
 class CalliopeContext:
     responses: list[Response] = field(default_factory=list)
+    version_before: str | None = None
 
 
 @pytest.fixture
@@ -135,6 +137,40 @@ def _write_all(context: LifecycleContext, bodies: tuple[dict[str, Any], ...]) ->
 
 def _series_url(token: str, attribute: str, component: str) -> str:
     return f"{network_url()}/series/{token}/{attribute}/{component}"
+
+
+def _read_version(context: LifecycleContext) -> str:
+    version: str = get(_client(context), network_url()).json()["version_id"]
+    return version
+
+
+def _send_merge_patch(context: LifecycleContext, url: str, body: dict[str, Any]) -> None:
+    context.response = _client(context).patch(
+        url,
+        content=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/merge-patch+json"},
+    )
+
+
+def _send_batch(context: LifecycleContext, operations: list[dict[str, Any]]) -> None:
+    context.response = post(
+        _client(context), f"{network_url()}/components:batch", {"operations": operations}
+    )
+
+
+def _list_held_names(context: LifecycleContext) -> set[str]:
+    return {
+        item["name"]
+        for token in URL_TOKENS.values()
+        for item in get(_client(context), components_url(token)).json()["items"]
+    }
+
+
+def _find_error(context: LifecycleContext, location: str) -> dict[str, Any]:
+    errors: list[dict[str, Any]] = _problem(context)["errors"]
+    matching = [error for error in errors if error["location"] == location]
+    assert matching, errors
+    return matching[0]
 
 
 def _problem(context: LifecycleContext) -> dict[str, Any]:
@@ -187,6 +223,60 @@ def _(lifecycle_context: LifecycleContext, tech: str, node: str) -> None:
             {"component_type": "TechNode", "name": f"{tech}@{node}", "tech": tech, "node": node},
         ),
     )
+
+
+@given(parsers.re(r'a Calliope network holding (?P<globals>no Global|Global "global")$'))
+def _(lifecycle_context: LifecycleContext, globals: str) -> None:
+    _start_network(lifecycle_context)
+    if globals != "no Global":
+        _write_all(lifecycle_context, ({"component_type": "Global", "name": "global"},))
+
+
+@given(
+    parsers.parse(
+        'a Calliope network with Nodes "{first}" and "{second}", supply Tech "{supply}" and '
+        'transmission Tech "{link}" from "{link_from}" to "{link_to}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    first: str,
+    second: str,
+    supply: str,
+    link: str,
+    link_from: str,
+    link_to: str,
+) -> None:
+    _start_network(lifecycle_context)
+    transmission = {"base_tech": "transmission", "link_from": link_from, "link_to": link_to}
+    _write_all(
+        lifecycle_context,
+        (
+            {"component_type": "Node", "name": first},
+            {"component_type": "Node", "name": second},
+            {"component_type": "Tech", "name": supply, "base_tech": "supply"},
+            {"component_type": "Tech", "name": link, **transmission},
+        ),
+    )
+
+
+@given(parsers.parse('a Calliope network with Node "{node}" and no Tech'))
+def _(lifecycle_context: LifecycleContext, node: str) -> None:
+    _start_network(lifecycle_context)
+    _write_all(lifecycle_context, ({"component_type": "Node", "name": node},))
+
+
+@given(parsers.parse('a Calliope network with Global "{name}" holding ensure_feasibility {held}'))
+def _(lifecycle_context: LifecycleContext, name: str, held: str) -> None:
+    _start_network(lifecycle_context)
+    body = {"component_type": "Global", "name": name, "ensure_feasibility": json.loads(held)}
+    _write_all(lifecycle_context, (body,))
+
+
+@given("the notebook network")
+def _(lifecycle_context: LifecycleContext) -> None:
+    _start_network(lifecycle_context, TIMESTEPS)
+    _write_all(lifecycle_context, NOTEBOOK_COMPONENTS)
 
 
 @when("a client lists the frameworks")
@@ -285,6 +375,62 @@ def _(lifecycle_context: LifecycleContext, component_type: str, name: str, attri
     _write(lifecycle_context, body)
 
 
+@when(parsers.parse('a client writes Global "{name}"'))
+def _(lifecycle_context: LifecycleContext, calliope_context: CalliopeContext, name: str) -> None:
+    calliope_context.version_before = _read_version(lifecycle_context)
+    _write(lifecycle_context, {"component_type": "Global", "name": name})
+
+
+@when(parsers.parse('a client writes TechNode "{name}" with tech "{tech}" and node "{node}"'))
+def _(lifecycle_context: LifecycleContext, name: str, tech: str, node: str) -> None:
+    _write(
+        lifecycle_context, {"component_type": "TechNode", "name": name, "tech": tech, "node": node}
+    )
+
+
+@when(parsers.parse("a client PATCHes {token}/{name} with ensure_feasibility {value}"))
+def _(
+    lifecycle_context: LifecycleContext,
+    calliope_context: CalliopeContext,
+    token: str,
+    name: str,
+    value: str,
+) -> None:
+    calliope_context.version_before = _read_version(lifecycle_context)
+    url = f"{components_url(token)}/{name}"
+    _send_merge_patch(lifecycle_context, url, {"ensure_feasibility": json.loads(value)})
+
+
+@when(parsers.parse("a client deletes {token}/{name} with cascade=true"))
+def _(lifecycle_context: LifecycleContext, token: str, name: str) -> None:
+    url = f"{components_url(token)}/{name}?cascade=true"
+    lifecycle_context.response = delete(_client(lifecycle_context), url)
+    assert lifecycle_context.response.status_code == 200, lifecycle_context.response.json()
+
+
+@when(parsers.parse('a client renames Tech "{old}" to "{new}" on its own'))
+def _(lifecycle_context: LifecycleContext, old: str, new: str) -> None:
+    _send_merge_patch(lifecycle_context, f"{components_url('techs')}/{old}", {"name": new})
+
+
+@when(
+    parsers.parse(
+        'a client renames Tech "{old}" to "{new}" with "{old_node}" renamed to "{new_node}" '
+        "in one components:batch"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, old: str, new: str, old_node: str, new_node: str
+) -> None:
+    _send_batch(
+        lifecycle_context,
+        [
+            {"op": "update", "type": "techs", "name": old, "body": {"name": new}},
+            {"op": "update", "type": "tech_nodes", "name": old_node, "body": {"name": new_node}},
+        ],
+    )
+
+
 @then(parsers.parse("the response is {status:d}"))
 def _(lifecycle_context: LifecycleContext, status: int) -> None:
     assert lifecycle_context.response is not None, "no request has been sent"
@@ -363,3 +509,79 @@ def _(lifecycle_context: LifecycleContext, status: int, slug: str, attribute: st
 def _(lifecycle_context: LifecycleContext, reason: str) -> None:
     problem = _problem(lifecycle_context)
     assert reason in problem["detail"], problem
+
+
+@then(
+    parsers.parse('the response is {status:d} with problem type "{slug}" located at "{location}"')
+)
+def _(lifecycle_context: LifecycleContext, status: int, slug: str, location: str) -> None:
+    problem = _problem(lifecycle_context)
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.status_code == status, problem
+    assert problem["type"] == f"/problems/{slug}", problem
+    _find_error(lifecycle_context, location)
+
+
+@then(parsers.re(r'the response is 422 "(?P<slug>[^"]+)" located at "(?P<location>[^"]+)"$'))
+def _(lifecycle_context: LifecycleContext, slug: str, location: str) -> None:
+    problem = _problem(lifecycle_context)
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.status_code == 422, problem
+    assert problem["type"] == f"/problems/{slug}", problem
+    _find_error(lifecycle_context, location)
+
+
+@then(
+    parsers.re(
+        r'the response is 200, and the new version holds "(?P<name>[^"]+)" '
+        r'with tech "(?P<tech>[^"]+)"$'
+    )
+)
+def _(lifecycle_context: LifecycleContext, name: str, tech: str) -> None:
+    assert lifecycle_context.response is not None
+    assert lifecycle_context.response.status_code == 200, lifecycle_context.response.json()
+    held = get(_client(lifecycle_context), f"{components_url('tech_nodes')}/{name}").json()
+    assert held["component"]["tech"] == tech, held
+
+
+@then("no version is written")
+def _(lifecycle_context: LifecycleContext, calliope_context: CalliopeContext) -> None:
+    assert calliope_context.version_before is not None
+    assert _read_version(lifecycle_context) == calliope_context.version_before
+
+
+@then(parsers.parse('that problem\'s message names "{fragment}"'))
+def _(lifecycle_context: LifecycleContext, fragment: str) -> None:
+    (error,) = _problem(lifecycle_context)["errors"]
+    assert fragment in error["message"], error
+
+
+@then(parsers.parse("the new version's {component_type} holds ensure_feasibility {value}"))
+def _(
+    lifecycle_context: LifecycleContext,
+    calliope_context: CalliopeContext,
+    component_type: str,
+    value: str,
+) -> None:
+    assert _read_version(lifecycle_context) != calliope_context.version_before
+    url = components_url(URL_TOKENS[component_type])
+    (held,) = get(_client(lifecycle_context), url).json()["items"]
+    assert held["ensure_feasibility"] is json.loads(value), held
+
+
+@then(parsers.parse('the new version holds no "{tech_node}" and no Tech "{tech}"'))
+def _(lifecycle_context: LifecycleContext, tech_node: str, tech: str) -> None:
+    held = _list_held_names(lifecycle_context)
+    assert tech_node not in held, held
+    assert tech not in held, held
+
+
+@then(parsers.parse('it holds "{first}", "{second}" and "{third}"'))
+def _(lifecycle_context: LifecycleContext, first: str, second: str, third: str) -> None:
+    assert {first, second, third} <= _list_held_names(lifecycle_context)
+
+
+@then("validate() reports no problem")
+def _() -> None:
+    project = Project.build_factory(get_warehouse(), get_series_staging_space()).get(PROJECT)
+    project.get_network("baseline").validate()

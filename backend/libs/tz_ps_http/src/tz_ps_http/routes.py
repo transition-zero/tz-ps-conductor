@@ -1164,7 +1164,7 @@ def create_component(
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = spellings.get_component_type_by_url_token(component_type)
     _validate_component_type_matches(declared, body.component_type)
-    with _validate_numeric_attributes(network, declared, body.name, body.attributes):
+    with _validate_numeric_attributes(declared, body.name, body.attributes):
         component = _add_component_from_body(network, declared.name, body.name, body.attributes)
     with _validate_if_match(if_match):
         info = network.save(
@@ -1257,7 +1257,7 @@ def update_component(
     held = _get_component(network, declared, component_name)
     _validate_no_held_series_named(held, patch.attributes)
     changed, cleared = _split_merge_patch(patch, held)
-    with _validate_numeric_attributes(network, declared, held.name, patch.attributes):
+    with _validate_numeric_attributes(declared, held.name, patch.attributes):
         updated = network.update_component(
             held.component_type, held.name, set=changed, clear=cleared
         )
@@ -1519,7 +1519,7 @@ class _ComponentEdits:
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
             )
-        with _validate_numeric_attributes(self._network, declared, component_name, body.attributes):
+        with _validate_numeric_attributes(declared, component_name, body.attributes):
             return _add_component_from_body(
                 self._network, declared.name, component_name, body.attributes
             )
@@ -1530,7 +1530,7 @@ class _ComponentEdits:
         held = _get_component(self._network, declared, component_name)
         _validate_no_held_series_named(held, body.attributes)
         changed, cleared = _split_merge_patch(body, held)
-        with _validate_numeric_attributes(self._network, declared, held.name, body.attributes):
+        with _validate_numeric_attributes(declared, held.name, body.attributes):
             return self._network.update_component(
                 held.component_type, held.name, set=changed, clear=cleared
             )
@@ -2007,7 +2007,7 @@ def _validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
 
 @contextmanager
 def _validate_numeric_attributes(
-    network: Network, declared: ComponentType, name: str, attributes: Mapping[str, Any]
+    declared: ComponentType, name: str, attributes: Mapping[str, Any]
 ) -> Iterator[None]:
     """Wraps the model's build of the same attributes, so one error carries every refusal:
     the model's first, in its order, then these, in the body's order. An attribute the
@@ -2016,15 +2016,10 @@ def _validate_numeric_attributes(
     A JSON body can carry a raw ``NaN`` or ``Infinity`` token, which the models read as
     unset or unbounded; a client sends those as the strings ``"NaN"``, ``"Infinity"`` and
     ``"-Infinity"``."""
-    numeric = {
-        parameter_type.name
-        for parameter_type in network.framework.list_parameter_types(declared)
-        if parameter_type.value_type in (ValueType.INT, ValueType.FLOAT)
-    }
     refused = [
         AttributeFailure(attribute, reason)
         for attribute, value in attributes.items()
-        if (reason := _find_refusal_of_number(value, is_numeric=attribute in numeric))
+        if (reason := _find_refusal_of_number(value, is_numeric=_is_numeric(declared, attribute)))
     ]
     try:
         yield
@@ -2048,6 +2043,16 @@ def _build_attributes_error(
         f"invalid attributes for {component_type} {name!r}: "
         + ", ".join(f"{failure.attribute} - {failure.message}" for failure in failures),
         tuple(failures),
+    )
+
+
+def _is_numeric(declared: ComponentType, attribute: str) -> bool:
+    # A family member (efficiency2, cost_flow_cap[costs=monetary]) is numeric when its base
+    # is, which only the type's family lookup knows.
+    parameter_type = declared.find_parameter_type(attribute)
+    return parameter_type is not None and parameter_type.value_type in (
+        ValueType.INT,
+        ValueType.FLOAT,
     )
 
 

@@ -260,6 +260,16 @@ Feature: Every API error is an RFC 9457 problem document
       | -Infinity            | marginal_cost | -Infinity            | a number is finite; NaN and the infinities are sent as strings |
       | a boolean in a curve | capital_cost  | {"0": true, "1": 2.0} | breakpoint 0: a boolean is not a number                         |
 
+  # efficiency2 is a member of the efficiency family, so it is numeric as efficiency is.
+  # Without the refusal, the model's lax float would store true as 1.0.
+  Scenario: A boolean on a numbered port attribute is refused as on its base
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When {"component_type": "Link", "name": "l", "bus0": "x", "bus1": "y", "efficiency2": true} is sent to "links" of "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates "body.efficiency2"
+
   # The model's refusals come first, in the order it reports them, then the numbers refused
   # before it, in the body's order: capital_cost sorts before both and is still last.
   Scenario: A create reports a refused number together with the model's refusals

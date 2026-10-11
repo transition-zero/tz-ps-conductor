@@ -74,3 +74,64 @@ Feature: Building a Calliope network over HTTP
       | Tech     | ccgt          | flow_cap_max[techs=ccgt]                             | "techs" may not be named on Tech                              |
       | TechNode | ccgt@region1  | flow_cap_max[nodes=region1]                          | "nodes" may not be named on TechNode                          |
       | Node     | region1       | available_area[timesteps=2005-01-01]                 | "timesteps" may not be named                                  |
+
+  # JSON's true would otherwise reach a number field, which reads it as 1.0.
+  Scenario: A boolean on a family member is refused as on its base
+    Given a Calliope network
+    When a client writes Tech "ccgt" with base_tech "supply" and cost_flow_cap[costs=monetary] = true
+    Then the response is 422 with problem type "invalid-component-attributes" naming cost_flow_cap[costs=monetary]
+    And the problem detail says a boolean is not a number
+
+  Scenario Outline: R5: a Global not named "global" is refused
+    Given a Calliope network holding <globals>
+    When a client writes Global "settings"
+    Then the response is 422 with problem type "invalid-network-values" located at "Global.settings.name"
+    And no version is written
+
+    Examples:
+      | globals         |
+      | no Global       |
+      | Global "global" |
+
+  # The naming rule is about the component as a whole, so it is located at name. The
+  # transmission rule is about the tech the TechNode names, so it is located at tech.
+  Scenario Outline: R6: a TechNode that breaks the naming or transmission rule is refused
+    Given a Calliope network with Nodes "region1" and "region2", supply Tech "ccgt" and transmission Tech "ac" from "region1" to "region2"
+    When a client writes TechNode "<name>" with tech "<tech>" and node "region1"
+    Then the response is 422 with problem type "invalid-network-values" located at "<location>"
+
+    Examples:
+      | name         | tech | location                   |
+      | ccgt-region1 | ccgt | TechNode.ccgt-region1.name |
+      | ac@region1   | ac   | TechNode.ac@region1.tech   |
+
+  Scenario: A TechNode naming a missing Tech is refused over HTTP
+    Given a Calliope network with Node "region1" and no Tech
+    When a client writes TechNode "ccgt@region1" with tech "ccgt" and node "region1"
+    Then the response is 422 with problem type "invalid-network-values" located at "TechNode.ccgt@region1.tech"
+    And that problem's message names "ccgt"
+
+  Scenario: A PATCH on Global changes a setting
+    Given a Calliope network with Global "global" holding ensure_feasibility false
+    When a client PATCHes globals/global with ensure_feasibility true
+    Then the response is 200
+    And the new version's Global holds ensure_feasibility true
+
+  Scenario: Deleting a Node with cascade removes its TechNodes and the links that name it
+    Given the notebook network
+    When a client deletes nodes/region2 with cascade=true
+    Then the new version holds no "demand_power@region2" and no Tech "ac"
+    And it holds "ccgt@region1", "ccgt" and "demand_power"
+    And validate() reports no problem
+
+  # A rename rewrites every reference to the Tech but not the TechNode's name, so
+  # R6 refuses the save until the TechNode is renamed in the same batch.
+  Scenario Outline: Renaming a Tech that has TechNodes is refused unless its TechNodes are renamed with it
+    Given the notebook network
+    When a client renames Tech "ccgt" to "gas" <how>
+    Then the response is <status>
+
+    Examples:
+      | how                                                                  | status                                                                |
+      | on its own                                                           | 422 "invalid-network-values" located at "TechNode.ccgt@region1.name" |
+      | with "ccgt@region1" renamed to "gas@region1" in one components:batch | 200, and the new version holds "gas@region1" with tech "gas"          |

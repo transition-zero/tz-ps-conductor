@@ -2,12 +2,14 @@ from functools import cache
 from typing import Any
 
 from tz_ps_models import ComponentModel, ComponentType, NetworkModel
+from tz_ps_models.errors import Inconsistency
 from tz_ps_models.framework import Framework
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.component_classes import CalliopeComponent, build_component_class
 from tz_ps_calliope.component_types import build_component_types
 from tz_ps_calliope.registry import load_registry, read_registry_version
+from tz_ps_calliope.rules import list_network_problems
 
 
 class CalliopeFramework(Framework):
@@ -34,6 +36,9 @@ class CalliopeFramework(Framework):
             component_type
         )
         return _build_component_class(declared.name).model_validate(data)
+
+    def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
+        return list_network_problems(model)
 
     def import_network(self, network: Any) -> NetworkModel:
         raise NotImplementedError("a Calliope network is not imported yet")
