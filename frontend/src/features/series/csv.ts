@@ -97,6 +97,120 @@ export function readLabels(text: string): LabelsRead {
 	return { labels: body.map(({ label }) => label), header };
 }
 
+export interface SeriesHeaderRead {
+	text: string;
+	name: string;
+	unit: string | undefined;
+}
+
+export interface ValueColumn {
+	values: ExtendedFloat[];
+	/** The file row of each value, for pointing at it in a message. */
+	rows: number[];
+	header: SeriesHeaderRead | undefined;
+}
+
+export type ValueColumnRead = ValueColumn | { problem: string };
+
+const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
+const INFINITY = /^\+?inf(inity)?$/i;
+
+const NEGATIVE_INFINITY = /^-inf(inity)?$/i;
+
+const UNIT_SUFFIX = /^(.*?)\s*\[([^\]]*)\]$/;
+
+const NAMED = 5;
+
+// NaN and the infinities in any case, `inf` as pandas writes it; a number past a
+// double's range is refused rather than sent as an infinity nobody wrote.
+export function readValue(cell: string): ExtendedFloat | undefined {
+	const text = cell.trim();
+	if (NUMBER.test(text)) {
+		const value = Number(text);
+		return Number.isFinite(value) ? value : undefined;
+	}
+	if (/^nan$/i.test(text)) {
+		return "NaN";
+	}
+	if (INFINITY.test(text)) {
+		return "Infinity";
+	}
+	return NEGATIVE_INFINITY.test(text) ? "-Infinity" : undefined;
+}
+
+export function readSeriesHeader(cell: string): SeriesHeaderRead {
+	const text = cell.trim();
+	const [, name, unit] = UNIT_SUFFIX.exec(text) ?? [];
+	return name === undefined || unit === undefined
+		? { text, name: text, unit: undefined }
+		: { text, name, unit: unit.trim() };
+}
+
+function rowsWord(rows: readonly number[]): string {
+	const named = rows.slice(0, NAMED);
+	const more = rows.length - named.length;
+	if (rows.length === 1) {
+		return `Row ${rows[0]} holds no number.`;
+	}
+	const list = `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+	return more > 0
+		? `Rows ${list} hold no number, and ${more} more.`
+		: `Rows ${list} hold no number.`;
+}
+
+/** A first row whose cell is not a value is the column's header. */
+export function readValueColumn(
+	rows: readonly CsvRow[],
+	column: number,
+): ValueColumnRead {
+	const first = rows[0]?.cells[column] ?? "";
+	const header =
+		first.trim() !== "" && readValue(first) === undefined
+			? readSeriesHeader(first)
+			: undefined;
+	const body = header === undefined ? rows : rows.slice(1);
+	if (body.length === 0) {
+		return { problem: "The file holds no values." };
+	}
+	const values: ExtendedFloat[] = [];
+	const refused: number[] = [];
+	for (const { row, cells } of body) {
+		const value = readValue(cells[column] ?? "");
+		if (value === undefined) {
+			refused.push(row);
+		} else {
+			values.push(value);
+		}
+	}
+	if (refused.length > 0) {
+		return { problem: rowsWord(refused) };
+	}
+	return { values, rows: body.map(({ row }) => row), header };
+}
+
+function width(cells: readonly string[]): number {
+	let filled = cells.length;
+	while (filled > 0 && (cells[filled - 1] ?? "").trim() === "") {
+		filled -= 1;
+	}
+	return filled;
+}
+
+export function readOneColumn(text: string): ValueColumnRead {
+	const read = parseCsv(text);
+	if ("problem" in read) {
+		return read;
+	}
+	const wide = read.rows.find(({ cells }) => width(cells) > 1);
+	if (wide !== undefined) {
+		return {
+			problem: `Row ${wide.row} has ${width(wide.cells)} columns. Upload one column of values; uploads of a timestep and a value column come next.`,
+		};
+	}
+	return readValueColumn(read.rows, 0);
+}
+
 export function seriesHeader(attribute: string, unit: string | null): string {
 	return unit === null ? attribute : `${attribute} [${unit}]`;
 }

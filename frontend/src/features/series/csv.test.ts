@@ -1,5 +1,12 @@
 import { expect, test } from "vitest";
-import { parseCsv, readLabels } from "./csv";
+import {
+	parseCsv,
+	readLabels,
+	readOneColumn,
+	readSeriesHeader,
+	readValue,
+	readValueColumn,
+} from "./csv";
 
 test("a one-column file is read a label a row, its timestep header skipped in any case", () => {
 	// Act
@@ -129,4 +136,152 @@ test("an unterminated quote is refused, naming its row", () => {
 
 	// Assert
 	expect(read).toEqual({ problem: "Row 3: Quoted field unterminated." });
+});
+
+test.each([
+	["0.5", 0.5],
+	[" -12 ", -12],
+	["+3", 3],
+	["1e3", 1000],
+	[".25", 0.25],
+	["4.", 4],
+	["NaN", "NaN"],
+	["nan", "NaN"],
+	["Infinity", "Infinity"],
+	["inf", "Infinity"],
+	["+INF", "Infinity"],
+	["-Infinity", "-Infinity"],
+	["-inf", "-Infinity"],
+])("the cell %j reads as %j", (cell, value) => {
+	// Act
+	const read = readValue(cell);
+
+	// Assert
+	expect(read).toBe(value);
+});
+
+test.each([
+	["blank", ""],
+	["text", "n/a"],
+	["a decimal comma", "0,5"],
+	["a hex number", "0x10"],
+	["a number past a double's range", "1e400"],
+	["a signed NaN", "-NaN"],
+])("%s is not a value", (_, cell) => {
+	// Act
+	const read = readValue(cell);
+
+	// Assert
+	expect(read).toBeUndefined();
+});
+
+test("a header's unit in brackets is read apart from its name", () => {
+	// Act
+	const header = readSeriesHeader(" p_max_pu [per unit] ");
+
+	// Assert
+	expect(header).toEqual({
+		text: "p_max_pu [per unit]",
+		name: "p_max_pu",
+		unit: "per unit",
+	});
+});
+
+test("a header with no brackets has no unit", () => {
+	// Act
+	const header = readSeriesHeader("p_max_pu");
+
+	// Assert
+	expect(header).toEqual({
+		text: "p_max_pu",
+		name: "p_max_pu",
+		unit: undefined,
+	});
+});
+
+test("a column's values keep their file rows, under a header that is not a number", () => {
+	// Arrange
+	const read = parseCsv("timestep,p_set [MW]\nt0,1\nt1,NaN\nt2,-inf\n");
+	if ("problem" in read) throw new Error(read.problem);
+
+	// Act
+	const column = readValueColumn(read.rows, 1);
+
+	// Assert
+	expect(column).toEqual({
+		values: [1, "NaN", "-Infinity"],
+		rows: [2, 3, 4],
+		header: { text: "p_set [MW]", name: "p_set", unit: "MW" },
+	});
+});
+
+test("a first row that is a number is a value, not a header", () => {
+	// Act
+	const column = readOneColumn("0.5\n0.25\n");
+
+	// Assert
+	expect(column).toEqual({
+		values: [0.5, 0.25],
+		rows: [1, 2],
+		header: undefined,
+	});
+});
+
+test("blank and non-numeric cells are refused by row, the first five named and the rest counted", () => {
+	// Act
+	const column = readOneColumn(
+		["p_max_pu", "0.1", "x", "", "0.2", "n/a", "-", "?", "0.3", "y", "z"].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(column).toEqual({
+		problem: "Rows 3, 4, 6, 7 and 8 hold no number, and 2 more.",
+	});
+});
+
+test.each([
+	["one row", "p_max_pu\n0.1\nx\n", "Row 3 holds no number."],
+	["three rows", "0.1\nx\ny\n0.2\nz", "Rows 2, 3 and 5 hold no number."],
+])("%s holding no number are named", (_, text, problem) => {
+	// Act
+	const column = readOneColumn(text);
+
+	// Assert
+	expect(column).toEqual({ problem });
+});
+
+test.each([
+	["an empty file", ""],
+	["a header alone", "p_max_pu\n"],
+])("%s holds no values", (_, text) => {
+	// Act
+	const column = readOneColumn(text);
+
+	// Assert
+	expect(column).toEqual({ problem: "The file holds no values." });
+});
+
+test("a file with a second column is refused, since a one-column upload takes values alone", () => {
+	// Act
+	const column = readOneColumn("p_max_pu\n0.1\n0.2,0.3\n");
+
+	// Assert
+	expect(column).toEqual({
+		problem:
+			"Row 3 has 2 columns. Upload one column of values; uploads of a timestep and a value column come next.",
+	});
+});
+
+test("an empty cell after the value, as a spreadsheet can save, is not a second column", () => {
+	// Act
+	const column = readOneColumn("p_max_pu,\n0.1,\n0.2,\n");
+
+	// Assert
+	expect(column).toEqual({
+		values: [0.1, 0.2],
+		rows: [2, 3],
+		header: { text: "p_max_pu", name: "p_max_pu", unit: undefined },
+	});
 });
