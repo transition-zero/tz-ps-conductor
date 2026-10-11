@@ -27,6 +27,7 @@ import {
 	fieldReference,
 	network,
 	networkPage,
+	portFamily,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
@@ -107,12 +108,7 @@ const LINK = componentTypeDescription("Link", "links", {
 		}),
 	],
 	port_families: [
-		{
-			name: "bus",
-			base: "bus1",
-			input: true,
-			references: fieldReference("Bus"),
-		},
+		portFamily("bus", "bus1", { references: fieldReference("Bus") }),
 	],
 });
 
@@ -824,12 +820,7 @@ function portLink(family: string) {
 			}),
 		],
 		port_families: [
-			{
-				name: family,
-				base: `${family}1`,
-				input: true,
-				references: fieldReference("Bus"),
-			},
+			portFamily(family, `${family}1`, { references: fieldReference("Bus") }),
 		],
 	});
 }

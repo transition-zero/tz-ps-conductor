@@ -70,6 +70,8 @@ dev = [
     "pandas-stubs~=3.0.5",
     "import-linter>=2",
     "httpx>=0.27",
+    # Validates response bodies against contracts/openapi/core-api.yaml in the scenarios.
+    "jsonschema>=4.26",
     "pytest-bdd>=8",
     "tz-ps-testing",
     # The acceptance scenarios drive the HTTP app, so the suite needs it. Dev-only: a
@@ -149,6 +151,12 @@ mypy_path = [
 # The notebook-execution libs used only by the e2e notebook test ship no types.
 [[tool.mypy.overrides]]
 module = ["nbclient.*", "nbformat.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+# jsonschema ships no py.typed marker; only the scenarios import it.
+[[tool.mypy.overrides]]
+module = ["jsonschema.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
