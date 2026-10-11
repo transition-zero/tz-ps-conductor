@@ -1,35 +1,21 @@
 import { CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
-import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
-import { problemSlug, readProblem } from "#/features/forms/problem";
-import { useRefusal } from "#/features/forms/refusal";
 import { formatCount, formatNumber, plural } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
-import { useWriteNetworkSeriesItem } from "#/sdk/generated/networks/networks";
+import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
-	Alert,
-	AlertAction,
-	AlertDescription,
-	AlertTitle,
-} from "#/ui/components/alert";
-import { Button } from "#/ui/components/button";
-import {
-	Dialog,
-	DialogContent,
 	DialogDescription,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
-import { Textarea } from "#/ui/components/textarea";
 import {
 	readSeriesCsv,
 	type SeriesCsvRead,
@@ -39,8 +25,15 @@ import {
 import type { FillMethod } from "./fill";
 import type { SeriesAddress } from "./series-read";
 import { seriesStatistics } from "./series-read";
+import {
+	SaveFooter,
+	SaveProblems,
+	SeriesWriteDialog,
+	useSeriesSave,
+	type VersionText,
+	VersionTextFields,
+} from "./series-save";
 import { Statistics } from "./series-statistics";
-import { ifMatch, settle } from "./series-write";
 import {
 	FillOptions,
 	GapPreview,
@@ -71,26 +64,14 @@ export function UploadSeriesDialog({
 	onOpenChange,
 	...props
 }: UploadSeriesDialogProps) {
-	const [submitting, setSubmitting] = useState(false);
 	return (
-		<Dialog
+		<SeriesWriteDialog
 			open={open}
-			onOpenChange={(next) => {
-				if (next || !submitting) {
-					onOpenChange(next);
-				}
-			}}
+			onOpenChange={onOpenChange}
+			className="sm:max-w-xl sm:has-[[data-wide]]:max-w-5xl"
 		>
-			<DialogContent className="sm:max-w-xl sm:has-[[data-wide]]:max-w-5xl">
-				{open && (
-					<UploadSeries
-						{...props}
-						onSubmittingChange={setSubmitting}
-						onDone={() => onOpenChange(false)}
-					/>
-				)}
-			</DialogContent>
-		</Dialog>
+			{(body) => <UploadSeries {...props} {...body} />}
+		</SeriesWriteDialog>
 	);
 }
 
@@ -100,18 +81,7 @@ interface UploadValues {
 	fill: FillMethod;
 	constant: string;
 	ignoreOffAxis: boolean;
-	title: string;
-	description: string;
-}
-
-function sameValues(
-	held: readonly ExtendedFloat[],
-	read: readonly ExtendedFloat[],
-): boolean {
-	return (
-		held.length === read.length &&
-		held.every((value, index) => value === read[index])
-	);
+	version: VersionText;
 }
 
 function planReady(plan: UploadPlan | undefined): ExtendedFloat[] | undefined {
@@ -128,7 +98,7 @@ function previewValues(plan: TwoColumnPlan): ExtendedFloat[] {
 
 function UploadSeries({
 	network,
-	address: { project, network: name, type, attribute, component },
+	address,
 	unit,
 	held,
 	onSubmittingChange,
@@ -137,20 +107,13 @@ function UploadSeries({
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
-	const queryClient = useQueryClient();
-	const [stale, setStale] = useState(false);
-	const { refusal, reset, refuse, clear } = useRefusal<
-		"title" | "description"
-	>();
-	const write = useWriteNetworkSeriesItem({
-		request: { headers: ifMatch(held?.version_id ?? network.version_id) },
+	const { network: name, attribute, component } = address;
+	const { save, reload, stale, refusal, clear } = useSeriesSave({
+		network,
+		address,
+		held,
 	});
 	const labels = useMemo(() => network.timesteps ?? [], [network.timesteps]);
-
-	const reload = async () => {
-		await settle(queryClient, network);
-		setStale(false);
-	};
 
 	const defaultValues: UploadValues = {
 		file: undefined,
@@ -158,14 +121,14 @@ function UploadSeries({
 		fill: "refuse",
 		constant: "0",
 		ignoreOffAxis: false,
-		title: uploadTitle(attribute, component, undefined),
-		description: "",
+		version: {
+			title: uploadTitle(attribute, component, undefined),
+			description: "",
+		},
 	};
 	const form = useAppForm({
 		defaultValues,
 		onSubmit: async ({ value }) => {
-			reset();
-			setStale(false);
 			const values =
 				value.read === undefined || "problem" in value.read
 					? undefined
@@ -173,41 +136,19 @@ function UploadSeries({
 			if (values === undefined) {
 				return;
 			}
-			if (held !== undefined && sameValues(held.values, values)) {
-				toast(
-					`Nothing to save: the file holds the ${attribute} series of ${component} already.`,
-				);
-				onDone();
-				return;
-			}
 			onSubmittingChange(true);
 			try {
-				try {
-					await write.mutateAsync({
-						project,
-						name,
-						type,
-						attribute,
-						componentName: component,
-						data: { values },
-						params: {
-							title: value.title.trim() || undefined,
-							description: value.description.trim() || undefined,
-						},
-					});
-				} catch (error) {
-					const problem = readProblem(error);
-					const slug = problem === undefined ? undefined : problemSlug(problem);
-					if (slug === "precondition-failed" || slug === "version-conflict") {
-						setStale(true);
-					} else {
-						refuse(error, ["title", "description"]);
-					}
-					return;
+				const outcome = await save(values, value.version);
+				if (outcome === "unchanged") {
+					toast(
+						`Nothing to save: the file holds the ${attribute} series of ${component} already.`,
+					);
+				} else if (outcome === "saved") {
+					toast.success(`Uploaded ${attribute} for ${component}.`);
 				}
-				await settle(queryClient, network);
-				toast.success(`Uploaded ${attribute} for ${component}.`);
-				onDone();
+				if (outcome !== "refused") {
+					onDone();
+				}
 			} finally {
 				onSubmittingChange(false);
 			}
@@ -237,22 +178,10 @@ function UploadSeries({
 		twoColumns !== undefined &&
 		(twoColumns.gaps.length > 0 || twoColumns.match.offAxis.length > 0);
 
-	// A title or description still as the dialog wrote it follows the choices; one
-	// the person typed is kept.
-	const autoTitle = uploadTitle(attribute, component, plan);
-	const autoDescription = uploadDescription(file, plan, values);
-	const auto = useRef({ title: autoTitle, description: autoDescription });
-	useEffect(() => {
-		const title = form.getFieldValue("title");
-		const description = form.getFieldValue("description");
-		if (title === auto.current.title) {
-			form.setFieldValue("title", autoTitle);
-		}
-		if (description.trim() === "" || description === auto.current.description) {
-			form.setFieldValue("description", autoDescription);
-		}
-		auto.current = { title: autoTitle, description: autoDescription };
-	}, [form, autoTitle, autoDescription]);
+	const auto = {
+		title: uploadTitle(attribute, component, plan),
+		description: uploadDescription(file, plan, values),
+	};
 
 	return (
 		<form
@@ -273,28 +202,12 @@ function UploadSeries({
 					a new version of {name}.
 				</DialogDescription>
 			</DialogHeader>
-			{stale && (
-				<Alert variant="destructive">
-					<AlertTitle>{name} changed since you opened it.</AlertTitle>
-					<AlertDescription>Reload it, then save again.</AlertDescription>
-					<AlertAction>
-						<Button
-							type="button"
-							size="sm"
-							variant="outline"
-							onClick={() => void reload()}
-						>
-							Reload
-						</Button>
-					</AlertAction>
-				</Alert>
-			)}
-			{refusal.form !== undefined && (
-				<Alert variant="destructive">
-					<AlertTitle>Could not save the series.</AlertTitle>
-					<AlertDescription>{refusal.form}</AlertDescription>
-				</Alert>
-			)}
+			<SaveProblems
+				name={name}
+				stale={stale}
+				onReload={() => void reload()}
+				refusal={refusal.form}
+			/>
 			<div
 				data-wide={wide || undefined}
 				className={
@@ -384,72 +297,23 @@ function UploadSeries({
 							<Statistics values={previewValues(twoColumns)} />
 						</>
 					)}
-					<form.Field name="title">
-						{(field) => (
-							<Field data-invalid={refusal.fields.title !== undefined}>
-								<FieldLabel htmlFor="upload-series-title">
-									Version title
-								</FieldLabel>
-								<Input
-									id="upload-series-title"
-									value={field.state.value}
-									aria-invalid={refusal.fields.title !== undefined}
-									onBlur={field.handleBlur}
-									onChange={(event) => {
-										clear("title");
-										field.handleChange(event.target.value);
-									}}
-								/>
-								<FieldMessage
-									error={refusal.fields.title}
-									description="Left blank, the server titles the version."
-								/>
-							</Field>
-						)}
-					</form.Field>
-					<form.Field name="description">
-						{(field) => (
-							<Field data-invalid={refusal.fields.description !== undefined}>
-								<FieldLabel htmlFor="upload-series-description">
-									Description
-									<span className="font-normal text-muted-foreground">
-										(optional)
-									</span>
-								</FieldLabel>
-								<Textarea
-									id="upload-series-description"
-									value={field.state.value}
-									placeholder="What changed and why"
-									onBlur={field.handleBlur}
-									onChange={(event) => {
-										clear("description");
-										field.handleChange(event.target.value);
-									}}
-								/>
-								<FieldMessage error={refusal.fields.description} />
-							</Field>
-						)}
-					</form.Field>
+					<VersionTextFields
+						form={form}
+						fields="version"
+						idPrefix="upload-series"
+						auto={auto}
+						refusal={refusal}
+						onEdit={clear}
+					/>
 				</div>
 			</div>
 			<form.Subscribe selector={(state) => state.isSubmitting}>
 				{(submitting) => (
-					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={submitting}
-							onClick={onDone}
-						>
-							Cancel
-						</Button>
-						<Button
-							type="submit"
-							disabled={submitting || planReady(plan) === undefined}
-						>
-							{submitting ? "Saving…" : "Save as a new version"}
-						</Button>
-					</DialogFooter>
+					<SaveFooter
+						submitting={submitting}
+						ready={planReady(plan) !== undefined}
+						onCancel={onDone}
+					/>
 				)}
 			</form.Subscribe>
 		</form>
