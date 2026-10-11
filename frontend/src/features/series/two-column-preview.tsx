@@ -13,6 +13,7 @@ import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "#/ui/components/radio-group";
 import type { FillMethod } from "./fill";
+import type { AxisMatch } from "./match";
 import type { TwoColumnPlan } from "./upload-plan";
 
 const LISTED = 5;
@@ -198,7 +199,7 @@ export function OffAxisRows({
 	ignore,
 	onIgnoreChange,
 }: {
-	plan: TwoColumnPlan;
+	plan: { match: Pick<AxisMatch<unknown>, "offAxis">; matched: number };
 	ignore: boolean;
 	onIgnoreChange: (ignore: boolean) => void;
 }) {

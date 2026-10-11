@@ -3,12 +3,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { type TypeNames, typeNameOf } from "#/features/components/type-label";
 import { useAppForm } from "#/features/forms/app-form";
-import { problemSlug, readProblem } from "#/features/forms/problem";
-import { useRefusal } from "#/features/forms/refusal";
 import { plural } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
-import { useUpdateNetworkSeries } from "#/sdk/generated/networks/networks";
-import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -38,10 +34,9 @@ import {
 	SaveFooter,
 	SaveProblems,
 	SeriesWriteDialog,
-	type VersionText,
+	useSeriesPatch,
 	VersionTextFields,
 } from "./series-save";
-import { ifMatch, settle } from "./series-write";
 
 const seriesCount = (count: number) => plural(count, "series", "series");
 
@@ -163,18 +158,6 @@ export function SeriesDraftBar({
 	);
 }
 
-// `Type.component.attribute`, with the type's singular name.
-function columnMessages(error: unknown): string[] {
-	return (readProblem(error)?.errors ?? []).flatMap(({ location, message }) => {
-		const parts = location.split(".");
-		if (parts.length < 3 || /^(body|query)$/.test(parts[0] ?? "")) {
-			return [];
-		}
-		const component = parts.slice(1, -1).join(".");
-		return [`${component} ${parts.at(-1)}: ${message}`];
-	});
-}
-
 function SaveDraft({
 	network,
 	draft,
@@ -190,20 +173,23 @@ function SaveDraft({
 }) {
 	const queryClient = useQueryClient();
 	const { project, name } = network;
-	const [stale, setStale] = useState(false);
-	const [problems, setProblems] = useState<string[]>([]);
-	const { refusal, reset, refuse, clear } = useRefusal<keyof VersionText>();
-	const update = useUpdateNetworkSeries({
-		request: { headers: ifMatch(draft.baseVersion) },
-	});
+	const {
+		begin,
+		save,
+		fail,
+		reload,
+		stale,
+		problems,
+		setProblems,
+		refusal,
+		clear,
+	} = useSeriesPatch(network, draft.baseVersion);
 	const auto = draftVersionText(draft, typeNames);
 
 	const form = useAppForm({
 		defaultValues: { version: { title: "", description: "" } },
 		onSubmit: async ({ value: { version } }) => {
-			reset();
-			setStale(false);
-			setProblems([]);
+			begin();
 			onSubmittingChange(true);
 			try {
 				const built = await draftPatch(queryClient, network, draft);
@@ -211,20 +197,12 @@ function SaveDraft({
 					setProblems(built.problems);
 					return;
 				}
-				if (built.count > 0) {
-					await update.mutateAsync({
-						project,
-						name,
-						data: built.patch,
-						params: {
-							title: version.title.trim() || undefined,
-							description: version.description.trim() || undefined,
-						},
-					});
-					await settle(queryClient, network);
+				const outcome = await save(built.patch, version);
+				if (outcome === "refused") {
+					return;
 				}
 				writeSeriesDraft(project, name, undefined);
-				if (built.count === 0) {
+				if (outcome === "unchanged") {
 					toast(
 						"Nothing to save: the edited series hold these values already.",
 					);
@@ -233,14 +211,7 @@ function SaveDraft({
 				}
 				onDone();
 			} catch (error) {
-				const problem = readProblem(error);
-				const slug = problem === undefined ? undefined : problemSlug(problem);
-				if (slug === "precondition-failed" || slug === "version-conflict") {
-					setStale(true);
-				} else {
-					setProblems(columnMessages(error));
-					refuse(error, ["title", "description"]);
-				}
+				fail(error);
 			} finally {
 				onSubmittingChange(false);
 			}
@@ -280,22 +251,11 @@ function SaveDraft({
 				name={name}
 				stale={stale}
 				onReload={() => {
-					void settle(queryClient, network).then(onDone);
+					void reload().then(onDone);
 				}}
-				refusal={problems.length > 0 ? undefined : refusal.form}
+				refusal={refusal.form}
+				problems={problems}
 			/>
-			{problems.length > 0 && (
-				<Alert variant="destructive">
-					<AlertTitle>Could not save the series.</AlertTitle>
-					<AlertDescription>
-						<ul>
-							{problems.map((problem) => (
-								<li key={problem}>{problem}</li>
-							))}
-						</ul>
-					</AlertDescription>
-				</Alert>
-			)}
 			<VersionTextFields
 				form={form}
 				fields="version"

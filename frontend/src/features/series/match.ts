@@ -1,19 +1,21 @@
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { TimestepValue } from "./csv";
+import type { TimestepRow } from "./csv";
 
 export interface OffAxisRow {
 	row: number;
 	label: string;
 }
 
-export interface AxisMatch {
+export interface AxisMatch<V = ExtendedFloat> {
 	/** One entry per axis label, in axis order; undefined where the file has none. */
-	values: (ExtendedFloat | undefined)[];
+	values: (V | undefined)[];
 	rows: (number | undefined)[];
 	offAxis: OffAxisRow[];
 }
 
-export type AxisMatchRead = AxisMatch | { problem: string };
+export type AxisMatchRead<V = ExtendedFloat> =
+	| AxisMatch<V>
+	| { problem: string };
 
 const DATE_TIME =
 	/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
@@ -51,13 +53,13 @@ function axisIndex(axis: readonly string[]): Map<string, number[]> {
 
 // An exact axis label wins over a look-alike spelling, so an axis holding both
 // `T01:00` and `T01:00:00` keeps them apart; a spelling that fits several is refused.
-export function matchTimesteps(
+export function matchTimesteps<V = ExtendedFloat>(
 	axis: readonly string[],
-	pairs: readonly TimestepValue[],
-): AxisMatchRead {
+	pairs: readonly (TimestepRow & { value: V })[],
+): AxisMatchRead<V> {
 	const exact = new Map(axis.map((label, position) => [label, position]));
 	const normalised = axisIndex(axis);
-	const values: (ExtendedFloat | undefined)[] = axis.map(() => undefined);
+	const values: (V | undefined)[] = axis.map(() => undefined);
 	const rows: (number | undefined)[] = axis.map(() => undefined);
 	const offAxis: OffAxisRow[] = [];
 	const seenOffAxis = new Map<string, number>();

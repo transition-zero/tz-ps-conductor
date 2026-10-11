@@ -188,3 +188,42 @@ export function serveTypeSeries(
 	);
 	return reads;
 }
+
+export interface Patch {
+	ifMatch: string | null;
+	title: string | null;
+	description: string | null;
+	body: unknown;
+}
+
+export function capturePatches(answer?: () => Response | undefined) {
+	const patches: Patch[] = [];
+	server.use(
+		http.patch(
+			"*/projects/:project/networks/:name/series",
+			async ({ request }) => {
+				const query = new URL(request.url).searchParams;
+				patches.push({
+					ifMatch: request.headers.get("If-Match"),
+					title: query.get("title"),
+					description: query.get("description"),
+					body: await request.json(),
+				});
+				return (
+					answer?.() ??
+					HttpResponse.json({
+						version_id: "v-10",
+						version_number: 10,
+						title: query.get("title") ?? "update series",
+						created_at: "2026-10-11T09:00:00Z",
+						parent_version_id: "v-7",
+						authoring_run_id: null,
+						restored_from: null,
+						copied_from: null,
+					})
+				);
+			},
+		),
+	);
+	return patches;
+}

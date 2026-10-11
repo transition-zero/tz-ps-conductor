@@ -78,7 +78,7 @@ const FILL_WORDS: Record<Exclude<FillMethod, "refuse" | "constant">, string> = {
 	linear: "linear interpolation",
 };
 
-function ignoredWords(count: number): string {
+export function ignoredWords(count: number): string {
 	return `${plural(count, "row")} off the axis ignored`;
 }
 
@@ -93,24 +93,42 @@ export function uploadTitle(
 		: title;
 }
 
-export function uploadDescription(
+export function uploadedFrom(
 	file: File | undefined,
-	plan: UploadPlan | undefined,
-	{ fill, constant }: UploadChoices,
+	{ fill, constant }: Pick<UploadChoices, "fill" | "constant">,
+	filled: number,
+	ignored: number,
 ): string {
 	if (file === undefined) {
 		return "";
 	}
 	const details: string[] = [];
-	if (plan !== undefined && "columns" in plan && plan.columns === 2) {
-		if ("count" in plan.fill && plan.fill.count > 0 && fill !== "refuse") {
-			const method =
-				fill === "constant" ? `constant ${constant.trim()}` : FILL_WORDS[fill];
-			details.push(`${method}, ${plural(plan.fill.count, "value")} filled`);
-		}
-		if (plan.ignored > 0) {
-			details.push(ignoredWords(plan.ignored));
-		}
+	if (filled > 0 && fill !== "refuse") {
+		const method =
+			fill === "constant" ? `constant ${constant.trim()}` : FILL_WORDS[fill];
+		details.push(`${method}, ${plural(filled, "value")} filled`);
+	}
+	if (ignored > 0) {
+		details.push(ignoredWords(ignored));
 	}
 	return `Uploaded from ${[file.name, ...details].join("; ")}.`;
+}
+
+export function uploadDescription(
+	file: File | undefined,
+	plan: UploadPlan | undefined,
+	choices: UploadChoices,
+): string {
+	const twoColumns =
+		plan !== undefined && "columns" in plan && plan.columns === 2
+			? plan
+			: undefined;
+	return uploadedFrom(
+		file,
+		choices,
+		twoColumns !== undefined && "count" in twoColumns.fill
+			? twoColumns.fill.count
+			: 0,
+		twoColumns?.ignored ?? 0,
+	);
 }

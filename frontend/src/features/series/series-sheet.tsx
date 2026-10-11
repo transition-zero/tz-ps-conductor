@@ -12,6 +12,8 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { displayValue } from "#/features/components/format-value";
+import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
+import { typeLabel } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { saveFile } from "#/features/runs/save-file";
@@ -50,11 +52,16 @@ import {
 } from "#/ui/components/sheet";
 import { Skeleton } from "#/ui/components/skeleton";
 import { CopySeriesDialog } from "./copy-series-dialog";
-import { seriesHeader, writeSeriesCsv } from "./csv";
-import { type SeriesAddress, seriesQueryOptions } from "./series-read";
+import { seriesHeader, writeSeriesCsv, writeWideCsv } from "./csv";
+import {
+	attributeSeriesQueryOptions,
+	type SeriesAddress,
+	seriesQueryOptions,
+} from "./series-read";
 import { Statistics } from "./series-statistics";
 import { ifMatch, settle } from "./series-write";
 import { UploadSeriesDialog } from "./upload-series-dialog";
+import { WideUploadDialog } from "./wide-upload-dialog";
 
 // `value` is the component's static value for the field, unset as `undefined`.
 export interface SeriesTarget {
@@ -119,10 +126,43 @@ function SeriesPanel({
 	const header = seriesHeader(field.name, field.unit);
 	const labels = network.timesteps ?? [];
 	const [uploading, setUploading] = useState(false);
+	const [uploadingAll, setUploadingAll] = useState(false);
 	const [copying, setCopying] = useState(false);
 	const writable =
 		labels.length > 0 && (held === undefined || series.data !== undefined);
 	const heldSeries = held === undefined ? undefined : series.data;
+	const queryClient = useQueryClient();
+	const rows = useQuery(
+		componentRowsQueryOptions(network.project, network.name, type),
+	);
+	const components = rows.data?.items.map((row) => row.name);
+	const allName = `${type}-${field.name}`;
+
+	const downloadAll = async (names: readonly string[]) => {
+		try {
+			const read = await queryClient.fetchQuery(
+				attributeSeriesQueryOptions(
+					{
+						project: network.project,
+						network: network.name,
+						type,
+						attribute: field.name,
+					},
+					names.length,
+				),
+			);
+			saveCsv(
+				`${allName}.csv`,
+				writeWideCsv(
+					names.map((name) => seriesHeader(name, field.unit)),
+					read.timesteps,
+					names.map((name) => read.series[name]),
+				),
+			);
+		} catch (error) {
+			toast.error(readProblem(error)?.detail ?? "Could not read the series.");
+		}
+	};
 
 	return (
 		<>
@@ -191,6 +231,15 @@ function SeriesPanel({
 							<CopyIcon data-icon="inline-start" />
 							Copy from…
 						</Button>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={labels.length === 0 || components === undefined}
+							onClick={() => setUploadingAll(true)}
+						>
+							<UploadSimpleIcon data-icon="inline-start" />
+							Upload for all {typeLabel(type)}…
+						</Button>
 						<Link
 							to="/projects/$project/networks/$name/components/$type/series/$attribute"
 							params={{
@@ -217,6 +266,14 @@ function SeriesPanel({
 						held={heldSeries}
 						open={uploading}
 						onOpenChange={setUploading}
+					/>
+					<WideUploadDialog
+						network={network}
+						type={type}
+						componentType={componentType}
+						field={field}
+						open={uploadingAll}
+						onOpenChange={setUploadingAll}
 					/>
 					<CopySeriesDialog
 						network={network}
@@ -250,12 +307,31 @@ function SeriesPanel({
 								Download CSV
 							</Button>
 						)}
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={labels.length === 0 || components === undefined}
+							onClick={() => components && void downloadAll(components)}
+						>
+							<DownloadSimpleIcon data-icon="inline-start" />
+							Download all {typeLabel(type)}
+						</Button>
 						<TemplateMenu
 							header={header}
 							labels={labels}
 							attribute={field.name}
 							component={component}
 							componentType={componentType}
+							wide={
+								components === undefined
+									? undefined
+									: {
+											fileName: `${allName}-template.csv`,
+											headers: components.map((name) =>
+												seriesHeader(name, field.unit),
+											),
+										}
+							}
 						/>
 					</div>
 				</Section>
@@ -348,12 +424,14 @@ function TemplateMenu({
 	attribute,
 	component,
 	componentType,
+	wide,
 }: {
 	header: string;
 	labels: readonly string[];
 	attribute: string;
 	component: string;
 	componentType: string;
+	wide: { fileName: string; headers: string[] } | undefined;
 }) {
 	return (
 		<DropdownMenu>
@@ -386,13 +464,19 @@ function TemplateMenu({
 							{plural(labels.length, "label")}, one empty value column
 						</span>
 					</DropdownMenuItem>
-					<DropdownMenuItem disabled className="flex-col items-start gap-0.5">
-						<span className="flex items-center gap-2">
+					<DropdownMenuItem
+						disabled={wide === undefined}
+						className="flex-col items-start gap-0.5"
+						onClick={() =>
+							wide && saveCsv(wide.fileName, writeWideCsv(wide.headers, labels))
+						}
+					>
+						<span>
 							Template: every {componentType}'s {attribute}
-							<Badge variant="outline">Next</Badge>
 						</span>
 						<span className="text-muted-foreground text-xs">
-							One column per component, uploaded as one change
+							{plural(labels.length, "label")}, one empty column per component,
+							uploaded as one change
 						</span>
 					</DropdownMenuItem>
 				</DropdownMenuGroup>

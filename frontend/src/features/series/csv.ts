@@ -217,10 +217,13 @@ function width(cells: readonly string[]): number {
 	return filled;
 }
 
-export interface TimestepValue {
+export interface TimestepRow {
 	label: string;
-	value: ExtendedFloat;
 	row: number;
+}
+
+export interface TimestepValue extends TimestepRow {
+	value: ExtendedFloat;
 }
 
 export type SeriesCsv =
@@ -234,6 +237,23 @@ export type SeriesCsv =
 
 export type SeriesCsvRead = SeriesCsv | { problem: string };
 
+// The first column's label of each file row that holds a value.
+function timestepsOf(
+	rows: readonly CsvRow[],
+	valueRows: readonly number[],
+): TimestepRow[] | { problem: string } {
+	const cells = new Map(rows.map(({ row, cells }) => [row, cells]));
+	const labels: TimestepRow[] = [];
+	for (const row of valueRows) {
+		const label = (cells.get(row)?.[0] ?? "").trim();
+		if (label === "") {
+			return { problem: `Row ${row} has a value but no timestep.` };
+		}
+		labels.push({ label, row });
+	}
+	return labels;
+}
+
 function readTwoColumns(
 	rows: readonly CsvRow[],
 	delimiter: string,
@@ -242,16 +262,15 @@ function readTwoColumns(
 	if ("problem" in column) {
 		return column;
 	}
-	const cells = new Map(rows.map(({ row, cells }) => [row, cells]));
-	const pairs: TimestepValue[] = [];
-	for (const [index, value] of column.values.entries()) {
-		const row = column.rows[index] ?? 0;
-		const label = (cells.get(row)?.[0] ?? "").trim();
-		if (label === "") {
-			return { problem: `Row ${row} has a value but no timestep.` };
-		}
-		pairs.push({ label, value, row });
+	const labels = timestepsOf(rows, column.rows);
+	if ("problem" in labels) {
+		return labels;
 	}
+	const pairs = labels.map(({ label, row }, index) => ({
+		label,
+		row,
+		value: column.values[index] ?? 0,
+	}));
 	return { columns: 2, delimiter, pairs, header: column.header };
 }
 
@@ -289,6 +308,98 @@ export function writeSeriesCsv(
 		data: labels.map((label, index) => [
 			label,
 			values === undefined ? "" : String(values[index] ?? ""),
+		]),
+	});
+}
+
+export interface WideColumn {
+	header: SeriesHeaderRead;
+	/** File row -> value; a blank cell has no entry. */
+	values: Map<number, ExtendedFloat>;
+}
+
+export interface WideCsv {
+	/** Each file row holding a value, with its timestep. */
+	timesteps: TimestepRow[];
+	columns: WideColumn[];
+}
+
+export type WideCsvRead = WideCsv | { problem: string };
+
+const NAMES_ROW = "The first row names a component above each column; column";
+
+/** A timestep column, then one column per component under its name in the first row. */
+export function readWideCsv(text: string): WideCsvRead {
+	const read = parseCsv(text);
+	if ("problem" in read) {
+		return read;
+	}
+	const count = Math.max(0, ...read.rows.map(({ cells }) => width(cells)));
+	if (count < 2) {
+		return {
+			problem:
+				"The file has no component columns. Put each component's values in a column after the timestep.",
+		};
+	}
+	const columns: WideColumn[] = [];
+	const named = new Map<string, number>();
+	const valueRows = new Set<number>();
+	for (let column = 1; column < count; column += 1) {
+		const name = (read.rows[0]?.cells[column] ?? "").trim();
+		if (name === "" || readValue(name) !== undefined) {
+			return { problem: `${NAMES_ROW} ${column + 1} has none.` };
+		}
+		const header = readSeriesHeader(name);
+		const component = header.name;
+		const earlier = named.get(component);
+		if (earlier !== undefined) {
+			return {
+				problem: `${component} heads columns ${earlier} and ${column + 1}. Each component takes one column.`,
+			};
+		}
+		named.set(component, column + 1);
+		const values = readValueColumn(read.rows, column, read.delimiter, "skip");
+		if ("problem" in values) {
+			if (values.problem !== "The file holds no values.") {
+				return { problem: `${component}: ${values.problem}` };
+			}
+			columns.push({ header, values: new Map() });
+			continue;
+		}
+		for (const row of values.rows) {
+			valueRows.add(row);
+		}
+		columns.push({
+			header,
+			values: new Map(
+				values.rows.map((row, index) => [row, values.values[index] ?? 0]),
+			),
+		});
+	}
+	if (valueRows.size === 0) {
+		return { problem: "The file holds no values." };
+	}
+	const timesteps = timestepsOf(
+		read.rows,
+		[...valueRows].sort((a, b) => a - b),
+	);
+	return "problem" in timesteps ? timesteps : { timesteps, columns };
+}
+
+// Without `columns` it is the template; a column left undefined is written empty.
+export function writeWideCsv(
+	headers: readonly string[],
+	labels: readonly string[],
+	columns?: readonly (readonly ExtendedFloat[] | undefined)[],
+): string {
+	return Papa.unparse({
+		fields: ["timestep", ...headers],
+		data: labels.map((label, index) => [
+			label,
+			...headers.map((_, column) => {
+				const value = columns?.[column]?.[index];
+				return value === undefined ? "" : String(value);
+			}),
 		]),
 	});
 }

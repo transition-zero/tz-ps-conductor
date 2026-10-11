@@ -8,7 +8,11 @@ import { useRefusal } from "#/features/forms/refusal";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
-import { useWriteNetworkSeriesItem } from "#/sdk/generated/networks/networks";
+import type { SeriesPatch } from "#/sdk/generated/model/seriesPatch";
+import {
+	useUpdateNetworkSeries,
+	useWriteNetworkSeriesItem,
+} from "#/sdk/generated/networks/networks";
 import {
 	Alert,
 	AlertAction,
@@ -67,7 +71,7 @@ export function SeriesWriteDialog({
 	);
 }
 
-function sameValues(
+export function sameValues(
 	held: readonly ExtendedFloat[],
 	values: readonly ExtendedFloat[],
 ): boolean {
@@ -78,6 +82,24 @@ function sameValues(
 }
 
 export type SaveOutcome = "unchanged" | "saved" | "refused";
+
+function isStale(error: unknown): boolean {
+	const problem = readProblem(error);
+	const slug = problem === undefined ? undefined : problemSlug(problem);
+	return slug === "precondition-failed" || slug === "version-conflict";
+}
+
+// A PATCH refusal locates each value at `Type.component.attribute`.
+function columnMessages(error: unknown): string[] {
+	return (readProblem(error)?.errors ?? []).flatMap(({ location, message }) => {
+		const parts = location.split(".");
+		if (parts.length < 3 || /^(body|query)$/.test(parts[0] ?? "")) {
+			return [];
+		}
+		const component = parts.slice(1, -1).join(".");
+		return [`${component} ${parts.at(-1)}: ${message}`];
+	});
+}
 
 // The If-Match is the version the held series was read at, else the network's, since
 // an empty field has no series read.
@@ -120,9 +142,7 @@ export function useSeriesSave({
 				},
 			});
 		} catch (error) {
-			const problem = readProblem(error);
-			const slug = problem === undefined ? undefined : problemSlug(problem);
-			if (slug === "precondition-failed" || slug === "version-conflict") {
+			if (isStale(error)) {
 				setStale(true);
 			} else {
 				refuse(error, ["title", "description"]);
@@ -141,16 +161,91 @@ export function useSeriesSave({
 	return { save, reload, stale, refusal, clear };
 }
 
+// Many whole series as one version, with If-Match at `version`. An empty patch is
+// not sent. `fail` sorts an error from the caller's own preparation the same way.
+export function useSeriesPatch(
+	network: Network,
+	version: string | null | undefined,
+) {
+	const queryClient = useQueryClient();
+	const [stale, setStale] = useState(false);
+	const [problems, setProblems] = useState<string[]>([]);
+	const { refusal, reset, refuse, clear } = useRefusal<TextField>();
+	const update = useUpdateNetworkSeries({
+		request: { headers: ifMatch(version) },
+	});
+
+	const begin = () => {
+		reset();
+		setStale(false);
+		setProblems([]);
+	};
+
+	const fail = (error: unknown) => {
+		if (isStale(error)) {
+			setStale(true);
+		} else {
+			setProblems(columnMessages(error));
+			refuse(error, ["title", "description"]);
+		}
+	};
+
+	const save = async (
+		patch: SeriesPatch,
+		{ title, description }: VersionText,
+	): Promise<SaveOutcome> => {
+		if (Object.keys(patch).length === 0) {
+			return "unchanged";
+		}
+		try {
+			await update.mutateAsync({
+				project: network.project,
+				name: network.name,
+				data: patch,
+				params: {
+					title: title.trim() || undefined,
+					description: description.trim() || undefined,
+				},
+			});
+		} catch (error) {
+			fail(error);
+			return "refused";
+		}
+		await settle(queryClient, network);
+		return "saved";
+	};
+
+	const reload = async () => {
+		await settle(queryClient, network);
+		setStale(false);
+	};
+
+	return {
+		begin,
+		save,
+		fail,
+		reload,
+		stale,
+		problems,
+		setProblems,
+		refusal,
+		clear,
+	};
+}
+
+// `problems`, one line each, stand in for the refusal's own message.
 export function SaveProblems({
 	name,
 	stale,
 	onReload,
 	refusal,
+	problems = [],
 }: {
 	name: string;
 	stale: boolean;
 	onReload: () => void;
 	refusal: string | undefined;
+	problems?: readonly string[];
 }) {
 	return (
 		<>
@@ -170,10 +265,20 @@ export function SaveProblems({
 					</AlertAction>
 				</Alert>
 			)}
-			{refusal !== undefined && (
+			{(problems.length > 0 || refusal !== undefined) && (
 				<Alert variant="destructive">
 					<AlertTitle>Could not save the series.</AlertTitle>
-					<AlertDescription>{refusal}</AlertDescription>
+					<AlertDescription>
+						{problems.length > 0 ? (
+							<ul>
+								{problems.map((problem) => (
+									<li key={problem}>{problem}</li>
+								))}
+							</ul>
+						) : (
+							refusal
+						)}
+					</AlertDescription>
 				</Alert>
 			)}
 		</>
