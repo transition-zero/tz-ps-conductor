@@ -382,18 +382,20 @@ function UploadPreview({
 	return (
 		<div className="flex flex-col gap-2">
 			{gap === 0 ? (
-				<p role="status" className="flex items-center gap-1.5 text-sm">
+				<p role="status" className="flex items-start gap-1.5 text-sm">
 					<CheckCircleIcon
 						aria-hidden
-						className="size-4 text-success"
+						className="mt-0.5 size-4 shrink-0 text-success"
 						weight="fill"
 					/>
-					<span className="font-medium">
-						{plural(values.length, "value")}, matches the time axis
-					</span>
-					<span className="text-muted-foreground">
-						· one column,{" "}
-						{header === undefined ? "no header" : `header “${header.text}”`}
+					<span>
+						<span className="font-medium">
+							{plural(values.length, "value")}, matches the time axis
+						</span>{" "}
+						<span className="text-muted-foreground">
+							· one column,{" "}
+							{header === undefined ? "no header" : `header “${header.text}”`}
+						</span>
 					</span>
 				</p>
 			) : (
