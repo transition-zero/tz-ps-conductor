@@ -346,7 +346,7 @@ export function readWideCsv(text: string): WideCsvRead {
 	const valueRows = new Set<number>();
 	for (let column = 1; column < count; column += 1) {
 		const name = (read.rows[0]?.cells[column] ?? "").trim();
-		if (name === "" || readValue(name) !== undefined) {
+		if (name === "" || readValue(name, read.delimiter) !== undefined) {
 			return { problem: `${NAMES_ROW} ${column + 1} has none.` };
 		}
 		const header = readSeriesHeader(name);

@@ -449,6 +449,28 @@ test("a file with a third column is refused", () => {
 	});
 });
 
+test("a wide file delimited by semicolons reads decimal commas", () => {
+	// Act
+	const read = readWideCsv(
+		"timestep;wind_north;solar_south\n2030-01-01T00:00;0,5;1,25\n",
+	);
+
+	// Assert
+	expect(read).toEqual({
+		timesteps: [{ label: "2030-01-01T00:00", row: 2 }],
+		columns: [
+			{
+				header: { text: "wind_north", name: "wind_north", unit: undefined },
+				values: new Map([[2, 0.5]]),
+			},
+			{
+				header: { text: "solar_south", name: "solar_south", unit: undefined },
+				values: new Map([[2, 1.25]]),
+			},
+		],
+	});
+});
+
 test("a wide file is read a column per component, each value keyed by its file row and a blank cell left out", () => {
 	// Act
 	const read = readWideCsv(
