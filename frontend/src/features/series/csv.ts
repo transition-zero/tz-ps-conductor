@@ -319,6 +319,7 @@ export interface WideColumn {
 }
 
 export interface WideCsv {
+	delimiter: string;
 	/** Each file row holding a value, with its timestep. */
 	timesteps: TimestepRow[];
 	columns: WideColumn[];
@@ -383,7 +384,9 @@ export function readWideCsv(text: string): WideCsvRead {
 		read.rows,
 		[...valueRows].sort((a, b) => a - b),
 	);
-	return "problem" in timesteps ? timesteps : { timesteps, columns };
+	return "problem" in timesteps
+		? timesteps
+		: { delimiter: read.delimiter, timesteps, columns };
 }
 
 // Without `columns` it is the template; a column left undefined is written empty.

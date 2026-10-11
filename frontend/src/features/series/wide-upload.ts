@@ -74,7 +74,7 @@ export function planWideUpload(
 	}
 	const method =
 		fill === "constant"
-			? { method: fill, value: readValue(constant) }
+			? { method: fill, value: readValue(constant, read.delimiter) }
 			: { method: fill };
 	const patch: Record<string, ExtendedFloat[]> = {};
 	const columns = read.columns.map(({ header, values: byRow }) => {

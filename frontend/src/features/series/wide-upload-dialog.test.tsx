@@ -281,6 +281,40 @@ test("gaps take one fill for the whole file, refused until chosen and named in t
 	});
 });
 
+test("a constant fill reads a decimal comma in a file delimited by semicolons", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const patches = capturePatches();
+	const dialog = await openWideUpload();
+	await choose(
+		dialog,
+		csv(
+			"timestep;ES1-solar [per unit];ES1-ccgt [per unit]",
+			"2030-01-01T00:00;0,4;",
+			"2030-01-01T01:00;;0,5",
+			"2030-01-01T02:00;0,6;",
+		),
+	);
+	await dialog.findByText("3 timesteps across 2 columns have no value");
+
+	// Act
+	await userEvent.click(dialog.getByRole("radio", { name: "Constant" }));
+	await userEvent.clear(dialog.getByLabelText("Constant value"));
+	await userEvent.type(dialog.getByLabelText("Constant value"), "1,5");
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]).toMatchObject({
+		body: {
+			generators: {
+				p_max_pu: { "ES1-solar": [0.4, 1.5, 0.6], "ES1-ccgt": [1.5, 0.5, 1.5] },
+			},
+		},
+	});
+});
+
 test("rows off the axis are refused unless ignored, and the title counts them", async () => {
 	// Arrange
 	arrangeSeries();

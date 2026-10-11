@@ -457,6 +457,7 @@ test("a wide file delimited by semicolons reads decimal commas", () => {
 
 	// Assert
 	expect(read).toEqual({
+		delimiter: ";",
 		timesteps: [{ label: "2030-01-01T00:00", row: 2 }],
 		columns: [
 			{
@@ -479,6 +480,7 @@ test("a wide file is read a column per component, each value keyed by its file r
 
 	// Assert
 	expect(read).toEqual({
+		delimiter: ",",
 		timesteps: [
 			{ label: "2030-01-01T00:00", row: 2 },
 			{ label: "2030-01-01T01:00", row: 3 },
