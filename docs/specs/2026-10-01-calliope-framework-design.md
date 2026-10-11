@@ -1,17 +1,16 @@
-Owner: @jed72
-
-This epic holds the design. It is the source of the design until the first sub-issue's PR
-commits it to `docs/specs/2026-10-01-calliope-framework-design.md`; after that the spec is,
-and this body links to it.
-
 # Calliope as Composer's second framework
 
 Date: 2026-10-01
 
-Builds on #280, the fluent `Network` API, which this design assumes is complete before
-any Calliope code is written. Every example uses the API #280 leaves behind:
-`add_component`, `get_component_handle`, `set_timesteps`, `validate()`, `build_frame` and
-`objective`. Line references are to `main` at 1d368b3b and will move as #280 lands.
+Owner: @jed72
+
+Builds on #280, the fluent `Network` API, which is complete. Every example uses the API
+#280 left behind: `add_component`, `get_component_handle`, `set_timesteps`, `validate()`,
+`build_frame` and `objective`. Line references are to `main` at 1d368b3b, except where a
+statement names `main` at acbf8d5b (2026-10-11), the tree the decisions were taken on.
+
+The 18 epic decisions, and three more, are decided provisionally under "Decisions",
+on behalf of @jed72 on 2026-10-11 and pending their review.
 
 ## Summary
 
@@ -38,11 +37,15 @@ Five changes reach outside the new packages:
 1. The Python floor rises from 3.11 to 3.12, because Calliope requires 3.12 and uv locks
    a workspace at the intersection of its members' `requires-python`.
 2. The framework-neutral part of `tz_ps_solver_pypsa` moves into a shared package, so a
-   second solver does not copy about 290 lines of handover code.
-3. A framework declares which attributes are references and adds its own whole-network
-   checks to `Network.validate()`.
-4. The OpenAPI contract is generated from two registries instead of one.
-5. `/component-types` says which framework each type belongs to.
+   second solver does not copy about 290 lines of handover code. The PyPSA reader's
+   NetCDF opener moves into a second shared package for the same reason (decision 19).
+3. A framework adds its own whole-network checks to `Network.validate()` through
+   `Framework.list_network_problems` (decision 11).
+4. An attribute family is matched by a pattern the family declares, `PortFamily.pattern`,
+   in the model and in the contract (decision 7), so a family member answers its family's
+   facts for PyPSA's numbered ports and Calliope's brackets alike.
+5. The release manifest leaves the Calliope packages out through a named set,
+   `_NOT_RELEASED` (decision 8).
 
 ## Goal and scope
 
@@ -75,17 +78,18 @@ and the same checks as a PyPSA network.
 | A solver implements `Solver`: `framework`, `is_provisioned()` and `solve(SolveRequest)`. It writes the output handover and raises `SolveError(FailureReason, detail)` for a domain failure. | `tz_ps_ports/solver.py:45-100` |
 | `FailureReason` holds `INFEASIBLE`, `TIMED_OUT`, `SOLVER_NOT_PROVISIONED`, `SOLVER_ERROR` and others. | `tz_ps_models/job.py:10-24` |
 | The PyPSA solver ignores `params`. | `tz_ps_solver_pypsa/solver.py:86` (`TODO(#39)`) |
-| `_duckdb.py`, `_wide_frames.py` and `_output_handover.py` hold 288 lines that never touch PyPSA. `_input_handover.py` (84) and `statics.py` (196) mix the two. | `libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/` |
+| `_duckdb.py`, `_wide_frames.py` and `_output_handover.py` hold 291 lines that never touch PyPSA (46, 134 and 111, at acbf8d5b). `_input_handover.py` (84) and `statics.py` (196) mix the two. | `libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/` |
 | `NetworkModel.metadata` holds "network-level values the last solve produced". Every edit calls `clear_results`, which sets it to `{}`. `NOT_RUN` with empty metadata is the "never solved" signal. | `tz_ps_models/network.py:92-95`, `:487-503` |
 | `NetworkModel` has no network-level field for inputs other than `timesteps`. | `tz_ps_models/network.py:58-140` |
 | Timesteps are stored as strings. A value with `isoformat()` becomes its ISO form; a `numpy.datetime64` falls through to `str()` and gives a different string for the same instant. | `tz_ps_models/network.py:147-215` |
 | `SeriesSupport` is `NONE`, `REQUIRED` or `OPTIONAL`. `ComponentType.series_fields` derives series capability from parameter types. | `tz_ps_models/parameter.py:65-74`; `tz_ps_models/component.py:812-820` |
-| `ComponentModel.can_hold_series` and `ComponentType.expanded_output_pattern` let a type accept attributes no parameter type names. PyPSA's multi-port `Link` uses both. | `tz_ps_models/component.py:165`, `:788-811`; `backend/CLAUDE.md`, "Multi-port components" |
+| `ComponentModel.can_hold_series` and `ComponentType.expanded_output_pattern` let a type accept attributes no parameter type names. PyPSA's multi-port `Link` uses both. Decision 11 replaces `expanded_output_pattern` with `PortFamily.pattern`. | `tz_ps_models/component.py:165`, `:788-811`; `backend/CLAUDE.md`, "Multi-port components" |
 | `unmapped` holds scalar values the framework declares nothing about. | `tz_ps_models/component.py:108` |
 | No framework default is resolved or stored. | `backend/CLAUDE.md`, "Domain model" |
 | Component types are matched by lowercased name. `list_component_type_spellings` refuses two spellings that pair up differently, but not two frameworks declaring the same pair. | `tz_ps_composer/component_type_spellings.py:50-68`, `:88-125` |
-| `/component-types` lists `url_token` and `component_type` only. | `tz_ps_http/routes.py:508-524` |
-| The OpenAPI component schemas are generated from the PyPSA registry alone. | `ci_scripts/generate_openapi_components.py:1-20` |
+| The framework description routes are nested under one framework: `GET /frameworks`, `/frameworks/{framework}` and `/frameworks/{framework}/component-types`. Spellings are built per framework, so two frameworks may declare the same type name. | `tz_ps_http/routes.py:1740-1870` at acbf8d5b; `tz_ps_composer/component_type_spellings.py:25` |
+| The OpenAPI contract carries no per-type component schemas, so no registry is projected into it. `PortFamily` there describes a family by `name`, `base` and `input`. | `contracts/openapi/core-api.yaml:1240-1263` at acbf8d5b; `docs/specs/2026-10-05-generic-component-bodies-design.md` (#520) |
+| A framework declares what a string field names with `ParameterType.references`, a `FieldReference`, and `validate_values` refuses a `required` one that names nothing. | `tz_ps_models/parameter.py:123`; `backend/CLAUDE.md`, "HTTP resources" |
 | The PyPSA registry version lives in the `registry` dependency group, with `make registry`, `registry-check` and `registry-narrowing-check`. | `backend/pyproject.toml:43`; `backend/Makefile:43-56` |
 | The CI matrix is derived from `requires-python`. | `ci_scripts/python_versions.py`; `.github/workflows/backend.yml:46-75` |
 | Import contracts that name only PyPSA packages: "the composer does not know about frameworks", "the runner does not know about frameworks", "tz_ps_http must not import the framework or solver packages", "tz_ps_durable_runner may only depend on …", "a solver must not import the warehouse". | `backend/pyproject.toml:259-310` |
@@ -105,18 +109,22 @@ After #280:
 - The keyword form of `add_component` refuses a mapping. Curves go through
   `set_curve` (#435).
 
-#437 does not say how it finds a reference. Nothing in `tz_ps_models` declares one today.
+#437 finds a reference through `ParameterType.references` (a `FieldReference`), which
+Calliope declares through the same field.
 
-Over HTTP, and unchanged by #280:
+Over HTTP:
 
 | Fact | Where |
 | --- | --- |
-| `POST /projects/{project}/networks` saves an empty network at version 1. | `tz_ps_http/routes.py:210-235` |
-| `POST /projects/{project}/networks/{name}/components/{type}` adds one component and saves a new version per request. | `tz_ps_http/routes.py:396-424` |
-| No route changes or deletes a component, or writes several components in one request. `PATCH .../series` changes series only. | `tz_ps_http/routes.py`, the route list |
+| `POST /projects/{project}/networks` saves an empty network at version 1. | `tz_ps_http/routes.py:279` at acbf8d5b |
+| `POST /projects/{project}/networks/{name}/components/{type}` adds one component and saves a new version per request. | `tz_ps_http/routes.py` |
+| `PATCH …/components/{type}/{name}` changes or renames a component with a JSON Merge Patch, and `DELETE` removes one. | `tz_ps_http/routes.py:1223`, `:1281` at acbf8d5b; `backend/CLAUDE.md`, "HTTP resources" |
+| `POST …/components:batch` applies several creates, updates and deletes as one version, checked once at the end. | `tz_ps_http/routes.py:1412` at acbf8d5b |
 
-So once #437 makes `save` call `validate()`, every state a network passes through while a
-client builds it over HTTP must pass `validate()`.
+`save` calls `validate()`, so every state a network passes through while a client builds
+it one request at a time must pass `validate()`. A batch is checked only at its end
+state, but a design that needs one would refuse every client that writes one component
+per request, so no Calliope rule relies on it.
 
 ## What the spike established
 
@@ -186,9 +194,12 @@ Two checks run on 1 October with Calliope 0.7.0 bear on the design:
 - **The model is more than its inputs.** Settings and custom maths change what is solved.
   The obvious home, network metadata, is wiped by every edit
   (`tz_ps_models/network.py:487-503`).
-- **#280 adds a reference check that does not know Calliope's references.** Without a
-  framework declaration, a `TechNode` naming a missing `Tech` passes `validate()` and
-  fails inside Calliope.
+- **#280's checks do not know Calliope's rules.** A reference is declared per field, but
+  a rule over several components, such as one `TechNode` per tech and node pair, has no
+  place in `validate()` until a framework can add its own problems.
+- **A family member is matched by number only.** `ComponentType.find_reference` and
+  `expanded_output_pattern` recognise PyPSA's `bus2` and `p2`, and nothing recognises
+  `cost_flow_cap[costs=monetary]`, so its kind would never be checked.
 - **A network built over HTTP is saved, and so validated, after every component.** A
   rule that needs two components to exist together, such as a transmission link and its
   two endpoint components that each refer to the other, can never be met one write at a
@@ -200,8 +211,9 @@ Two checks run on 1 October with Calliope 0.7.0 bear on the design:
   `numpy.datetime64` values makes every pandas `Series` a notebook user passes fail the
   check.
 - **One Calliope member raises the whole workspace to Python 3.12.**
-- **The contract and `/component-types` hold every framework's types together,** and
-  type names are matched lowercased.
+- **Each new member costs about eight shared-file edits:** a layer, `root_packages`,
+  coverage, `mypy_path`, a uv source, the import contracts that list every framework,
+  the release manifest and `scripts/serve.sh`.
 
 ## Design
 
@@ -223,6 +235,7 @@ flowchart TB
     FP[tz_ps_pypsa]
     FC[tz_ps_calliope<br/>registry, 4 types, both mappings<br/>no calliope, no xarray]
     SS[tz_ps_solver_support<br/>handover read and write]
+    RS[tz_ps_reader_support<br/>NetCDF opener]
     DW[tz_ps_datawarehouse]
   end
   C -. tz_ps_composer.frameworks .-> FC
@@ -233,6 +246,8 @@ flowchart TB
   SP --> SS
   SP --> FP
   RC --> FC
+  RC --> RS
+  RP --> RS
 ```
 
 - **`tz_ps_calliope`** owns the registry artefact, the four component types, the rules
@@ -252,8 +267,16 @@ flowchart TB
   `calliope.read_dict`, `build(backend=...)` and `solve()`, and writes the results.
 - **`tz_ps_solver_support`** is the code both solvers share: reading the handover
   document and stripping its series entries, opening a DuckDB connection over a
-  handover, reading wide frames, writing solved frames, and assembling the output
-  document from values the solver has already read out of its own solution.
+  handover, reading wide frames, writing solved frames, assembling the output
+  document from values the solver has already read out of its own solution, and
+  discarding the output handover when its write fails.
+- **`tz_ps_reader_support`** holds the NetCDF opener both readers share: it refuses a URL
+  or a directory, opens the file with xarray and maps errors to `LoadFailureReason`. It
+  is `tz_ps_reader_pypsa/_opening.py`, moved unchanged (decision 19).
+
+Registry loading, vocabularies, generators, narrowing checks, the multi-port class
+behaviour and solver status mapping stay in each framework's own packages, because the
+two frameworks share no vocabulary there (decision 19).
 
 Each new package needs:
 
@@ -262,9 +285,20 @@ Each new package needs:
 - a line in each contract that names the PyPSA packages today ("the composer does not
   know about frameworks", "the runner does not know about frameworks", "tz_ps_http must
   not import the framework or solver packages", and the `tz_ps_durable_runner` contract).
+  A test in `tests/test_import_contracts.py` checks that every package declaring a
+  framework, file loader or solver entry point is in each of these lists;
+- for a framework package, an extra in `scripts/serve.sh`, because
+  `test_every_framework_package_is_installed_by_the_deployment` fails otherwise.
 
 `tz_ps_solver_calliope` and `tz_ps_solver_support` join "a solver must not import the
-warehouse". A new contract forbids `calliope` and `xarray` in `tz_ps_calliope`.
+warehouse". A new contract forbids `calliope` and `xarray` in `tz_ps_calliope`, and a
+second keeps every framework package out of the two support packages.
+
+The three Calliope packages are left out of the published wheel: the release manifest
+generator's `_DEV_ONLY` set becomes `_NOT_RELEASED` and names them beside
+`tz-ps-testing`, and `tests/test_release_manifest.py` reads that set rather than naming
+`tz_ps_testing` (decision 8). The two support packages are released, because the PyPSA
+packages depend on them.
 
 New extras in `backend/pyproject.toml`, mirroring PyPSA's:
 
@@ -554,10 +588,14 @@ declares, and a carrier may share a name with a cost class.
   as booleans, so `carrier_out[carriers=power] = true`. No list-valued attribute is
   needed, which matters because a component attribute holds scalars.
 - **Families.** The registry declares the family (`cost_flow_cap`), not each member, as
-  PyPSA's registry declares `efficiency` for `efficiency2`. Each type follows the
-  multi-port pattern in `backend/CLAUDE.md`: `extra="allow"`, a validator that refuses a
-  bracketed name outside a declared family, `can_hold_series` folding a bracketed name
-  onto its family, and `expanded_output_pattern` matching bracketed outputs.
+  PyPSA's registry declares `efficiency` for `efficiency2`. Each bracket-capable
+  parameter or output is a `PortFamily` whose `base` is the unbracketed name and whose
+  `pattern` matches its members (decision 7). Each type follows the multi-port pattern in
+  `backend/CLAUDE.md`: `extra="allow"`, a validator that refuses a bracketed name outside
+  a declared family, and `can_hold_series` folding a bracketed name onto its family. What
+  a member is (its kind, whether it is an output, what it references) is answered by
+  `ComponentType.find_parameter_type`, the family lookup in `tz_ps_models`
+  (decision 11), so no Calliope code repeats it.
 
 A bracketed name is not a Python identifier. From Python it is written through mapping
 unpacking, which needs no suppression under mypy strict:
@@ -625,8 +663,8 @@ four ways:
 | Refused or ignored | `resample`, `time_cluster`, and a `mode` other than `base`, are refused at import. `operate` and `spores` settings wait for those modes. `save_logs` is ignored, because it names a path on the host | |
 
 The four `Global` settings are declared in the registry artefact as Composer-owned
-entries, marked as settings rather than Calliope parameters, so the contract, `/component-types`
-and `build_frame` show them. The solver reads them from `Global`.
+entries, marked as settings rather than Calliope parameters, so the framework description
+routes and `build_frame` show them. The solver reads them from `Global`.
 
 `NetworkModel.metadata` is not used (decision 4). It holds what a solve produced, and
 `clear_results` empties it on every edit (`tz_ps_models/network.py:487-503`), so custom
@@ -712,12 +750,16 @@ HTTP, where each write saves, a client creates components in this order:
 5. each `TechNode`, whose `tech` and `node` name an existing `Tech` and `Node`.
 
 Every version saved along the way passes `validate()`. No rule needs two components to be
-written together, so no batch write is needed.
+written together, so no batch write is needed, although `components:batch` works too.
 
-There is no HTTP route to change a component after it is created (see "What exists"). So
-over HTTP a `Global` setting is chosen when the `Global` is created, as a PyPSA
-constant is chosen when its component is created. A component update route is Deferred
-work.
+A `Global` setting, like any attribute, can be changed after creation with
+`PATCH …/components/globals/global` (see "What exists").
+
+Renaming a `Tech` or a `Node` that has `TechNode`s does not rename them (decision 21).
+The rename rewrites every reference to it, so each `TechNode`'s `tech` or `node` follows,
+but its name stays `{old}@{node}`, and R6 refuses the save with 422
+`invalid-network-values` naming each `TechNode`. A client renames the `TechNode`s in the
+same `components:batch` request as the `Tech` or `Node`.
 
 ### Rules the framework enforces
 
@@ -733,7 +775,14 @@ Checked when a component is written:
   but the attribute's name.
 - **R4** `unmapped` holds scalars only.
 
-Checked by `validate()`, and therefore by `save` and `solve`:
+Checked by `validate()`, and therefore by `save` and `solve`, through
+`Framework.list_network_problems(model) -> list[Inconsistency]` (decision 11). Its default
+answers `[]`; `NetworkModel.validate_values` adds its answer to the one error, before the
+sort, when the network's framework is registered. The hook must answer every problem
+and must not raise for a network the framework can describe; nothing wraps it, so a raise
+is a bug. A problem about a component as a whole, such as a second `Global` or a
+`TechNode` with the wrong name, is located at that component's `name` attribute, which a
+batch then moves to `operations[n].name`.
 
 - **R5** At most one `Global`, and it is named `global`.
 - **R6** Every `TechNode` is named `{tech}@{node}`, there is at most one per pair, and its
@@ -835,20 +884,21 @@ refuses a bump that removes a parameter, changes its `dtype` or takes away its
 
 ### API contract and HTTP
 
-- **One contract, two registries.** `components.gen.yaml` holds `Global`, `Node`, `Tech`
-  and `TechNode` beside the PyPSA types in the same `component_type` union. Bracketed
-  families are `patternProperties`. The generator fails if two frameworks declare the
-  same type name or URL token, compared lowercased.
-  *Superseded by #520:* the contract carries no per-type component schemas and `components.gen.yaml` is gone, so no Calliope types join it (`docs/specs/2026-10-05-generic-component-bodies-design.md`).
-- **`list_component_type_spellings` refuses the same clash at runtime.** Today two
-  frameworks both declaring `Carrier` and `carriers` would pass, and one would shadow the
-  other.
-- **`/component-types` names the framework.** Each entry gains `framework`, an additive
-  change, so a client can tell which types a network accepts.
-- **No other route changes.** Components are already listed and written through
-  `ComponentTypeSpellings.build_for_framework(network.framework_name)`.
-- **Frontend.** The generated client is regenerated. The new-network dialog keeps its
-  free-text framework field.
+- **No Calliope schemas in the contract.** Since #520 the contract carries no per-type
+  component schemas, so no Calliope type joins it
+  (`docs/specs/2026-10-05-generic-component-bodies-design.md`).
+- **`PortFamily` gains a required `pattern`** (decision 7): a regular expression the whole
+  attribute name must match, valid in Python `re` and ECMAScript, ending in `(?![\s\S])`.
+  PyPSA's families publish `^<name>(?:[2-9]|[1-9]\d+)(?![\s\S])`, which the prose at
+  `core-api.yaml:844-848` already states. The name stays `PortFamily`, a published schema
+  name, although a Calliope family is not a port.
+- **No name clash to refuse.** Every framework description route is nested under one
+  framework, and components are listed and written through
+  `ComponentTypeSpellings.build_for_framework(network.framework_name)`, so two frameworks
+  may declare the same type name. `GET /frameworks` already lists the frameworks.
+- **No other route changes.**
+- **Frontend.** The generated client is regenerated, and the component-type page shows
+  each family's pattern.
 
 ### Notebook use
 
@@ -908,7 +958,12 @@ Recorded in the 29 September proposal and the conversation that followed it:
 - Its registry is generated from Calliope's own sources at a pinned version.
 - #280 is complete before this epic's Calliope code is written.
 
-### 1. Python floor - **Open**
+### 1. Python floor - **Decided (provisional)**
+
+Option A: `requires-python = ">=3.12,<3.14"` for the
+root and every member. The image already runs 3.13 (`Dockerfile:18`, `:34`), so it does
+not change. Overturn if a known user must keep receiving releases on 3.11 before October
+2027.
 
 - **Option A: raise the floor to 3.12 for the whole workspace.** One lock, one CI
   matrix. Users on 3.11 stay on the last release before the change. Python 3.11 reaches
@@ -921,7 +976,10 @@ Recorded in the 29 September proposal and the conversation that followed it:
 **Recommendation:** A, as sub-issue 1 and before any Calliope code, so the floor change
 has its own review.
 
-### 2. Component shape - **Open**
+### 2. Component shape - **Decided (provisional)**
+
+Option A: four types, `Global`, `Node`, `Tech` and
+`TechNode`.
 
 - **Option A: four types, `Global`, `Node`, `Tech` and `TechNode`.** Follows Calliope's
   schema and the generated registry. Records are wide: every Calliope parameter is a
@@ -934,7 +992,12 @@ has its own review.
 **Recommendation:** A. Revisit when a component grid exists and modellers ask for typed
 columns.
 
-### 3. Indexed attribute naming - **Open**
+### 3. Indexed attribute naming - **Decided (provisional)**
+
+Option A: `family[dimension=label,...]`, dimensions in
+canonical order. A component refuses two attributes that differ only by case
+(`AttributeCollisionError`), so labels that differ only by case, such as carriers `Power`
+and `power`, are refused at import, naming both.
 
 - **Option A: `name[dimension=label,...]`, dimensions in a fixed order.** The name holds
   everything export needs, so it survives a save and a load, works for parameters and
@@ -957,7 +1020,11 @@ columns.
 **Recommendation:** A. Revisit E when a third framework (GenX cost classes, OSeMOSYS
 years) needs the same thing.
 
-### 4. Where the model settings and maths live - **Open**
+### 4. Where the model settings and maths live - **Decided (provisional)**
+
+Option A: declared attributes on `Global` (`mode`,
+`ensure_feasibility`, `objective`, `math`). They can change after creation through
+`PATCH`.
 
 - **Option A: declared attributes on `Global`.** No change to `tz_ps_models`. Settings are
   versioned with the network, survive an edit, and are read and written through
@@ -971,7 +1038,12 @@ years) needs the same thing.
 
 **Recommendation:** A. Move to B if GenX needs network-level inputs too.
 
-### 5. Shared solver code - **Open**
+### 5. Shared solver code - **Decided (provisional)**
+
+Option A, with a change of timing:
+`tz_ps_solver_support` lands in its own commit with no behaviour change immediately before
+the Calliope solver, not second, so its boundary is drawn while its second user is
+written. It also takes the discard-on-failure wrapper around the output write.
 
 - **Option A: move it into `tz_ps_solver_support` before the Calliope solver exists.** One
   refactor PR with no behaviour change.
@@ -980,7 +1052,11 @@ years) needs the same thing.
 
 **Recommendation:** A.
 
-### 6. Reader dependencies - **Open**
+### 6. Reader dependencies - **Decided (provisional)**
+
+Option A: NetCDF through xarray with no Calliope;
+`model.yaml` through `calliope.read_yaml`, imported only on that path, behind a `yaml`
+extra.
 
 - **Option A: NetCDF through xarray with no Calliope; `model.yaml` behind a `yaml` extra
   that adds Calliope.** Matches the PyPSA reader, which avoids `pypsa`. An upload-only
@@ -991,7 +1067,15 @@ years) needs the same thing.
 
 **Recommendation:** A.
 
-### 7. Contract shape - **Open**
+### 7. Contract shape - **Decided (provisional)**
+
+Not the option above, which #520 superseded:
+`PortFamily` gains a required `pattern`, in the model and the contract, as
+`docs/specs/2026-10-05-generic-component-bodies-design.md` planned. The same field drives
+the family lookup of decision 11, so the contract and the server read one declaration. A
+Calliope family is one per bracket-capable name, with `base` the unbracketed name; the
+pattern says only "member of this family", and R3 stays Calliope's own check. Overturn to
+rename `PortFamily` to `AttributeFamily` now, with `IncomingReference.port_family`.
 
 - **Option A: one `components.gen.yaml` over both registries,** type names and URL tokens
   unique across frameworks ignoring case, and `framework` on `/component-types`. A third
@@ -1002,7 +1086,11 @@ years) needs the same thing.
 
 **Recommendation:** A.
 
-### 8. Release wheel - **Open**
+### 8. Release wheel - **Decided (provisional)**
+
+Option A: the three Calliope packages stay out of the
+published wheel. The generator's `_DEV_ONLY` becomes `_NOT_RELEASED`, naming them beside
+`tz-ps-testing`, and `tests/test_release_manifest.py` reads that set.
 
 - **Option A: leave Calliope out of the published distribution in this epic.** The release
   manifest in `docs/specs/2026-09-28-install-and-deploy-design.md` skips the three
@@ -1013,7 +1101,10 @@ years) needs the same thing.
 
 **Recommendation:** A.
 
-### 9. Parameters declared by custom maths - **Open**
+### 9. Parameters declared by custom maths - **Decided (provisional)**
+
+Option A: scalars in `unmapped`; a time-varying one is
+refused at import.
 
 - **Option A: scalars in `unmapped`; a time-varying one refused at import.** Covers both
   shipped examples.
@@ -1022,7 +1113,11 @@ years) needs the same thing.
 
 **Recommendation:** A. B is a later model change.
 
-### 10. Run parameters - **Open**
+### 10. Run parameters - **Decided (provisional)**
+
+Option A: the keys under "Model settings and maths";
+any other key fails the run with `SolveError(SOLVER_ERROR)` naming it. The rule goes in
+`backend/CLAUDE.md` so #39 applies it to PyPSA.
 
 - **Option A: accept a fixed set of keys and fail the run on an unknown one.** A typo is
   reported. PyPSA has no rule today (`tz_ps_solver_pypsa/solver.py:86`), so this sets
@@ -1033,7 +1128,19 @@ years) needs the same thing.
 **Recommendation:** A, and record the rule in `backend/CLAUDE.md` so #39 applies it to
 PyPSA.
 
-### 11. How a framework declares references and whole-network checks - **Open**
+### 11. How a framework declares references and whole-network checks - **Decided (provisional)**
+
+Option A as it now stands. References need nothing new:
+#437 shipped `ParameterType.references`. The hook is
+`Framework.list_network_problems(model) -> list[Inconsistency]`, not `validate_network`,
+because `list_` is the vocabulary's verb for every known member as a list; its default
+answers `[]`, and a whole-component problem is located at `name` ("Rules the framework
+enforces"). The family lookup is generalised in `tz_ps_models`:
+`ComponentType.find_parameter_type(attribute)` answers a declared field, or for a name a
+family's `pattern` fully matches, that family's base field. `_find_parameter_type`,
+`find_reference` and `is_output_attribute` all read it, and `expanded_output_pattern` is
+removed. For PyPSA this makes `bus2` a declared constant and `p2` an output, closing two
+gaps `backend/CLAUDE.md` records.
 
 - **Option A: `ParameterType` gains a `references` field naming the target type, and
   `Framework` gains a `validate_network(model)` hook that returns problems.** `validate()`
@@ -1047,7 +1154,9 @@ If #437 already ships a declaration, Calliope uses it and only the hook is new.
 
 **Recommendation:** A, as sub-issue 4.
 
-### 12. Values equal to the default at import - **Open**
+### 12. Values equal to the default at import - **Decided (provisional)**
+
+Option A: keep every explicit value, after lifting.
 
 - **Option A: keep every explicit value Calliope's inputs hold,** after lifting. Always
   rebuilds the same model. Records are wide: every tech carries a flag for every carrier.
@@ -1061,7 +1170,10 @@ If #437 already ships a declaration, Calliope uses it and only the hook is new.
 
 **Recommendation:** A. Revisit B if wide records become a problem.
 
-### 13. Typed Calliope models - **Open**
+### 13. Typed Calliope models - **Decided (provisional)**
+
+Option A: build the four classes at runtime from the
+registry.
 
 - **Option A: build the four classes at runtime from the registry.** No generator
   changes. `find_component(Tech, ...)` is typed `Tech`, but its fields are not.
@@ -1071,7 +1183,10 @@ If #437 already ships a declaration, Calliope uses it and only the hook is new.
 
 **Recommendation:** A in this epic. B in Deferred work.
 
-### 14. Modes - **Open**
+### 14. Modes - **Decided (provisional)**
+
+Option A: `base` only; a file with another mode is
+refused at import.
 
 - **Option A: `base` only; `operate` as the next issue; `spores` once a run can write
   several versions.**
@@ -1081,7 +1196,9 @@ If #437 already ships a declaration, Calliope uses it and only the hook is new.
 **Recommendation:** A. The earlier proposal said operate and spores would be accepted
 from day one; this reverses that.
 
-### 15. Where a transmission link's per-node values live - **Open**
+### 15. Where a transmission link's per-node values live - **Decided (provisional)**
+
+Option A: no `TechNode` for a transmission tech.
 
 - **Option A: no `TechNode` for a transmission tech.** Its per-node outputs go on the
   `Tech` as `flow_out[carriers=power,nodes=region1]`. Every intermediate state of a
@@ -1093,12 +1210,15 @@ from day one; this reverses that.
   together. The HTTP route writes one component per request, and no framework hook runs
   on an add.
 - **Option C: a batch write route that creates several components in one version.**
-  Solves this and other ordering problems, but it is a new HTTP contract, and a client
-  building a link must send the link and both endpoints in one request.
+  Solves this and other ordering problems, and `POST …/components:batch` now exists, so
+  it is buildable; but a client building a link must send the link and both endpoints
+  in one request, and a client writing one component per request cannot build one.
 
 **Recommendation:** A.
 
-### 16. Whether a network must have a `Global` - **Open**
+### 16. Whether a network must have a `Global` - **Decided (provisional)**
+
+Option A: `Global` is optional.
 
 - **Option A: `Global` is optional.** A network without one takes Calliope's default for
   every setting. The empty network that `POST /projects/{project}/networks` saves is
@@ -1112,7 +1232,10 @@ from day one; this reverses that.
 
 **Recommendation:** A.
 
-### 17. Where network-level outputs go - **Open**
+### 17. Where network-level outputs go - **Decided (provisional)**
+
+Option A: the solved network's `metadata`, under the
+bracketed name; a non-finite value as its `ExtendedFloat` sentinel.
 
 - **Option A: the solved network's `metadata`,** under each output's bracketed name,
   beside the objective. `metadata` is defined as network-level solve values, the
@@ -1130,7 +1253,9 @@ from day one; this reverses that.
 
 **Recommendation:** A.
 
-### 18. A family addressed at two levels or two sets of dimensions - **Open**
+### 18. A family addressed at two levels or two sets of dimensions - **Decided (provisional)**
+
+Option A: refuse both, by R9 and R10.
 
 - **Option A: refuse both (R9 and R10).** One set of named dimensions per family across
   a tech's `Tech` and `TechNode`s, and one level per family across the network, with
@@ -1150,6 +1275,53 @@ from day one; this reverses that.
 
 **Recommendation:** A.
 
+### 19. Shared code beyond the solver - **Decided (provisional)**
+
+A shared module needs two real users in this epic, and must cost less than the
+duplication it removes; a new member costs about eight shared-file edits.
+
+- **Shared:** the solver handover code in `tz_ps_solver_support` (decision 5); the NetCDF
+  opener in a new member, `tz_ps_reader_support`, as the first commit of the Calliope
+  reader (its errno rule is the kind of detail a copy loses); the family lookup and the
+  network-problems hook in `tz_ps_models` (decision 11); one `_NOT_RELEASED` set
+  (decision 8).
+- **Already shared:** timestep normalisation in `tz_ps_models`. The Calliope reader hands
+  over a pandas `DatetimeIndex`.
+- **Kept framework-local:** registry loading and vocabulary, generator plumbing (about 40
+  lines copied, because no `ci_scripts` module imports another), the narrowing check,
+  building component types and the multi-port class behaviour, and solver status
+  mapping. The two registries share no vocabulary.
+- **Edited by hand:** the import-linter lists that name every framework, with the test
+  under "Packages and layers" that fails when one is missed.
+
+**Overturn if:** a third framework arrives; then the generator plumbing and the
+multi-port class behaviour are worth a shared design.
+
+### 20. Build order and what to cut - **Decided (provisional)**
+
+- **Order:** sub-issues 1, 4, 3, 5, 7a, 2, 8, 9, 6, then 7b. 7a is NetCDF import with
+  `build_model_definition`, whose first commit moves the NetCDF opener; 7b is
+  `model.yaml`. Sub-issue 4 comes before 3 because it is the riskiest change to shared
+  code and fixes the contract shape 3, 5 and 6 read. Sub-issue 2 moves to just before 8
+  (decision 5).
+- **Cut first to last:** 6; 7b; the adversarial solve fixtures of 8; R8's effective-maths
+  merge, keeping R8's shape check; 9 last, because the notebook is a success signal.
+- **Minimum:** 1, 4, 3 and 5 for the framework side; 2 and 8 for the solver side.
+- **Fixtures in scope:** `national_scale`, `urban_scale`, `bad_label`, `custom_default`,
+  `shared_label`, `varying_dimensions` and `transmission_only_outputs` as files. The
+  `node_override` and overlap cases are built through Composer as unit tests of R9 and
+  R10. `custom_dimension`, `custom_dimension_label`, `maths_order`, `replaced_builtin`,
+  `network_level_series` and `dotted_and_nested` are deferred for time.
+
+### 21. Renaming a `Tech` or `Node` that has `TechNode`s - **Decided (provisional)**
+
+No new hook: the rename does not cascade to `TechNode`
+names, R6 refuses the save naming each `TechNode`, and a client renames them in the same
+`components:batch` request ("References and whole-network checks").
+
+**Overturn if:** the owner wants the rename to cascade; that needs a framework hook in the
+rename path.
+
 ## Changes by package
 
 - `backend/pyproject.toml`: `requires-python = ">=3.12,<3.14"`; new members; `calliope`,
@@ -1159,16 +1331,23 @@ from day one; this reverses that.
 - `uv.lock`: regenerated.
 - `libs/tz_ps_solver_support` (new): the shared handover code and its tests.
 - `libs/tz_ps_solver_pypsa`: imports the shared code; keeps only what touches PyPSA.
-- `libs/tz_ps_models`: reference declarations and the framework check hook (decision 11).
-- `tz_ps_composer`: `validate()` calls the hook; `list_component_type_spellings` refuses a
-  clash across frameworks.
+- `libs/tz_ps_reader_support` (new): the NetCDF opener, moved from `tz_ps_reader_pypsa`.
+- `libs/tz_ps_models`: `PortFamily.pattern`, `ComponentType.find_parameter_type`, the
+  `list_network_problems` hook and `validate_values` calling it (decisions 7 and 11);
+  `expanded_output_pattern` removed.
+- `libs/tz_ps_pypsa` and `ci_scripts/generate_pydantic_models.py`: each `PortFamily`
+  carries its pattern; the generated models are regenerated.
 - `libs/tz_ps_calliope` (new): registry artefact and parser, `CalliopeFramework`, the four
   types, the attribute-name parser, `ReadModel`, `import_network`,
   `build_model_definition`, R1 to R10, and the "Custom maths" import and export. Depends on
   `pyyaml` to parse `Global.math`.
 - `libs/tz_ps_reader_calliope` (new): `load_calliope_model`, NetCDF and `model.yaml`.
 - `libs/tz_ps_solver_calliope` (new): `CalliopeSolver`.
-- `libs/tz_ps_http`: `framework` on `ComponentTypeSpelling`.
+- `libs/tz_ps_http`, `contracts/openapi/core-api.yaml`: `pattern` on `PortFamily`.
+- `ci_scripts/generate_release_manifest.py`, `tests/test_release_manifest.py`:
+  `_NOT_RELEASED` (decision 8).
+- `scripts/serve.sh`: `--extra calliope`; `tests/test_import_contracts.py`: every
+  entry-point package is in each list that names the frameworks.
 - `ci_scripts/generate_calliope_registry.py`, `check_calliope_registry_narrowing.py` (new);
   `generate_openapi_components.py`: both registries; `build_calliope_fixtures.py` (new):
   writes the example NetCDF fixtures from a pinned Calliope, as `build_example_3_fixture.py`
@@ -1179,10 +1358,11 @@ from day one; this reverses that.
 - `contracts/openapi/`, `frontend/`: regenerated.
 - `backend/CLAUDE.md`: the bracket naming rule, the run parameter rule and the reference
   declaration rule.
-- `README.md`: Python 3.12 prerequisite (`README.md:53` says 3.11 to 3.13).
-- `backend/Dockerfile`: the base image moves from `uv:python3.11-bookworm-slim`
-  (`backend/Dockerfile:2`) to `uv:python3.12-bookworm-slim`.
-- `backend/CLAUDE.md`: "Requires Python >=3.12,<3.14" (`backend/CLAUDE.md:4`).
+- `README.md`: Python 3.12 to 3.13 (`README.md:107`).
+- `backend/CLAUDE.md`: "Requires Python >=3.12,<3.14" (`backend/CLAUDE.md:4`) and ruff's
+  target py312.
+- The image needs no change: there is no `backend/Dockerfile`, and the repository-root
+  `Dockerfile` already builds and runs on Python 3.13 (`Dockerfile:18`, `:34`).
 
 ## Test plan
 
@@ -1235,7 +1415,7 @@ adversarial models, each built to break one assumption:
 | A network with no `Global` solves, and `total_levelised_cost[carriers=power,costs=monetary]` reads back from the solved version's metadata through the warehouse and the results endpoint | `features/calliope_solve.feature` |
 | Every `nodes=` output on a transmission `Tech` names its `link_from` or `link_to` | `features/calliope_solve.feature` |
 | Export after a save and a load gives the same definition as export straight after import, for every fixture | `libs/tz_ps_solver_calliope/tests/test_round_trip.py` |
-| `/component-types` lists every type with its framework; a type-name clash fails generation and the catalogue | `features/api_contract_conformance.feature`; `tests/test_component_type_spellings.py` |
+| A component type's description lists each family with its `pattern`, and the contract requires it | `features/framework_description.feature`; `features/api_contract_conformance.feature` |
 | `national_scale` imports as 1 `Global`, 5 `Node`, 8 `Tech` and 7 `TechNode` over 120 timesteps; `urban_scale` as 1, 4, 12 and 16 over 48 | `features/calliope_file_import.feature` |
 | Both round-trip to equal inputs after broadcasting | `libs/tz_ps_solver_calliope/tests/test_round_trip.py` |
 | NetCDF import works with no Calliope installed; `model.yaml` without the extra names it | `features/calliope_file_import.feature` |
@@ -1289,11 +1469,8 @@ adversarial models, each built to break one assumption:
   the `FileLoader` port does not have.
 - **Generated Calliope models** (decision 13).
 - **Per-network series capability** for custom maths parameters (decision 9).
-- **An HTTP route to change or delete a component,** which PyPSA lacks too. Until it
-  exists, a `Global` setting is chosen over HTTP when the `Global` is created.
 - **Dropping values equal to the effective default** (decision 12, option B).
 - **Calliope's own `checks`** from `base.yaml` as `validate()` problems.
-- **`GET /frameworks`** to fill the new-network dialog.
 - **Publishing Calliope in the wheel** (decision 8).
 - **PyPSA to Calliope conversion.**
 
@@ -1303,22 +1480,25 @@ adversarial models, each built to break one assumption:
 
 - **Goal:** let a Calliope member join the uv workspace, in its own reviewed change.
 - **Scope:** `requires-python = ">=3.12,<3.14"` on the backend root and every member;
-  regenerate `uv.lock`; `ruff` `target-version = "py312"`. Every other place that names
-  3.11:
-  - `backend/Dockerfile:2`, the base image, to `python3.12-bookworm-slim`;
-  - `backend/CLAUDE.md:4`;
-  - `README.md:53`;
-  - the mypy comment at `backend/pyproject.toml:131-133`;
+  regenerate `uv.lock`; `ruff` `target-version = "py312"`, ignoring UP040, UP046 and
+  UP047, which would rewrite `TypeAlias` aliases such as `ExtendedFloat` into `type`
+  statements that pydantic reads differently; `make release-manifest`. Every other place
+  that names 3.11:
+  - `backend/CLAUDE.md:4` and its ruff target;
+  - `README.md:107`;
+  - the mypy comment at `backend/pyproject.toml:126-128`;
   - the `requires-python` header of `ci_scripts/python_versions.py`.
 
-  The CI matrix follows through `ci_scripts/python_versions.py`.
-  `tests/test_python_versions.py` needs no change: its 3.11 cases test the parser with
-  literal specifiers, and its one test of the project's own specifier names no version.
-  Commits this design to `docs/specs/2026-10-01-calliope-framework-design.md`.
+  The image needs no change: it already runs 3.13. The CI matrix follows through
+  `ci_scripts/python_versions.py`. `tests/test_python_versions.py` keeps its 3.11 parser
+  cases and gains tests that every member requires `>=3.12,<3.14`, that the matrix is
+  3.12 and 3.13 with the latest on Windows, and that no tracked file names 3.11 outside
+  the lock, dated specs and that file. Commits this design to
+  `docs/specs/2026-10-01-calliope-framework-design.md`.
 - **Acceptance criteria:**
   - CI runs 3.12 and 3.13 on Linux and 3.13 on Windows, and is green.
-  - The backend image builds and starts on Python 3.12.
-  - `git grep "3\.11"` outside `uv.lock` and dated specs finds only the parser tests.
+  - No tracked file names Python 3.11 outside `uv.lock`, dated specs and the parser
+    tests.
   - Nothing else in the lock moves beyond what the floor change forces.
 - **Depends on:** none
 - **Size:** S
@@ -1326,6 +1506,7 @@ adversarial models, each built to break one assumption:
 ### 2. Move the solver handover code into `tz_ps_solver_support`
 
 - **Goal:** give a second solver the handover code without a copy.
+- **When:** immediately before sub-issue 8, not second (decision 5).
 - **Scope:** new member `libs/tz_ps_solver_support`, depending on `tz_ps_models`,
   `tz_ps_ports` and `tz_ps_duckdb_filesystem`. Move `_duckdb.py`, `_wide_frames.py`,
   `_output_handover.py`, `SolvedFrame`, `SolvedNetwork` and `list_output_attributes`,
@@ -1333,11 +1514,12 @@ adversarial models, each built to break one assumption:
   `_build_output_document` and `_build_static_parameters`: the document's shape moves,
   built from plain values, and reading those values from a `pypsa.Network` stays. Layers
   slot, `root_packages`, coverage, `mypy_path`, and "a solver must not import the
-  warehouse".
+  warehouse". The discard of the output handover on a failed write moves into
+  `write_output_handover`, so neither solver repeats it.
 - **Acceptance criteria:**
   - Every existing test passes with only import paths changed.
   - `tz_ps_solver_pypsa` holds only code that touches PyPSA.
-- **Depends on:** none
+- **Depends on:** 1
 - **Size:** M
 
 ### 3. Generate the Calliope registry
@@ -1362,14 +1544,17 @@ adversarial models, each built to break one assumption:
 ### 4. Let a framework declare references and whole-network checks
 
 - **Goal:** `validate()` checks every framework's references and rules, not only PyPSA's.
-- **Scope:** as decision 11 settles it: a reference declaration on `ParameterType`, a
-  `validate_network` hook on `Framework`, and `validate()` gathering both into its one
-  error. PyPSA declares its own references through the same field. Uses what #437
-  shipped where it already covers this.
+- **Scope:** as decisions 7 and 11 settle it: `PortFamily.pattern`;
+  `ComponentType.find_parameter_type`, read by `_find_parameter_type`, `find_reference`
+  and `is_output_attribute`; `expanded_output_pattern` removed; PyPSA's families carry
+  their pattern from the registry; a `list_network_problems` hook on `Framework`, and
+  `validate_values` adding its answer to the one error. References need nothing new:
+  #437 shipped `ParameterType.references`.
 - **Acceptance criteria:**
-  - A stub framework's declared reference is reported by `validate()`, naming the
-    component, the attribute and the missing name.
-  - A stub framework's hook problems appear in the same error.
+  - A stub framework's family member answers its family's kind, reference and output
+    facts; a name the pattern does not fully match answers none.
+  - A stub framework's hook problems appear in `validate()`'s one error, located as each
+    problem says.
   - PyPSA's existing `validate()` scenarios pass unchanged.
 - **Depends on:** none
 - **Size:** M
@@ -1398,23 +1583,20 @@ adversarial models, each built to break one assumption:
 - **Depends on:** 3, 4
 - **Size:** L
 
-### 6. Project two registries into the API contract
+### 6. Publish family patterns in the contract
 
-*Superseded by #520:* the contract carries no per-type component schemas, so the generator, `components.gen.yaml` and `make openapi-check` this sub-issue names are gone (`docs/specs/2026-10-05-generic-component-bodies-design.md`).
-
-- **Goal:** the contract and the generated client describe Calliope as well as PyPSA.
-- **Scope:** `generate_openapi_components.py` takes both registries and emits the
-  Calliope schemas into the same union, bracket families as `patternProperties`. It fails
-  when two frameworks declare one type name or URL token, ignoring case, and
-  `list_component_type_spellings` raises for the same case. `ComponentTypeSpelling`
-  gains `framework`. Regenerate `contracts/openapi` and the frontend client.
+- **Goal:** the contract and the generated client describe Calliope's families as well
+  as PyPSA's.
+- **Scope:** `PortFamily` in `contracts/openapi/core-api.yaml` requires `pattern`, and
+  the "Port families" prose says a member is a name the pattern fully matches;
+  `tz_ps_http` serves it. Regenerate the frontend client; the component-type page shows
+  each family's pattern. Since #520 the contract has no per-type component schemas, and
+  every framework description route is nested under one framework, so there is no
+  registry projection and no name clash to refuse.
 - **Acceptance criteria:**
-  - `make openapi-check` and the frontend's drift check pass.
-  - The frontend client generated by orval type-checks with Calliope's several
-    `patternProperties` on `Tech` and `TechNode`. PyPSA's multi-port types already
-    generate index signatures (`contracts/openapi/components.gen.yaml:1596`).
-  - Contract conformance scenarios cover a Calliope component.
-  - `/component-types` lists every type with its framework.
+  - A component type's description lists each family with its pattern.
+  - Contract conformance scenarios cover a Calliope body with a bracketed attribute.
+  - The frontend type-checks and its tests pass with the regenerated client.
 - **Depends on:** 5
 - **Size:** M
 
@@ -1429,8 +1611,9 @@ adversarial models, each built to break one assumption:
   as "Custom maths" builds it from `model.yaml` and from NetCDF.
   `build_model_definition`, the inverse, in `tz_ps_calliope`, with the table contract of
   "Solve" and the export rule of "Lifting values back to the tech". The refusals listed under "Import". `ci_scripts/build_calliope_fixtures.py`,
-  the committed example fixtures and the adversarial fixtures of "Test plan". May land as
-  two stacked PRs: NetCDF first, then `model.yaml`.
+  the committed example fixtures and the adversarial fixtures decision 20 keeps in scope.
+  Lands as 7a, NetCDF and `build_model_definition`, whose first commit moves the NetCDF
+  opener into `tz_ps_reader_support` (decision 19); then 7b, `model.yaml`.
 - **Acceptance criteria:**
   - `national_scale` imports as 1 `Global`, 5 `Node`, 8 `Tech` (4 of them transmission)
     and 7 `TechNode` over 120 timesteps; `urban_scale` as 1, 4, 12 (5 transmission) and
@@ -1440,9 +1623,10 @@ adversarial models, each built to break one assumption:
     and after a save and a load.
   - `custom_default` keeps its explicit `flow_out_eff: 1.0`.
   - `custom_dimension`, `maths_order` and `replaced_builtin` import as their table rows
-    say. Building `custom_dimension` is also the first check that Calliope 0.7.0 accepts
-    a dimension declared in custom maths; I have not checked that. If it does not, R8
-    and "Indexed attributes" narrow to the built-in dimensions, and the PR says so.
+    say. Calliope 0.7.0 accepts a dimension declared only in custom maths (checked on
+    2026-10-11: `seasons`, with `season_scale` indexed over it, added to
+    `national_scale` through `read_yaml(override_dict=...)`, builds and solves to
+    `optimal`), so R8 and "Indexed attributes" keep custom dimensions.
   - `urban_scale` imports with `Global.math` holding one entry, `additional_math`.
   - `node_override`, built through Composer, exports to inputs of 50 and 100 at its two
     nodes, with the tables passed in either order.
@@ -1484,7 +1668,7 @@ adversarial models, each built to break one assumption:
   - An unknown `params` key fails the run naming it.
   - A process killed mid-solve resumes and rewrites the same handover.
   - The run endpoints need no change.
-- **Depends on:** 2, 7
+- **Depends on:** 2, 7a
 - **Size:** L
 
 ### 9. Run the Calliope notebook example end to end
