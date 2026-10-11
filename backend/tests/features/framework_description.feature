@@ -24,7 +24,7 @@ Feature: Describing the installed frameworks over HTTP
 
   Scenario: A framework this deployment lacks is not found
     Given a running API against an empty warehouse
-    When framework "calliope" is read
+    When framework "genx" is read
     Then the API answers 404
     And the problem is a "framework-not-found"
 
@@ -254,7 +254,7 @@ Feature: Describing the installed frameworks over HTTP
 
   Scenario Outline: The component types of a framework this deployment lacks are not found
     Given a running API against an empty warehouse
-    When <read> of framework "calliope" is read
+    When <read> of framework "genx" is read
     Then the API answers 404
     And the problem is a "framework-not-found"
 

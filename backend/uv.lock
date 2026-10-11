@@ -2822,12 +2822,14 @@ name = "tz-ps-calliope"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_calliope" }
 dependencies = [
+    { name = "pydantic" },
     { name = "pyyaml" },
     { name = "tz-ps-models" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]
@@ -2850,6 +2852,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+calliope = [
+    { name = "tz-ps-calliope" },
+]
 pypsa = [
     { name = "tz-ps-pypsa" },
     { name = "tz-ps-reader-pypsa" },
@@ -2901,6 +2906,7 @@ requires-dist = [
     { name = "opentelemetry-sdk", specifier = ">=1.44,<1.45" },
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pydantic", specifier = ">=2.7" },
+    { name = "tz-ps-calliope", marker = "extra == 'calliope'", editable = "libs/tz_ps_calliope" },
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-local-objectstore", editable = "libs/tz_ps_local_objectstore" },
@@ -2912,7 +2918,7 @@ requires-dist = [
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "tz-ps-solver-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_solver_pypsa" },
 ]
-provides-extras = ["pypsa", "pypsa-import"]
+provides-extras = ["pypsa", "pypsa-import", "calliope"]
 
 [package.metadata.requires-dev]
 calliope-registry = [{ name = "calliope", specifier = "==0.7.0" }]
@@ -3046,6 +3052,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+calliope = [
+    { name = "tz-ps-composer-backend", extra = ["calliope"] },
+]
 pypsa = [
     { name = "tz-ps-composer-backend", extra = ["pypsa"] },
 ]
@@ -3061,13 +3070,14 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
     { name = "tz-ps-composer-backend", editable = "." },
+    { name = "tz-ps-composer-backend", extras = ["calliope"], marker = "extra == 'calliope'", editable = "." },
     { name = "tz-ps-composer-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
-provides-extras = ["pypsa"]
+provides-extras = ["pypsa", "calliope"]
 
 [package.metadata.requires-dev]
 dev = [

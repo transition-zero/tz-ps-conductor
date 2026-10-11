@@ -1,0 +1,56 @@
+from functools import cache
+from typing import Any
+
+from tz_ps_models import ComponentModel, ComponentType, NetworkModel
+from tz_ps_models.framework import Framework
+
+from tz_ps_calliope._constants import FRAMEWORK_NAME
+from tz_ps_calliope.component_classes import CalliopeComponent, build_component_class
+from tz_ps_calliope.component_types import build_component_types
+from tz_ps_calliope.registry import load_registry, read_registry_version
+
+
+class CalliopeFramework(Framework):
+    @property
+    def name(self) -> str:
+        return FRAMEWORK_NAME
+
+    @property
+    def version(self) -> str:
+        return read_registry_version()
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return _build_component_types()
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        component_type = data.get("component_type")
+        if isinstance(component_type, ComponentType):
+            component_type = component_type.name
+            data = {**data, "component_type": component_type}
+        if not isinstance(component_type, str):
+            raise ValueError("`component_type` must be a string or ComponentType")
+        declared = self.find_component_type(component_type) or self.get_component_type(
+            component_type
+        )
+        return _build_component_class(declared.name).model_validate(data)
+
+    def import_network(self, network: Any) -> NetworkModel:
+        raise NotImplementedError("a Calliope network is not imported yet")
+
+
+# Cached: the registry is fixed for the process, and building a class compiles its schema.
+@cache
+def _build_component_types() -> tuple[ComponentType, ...]:
+    return build_component_types(load_registry())
+
+
+@cache
+def _build_component_class(type_name: str) -> type[CalliopeComponent]:
+    declared = next(t for t in _build_component_types() if t.name == type_name)
+    return build_component_class(declared, load_registry())
+
+
+Framework.register(CalliopeFramework())
+
+__all__ = ["FRAMEWORK_NAME", "CalliopeComponent", "CalliopeFramework"]

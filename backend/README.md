@@ -163,10 +163,10 @@ make serve
 ```
 
 This runs `scripts/serve.sh`, which syncs the workspace with
-`--package tz-ps-http --extra pypsa` and starts the API on `http://127.0.0.1:8080`.
-The `pypsa` extra
+`--package tz-ps-http --extra pypsa --extra calliope` and starts the API on
+`http://127.0.0.1:8080`. The `pypsa` extra
 brings the framework, its solver, and the pypsa runtime, so a submitted run is
-solved for real. Change the address under `http_server` in the config file (see
+solved for real. The `calliope` extra brings the Calliope framework. Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 
 ```bash
