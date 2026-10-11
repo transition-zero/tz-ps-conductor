@@ -2860,7 +2860,7 @@ dependencies = [
 [package.optional-dependencies]
 calliope = [
     { name = "tz-ps-calliope" },
-    { name = "tz-ps-reader-calliope" },
+    { name = "tz-ps-reader-calliope", extra = ["yaml"] },
     { name = "tz-ps-solver-calliope" },
 ]
 calliope-import = [
@@ -2927,8 +2927,8 @@ requires-dist = [
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-pypsa", marker = "extra == 'pypsa-import'", editable = "libs/tz_ps_pypsa" },
-    { name = "tz-ps-reader-calliope", marker = "extra == 'calliope'", editable = "libs/tz_ps_reader_calliope" },
     { name = "tz-ps-reader-calliope", marker = "extra == 'calliope-import'", editable = "libs/tz_ps_reader_calliope" },
+    { name = "tz-ps-reader-calliope", extras = ["yaml"], marker = "extra == 'calliope'", editable = "libs/tz_ps_reader_calliope" },
     { name = "tz-ps-reader-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_reader_pypsa" },
     { name = "tz-ps-reader-pypsa", marker = "extra == 'pypsa-import'", editable = "libs/tz_ps_reader_pypsa" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
@@ -3179,8 +3179,14 @@ dependencies = [
     { name = "xarray" },
 ]
 
+[package.optional-dependencies]
+yaml = [
+    { name = "calliope" },
+]
+
 [package.metadata]
 requires-dist = [
+    { name = "calliope", marker = "extra == 'yaml'", specifier = "==0.7.0" },
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "tz-ps-calliope", editable = "libs/tz_ps_calliope" },
@@ -3188,6 +3194,7 @@ requires-dist = [
     { name = "tz-ps-reader-support", editable = "libs/tz_ps_reader_support" },
     { name = "xarray", specifier = ">=2023.1" },
 ]
+provides-extras = ["yaml"]
 
 [[package]]
 name = "tz-ps-reader-pypsa"

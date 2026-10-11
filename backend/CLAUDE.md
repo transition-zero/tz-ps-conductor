@@ -1048,6 +1048,12 @@ repeated here.
     then trusts it: a value over nodes and techs goes on the `Tech` when every active
     node holds it exactly equal, otherwise on each `TechNode`. Every explicit value is
     kept, including one equal to the default, because custom maths can change a default.
+  - **A `model.yaml` is read by Calliope itself** (`_model_yaml.py`, the one reader module
+    import-linter lets import `calliope`, behind the `yaml` extra), because only Calliope
+    resolves its `import` list, templates, data tables on disk and `math_paths`. Its
+    inputs and attributes then go through the same checks and `ReadModel` builder as a
+    NetCDF file (`_read_model.py`). No scenario or override is applied, and Calliope reads
+    every file the definition names, so load only a `model.yaml` you trust.
   - **`export.build_model_definition` resolves inheritance itself**, so no two data
     tables set one Calliope coordinate and table order cannot undo a node override. It
     writes no file: `math_files` carries each custom maths file for the solver to write.

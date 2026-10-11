@@ -35,7 +35,7 @@ pypsa = ["tz-ps-pypsa", "tz-ps-reader-pypsa", "tz-ps-solver-pypsa"]
 pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
 # The Calliope framework. It is not in the published wheel (_NOT_RELEASED in
 # ci_scripts/generate_release_manifest.py), so only a workspace install has it.
-calliope = ["tz-ps-calliope", "tz-ps-reader-calliope", "tz-ps-solver-calliope"]
+calliope = ["tz-ps-calliope", "tz-ps-reader-calliope[yaml]", "tz-ps-solver-calliope"]
 # Read a Calliope NetCDF file without Calliope itself, as pypsa-import does for PyPSA.
 calliope-import = ["tz-ps-calliope", "tz-ps-reader-calliope"]
 # No `http` extra: tz-ps-http depends on this package, so an extra here would make
@@ -376,12 +376,19 @@ forbidden_modules = ["calliope", "xarray"]
 
 # A NetCDF file is read through xarray, so a host that imports only .nc files needs no
 # Calliope. tests/test_import_contracts.py fails if a reader module other than the
-# model.yaml one is missing from the sources.
+# model.yaml one is missing from the sources. Indirect imports are allowed because the
+# loader imports _model_yaml, inside the function that reads a model.yaml.
 [[tool.importlinter.contracts]]
 name = "the Calliope reader imports calliope only to read model.yaml"
 type = "forbidden"
-source_modules = ["tz_ps_reader_calliope"]
+source_modules = [
+    "tz_ps_reader_calliope.loader",
+    "tz_ps_reader_calliope._netcdf",
+    "tz_ps_reader_calliope._read_model",
+    "tz_ps_reader_calliope._representable",
+]
 forbidden_modules = ["calliope"]
+allow_indirect_imports = true
 
 # The support packages hold what every framework's reader or solver shares, so a framework
 # import here would make every other framework install it. The layers contract also

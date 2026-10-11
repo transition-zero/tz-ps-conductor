@@ -1,12 +1,13 @@
 # Bound to tests/steps/calliope_file_import.py and run by tests/test_features.py. The
 # fixtures under tests/fixtures/calliope/ are written by ci_scripts/build_calliope_fixtures.py.
 
-Feature: Importing a Calliope model from a NetCDF file
+Feature: Importing a Calliope model from a NetCDF file or a model.yaml
 
   A Calliope model written with to_netcdf() becomes a composer Network through
   load_network_file("calliope", path), with no Calliope code. Each value is placed on
   Global, Node, Tech or TechNode, and a model Composer cannot represent is refused,
-  naming why.
+  naming why. A model.yaml is read by Calliope itself, which the reader's yaml extra
+  installs, and becomes the same network as the NetCDF file Calliope writes from it.
 
   Scenario: national_scale imports with the known counts
     Given the committed Calliope fixture "national_scale.nc"
@@ -43,3 +44,8 @@ Feature: Importing a Calliope model from a NetCDF file
     And the Calliope file is loaded with load_network_file
     When a pandas Series over pd.date_range("2005-01-01", periods=120, freq="h") is set on TechNode "csp@region1_1"'s source_use_max
     Then the Series write succeeds
+
+  Scenario: A model.yaml imports to the same network as its NetCDF
+    Given Calliope's shipped national_scale model.yaml and the committed national_scale.nc
+    When each is loaded with load_network_file("calliope", path)
+    Then both networks hold the same components and attribute values

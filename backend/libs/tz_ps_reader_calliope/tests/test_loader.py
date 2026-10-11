@@ -94,3 +94,52 @@ def test_a_netcdf_file_calliope_did_not_write_is_unreadable(tmp_path: Path) -> N
         load_calliope_model(path)
 
     assert refused.value.reason is LoadFailureReason.UNREADABLE_CONTENT
+
+
+@pytest.mark.parametrize("suffix", [".yaml", ".yml"])
+def test_a_model_yaml_without_the_extra_names_it(
+    suffix: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange: the model.yaml module is imported afresh, so its import of calliope fails.
+    monkeypatch.setitem(sys.modules, "calliope", None)
+    monkeypatch.delitem(sys.modules, "tz_ps_reader_calliope._model_yaml", raising=False)
+    path = tmp_path / f"model{suffix}"
+    path.write_text("config: {init: {name: refused}}\n", encoding="utf-8")
+
+    # Act
+    with pytest.raises(NetworkLoadError) as refused:
+        load_calliope_model(path)
+
+    # Assert
+    assert refused.value.reason is LoadFailureReason.LOAD_FAILED
+    assert "tz-ps-reader-calliope[yaml]" in (refused.value.detail or "")
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        ("https://example.com/model.yaml", LoadFailureReason.NOT_A_FILE),
+        ("absent/model.yaml", LoadFailureReason.FILE_NOT_FOUND),
+    ],
+    ids=["remote", "absent"],
+)
+def test_a_model_yaml_that_cannot_be_opened_names_why(
+    path: str, reason: LoadFailureReason, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(NetworkLoadError) as refused:
+        load_calliope_model(path)
+
+    assert refused.value.reason is reason
+
+
+def test_a_model_yaml_calliope_refuses_is_unreadable_naming_calliope(tmp_path: Path) -> None:
+    path = tmp_path / "model.yaml"
+    path.write_text("config: {init: {name: nothing}}\n", encoding="utf-8")
+
+    with pytest.raises(NetworkLoadError) as refused:
+        load_calliope_model(path)
+
+    assert refused.value.reason is LoadFailureReason.UNREADABLE_CONTENT
+    assert "Calliope could not read the model" in (refused.value.detail or "")

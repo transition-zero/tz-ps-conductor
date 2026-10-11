@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import importlib.util
 import re
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,8 @@ class CalliopeImportContext:
     path: Path | None = None
     network: Network | None = None
     error: BaseException | None = None
+    pair: dict[str, Path] = field(default_factory=dict)
+    loaded: dict[str, Network] = field(default_factory=dict)
 
 
 @pytest.fixture
@@ -236,3 +239,47 @@ def _(calliope_import_context: CalliopeImportContext) -> None:
     network = _imported(calliope_import_context)
     handle = network.get_component_handle("TechNode", "csp@region1_1")
     assert handle.find_value("source_use_max") == (1.0,) * 120
+
+
+def _find_shipped_example(name: str) -> Path:
+    """The example's model.yaml inside the installed Calliope, found without importing
+    calliope, whose import installs rich.pretty for the whole process."""
+    spec = importlib.util.find_spec("calliope")
+    assert spec is not None and spec.submodule_search_locations, "Calliope is not installed"
+    package = Path(next(iter(spec.submodule_search_locations)))
+    return package / "example_models" / name / "model.yaml"
+
+
+@given("Calliope's shipped national_scale model.yaml and the committed national_scale.nc")
+def _(calliope_import_context: CalliopeImportContext) -> None:
+    calliope_import_context.pair = {
+        "model.yaml": _find_shipped_example("national_scale"),
+        "national_scale.nc": _FIXTURES / "national_scale.nc",
+    }
+
+
+@when('each is loaded with load_network_file("calliope", path)')
+def _(calliope_import_context: CalliopeImportContext) -> None:
+    calliope_import_context.loaded = {
+        label: Network.load_network_file("calliope", path)
+        for label, path in calliope_import_context.pair.items()
+    }
+
+
+@then("both networks hold the same components and attribute values")
+def _(calliope_import_context: CalliopeImportContext) -> None:
+    from_yaml, from_netcdf = (
+        calliope_import_context.loaded[label] for label in ("model.yaml", "national_scale.nc")
+    )
+    held = {
+        label: {
+            (component.component_type, component.name): component.model_dump()
+            for component in network.model.components
+        }
+        for label, network in (("yaml", from_yaml), ("netcdf", from_netcdf))
+    }
+    assert held["netcdf"], "the NetCDF file imported no component"
+    assert held["yaml"].keys() == held["netcdf"].keys()
+    differing = [key for key in held["yaml"] if held["yaml"][key] != held["netcdf"][key]]
+    assert differing == []
+    assert from_yaml.model.model_dump() == from_netcdf.model.model_dump()
