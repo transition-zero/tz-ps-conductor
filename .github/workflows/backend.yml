@@ -24,7 +24,8 @@ defaults:
 
 # `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
 # of CI: installing it makes the solver look provisioned, silently skipping the tests that
-# assert the un-provisioned path.
+# assert the un-provisioned path. `--no-group calliope-registry` does the same for the
+# Calliope pin read by generate_calliope_registry.py.
 
 jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
@@ -100,7 +101,7 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
 
       - name: Test
         # GNU make is not on PATH on the Windows runner image, so call pytest
@@ -156,7 +157,7 @@ jobs:
       # it needs the workspace member installed. The `registry` group stays out:
       # that is the generator's download dependencies, which neither check imports.
       - name: Sync the workspace the narrowing check reads
-        run: uv sync --locked --all-packages --no-group registry
+        run: uv sync --locked --all-packages --no-group registry --no-group calliope-registry
 
       # A registry bump that makes an attribute accept less than before leaves
       # stored networks unreadable, so it stops here rather than being reviewed
@@ -165,6 +166,41 @@ jobs:
         # --require-baseline so an unreachable base ref fails the step rather than
         # skipping: a gate that switches itself off reads as a pass.
         run: make registry-narrowing-check NARROWING_ARGS=--require-baseline
+
+  # No `if` on this job, on `versions`, or on either check step:
+  # tests/test_generate_calliope_registry.py pins all three, as the PyPSA job's are.
+  calliope-registry-drift:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The narrowing check reads the previous artefact out of git.
+      - name: Fetch the tip of main to compare against
+        run: git fetch --depth=1 origin main:refs/remotes/origin/main
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ needs.versions.outputs.latest }}
+        run: uv python install ${{ needs.versions.outputs.latest }}
+
+      # Unlike the PyPSA generator, both scripts import tz_ps_calliope: the generator
+      # parses the maths with its YAML loader and the narrowing check with its parser.
+      - name: Sync the workspace both checks read
+        run: uv sync --locked --all-packages --no-group registry --no-group calliope-registry
+
+      - name: Check the vendored Calliope registry matches its pinned source
+        run: make calliope-registry-check
+
+      - name: Check no Calliope parameter or lookup narrowed
+        run: make calliope-registry-narrowing-check NARROWING_ARGS=--require-baseline
 
   maintainability:
     if: >-
@@ -190,7 +226,7 @@ jobs:
         run: uv python install ${{ needs.versions.outputs.latest }}
 
       - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
 
       - name: Build maintainability report
         run: make maintainability
