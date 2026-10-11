@@ -311,6 +311,18 @@ class TestTheGitWarehouseWritesWhatJsonReads:
 
         assert JsonNetworkWarehouse(tmp_path).get_record(KEY).created_at == created_at
 
+    def test_the_json_record_names_the_import_that_created_it(self, tmp_path: Path) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+
+        # Act
+        git.networks.add(_network(), "Import iberia.nc", authoring_import_id="import-1")
+
+        # Assert
+        json_networks = JsonNetworkWarehouse(tmp_path)
+        assert json_networks.list_versions(KEY)[0].authoring_import_id == "import-1"
+
     def test_a_rejected_ref_write_writes_no_json_record(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -620,6 +632,20 @@ class TestAMirrorRecordThatWentMissing:
         _git_pair(tmp_path)
 
         assert JsonNetworkWarehouse(tmp_path).get_record(KEY).created_at == created_at
+
+    def test_the_backfilled_record_names_the_import_that_created_it(self, tmp_path: Path) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.networks.add(_network(), "Import iberia.nc", authoring_import_id="import-1")
+        _strip_the_mirror(tmp_path, KEY)
+
+        # Act
+        _git_pair(tmp_path)
+
+        # Assert
+        json_networks = JsonNetworkWarehouse(tmp_path)
+        assert json_networks.list_versions(KEY)[0].authoring_import_id == "import-1"
 
     def test_a_project_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
