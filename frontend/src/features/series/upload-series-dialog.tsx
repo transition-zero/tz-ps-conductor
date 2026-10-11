@@ -1,6 +1,7 @@
 import { CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { useStore } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
@@ -29,11 +30,31 @@ import {
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
 import { Textarea } from "#/ui/components/textarea";
-import { readOneColumn, type ValueColumn, type ValueColumnRead } from "./csv";
+import {
+	readSeriesCsv,
+	type SeriesCsvRead,
+	type SeriesHeaderRead,
+	type ValueColumn,
+} from "./csv";
+import type { FillMethod } from "./fill";
 import type { SeriesAddress } from "./series-read";
 import { seriesStatistics } from "./series-read";
 import { Statistics } from "./series-statistics";
 import { ifMatch, settle } from "./series-write";
+import {
+	FillOptions,
+	GapPreview,
+	GapSummary,
+	MatchLine,
+	OffAxisRows,
+} from "./two-column-preview";
+import {
+	planUpload,
+	type TwoColumnPlan,
+	type UploadPlan,
+	uploadDescription,
+	uploadTitle,
+} from "./upload-plan";
 
 interface UploadSeriesDialogProps {
 	network: Network;
@@ -60,7 +81,7 @@ export function UploadSeriesDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-xl">
+			<DialogContent className="sm:max-w-xl sm:has-[[data-wide]]:max-w-5xl">
 				{open && (
 					<UploadSeries
 						{...props}
@@ -75,13 +96,12 @@ export function UploadSeriesDialog({
 
 interface UploadValues {
 	file: File | undefined;
-	read: ValueColumnRead | undefined;
+	read: SeriesCsvRead | undefined;
+	fill: FillMethod;
+	constant: string;
+	ignoreOffAxis: boolean;
 	title: string;
 	description: string;
-}
-
-function fileDescription(file: File): string {
-	return `Uploaded from ${file.name}.`;
 }
 
 function sameValues(
@@ -92,6 +112,18 @@ function sameValues(
 		held.length === read.length &&
 		held.every((value, index) => value === read[index])
 	);
+}
+
+function planReady(plan: UploadPlan | undefined): ExtendedFloat[] | undefined {
+	return plan !== undefined && "ready" in plan ? plan.ready : undefined;
+}
+
+function previewValues(plan: TwoColumnPlan): ExtendedFloat[] {
+	return "values" in plan.fill
+		? plan.fill.values
+		: plan.match.values.flatMap((value) =>
+				value === undefined ? [] : [value],
+			);
 }
 
 function UploadSeries({
@@ -113,7 +145,7 @@ function UploadSeries({
 	const write = useWriteNetworkSeriesItem({
 		request: { headers: ifMatch(held?.version_id ?? network.version_id) },
 	});
-	const axis = network.timesteps?.length ?? 0;
+	const labels = useMemo(() => network.timesteps ?? [], [network.timesteps]);
 
 	const reload = async () => {
 		await settle(queryClient, network);
@@ -123,7 +155,10 @@ function UploadSeries({
 	const defaultValues: UploadValues = {
 		file: undefined,
 		read: undefined,
-		title: `Upload ${attribute} for ${component}`,
+		fill: "refuse",
+		constant: "0",
+		ignoreOffAxis: false,
+		title: uploadTitle(attribute, component, undefined),
 		description: "",
 	};
 	const form = useAppForm({
@@ -131,10 +166,13 @@ function UploadSeries({
 		onSubmit: async ({ value }) => {
 			reset();
 			setStale(false);
-			if (value.read === undefined || "problem" in value.read) {
+			const values =
+				value.read === undefined || "problem" in value.read
+					? undefined
+					: planReady(planUpload(value.read, labels, value));
+			if (values === undefined) {
 				return;
 			}
-			const { values } = value.read;
 			if (held !== undefined && sameValues(held.values, values)) {
 				toast(
 					`Nothing to save: the file holds the ${attribute} series of ${component} already.`,
@@ -175,6 +213,46 @@ function UploadSeries({
 			}
 		},
 	});
+
+	const values = useStore(form.store, (state) => state.values);
+	const { read, file, fill, constant, ignoreOffAxis } = values;
+	const plan = useMemo(
+		() =>
+			read === undefined || "problem" in read
+				? read
+				: planUpload(read, labels, { fill, constant, ignoreOffAxis }),
+		[read, labels, fill, constant, ignoreOffAxis],
+	);
+	const problem =
+		plan !== undefined && "problem" in plan ? plan.problem : undefined;
+	const twoColumns =
+		plan !== undefined && "columns" in plan && plan.columns === 2
+			? plan
+			: undefined;
+	const unitWarning =
+		twoColumns === undefined
+			? undefined
+			: headerUnitWarning(twoColumns.header, attribute, unit);
+	const wide =
+		twoColumns !== undefined &&
+		(twoColumns.gaps.length > 0 || twoColumns.match.offAxis.length > 0);
+
+	// A title or description still as the dialog wrote it follows the choices; one
+	// the person typed is kept.
+	const autoTitle = uploadTitle(attribute, component, plan);
+	const autoDescription = uploadDescription(file, plan, values);
+	const auto = useRef({ title: autoTitle, description: autoDescription });
+	useEffect(() => {
+		const title = form.getFieldValue("title");
+		const description = form.getFieldValue("description");
+		if (title === auto.current.title) {
+			form.setFieldValue("title", autoTitle);
+		}
+		if (description.trim() === "" || description === auto.current.description) {
+			form.setFieldValue("description", autoDescription);
+		}
+		auto.current = { title: autoTitle, description: autoDescription };
+	}, [form, autoTitle, autoDescription]);
 
 	return (
 		<form
@@ -217,119 +295,145 @@ function UploadSeries({
 					<AlertDescription>{refusal.form}</AlertDescription>
 				</Alert>
 			)}
-			<form.Field name="file">
-				{(fileField) => (
-					<form.Field name="read">
-						{(readField) => {
-							const read = readField.state.value;
-							return (
-								<>
-									<Field data-invalid={read !== undefined && "problem" in read}>
-										<FieldLabel htmlFor="upload-series-file">
-											CSV file
-										</FieldLabel>
-										<Input
-											id="upload-series-file"
-											type="file"
-											accept=".csv,text/csv"
-											aria-invalid={read !== undefined && "problem" in read}
-											onBlur={fileField.handleBlur}
-											onChange={(event) => {
-												const file = event.target.files?.[0];
-												const previous = fileField.state.value;
-												const description = form.getFieldValue("description");
-												if (
-													file !== undefined &&
-													(description.trim() === "" ||
-														(previous !== undefined &&
-															description === fileDescription(previous)))
-												) {
-													form.setFieldValue(
-														"description",
-														fileDescription(file),
-													);
-												}
-												fileField.handleChange(file);
-												readField.handleChange(undefined);
-												void file?.text().then((text) => {
-													if (form.getFieldValue("file") === file) {
-														readField.handleChange(readOneColumn(text));
-													}
-												});
-											}}
-										/>
-										<FieldMessage
-											error={
-												read !== undefined && "problem" in read
-													? read.problem
-													: undefined
-											}
-											description="One column of values, in axis order. A first row that is not a number is read as the header."
-										/>
-									</Field>
-									{read !== undefined && "values" in read && (
-										<UploadPreview
-											column={read}
-											axis={axis}
-											attribute={attribute}
-											unit={unit}
-											held={held}
-										/>
-									)}
-								</>
-							);
-						}}
-					</form.Field>
-				)}
-			</form.Field>
-			<form.Field name="title">
-				{(field) => (
-					<Field data-invalid={refusal.fields.title !== undefined}>
-						<FieldLabel htmlFor="upload-series-title">Version title</FieldLabel>
-						<Input
-							id="upload-series-title"
-							value={field.state.value}
-							aria-invalid={refusal.fields.title !== undefined}
-							onBlur={field.handleBlur}
-							onChange={(event) => {
-								clear("title");
-								field.handleChange(event.target.value);
-							}}
-						/>
-						<FieldMessage
-							error={refusal.fields.title}
-							description="Left blank, the server titles the version."
-						/>
-					</Field>
-				)}
-			</form.Field>
-			<form.Field name="description">
-				{(field) => (
-					<Field data-invalid={refusal.fields.description !== undefined}>
-						<FieldLabel htmlFor="upload-series-description">
-							Description
-							<span className="font-normal text-muted-foreground">
-								(optional)
-							</span>
-						</FieldLabel>
-						<Textarea
-							id="upload-series-description"
-							value={field.state.value}
-							placeholder="What changed and why"
-							onBlur={field.handleBlur}
-							onChange={(event) => {
-								clear("description");
-								field.handleChange(event.target.value);
-							}}
-						/>
-						<FieldMessage error={refusal.fields.description} />
-					</Field>
-				)}
-			</form.Field>
-			<form.Subscribe
-				selector={(state) => [state.isSubmitting, state.values.read] as const}
+			<div
+				data-wide={wide || undefined}
+				className={
+					wide
+						? "grid items-start gap-x-6 gap-y-4 md:grid-cols-2"
+						: "grid gap-4"
+				}
 			>
-				{([submitting, read]) => (
+				<div className="grid gap-4">
+					<form.Field name="file">
+						{(field) => (
+							<Field data-invalid={problem !== undefined}>
+								<FieldLabel htmlFor="upload-series-file">CSV file</FieldLabel>
+								<Input
+									id="upload-series-file"
+									type="file"
+									accept=".csv,text/csv"
+									aria-invalid={problem !== undefined}
+									onBlur={field.handleBlur}
+									onChange={(event) => {
+										const chosen = event.target.files?.[0];
+										field.handleChange(chosen);
+										form.setFieldValue("read", undefined);
+										void chosen?.text().then((text) => {
+											if (form.getFieldValue("file") === chosen) {
+												form.setFieldValue("read", readSeriesCsv(text));
+											}
+										});
+									}}
+								/>
+								<FieldMessage
+									error={problem}
+									description="One column of values, or two: timestep and value. A first row that is not a number is read as the header."
+								/>
+							</Field>
+						)}
+					</form.Field>
+					{plan !== undefined && "columns" in plan && plan.columns === 1 && (
+						<UploadPreview
+							column={plan.column}
+							axis={labels.length}
+							attribute={attribute}
+							unit={unit}
+							held={held}
+						/>
+					)}
+					{twoColumns !== undefined && (
+						<>
+							<MatchLine plan={twoColumns} />
+							{unitWarning !== undefined && (
+								<p className="text-sm text-warning">{unitWarning}</p>
+							)}
+							<GapSummary plan={twoColumns} axis={labels} />
+							{twoColumns.gaps.length > 0 && (
+								<FillOptions
+									fill={fill}
+									constant={constant}
+									problem={
+										"problem" in twoColumns.fill
+											? twoColumns.fill.problem
+											: undefined
+									}
+									onFillChange={(next) => form.setFieldValue("fill", next)}
+									onConstantChange={(next) =>
+										form.setFieldValue("constant", next)
+									}
+								/>
+							)}
+							<OffAxisRows
+								plan={twoColumns}
+								ignore={ignoreOffAxis}
+								onIgnoreChange={(next) =>
+									form.setFieldValue("ignoreOffAxis", next)
+								}
+							/>
+						</>
+					)}
+				</div>
+				<div className="grid gap-4">
+					{twoColumns !== undefined && (
+						<>
+							<GapPreview
+								plan={twoColumns}
+								axis={labels}
+								attribute={attribute}
+							/>
+							<Statistics values={previewValues(twoColumns)} />
+						</>
+					)}
+					<form.Field name="title">
+						{(field) => (
+							<Field data-invalid={refusal.fields.title !== undefined}>
+								<FieldLabel htmlFor="upload-series-title">
+									Version title
+								</FieldLabel>
+								<Input
+									id="upload-series-title"
+									value={field.state.value}
+									aria-invalid={refusal.fields.title !== undefined}
+									onBlur={field.handleBlur}
+									onChange={(event) => {
+										clear("title");
+										field.handleChange(event.target.value);
+									}}
+								/>
+								<FieldMessage
+									error={refusal.fields.title}
+									description="Left blank, the server titles the version."
+								/>
+							</Field>
+						)}
+					</form.Field>
+					<form.Field name="description">
+						{(field) => (
+							<Field data-invalid={refusal.fields.description !== undefined}>
+								<FieldLabel htmlFor="upload-series-description">
+									Description
+									<span className="font-normal text-muted-foreground">
+										(optional)
+									</span>
+								</FieldLabel>
+								<Textarea
+									id="upload-series-description"
+									value={field.state.value}
+									placeholder="What changed and why"
+									onBlur={field.handleBlur}
+									onChange={(event) => {
+										clear("description");
+										field.handleChange(event.target.value);
+									}}
+								/>
+								<FieldMessage error={refusal.fields.description} />
+							</Field>
+						)}
+					</form.Field>
+				</div>
+			</div>
+			<form.Subscribe selector={(state) => state.isSubmitting}>
+				{(submitting) => (
 					<DialogFooter>
 						<Button
 							type="button"
@@ -341,12 +445,7 @@ function UploadSeries({
 						</Button>
 						<Button
 							type="submit"
-							disabled={
-								submitting ||
-								read === undefined ||
-								"problem" in read ||
-								read.values.length !== axis
-							}
+							disabled={submitting || planReady(plan) === undefined}
 						>
 							{submitting ? "Saving…" : "Save as a new version"}
 						</Button>
@@ -355,6 +454,18 @@ function UploadSeries({
 			</form.Subscribe>
 		</form>
 	);
+}
+
+function headerUnitWarning(
+	header: SeriesHeaderRead | undefined,
+	attribute: string,
+	unit: string | null,
+): string | undefined {
+	return header?.unit === undefined || header.unit === unit
+		? undefined
+		: unit === null
+			? `The header's unit is ${header.unit}; ${attribute} has no unit.`
+			: `The header's unit is ${header.unit}; ${attribute} is in ${unit}.`;
 }
 
 function UploadPreview({
@@ -371,12 +482,7 @@ function UploadPreview({
 	held: NetworkSeriesItem | undefined;
 }) {
 	const gap = axis - values.length;
-	const unitWarning =
-		header?.unit === undefined || header.unit === unit
-			? undefined
-			: unit === null
-				? `The header's unit is ${header.unit}; ${attribute} has no unit.`
-				: `The header's unit is ${header.unit}; ${attribute} is in ${unit}.`;
+	const unitWarning = headerUnitWarning(header, attribute, unit);
 	const heldMean =
 		held === undefined ? undefined : seriesStatistics(held.values).mean;
 	return (
@@ -410,7 +516,8 @@ function UploadPreview({
 						one{" "}
 						{gap > 0
 							? `is ${formatCount(gap)} short.`
-							: `has ${formatCount(-gap)} too many.`}
+							: `has ${formatCount(-gap)} too many.`}{" "}
+						To match values by label instead, add a timestep column.
 					</AlertDescription>
 				</Alert>
 			)}

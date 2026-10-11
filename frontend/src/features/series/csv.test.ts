@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import {
 	parseCsv,
 	readLabels,
-	readOneColumn,
+	readSeriesCsv,
 	readSeriesHeader,
 	readValue,
 	readValueColumn,
@@ -254,10 +254,11 @@ test("a column's values keep their file rows, under a header that is not a numbe
 
 test("a first row that is a number is a value, not a header", () => {
 	// Act
-	const column = readOneColumn("0.5\n0.25\n");
+	const column = readSeriesCsv("0.5\n0.25\n");
 
 	// Assert
 	expect(column).toEqual({
+		columns: 1,
 		values: [0.5, 0.25],
 		rows: [1, 2],
 		header: undefined,
@@ -266,7 +267,7 @@ test("a first row that is a number is a value, not a header", () => {
 
 test("blank and non-numeric cells are refused by row, the first five named and the rest counted", () => {
 	// Act
-	const column = readOneColumn(
+	const column = readSeriesCsv(
 		["p_max_pu", "0.1", "x", "", "0.2", "n/a", "-", "?", "0.3", "y", "z"].join(
 			"\n",
 		),
@@ -283,7 +284,7 @@ test.each([
 	["three rows", "0.1\nx\ny\n0.2\nz", "Rows 2, 3 and 5 hold no number."],
 ])("%s holding no number are named", (_, text, problem) => {
 	// Act
-	const column = readOneColumn(text);
+	const column = readSeriesCsv(text);
 
 	// Assert
 	expect(column).toEqual({ problem });
@@ -294,29 +295,19 @@ test.each([
 	["a header alone", "p_max_pu\n"],
 ])("%s holds no values", (_, text) => {
 	// Act
-	const column = readOneColumn(text);
+	const column = readSeriesCsv(text);
 
 	// Assert
 	expect(column).toEqual({ problem: "The file holds no values." });
 });
 
-test("a file with a second column is refused, since a one-column upload takes values alone", () => {
-	// Act
-	const column = readOneColumn("p_max_pu\n0.1\n0.2,0.3\n");
-
-	// Assert
-	expect(column).toEqual({
-		problem:
-			"Row 3 has 2 columns. Upload one column of values; uploads of a timestep and a value column come next.",
-	});
-});
-
 test("a one-column file delimited by semicolons reads decimal commas", () => {
 	// Act
-	const column = readOneColumn("p_max_pu;\n0,5;\n0,25;\n");
+	const column = readSeriesCsv("p_max_pu;\n0,5;\n0,25;\n");
 
 	// Assert
 	expect(column).toEqual({
+		columns: 1,
 		values: [0.5, 0.25],
 		rows: [2, 3],
 		header: { text: "p_max_pu", name: "p_max_pu", unit: undefined },
@@ -325,7 +316,7 @@ test("a one-column file delimited by semicolons reads decimal commas", () => {
 
 test("a decimal comma quoted in a file delimited by commas is refused", () => {
 	// Act
-	const column = readOneColumn('p_max_pu\n"0,5"\n"0,25"\n');
+	const column = readSeriesCsv('p_max_pu\n"0,5"\n"0,25"\n');
 
 	// Assert
 	expect(column).toEqual({ problem: "Rows 2 and 3 hold no number." });
@@ -333,12 +324,104 @@ test("a decimal comma quoted in a file delimited by commas is refused", () => {
 
 test("an empty cell after the value, as a spreadsheet can save, is not a second column", () => {
 	// Act
-	const column = readOneColumn("p_max_pu,\n0.1,\n0.2,\n");
+	const column = readSeriesCsv("p_max_pu,\n0.1,\n0.2,\n");
 
 	// Assert
 	expect(column).toEqual({
+		columns: 1,
 		values: [0.1, 0.2],
 		rows: [2, 3],
 		header: { text: "p_max_pu", name: "p_max_pu", unit: undefined },
+	});
+});
+
+test("a file with a second column is read as timestep and value pairs, its header split", () => {
+	// Act
+	const read = readSeriesCsv(
+		"timestep,p_max_pu [per unit]\n 2030-01-01T01:00 ,0.5\n2030-01-01T00:00,NaN\n",
+	);
+
+	// Assert
+	expect(read).toEqual({
+		columns: 2,
+		pairs: [
+			{ label: "2030-01-01T01:00", value: 0.5, row: 2 },
+			{ label: "2030-01-01T00:00", value: "NaN", row: 3 },
+		],
+		header: {
+			text: "p_max_pu [per unit]",
+			name: "p_max_pu",
+			unit: "per unit",
+		},
+	});
+});
+
+test("a two-column file with no header starts with a pair", () => {
+	// Act
+	const read = readSeriesCsv("winter peak;1.5\nsummer night;2\n");
+
+	// Assert
+	expect(read).toEqual({
+		columns: 2,
+		pairs: [
+			{ label: "winter peak", value: 1.5, row: 1 },
+			{ label: "summer night", value: 2, row: 2 },
+		],
+		header: undefined,
+	});
+});
+
+test("a timestep whose value is left blank, as in a part-filled template, is a gap rather than a refusal", () => {
+	// Act
+	const read = readSeriesCsv(
+		"timestep,p_max_pu [per unit]\n2030-01-01T00:00,1\n2030-01-01T01:00,\n2030-01-01T02:00,3\n",
+	);
+
+	// Assert
+	expect(read).toMatchObject({
+		columns: 2,
+		pairs: [
+			{ label: "2030-01-01T00:00", value: 1, row: 2 },
+			{ label: "2030-01-01T02:00", value: 3, row: 4 },
+		],
+	});
+});
+
+test("a value with no timestep is refused by row", () => {
+	// Act
+	const read = readSeriesCsv("timestep,p\n2030-01-01T00:00,1\n,2\n");
+
+	// Assert
+	expect(read).toEqual({ problem: "Row 3 has a value but no timestep." });
+});
+
+test("a value that is not a number is refused by row in a two-column file too", () => {
+	// Act
+	const read = readSeriesCsv(
+		"timestep,p\n2030-01-01T00:00,1\n2030-01-01T01:00,n/a\n",
+	);
+
+	// Assert
+	expect(read).toEqual({ problem: "Row 3 holds no number." });
+});
+
+test("a template with no value filled holds no values", () => {
+	// Act
+	const read = readSeriesCsv(
+		"timestep,p\n2030-01-01T00:00,\n2030-01-01T01:00,\n",
+	);
+
+	// Assert
+	expect(read).toEqual({ problem: "The file holds no values." });
+});
+
+test("a file with a third column is refused", () => {
+	// Act
+	const read = readSeriesCsv("timestep,a,b\n2030-01-01T00:00,1,2\n");
+
+	// Assert
+	expect(read).toEqual({
+		problem:
+			"Row 1 has 3 columns. Upload one column of values, or two: timestep and value.",
 	});
 });

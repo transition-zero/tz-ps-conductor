@@ -159,6 +159,11 @@ test("a file of another length says by how much and leaves Save off", async () =
 		await dialog.findByText("2 values, the time axis has 3"),
 	).toBeInTheDocument();
 	expect(dialog.getByText(/This one is 1 short\./)).toBeInTheDocument();
+	expect(
+		dialog.getByText(
+			/To match values by label instead, add a timestep column\./,
+		),
+	).toBeInTheDocument();
 	expect(stat(dialog, "Length")).toHaveTextContent("2");
 	expect(save(dialog)).toBeDisabled();
 });
@@ -277,4 +282,220 @@ test("a 422 shows the server's message and keeps the dialog open", async () => {
 		await dialog.findByText("The series has 3 values; the time axis has 4."),
 	).toBeInTheDocument();
 	expect(screen.getByRole("dialog", { name: /^Upload / })).toBeInTheDocument();
+});
+
+const GAPPED =
+	"timestep,p_max_pu [per unit]\n2030-01-01T00:00,0.2\n2030-01-01T02:00,0.6\n";
+
+test("a two-column file with a gap names it, refuses by default and leaves Save off", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+
+	// Act
+	await choose(dialog, GAPPED);
+
+	// Assert
+	expect(
+		await dialog.findByText("2 rows matched by timestep"),
+	).toBeInTheDocument();
+	expect(
+		dialog.getByText("1 timestep has no value: 2030-01-01T01:00"),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("radio", { name: /^Refuse/ })).toBeChecked();
+	expect(save(dialog)).toBeDisabled();
+});
+
+test("forward fill fills the gap, marks the row filled in the preview, and records the fill in the description", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(dialog, GAPPED, "solar by hour.csv");
+	await dialog.findByText("2 rows matched by timestep");
+
+	// Act
+	await userEvent.click(dialog.getByRole("radio", { name: "Forward fill" }));
+	const preview = within(dialog.getByRole("table", { name: "Preview" }));
+	expect(preview.getAllByRole("row").map((row) => row.textContent)).toEqual([
+		"Rowtimestepp_max_pu",
+		"22030-01-01T00:000.2",
+		"—2030-01-01T01:000.2filled",
+		"32030-01-01T02:000.6",
+	]);
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]).toMatchObject({
+		title: "Upload p_max_pu for ES1-solar",
+		description:
+			"Uploaded from solar by hour.csv; forward fill, 1 value filled.",
+		body: { values: [0.2, 0.2, 0.6] },
+	});
+});
+
+test.each([
+	["Back fill", [0.2, 0.6, 0.6], "back fill"],
+	["Linear interpolation", [0.2, 0.4, 0.6], "linear interpolation"],
+])("%s sends the values it makes", async (name, values, words) => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(dialog, GAPPED);
+	await dialog.findByText("2 rows matched by timestep");
+
+	// Act
+	await userEvent.click(dialog.getByRole("radio", { name }));
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values });
+	expect(writes[0]?.description).toBe(
+		`Uploaded from solar.csv; ${words}, 1 value filled.`,
+	);
+});
+
+test("a constant fill sends the constant typed, and Save waits for a number", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(dialog, GAPPED);
+	await dialog.findByText("2 rows matched by timestep");
+
+	// Act
+	await userEvent.click(dialog.getByRole("radio", { name: "Constant" }));
+	const constant = dialog.getByLabelText("Constant value");
+	await userEvent.clear(constant);
+	expect(
+		dialog.getByText(
+			"Enter a number for the constant: a value such as 0, NaN or Infinity.",
+		),
+	).toBeInTheDocument();
+	expect(save(dialog)).toBeDisabled();
+	await userEvent.type(constant, "0.9");
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [0.2, 0.9, 0.6] });
+});
+
+test("a fill that cannot reach a gap at the end says why and leaves Save off", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(dialog, "2030-01-01T00:00,1\n2030-01-01T01:00,2\n");
+	await dialog.findByText("2 rows matched by timestep");
+
+	// Act
+	await userEvent.click(dialog.getByRole("radio", { name: "Back fill" }));
+
+	// Assert
+	expect(
+		dialog.getByText(
+			"No value comes after 2030-01-01T02:00, so back fill cannot fill the last timestep. Forward fill or a constant can.",
+		),
+	).toBeInTheDocument();
+	expect(save(dialog)).toBeDisabled();
+});
+
+test("rows off the axis are listed and refused by default; ignored, the rest saves with the count in the title and description", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+
+	// Act
+	await choose(
+		dialog,
+		[
+			"timestep,p_max_pu",
+			"2029-12-31 22:00:00,9",
+			"2029-12-31 23:00:00,9",
+			"2030-01-01 00:00:00,1",
+			"2030-01-01 01:00:00,2",
+			"2030-01-01 02:00:00,3",
+		].join("\n"),
+	);
+	expect(
+		await dialog.findByText("2 rows name timesteps not on this network's axis"),
+	).toBeInTheDocument();
+	const listed = within(
+		dialog.getByRole("list", { name: "Rows off the axis" }),
+	);
+	expect(
+		listed.getAllByRole("listitem").map((item) => item.textContent),
+	).toEqual(["row 22029-12-31 22:00:00", "row 32029-12-31 23:00:00"]);
+	expect(dialog.getByText(/every timestep has a value/)).toBeInTheDocument();
+	expect(dialog.getByRole("radio", { name: /^Refuse the file/ })).toBeChecked();
+	expect(save(dialog)).toBeDisabled();
+	await userEvent.click(
+		dialog.getByRole("radio", { name: "Ignore these 2 rows" }),
+	);
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]).toMatchObject({
+		title: "Upload p_max_pu for ES1-solar (2 rows off the axis ignored)",
+		description: "Uploaded from solar.csv; 2 rows off the axis ignored.",
+		body: { values: [1, 2, 3] },
+	});
+});
+
+test("a title edited by hand is kept when the choices change", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(
+		dialog,
+		"2029-12-31T23:00,9\n2030-01-01T00:00,1\n2030-01-01T01:00,2\n2030-01-01T02:00,3\n",
+	);
+	await dialog.findByText("1 row names a timestep not on this network's axis");
+
+	// Act
+	await userEvent.clear(dialog.getByLabelText("Version title"));
+	await userEvent.type(
+		dialog.getByLabelText("Version title"),
+		"Spring profile",
+	);
+	await userEvent.click(dialog.getByRole("radio", { name: "Ignore this row" }));
+
+	// Assert
+	expect(dialog.getByLabelText("Version title")).toHaveValue("Spring profile");
+	expect(dialog.getByLabelText(/Description/)).toHaveValue(
+		"Uploaded from solar.csv; 1 row off the axis ignored.",
+	);
+});
+
+test("a two-column header whose unit is not the field's warns too", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+
+	// Act
+	await choose(
+		dialog,
+		"timestep,p_max_pu [MW]\n2030-01-01T00:00,1\n2030-01-01T01:00,2\n2030-01-01T02:00,3\n",
+	);
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The header's unit is MW; p_max_pu is in per unit.",
+		),
+	).toBeInTheDocument();
+	expect(save(dialog)).toBeEnabled();
 });

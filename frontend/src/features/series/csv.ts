@@ -172,18 +172,24 @@ function rowsWord(rows: readonly number[]): string {
 		: `Rows ${list} hold no number.`;
 }
 
-/** A first row whose cell is not a value is the column's header. */
+/**
+ * A first row whose cell is not a value is the column's header. With `blanks`
+ * "skip", a row whose cell is blank gives no value rather than being refused.
+ */
 export function readValueColumn(
 	rows: readonly CsvRow[],
 	column: number,
 	delimiter: string,
+	blanks: "refuse" | "skip" = "refuse",
 ): ValueColumnRead {
 	const first = rows[0]?.cells[column] ?? "";
 	const header =
 		first.trim() !== "" && readValue(first, delimiter) === undefined
 			? readSeriesHeader(first)
 			: undefined;
-	const body = header === undefined ? rows : rows.slice(1);
+	const body = (header === undefined ? rows : rows.slice(1)).filter(
+		({ cells }) => blanks === "refuse" || (cells[column] ?? "").trim() !== "",
+	);
 	if (body.length === 0) {
 		return { problem: "The file holds no values." };
 	}
@@ -211,18 +217,60 @@ function width(cells: readonly string[]): number {
 	return filled;
 }
 
-export function readOneColumn(text: string): ValueColumnRead {
+export interface TimestepValue {
+	label: string;
+	value: ExtendedFloat;
+	row: number;
+}
+
+export type SeriesCsv =
+	| ({ columns: 1 } & ValueColumn)
+	| {
+			columns: 2;
+			pairs: TimestepValue[];
+			header: SeriesHeaderRead | undefined;
+	  };
+
+export type SeriesCsvRead = SeriesCsv | { problem: string };
+
+function readTwoColumns(
+	rows: readonly CsvRow[],
+	delimiter: string,
+): SeriesCsvRead {
+	const column = readValueColumn(rows, 1, delimiter, "skip");
+	if ("problem" in column) {
+		return column;
+	}
+	const cells = new Map(rows.map(({ row, cells }) => [row, cells]));
+	const pairs: TimestepValue[] = [];
+	for (const [index, value] of column.values.entries()) {
+		const row = column.rows[index] ?? 0;
+		const label = (cells.get(row)?.[0] ?? "").trim();
+		if (label === "") {
+			return { problem: `Row ${row} has a value but no timestep.` };
+		}
+		pairs.push({ label, value, row });
+	}
+	return { columns: 2, pairs, header: column.header };
+}
+
+/** One column of values in axis order, or two: a timestep and its value. */
+export function readSeriesCsv(text: string): SeriesCsvRead {
 	const read = parseCsv(text);
 	if ("problem" in read) {
 		return read;
 	}
-	const wide = read.rows.find(({ cells }) => width(cells) > 1);
+	const wide = read.rows.find(({ cells }) => width(cells) > 2);
 	if (wide !== undefined) {
 		return {
-			problem: `Row ${wide.row} has ${width(wide.cells)} columns. Upload one column of values; uploads of a timestep and a value column come next.`,
+			problem: `Row ${wide.row} has ${width(wide.cells)} columns. Upload one column of values, or two: timestep and value.`,
 		};
 	}
-	return readValueColumn(read.rows, 0, read.delimiter);
+	if (read.rows.some(({ cells }) => width(cells) === 2)) {
+		return readTwoColumns(read.rows, read.delimiter);
+	}
+	const column = readValueColumn(read.rows, 0, read.delimiter);
+	return "problem" in column ? column : { columns: 1, ...column };
 }
 
 export function seriesHeader(attribute: string, unit: string | null): string {
