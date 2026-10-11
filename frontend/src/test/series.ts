@@ -65,12 +65,14 @@ export const LABELS = [
 export function arrangeSeries({
 	series = { generators: { p_max_pu: { "ES1-solar": 3 } } },
 	timesteps = LABELS,
+	version = "v-7",
 }: {
 	series?: NetworkSeriesIndexSeries;
 	timesteps?: string[];
+	version?: string;
 } = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
-		version_id: "v-7",
+		version_id: version,
 		timesteps,
 		component_counts: { generators: GENERATORS.length },
 	});
@@ -106,6 +108,7 @@ export interface SeriesRead {
 export function serveSeries(
 	values: ExtendedFloat[],
 	labels: readonly string[],
+	version = "v-7",
 ) {
 	const reads: SeriesRead[] = [];
 	server.use(
@@ -121,7 +124,7 @@ export function serveSeries(
 				const offset = Number(query.get("offset") ?? 0);
 				const limit = Number(query.get("limit") ?? values.length);
 				return HttpResponse.json({
-					version_id: "v-7",
+					version_id: version,
 					timesteps: labels.slice(offset, offset + limit),
 					values: values.slice(offset, offset + limit),
 				});

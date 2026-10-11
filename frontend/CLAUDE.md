@@ -84,7 +84,7 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
                    format-number.ts, short-id.ts, invalidate-all.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
-                   networks, explorer, download, run-log
+                   networks, explorer, download, run-log, series
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -309,6 +309,8 @@ finding.
 | A write's `If-Match`, and refreshing every read under the network after it | `ifMatch(version)`, `settle(queryClient, network)` | `features/series/series-write` |
 | A whole series, read in windows at one version, and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
 | A series CSV or its template, and reading a CSV back | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
+| A column of values from a CSV, each with its file row, and its `name [unit]` header | `readValueColumn`, `readOneColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
+| A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
 
 ## Grids
@@ -424,6 +426,8 @@ under jsdom, which fails every `renderWithRouter` test.
   the store's key (Iberia 2035 / iberia-base, `v-8`, by default).
 - `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
   serve Iberia 2035's two networks and open a component grid on iberia-base.
+- `arrangeSeries()`, `serveSeries(values, labels)` and `openSheet(buttonName)` in
+  `src/test/series.ts` serve a generators grid with a series and open its side sheet.
 - `new FakeLog().serve()` in `src/test/run-log.ts` answers `GET /runs/{id}/log` as the API
   does; `write`, `numbered`, `retry` and `ended` drive it, and `reads` records each query.
   `src/test/server.ts` answers every other run with an empty, complete log, because the

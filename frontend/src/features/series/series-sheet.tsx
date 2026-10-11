@@ -48,12 +48,10 @@ import {
 } from "#/ui/components/sheet";
 import { Skeleton } from "#/ui/components/skeleton";
 import { seriesHeader, writeSeriesCsv } from "./csv";
-import {
-	type SeriesAddress,
-	seriesQueryOptions,
-	seriesStatistics,
-} from "./series-read";
+import { type SeriesAddress, seriesQueryOptions } from "./series-read";
+import { Statistics } from "./series-statistics";
 import { ifMatch, settle } from "./series-write";
+import { UploadSeriesDialog } from "./upload-series-dialog";
 
 // `value` is the component's static value for the field, unset as `undefined`.
 export interface SeriesTarget {
@@ -117,6 +115,7 @@ function SeriesPanel({
 	});
 	const header = seriesHeader(field.name, field.unit);
 	const labels = network.timesteps ?? [];
+	const [uploading, setUploading] = useState(false);
 
 	return (
 		<>
@@ -167,7 +166,15 @@ function SeriesPanel({
 				)}
 				<Section title="Change">
 					<div className="flex flex-wrap gap-2">
-						<Button variant="outline" size="sm" disabled>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={
+								labels.length === 0 ||
+								(held !== undefined && series.data === undefined)
+							}
+							onClick={() => setUploading(true)}
+						>
 							<UploadSimpleIcon data-icon="inline-start" />
 							Upload CSV…
 						</Button>
@@ -177,8 +184,18 @@ function SeriesPanel({
 						</Button>
 					</div>
 					<p className="text-muted-foreground text-xs">
-						Upload and copy are coming next.
+						{labels.length === 0
+							? `${network.name} has no time axis to upload against.`
+							: "Copy is coming next."}
 					</p>
+					<UploadSeriesDialog
+						network={network}
+						address={address}
+						unit={field.unit}
+						held={held === undefined ? undefined : series.data}
+						open={uploading}
+						onOpenChange={setUploading}
+					/>
 				</Section>
 				<Section title="Download">
 					<div className="flex flex-wrap gap-2">
@@ -252,32 +269,6 @@ function fallbackSentence(field: FieldDescription, value: unknown): string {
 
 function saveCsv(fileName: string, text: string) {
 	saveFile(fileName, new Blob([text], { type: "text/csv" }));
-}
-
-function shownStatistic(value: number | undefined): string {
-	return value === undefined ? "—" : formatNumber(value);
-}
-
-function Statistics({ values }: { values: readonly ExtendedFloat[] }) {
-	const statistics = seriesStatistics(values);
-	const tiles: [string, string][] = [
-		["Length", formatCount(statistics.length)],
-		["Min", shownStatistic(statistics.min)],
-		["Max", shownStatistic(statistics.max)],
-		["Mean", shownStatistic(statistics.mean)],
-		["NaN", formatCount(statistics.nan)],
-		["±Infinity", formatCount(statistics.infinite)],
-	];
-	return (
-		<dl className="grid grid-cols-3 divide-x divide-y rounded-lg border sm:grid-cols-6 sm:divide-y-0">
-			{tiles.map(([label, shown]) => (
-				<div key={label} className="flex flex-col gap-0.5 px-3 py-2">
-					<dt className="text-muted-foreground text-xs">{label}</dt>
-					<dd className="text-sm tabular-nums">{shown}</dd>
-				</div>
-			))}
-		</dl>
-	);
 }
 
 const HEAD = 3;
