@@ -412,8 +412,9 @@ def _port_families(context: LifecycleContext) -> list[dict[str, Any]]:
 def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
     declared = Framework.get("pypsa").get_component_type(component_type).port_families
     assert declared
+    # The contract does not publish `pattern` yet (sub-issue 6), so the wire lacks it.
     assert _port_families(lifecycle_context) == [
-        family.model_dump(mode="json") for family in declared
+        family.model_dump(mode="json", exclude={"pattern"}) for family in declared
     ]
 
 

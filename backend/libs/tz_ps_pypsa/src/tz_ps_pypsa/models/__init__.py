@@ -1965,22 +1965,39 @@ component_types = (
         framework_name=FRAMEWORK_NAME,
         url_token="links",
         description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
-        expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
         port_families=(
             PortFamily(
                 name="bus",
                 base="bus1",
                 input=True,
+                pattern="^bus(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
                 references=FieldReference(
                     kind=ReferenceKind.COMPONENT,
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
             ),
-            PortFamily(name="delay", base="delay", input=True),
-            PortFamily(name="cyclic_delay", base="cyclic_delay", input=True),
-            PortFamily(name="efficiency", base="efficiency", input=True),
-            PortFamily(name="p", base="p1", input=False),
+            PortFamily(
+                name="delay",
+                base="delay",
+                input=True,
+                pattern="^delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="cyclic_delay",
+                base="cyclic_delay",
+                input=True,
+                pattern="^cyclic_delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="efficiency",
+                base="efficiency",
+                input=True,
+                pattern="^efficiency(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="p", base="p1", input=False, pattern="^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])"
+            ),
         ),
         parameter_types=(
             ParameterType(
@@ -2921,22 +2938,39 @@ component_types = (
         framework_name=FRAMEWORK_NAME,
         url_token="processes",
         description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
-        expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
         port_families=(
             PortFamily(
                 name="bus",
                 base="bus1",
                 input=True,
+                pattern="^bus(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
                 references=FieldReference(
                     kind=ReferenceKind.COMPONENT,
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
             ),
-            PortFamily(name="delay", base="delay1", input=True),
-            PortFamily(name="cyclic_delay", base="cyclic_delay1", input=True),
-            PortFamily(name="rate", base="rate1", input=True),
-            PortFamily(name="p", base="p1", input=False),
+            PortFamily(
+                name="delay",
+                base="delay1",
+                input=True,
+                pattern="^delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="cyclic_delay",
+                base="cyclic_delay1",
+                input=True,
+                pattern="^cyclic_delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="rate",
+                base="rate1",
+                input=True,
+                pattern="^rate(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="p", base="p1", input=False, pattern="^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])"
+            ),
         ),
         parameter_types=(
             ParameterType(

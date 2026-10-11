@@ -842,6 +842,12 @@ repeated here.
   to a component is not checked, because a component cannot see the network's timesteps.
   The keyword form of an add and `ComponentHandle.set` check a count at the call once the
   timesteps are known, and a pandas `Series` must be indexed by those timesteps in order.
+- **A framework adds whole-network rules through `Framework.list_network_problems(model)`.**
+  It answers `[]` by default, and `validate_values` adds its answer to the same
+  `InvalidNetworkValuesError` when the framework is registered. A problem of a component
+  as a whole is located at its `name`, which a batch moves to `operations[n].name`. It
+  runs in every save and nothing catches what it raises, so an implementer must not
+  raise for any network it can describe, whatever value kind a generic component holds.
 - **No framework default is resolved or stored.** A component holding nothing, or a
   non-numeric value, for an attribute reads as `None`. `ParameterType.default`
   describes what the framework fills, for a client to show; nothing resolves it into
@@ -852,13 +858,11 @@ repeated here.
 - **Whether an attribute may carry a series a caller writes is
   `is_writable_outside_a_solve`.**
   False for one the framework declares `SeriesSupport.NONE` and for one it declares
-  `is_output_field`, since only a solve writes an output. True where the framework
-  declares nothing at all: a multi-port component grows an attribute per network
-  instance, so `efficiency2` is capable exactly when `efficiency` is and no
-  `ParameterType` reaches it. The cost is that a misspelt attribute is stored rather than
-  refused; refusing one needs `ComponentType` to carry the port numbers for inputs, as
-  `expanded_output_pattern` does for outputs. `port_families` names each family and its
-  base, not the numbers a port may take.
+  `is_output_field`, since only a solve writes an output. A member of a declared family
+  answers as its base, through `ComponentType.find_parameter_type`: `efficiency2` as
+  `efficiency`, `bus2` as `bus1` (refused), `p2` as `p1` (refused). True where the
+  framework declares nothing at all, so a misspelt attribute is stored rather than
+  refused. The attribute is matched exactly and the component type case-insensitively.
 - **A component cannot reach its framework.** `get_series_fields` and
   `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional `capable` set so a caller that already resolved
@@ -886,9 +890,9 @@ repeated here.
   resolves to `CONSTANT`, which would refuse every curve. See
   `docs/specs/2026-09-11-piecewise-curves-design.md`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**
-  `is_output_attribute` is a declared `is_output_field` or a name matching
-  `expanded_output_pattern` (a three-port link's `p2`). It takes an attribute name,
-  because a stored result has no component object to read names off.
+  `is_output_attribute` answers whether `find_parameter_type` finds an `is_output_field`,
+  so a member of an output family (a three-port link's `p2`, as `p1`) is one. It takes an
+  attribute name, because a stored result has no component object to read names off.
 - **Editing the inputs drops the results.** `NetworkModel.clear_results` runs on every
   edit the network owns, so a model can never claim results for inputs it no longer
   has. A framework this deployment does not register cannot say what an output is, so
@@ -907,8 +911,8 @@ repeated here.
   `NOT_RUN`.
 - **What a value names is read from `FieldReference`, the one declaration.**
   `ComponentType.find_reference(attribute)` answers a declared field's reference, or, for
-  an attribute that is an input port family's name and a port number (`bus2`), the
-  family's. `tz_ps_models.references` holds the searches over it:
+  an attribute a family's `pattern` matches in full (`bus2`), the family's.
+  `tz_ps_models.references` holds the searches over it:
   `list_incoming_references` for a type (the framework route's `referenced_by`),
   `list_referrers` for one component of a network, and `list_dependents` for what a
   cascade delete removes. A `type_from_field` reference (a
@@ -966,15 +970,15 @@ repeated here.
   - A port attribute is series-capable exactly when its base is:
     `ComponentModel.can_hold_series` is the hook, checked *alongside* a resolved
     `capable` set, which is incomplete for an expandable type, never a denial.
-  - **A port's solved flow is an output no parameter type names.**
-    `ComponentType.expanded_output_pattern`, generated from families marked
-    `input: false`, is what `is_output_attribute` adds; without it the solver computes
-    the flow and the API drops it.
   - **`ComponentType.port_families` describes every family, input and output,** as
-    `{name, base, input}`, for a client to read: a member such as `bus2` is described
-    as its base `bus1` is. It is generated from the same `port_expansion` block as
-    `expanded_output_pattern`, which nothing derives from it, because it alone holds
-    the port number pattern.
+    `{name, base, input, pattern}`: a member is a name `pattern` matches in full, and
+    is described as its base is, so `bus2` as `bus1` and the solved flow `p2` as the
+    output `p1`. Without the output family the solver computes the flow and the API
+    drops it. The generator writes each `pattern` as
+    `^<name><port_pattern>(?![\s\S])` from the registry's `port_expansion` block; the
+    end anchor reads the same in Python and ECMAScript, where Python's `$` would also
+    match before a final newline. The generated `_PORT_ATTRIBUTE` validator on each
+    multi-port model keeps its own regex.
   - **A refused port attribute reports under its own name.** The generated
     `_raise_attribute_errors` helper raises through
     `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute

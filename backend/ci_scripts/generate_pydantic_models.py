@@ -709,30 +709,15 @@ def _model_module(
     return "\n".join(lines)
 
 
-def _expanded_output_pattern(expansion: dict[str, Any] | None) -> str | None:
-    """The regex for a type's per-instance solved outputs, or None where it has none.
-
-    The write models carry the *input* families; this is the other half of the same
-    declaration, and it is what lets a results projection name `p2` without a fixed
-    list to read it from.
-    """
-    if expansion is None:
-        return None
-    families = sorted(
-        (family["name"] for family in expansion["families"] if not family["input"]),
-        key=len,
-        reverse=True,
-    )
-    if not families:
-        return None
-    return f"^(?:{'|'.join(families)}){expansion['port_pattern']}$"
-
-
-def _port_family_literal(stem: str, family: dict[str, Any]) -> str:
+def _port_family_literal(stem: str, family: dict[str, Any], port_pattern: str) -> str:
+    # Ends with (?![\s\S]), not $: Python's $ also matches before a final newline, and
+    # a client reads the same pattern as ECMAScript, where this anchor means the same.
+    pattern = f"^{family['name']}{port_pattern}(?![\\s\\S])"
     arguments = [
         f"name={_literal(family['name'])}",
         f"base={_literal(family['base'])}",
         f"input={family['input']}",
+        f"pattern={pattern!r}",
     ]
     reference = find_port_family_reference(stem, family["name"]) if family["input"] else None
     if reference is not None:
@@ -755,12 +740,12 @@ def _component_type_literal(
         f"    url_token={list_name!r},",
         f"    description={description!r},  # noqa: E501",
     ]
-    pattern = _expanded_output_pattern(expansion)
-    if pattern is not None:
-        lines.append(f"    expanded_output_pattern={pattern!r},")
     if expansion is not None:
         lines.append("    port_families=(")
-        lines += [_port_family_literal(stem, family) for family in expansion["families"]]
+        lines += [
+            _port_family_literal(stem, family, expansion["port_pattern"])
+            for family in expansion["families"]
+        ]
         lines.append("    ),")
     if parameter_types:
         lines.append("    parameter_types=(")

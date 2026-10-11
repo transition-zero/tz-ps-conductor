@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
 
 from pydantic import (
@@ -769,10 +770,12 @@ class ComponentModel(NamedModel):
 
 
 class PortFamily(BaseModel):
-    """Fields a multi-port type grows one numbered member of per port beyond ``base``.
+    """Fields a type grows beyond those it declares, each described as ``base`` is.
 
-    Link's ``bus`` family grows ``bus2``, ``bus3`` from ``bus1``. An output family
-    (``input`` false) is a solved flow, matched by ``expanded_output_pattern``.
+    A member is a name ``pattern`` matches in full: Link's ``bus`` family grows ``bus2``
+    and ``bus3`` from ``bus1``. An output family (``input`` false) is a solved flow.
+    ``pattern`` must read the same in Python ``re`` and ECMAScript, so it ends with
+    ``(?![\\s\\S])`` rather than ``$``, which Python lets match before a final newline.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -780,6 +783,7 @@ class PortFamily(BaseModel):
     name: str
     base: str
     input: bool
+    pattern: str
     references: FieldReference | None = None
 
 
@@ -818,47 +822,44 @@ class ComponentType(NamedModel):
     def _serialize_parameter_types(self, data: tuple[ParameterType, ...]) -> list[dict[str, Any]]:
         return [pt.model_dump() for pt in data]
 
-    expanded_output_pattern: str | None = Field(
-        default=None,
-        description="Regex matching solved outputs beyond those parameter_types names",
-    )
-    """None where every output this type reports is a declared ParameterType.
-
-    A framework that grows attributes per component instance sets it instead: PyPSA
-    expands a multi-port flow, so a three-port link reports ``p2`` and a four-port one
-    ``p3``, and no fixed list of parameter types reaches either.
-    """
-
     port_families: tuple[PortFamily, ...] = Field(
         default=(), description="The families of fields that grow one member per port"
     )
 
+    def find_parameter_type(self, attribute: str) -> ParameterType | None:
+        """The declared field named exactly ``attribute``, else the base field of the
+        first family whose pattern matches it in full, else None."""
+        declared = self._parameter_types_by_name.get(attribute)
+        if declared is not None:
+            return declared
+        family = self._find_family(attribute)
+        return None if family is None else self._parameter_types_by_name.get(family.base)
+
     def find_reference(self, attribute: str) -> FieldReference | None:
-        """A declared field answers its own reference. Any other attribute that is an
-        input family's name followed by a port number (``bus2``) answers the family's,
-        so a declared ``bus1`` is never read as a member of the ``bus`` family."""
-        for parameter_type in self.parameter_types:
-            if parameter_type.name == attribute:
-                return parameter_type.references
-        for family in self.port_families:
-            port = attribute.removeprefix(family.name)
-            if family.input and port != attribute and port.isdecimal():
-                return family.references
-        return None
+        if attribute in self._parameter_types_by_name:
+            return self._parameter_types_by_name[attribute].references
+        family = self._find_family(attribute)
+        return None if family is None else family.references
 
     def is_output_attribute(self, attribute: str) -> bool:
-        declared = any(
-            parameter_type.name == attribute and parameter_type.is_output_field
-            for parameter_type in self.parameter_types
-        )
-        return declared or self._is_expanded_output_attribute(attribute)
+        found = self.find_parameter_type(attribute)
+        return found is not None and found.is_output_field
 
-    def _is_expanded_output_attribute(self, attribute: str) -> bool:
-        """Whether ``attribute`` is a solved output this type grows per component
-        instance, which ``parameter_types`` cannot name."""
-        if self.expanded_output_pattern is None:
-            return False
-        return re.compile(self.expanded_output_pattern).match(attribute) is not None
+    def _find_family(self, attribute: str) -> PortFamily | None:
+        return next(
+            (family for pattern, family in self._family_patterns if pattern.fullmatch(attribute)),
+            None,
+        )
+
+    # Cached per instance, so assigning parameter_types or port_families after the first
+    # lookup leaves these stale. Build a new ComponentType instead.
+    @cached_property
+    def _parameter_types_by_name(self) -> dict[str, ParameterType]:
+        return {parameter_type.name: parameter_type for parameter_type in self.parameter_types}
+
+    @cached_property
+    def _family_patterns(self) -> tuple[tuple[re.Pattern[str], PortFamily], ...]:
+        return tuple((re.compile(family.pattern), family) for family in self.port_families)
 
     @property
     def series_fields(self) -> frozenset[str]:

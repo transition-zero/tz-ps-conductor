@@ -14,14 +14,12 @@ fetches a fresh (single-use) ``pypsa_network.components`` of its own.
 from __future__ import annotations
 
 import logging
-import re
-from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
-from tz_ps_models import ComponentKey, NamedModel, NetworkModel
+from tz_ps_models import ComponentKey, ComponentType, NamedModel, NetworkModel
 from tz_ps_models.framework import get_framework_or_fallback
-from tz_ps_models.parameter import Parameter
+from tz_ps_models.parameter import Parameter, SeriesSupport
 
 from tz_ps_pypsa.registry import NON_FINITE, read_registry_version
 from tz_ps_pypsa.statics import _as_python_scalar, _get_name, _has_no_name
@@ -46,31 +44,18 @@ def _build_series_fields_by_type(framework_name: str) -> dict[str, frozenset[str
     }
 
 
-def _build_declared_by_type(framework_name: str) -> dict[str, _Declaration]:
-    """What each type declares, outputs included.
+def _build_declared_by_type(framework_name: str) -> dict[str, ComponentType]:
+    """What each type declares, outputs and port families included.
 
     Read alongside the series-capable inputs because the two answer different
     questions. An attribute that is declared but not series-capable is an output,
     excluded on purpose - a solved ``p`` must not import. One that is declared
     nowhere is a column a fork or a newer version added, and dropping it loses data
     nothing else records.
-
-    A multi-port component's solved flows are the reason the pattern is here too:
-    ``p2`` on a three-port link is an output that ``parameter_types`` cannot name,
-    so asking the names alone reads it as a column somebody added.
     """
     framework = get_framework_or_fallback(framework_name)
     return {
-        NamedModel.normalise_name(component_type.name, "component type"): _Declaration(
-            names=frozenset(
-                parameter_type.name for parameter_type in component_type.parameter_types
-            ),
-            expanded_output=(
-                re.compile(component_type.expanded_output_pattern)
-                if component_type.expanded_output_pattern
-                else None
-            ),
-        )
+        NamedModel.normalise_name(component_type.name, "component type"): component_type
         for component_type in framework.component_types
     }
 
@@ -95,48 +80,22 @@ def _build_dynamic_frames(components: Any) -> dict[str, pd.DataFrame]:
     return dynamic if isinstance(dynamic, dict) else {}
 
 
-@dataclass(frozen=True)
-class _Declaration:
-    """What a component type says about its attributes, by name and by pattern."""
-
-    names: frozenset[str]
-    expanded_output: re.Pattern[str] | None
-
-    def has_attribute(self, attribute: str) -> bool:
-        if attribute in self.names:
-            return True
-        return self.expanded_output is not None and bool(self.expanded_output.match(attribute))
-
-
-def _can_still_import(
-    base_model: NetworkModel, component_type: str, attribute: str, declared: _Declaration
-) -> bool:
+def _can_still_import(declared: ComponentType, attribute: str) -> bool:
     """Whether an attribute outside the type's series-capable set should still import.
 
-    Two reasons it can be outside that set and still belong. A multi-port component
-    expands a port attribute per network instance - ``efficiency2`` is capable exactly
-    when ``efficiency`` is - and no fixed set can name it, so the component is asked.
-    Otherwise, an attribute the framework declares nowhere is a column a fork added,
-    and carrying it is the only way it survives.
+    Two reasons it can be outside that set and still belong. A port family member
+    answers as its base, so ``efficiency2`` imports exactly when ``efficiency`` may vary,
+    even on a link stored as a generic component. An attribute the framework declares
+    nowhere is a column a fork added, and carrying it is the only way it survives.
 
-    An attribute that *is* declared and is not series-capable is an output, left out
-    on purpose.
+    An attribute that *is* declared, directly or as a port family member, and is not
+    series-capable is left out on purpose: an output such as ``p2``, or a constant such
+    as ``bus2``.
     """
-    if _can_hold_series(base_model, component_type, attribute):
+    found = declared.find_parameter_type(attribute)
+    if found is None:
         return True
-    return not declared.has_attribute(attribute)
-
-
-def _can_hold_series(base_model: NetworkModel, component_type: str, attribute: str) -> bool:
-    """Ask any component of this type whether the attribute may carry a series.
-
-    Asked of a component rather than the type: the answer for an expanded port
-    attribute depends on the instance, which is why ``can_hold_series`` is a hook on
-    the component at all.
-    """
-    for component in base_model.list_components(component_type):
-        return bool(type(component).can_hold_series(attribute))
-    return False
+    return found.series_support is not SeriesSupport.NONE and not found.is_output_field
 
 
 def _holds_only_numbers(values: tuple[Any, ...]) -> bool:
@@ -250,11 +209,9 @@ def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_compon
                 )
             continue
         capable = series_fields[normalised]
-        declared = declared_fields.get(normalised, _Declaration(frozenset(), None))
+        declared = declared_fields[normalised]
         for attribute, frame in _build_dynamic_frames(components).items():
             undeclared = attribute not in capable
-            if undeclared and not _can_still_import(
-                base_model, component_type, attribute, declared
-            ):
+            if undeclared and not _can_still_import(declared, attribute):
                 continue
             _set_series(base_model, component_type, attribute, frame, timesteps, undeclared)
