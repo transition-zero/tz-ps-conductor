@@ -877,8 +877,11 @@ refuses a bump that removes a parameter, changes its `dtype` or takes away its
   `build_frame` read them as for PyPSA.
 - **Outputs.** Everything in `model.results` that the registry marks as an output, placed
   by "Placement".
-- **Telemetry.** Spans around `read_dict`, `build` and `solve`, using `opentelemetry-api`
-  only, as every package below the composer does.
+- **Telemetry.** The Calliope solver opens no spans. No package below the composer
+  opens a span yet, no scenario asks for one, and spans would add `opentelemetry-api`
+  to the solver package. Solve time is recorded in `SOLVE_TIME`, and a failed run's
+  detail names the cause. Spans around `read_dict`, `build` and `solve` can be added
+  when the packages below the composer gain tracing.
 - **Provisioning.** `is_provisioned` checks that `calliope` imports. A missing Calliope
   fails the run with `SOLVER_NOT_PROVISIONED`, as today.
 
