@@ -1,5 +1,6 @@
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import { readValue } from "./csv";
 
 // url token -> attribute -> component -> timestep index -> the text typed into it.
 // The text, not a value, so a cell that does not read as one is kept and shown.
@@ -73,6 +74,23 @@ export function fallbackOf(
 		return isExtendedFloat(value) ? value : undefined;
 	}
 	return isExtendedFloat(field.default) ? field.default : undefined;
+}
+
+// The series as it will be saved; undefined where a timestep has no value.
+export function editedSeries(
+	held: readonly ExtendedFloat[] | undefined,
+	length: number,
+	fallback: ExtendedFloat | undefined,
+	cells: SeriesCells,
+): (ExtendedFloat | undefined)[] {
+	const values = Array.from(
+		{ length },
+		(_, index) => held?.[index] ?? fallback,
+	);
+	for (const [index, text] of Object.entries(cells)) {
+		values[Number(index)] = readValue(text);
+	}
+	return values;
 }
 
 export function isSeriesDraft(value: unknown): value is SeriesDraft {

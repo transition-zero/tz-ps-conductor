@@ -319,6 +319,7 @@ finding.
 | A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
 | One attribute's series across a type, read in windows at one version | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |
 | A network's series draft, held in IndexedDB | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft` | `features/series/series-draft-store` |
+| The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 
 ## Grids

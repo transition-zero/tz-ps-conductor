@@ -9,7 +9,11 @@ import { useMemo } from "react";
 import { TextEditor } from "#/features/components/grid/editors";
 import { isSeriesCapable } from "#/features/components/grid/grid-fields";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
-import { singular, typeLabel } from "#/features/components/type-label";
+import {
+	singular,
+	typeLabel,
+	typeMaps,
+} from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
@@ -38,6 +42,7 @@ import {
 import { Skeleton } from "#/ui/components/skeleton";
 import { readValue } from "./csv";
 import { fallbackOf, type SeriesCells, withEdits } from "./series-draft";
+import { SeriesDraftBar } from "./series-draft-bar";
 import { editSeriesDraft, useSeriesDraft } from "./series-draft-store";
 import { attributeSeriesQueryOptions } from "./series-read";
 
@@ -178,6 +183,9 @@ export function SeriesGridPage({
 	const { data: description } = useSuspenseQuery(
 		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
 	);
+	const { data: types } = useSuspenseQuery(
+		getListFrameworkComponentTypesSuspenseQueryOptions(framework),
+	);
 	const { data: saved } = useSuspenseQuery(
 		componentRowsQueryOptions(project, network, type),
 	);
@@ -191,6 +199,7 @@ export function SeriesGridPage({
 	const loaded = useSeriesDraft(project, network);
 	const draft = loaded?.draft;
 	const edits = draft?.changes[type]?.[attribute] ?? NO_EDITS;
+	const typeNames = useMemo(() => typeMaps(types.items).names, [types]);
 
 	const held = series.data;
 	const sources = useMemo<Column[]>(
@@ -278,75 +287,84 @@ export function SeriesGridPage({
 	const labels = held?.timesteps.length ?? networkRead.timesteps?.length ?? 0;
 
 	return (
-		<PageBody>
-			<PageHeader>
-				<PageHeaderHeading>
-					<PageHeaderTitle className="flex items-baseline gap-2">
-						<Mono>{attribute}</Mono>
-						<span className="font-normal text-base text-muted-foreground">
-							by timestep,{" "}
-							{plural(
-								saved.items.length,
-								singular(description.component_type),
-								typeLabel(type),
-							)}
-						</span>
-					</PageHeaderTitle>
-					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
-						<Link
-							to="/projects/$project/networks/$name"
-							params={{ project, name: network }}
-							className="text-link"
-						>
-							{network}
-						</Link>
-						<Badge
-							variant="outline"
-							className="font-mono"
-							render={
-								<Link
-									to="/projects/$project/networks/$name/components/$type"
-									params={{ project, name: network, type }}
-								/>
-							}
-						>
-							{type}
-						</Badge>
-						<span>
-							{[field?.unit, `${formatCount(labels)} timesteps`]
-								.filter(Boolean)
-								.join(" · ")}
-						</span>
-					</PageHeaderSubtitle>
-				</PageHeaderHeading>
-			</PageHeader>
-			{series.isError ? (
-				<Alert variant="destructive">
-					<AlertTitle>Could not read the series.</AlertTitle>
-					<AlertDescription>
-						{readProblem(series.error)?.detail ?? "Try again later."}
-					</AlertDescription>
-				</Alert>
-			) : held === undefined || loaded === undefined ? (
-				<Skeleton className="h-64 w-full" />
-			) : (
-				<DataGrid
-					columns={columns}
-					rows={rows}
-					rowId={rowId}
-					filterPlaceholder="Filter timesteps…"
-					summary={
-						editedCount === 0
-							? undefined
-							: `${plural(editedCount, "cell")} edited`
-					}
-					empty={
-						<p className="text-muted-foreground text-sm">
-							{network} has no time axis.
-						</p>
-					}
+		<>
+			{draft !== undefined && (
+				<SeriesDraftBar
+					network={networkRead}
+					draft={draft}
+					typeNames={typeNames}
 				/>
 			)}
-		</PageBody>
+			<PageBody>
+				<PageHeader>
+					<PageHeaderHeading>
+						<PageHeaderTitle className="flex items-baseline gap-2">
+							<Mono>{attribute}</Mono>
+							<span className="font-normal text-base text-muted-foreground">
+								by timestep,{" "}
+								{plural(
+									saved.items.length,
+									singular(description.component_type),
+									typeLabel(type),
+								)}
+							</span>
+						</PageHeaderTitle>
+						<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
+							<Link
+								to="/projects/$project/networks/$name"
+								params={{ project, name: network }}
+								className="text-link"
+							>
+								{network}
+							</Link>
+							<Badge
+								variant="outline"
+								className="font-mono"
+								render={
+									<Link
+										to="/projects/$project/networks/$name/components/$type"
+										params={{ project, name: network, type }}
+									/>
+								}
+							>
+								{type}
+							</Badge>
+							<span>
+								{[field?.unit, `${formatCount(labels)} timesteps`]
+									.filter(Boolean)
+									.join(" · ")}
+							</span>
+						</PageHeaderSubtitle>
+					</PageHeaderHeading>
+				</PageHeader>
+				{series.isError ? (
+					<Alert variant="destructive">
+						<AlertTitle>Could not read the series.</AlertTitle>
+						<AlertDescription>
+							{readProblem(series.error)?.detail ?? "Try again later."}
+						</AlertDescription>
+					</Alert>
+				) : held === undefined || loaded === undefined ? (
+					<Skeleton className="h-64 w-full" />
+				) : (
+					<DataGrid
+						columns={columns}
+						rows={rows}
+						rowId={rowId}
+						filterPlaceholder="Filter timesteps…"
+						summary={
+							editedCount === 0
+								? undefined
+								: `${plural(editedCount, "cell")} edited`
+						}
+						empty={
+							<p className="text-muted-foreground text-sm">
+								{network} has no time axis.
+							</p>
+						}
+					/>
+				)}
+			</PageBody>
+		</>
 	);
 }

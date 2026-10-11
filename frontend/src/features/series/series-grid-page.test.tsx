@@ -1,9 +1,12 @@
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { network } from "#/test/fixtures";
 import {
 	refusedIndexedDbWrites,
 	refuseIndexedDbWrites,
 } from "#/test/indexed-db";
+import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
 	screen,
@@ -17,10 +20,50 @@ import {
 	serveSeries,
 	serveTypeSeries,
 } from "#/test/series";
+import { server } from "#/test/server";
 import { forgetLoadedSeriesDrafts } from "./series-draft-store";
 
 const PAGE =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu";
+
+interface Patch {
+	ifMatch: string | null;
+	title: string | null;
+	description: string | null;
+	body: unknown;
+}
+
+function capturePatches(answer?: () => Response | undefined) {
+	const patches: Patch[] = [];
+	server.use(
+		http.patch(
+			"*/projects/:project/networks/:name/series",
+			async ({ request }) => {
+				const query = new URL(request.url).searchParams;
+				patches.push({
+					ifMatch: request.headers.get("If-Match"),
+					title: query.get("title"),
+					description: query.get("description"),
+					body: await request.json(),
+				});
+				return (
+					answer?.() ??
+					HttpResponse.json({
+						version_id: "v-10",
+						version_number: 10,
+						title: query.get("title") ?? "update series",
+						created_at: "2026-10-11T09:00:00Z",
+						parent_version_id: "v-7",
+						authoring_run_id: null,
+						restored_from: null,
+						copied_from: null,
+					})
+				);
+			},
+		),
+	);
+	return patches;
+}
 
 async function renderPage() {
 	const rendered = await renderWithRouter({ initialLocation: PAGE });
@@ -39,6 +82,17 @@ async function editCell(row: number, component: string, text: string) {
 	});
 	await userEvent.clear(input);
 	await userEvent.type(input, `${text}{Enter}`);
+}
+
+function draftBar() {
+	return screen.findByRole("region", { name: "Series draft" });
+}
+
+async function openSave() {
+	await userEvent.click(
+		within(await draftBar()).getByRole("button", { name: "Save as version…" }),
+	);
+	return within(await screen.findByRole("dialog", { name: /^Save / }));
 }
 
 test("the grid shows a column per generator by timestep, with the fallback where none is held", async () => {
@@ -76,6 +130,9 @@ test("an edit is kept in the series draft and survives a reload", async () => {
 		expect(await cell(1, "ES1-solar")).toHaveTextContent("0.5"),
 	);
 	expect(screen.getByText("1 cell edited")).toBeInTheDocument();
+	expect(await draftBar()).toHaveTextContent(
+		"1 series changedGenerator p_max_pu ×1",
+	);
 });
 
 test("when the browser refuses to store the draft, a warning says once that a reload loses the edits", async () => {
@@ -102,7 +159,49 @@ test("when the browser refuses to store the draft, a warning says once that a re
 	expect(screen.getByText("2 cells edited")).toBeInTheDocument();
 });
 
-test("a cell that is not a number is kept and marked", async () => {
+test("Save writes one PATCH with If-Match, each edited series in full, and a title", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const patches = capturePatches();
+	await renderPage();
+	await editCell(1, "ES1-solar", "0.5");
+	await editCell(2, "ES1-ccgt", "inf");
+
+	// Act
+	const dialog = await openSave();
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Version title")).toHaveValue(
+			"Edit p_max_pu for 2 generators",
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]).toEqual({
+		ifMatch: '"v-7"',
+		title: "Edit p_max_pu for 2 generators",
+		description: "Edited p_max_pu of ES1-solar and ES1-ccgt in the grid.",
+		body: {
+			generators: {
+				p_max_pu: {
+					"ES1-solar": [0.1, 0.5, 0.3],
+					"ES1-ccgt": [1, 1, "Infinity"],
+				},
+			},
+		},
+	});
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Series draft" }),
+		).not.toBeInTheDocument(),
+	);
+});
+
+test("an invalid cell is marked and keeps Save off", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
@@ -115,6 +214,90 @@ test("a cell that is not a number is kept and marked", async () => {
 	expect(
 		await within(await cell(1, "ES1-solar")).findByText("abc"),
 	).toHaveAttribute("aria-invalid", "true");
+	expect(
+		within(await draftBar()).getByRole("button", { name: "Save as version…" }),
+	).toBeDisabled();
+});
+
+test("a stale save keeps the changes on the newer version and saves against it", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	let current = "v-7";
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: current,
+					timesteps: [
+						"2030-01-01T00:00",
+						"2030-01-01T01:00",
+						"2030-01-01T02:00",
+					],
+					component_counts: { generators: 2 },
+				}),
+			),
+		),
+	);
+	let refuse = true;
+	const patches = capturePatches(() => {
+		if (!refuse) {
+			return undefined;
+		}
+		refuse = false;
+		current = "v-8";
+		return problemResponse(412, "precondition-failed", "stale");
+	});
+	await renderPage();
+	await editCell(1, "ES1-solar", "0.5");
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "Reload" }));
+	const bar = await draftBar();
+	await userEvent.click(
+		await within(bar).findByRole("button", { name: "Keep my changes" }),
+	);
+	const again = await openSave();
+	await userEvent.click(
+		again.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(2));
+	expect(patches.map((patch) => patch.ifMatch)).toEqual(['"v-7"', '"v-8"']);
+});
+
+test("a refusal names the column it concerns", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	capturePatches(() =>
+		problemResponse(422, "invalid-uploaded-series", "refused", {
+			errors: [
+				{
+					location: "Generator.ES1-solar.p_max_pu",
+					message: "value 1 is out of range",
+				},
+			],
+		}),
+	);
+	await renderPage();
+	await editCell(1, "ES1-solar", "0.5");
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	expect(
+		await dialog.findByText("ES1-solar p_max_pu: value 1 is out of range"),
+	).toBeInTheDocument();
 });
 
 test("the series sheet opens the grid for its attribute", async () => {
