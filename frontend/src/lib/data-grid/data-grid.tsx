@@ -1,5 +1,6 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import type {
+	CellFocusedEvent,
 	GetRowIdParams,
 	GridApi,
 	IRowNode,
@@ -42,6 +43,25 @@ interface DataGridProps<TRow> {
 	selection?: DataGridSelection;
 	// Rows it holds for stay above the rest under any sort, in the sort's order.
 	first?: (row: TRow) => boolean;
+	onCellFocused?: (cell: GridCell | undefined) => void;
+	// Text pasted while a cell has focus and no editor is open.
+	onPaste?: (text: string, at: GridCell) => void;
+}
+
+export interface GridCell {
+	rowId: string;
+	colId: string;
+}
+
+function focusedCell(api: GridApi | undefined): GridCell | undefined {
+	const focused = api?.getFocusedCell();
+	const rowId =
+		focused == null
+			? undefined
+			: api?.getDisplayedRowAtIndex(focused.rowIndex)?.id;
+	return focused == null || rowId === undefined
+		? undefined
+		: { rowId, colId: focused.column.getColId() };
 }
 
 interface DataGridSelection {
@@ -129,6 +149,8 @@ export function DataGrid<TRow>({
 	first,
 	focusCell,
 	selection,
+	onCellFocused,
+	onPaste,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const [quickFilter, setQuickFilter] = useState("");
@@ -249,7 +271,22 @@ export function DataGrid<TRow>({
 					</div>
 				</div>
 			)}
-			<div className={fitRows ? undefined : "min-h-0 flex-1"}>
+			<div
+				className={fitRows ? undefined : "min-h-0 flex-1"}
+				onPaste={
+					onPaste &&
+					((event) => {
+						const at = focusedCell(grid.current?.api);
+						const typing =
+							event.target instanceof HTMLInputElement ||
+							event.target instanceof HTMLTextAreaElement;
+						if (at !== undefined && !typing) {
+							event.preventDefault();
+							onPaste(event.clipboardData.getData("text/plain"), at);
+						}
+					})
+				}
+			>
 				<AgGridReact<TRow>
 					ref={grid}
 					theme={gridTheme}
@@ -271,6 +308,11 @@ export function DataGrid<TRow>({
 						selection === undefined ? undefined : SELECTION_COLUMN
 					}
 					onSelectionChanged={onSelectionChanged}
+					onCellFocused={
+						onCellFocused &&
+						(({ api }: CellFocusedEvent<TRow>) =>
+							onCellFocused(focusedCell(api)))
+					}
 					quickFilterText={quickFilter}
 					domLayout={fitRows ? "autoHeight" : "normal"}
 				/>

@@ -378,3 +378,127 @@ test("the series sheet opens the grid for its attribute", async () => {
 	).toBeInTheDocument();
 	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
 });
+
+test("a paste from Excel fills the cells from the focused one down and right", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+
+	// Act
+	await userEvent.click(await cell(0, "ES1-solar"));
+	await userEvent.paste("0.4\t0.5\r\n0.6\tNaN\r\n");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(1, "ES1-ccgt")).toHaveTextContent("NaN"),
+	);
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.4");
+	expect(await cell(0, "ES1-ccgt")).toHaveTextContent("0.5");
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.6");
+	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.3");
+	expect(screen.getByText("4 cells edited")).toBeInTheDocument();
+});
+
+test("Fill down copies the focused cell to every timestep down to the one chosen", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await userEvent.click(await cell(0, "ES1-solar"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Fill down…" }));
+	const dialog = within(await screen.findByRole("dialog"));
+	const to = dialog.getByLabelText("To");
+	await userEvent.clear(to);
+	await userEvent.type(to, "2030-01-01T01:00");
+	await userEvent.click(dialog.getByRole("button", { name: "Fill" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(1, "ES1-solar")).toHaveTextContent("0.1"),
+	);
+	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.3");
+	expect(screen.getByText("1 cell edited")).toBeInTheDocument();
+});
+
+test("Set range writes one value over a span of timesteps", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await userEvent.click(await cell(1, "ES1-ccgt"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Set range…" }));
+	const dialog = within(await screen.findByRole("dialog"));
+	await userEvent.type(dialog.getByLabelText("Value"), "-inf");
+	await userEvent.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(2, "ES1-ccgt")).toHaveTextContent("-Infinity"),
+	);
+	expect(await cell(1, "ES1-ccgt")).toHaveTextContent("-Infinity");
+	expect(await cell(0, "ES1-ccgt")).toHaveTextContent("1");
+});
+
+test("a value that is not a number is refused by Set range", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await userEvent.click(await cell(1, "ES1-ccgt"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Set range…" }));
+	const dialog = within(await screen.findByRole("dialog"));
+	await userEvent.type(dialog.getByLabelText("Value"), "1,5");
+	await userEvent.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await dialog.findByText("Not a number.")).toBeInTheDocument();
+	expect(screen.queryByText(/cells? edited/)).not.toBeInTheDocument();
+});
+
+test("Undo takes back the last action", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await editCell(2, "ES1-solar", "0.9");
+	await userEvent.click(await cell(0, "ES1-solar"));
+	await userEvent.paste("0.4\n0.5");
+	await waitFor(async () =>
+		expect(await cell(1, "ES1-solar")).toHaveTextContent("0.5"),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(1, "ES1-solar")).toHaveTextContent("0.2"),
+	);
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
+	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.9");
+});
+
+test("an invalid cell is listed above the grid, and Go to focuses it", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await editCell(2, "ES1-ccgt", "abc");
+	await userEvent.click(await cell(0, "ES1-solar"));
+
+	// Act
+	const problem = await screen.findByRole("alert");
+	await userEvent.click(within(problem).getByRole("button", { name: "Go to" }));
+
+	// Assert
+	expect(problem).toHaveTextContent("1 cell is not a number");
+	expect(problem).toHaveTextContent("ES1-ccgt at 2030-01-01T02:00: “abc”");
+	await waitFor(async () => expect(await cell(2, "ES1-ccgt")).toHaveFocus());
+});

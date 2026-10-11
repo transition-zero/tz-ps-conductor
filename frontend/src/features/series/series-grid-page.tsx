@@ -1,3 +1,4 @@
+import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
@@ -5,7 +6,8 @@ import {
 } from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { TextEditor } from "#/features/components/grid/editors";
 import { isSeriesCapable } from "#/features/components/grid/grid-fields";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
@@ -22,6 +24,7 @@ import {
 	type DataGridCellProps,
 	type DataGridColumn,
 	type DataGridEditorProps,
+	type GridCell,
 } from "#/lib/data-grid";
 import { formatCount, plural } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
@@ -32,6 +35,7 @@ import {
 } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Badge } from "#/ui/components/badge";
+import { Button } from "#/ui/components/button";
 import {
 	PageBody,
 	PageHeader,
@@ -41,9 +45,27 @@ import {
 } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { readValue } from "./csv";
-import { fallbackOf, type SeriesCells, withEdits } from "./series-draft";
+import {
+	badCells,
+	type CellEdit,
+	changedSeries,
+	fallbackOf,
+	type SeriesCells,
+	type SeriesDraft,
+	withEdits,
+} from "./series-draft";
 import { SeriesDraftBar } from "./series-draft-bar";
-import { editSeriesDraft, useSeriesDraft } from "./series-draft-store";
+import {
+	editSeriesDraft,
+	useSeriesDraft,
+	writeSeriesDraft,
+} from "./series-draft-store";
+import {
+	CellProblems,
+	pastedEdits,
+	RangeDialog,
+	type RangeRequest,
+} from "./series-grid-tools";
 import { attributeSeriesQueryOptions } from "./series-read";
 
 export async function loadSeriesGridPage(
@@ -218,16 +240,30 @@ export function SeriesGridPage({
 		[held, sources, edits],
 	);
 	const base = held?.version_id;
-	const columns = useMemo<DataGridColumn<TimestepRow>[]>(() => {
-		const edit = (component: string, row: TimestepRow, text: string) => {
-			if (base === undefined || text.trim() === row.cells[component]?.text) {
+	// The drafts before each action on this page, for Undo.
+	const [history, setHistory] = useState<(SeriesDraft | undefined)[]>([]);
+	useEffect(() => {
+		if (draft === undefined) {
+			setHistory([]);
+		}
+	}, [draft]);
+	const apply = useCallback(
+		(edits: readonly CellEdit[]) => {
+			if (base === undefined || edits.length === 0) {
 				return;
 			}
-			editSeriesDraft(project, network, (current) =>
-				withEdits(current, base, type, attribute, [
-					{ component, index: row.index, text },
-				]),
-			);
+			editSeriesDraft(project, network, (current) => {
+				setHistory((past) => [...past.slice(-19), current]);
+				return withEdits(current, base, type, attribute, edits);
+			});
+		},
+		[base, project, network, type, attribute],
+	);
+	const columns = useMemo<DataGridColumn<TimestepRow>[]>(() => {
+		const edit = (component: string, row: TimestepRow, text: string) => {
+			if (text.trim() !== row.cells[component]?.text) {
+				apply([{ component, index: row.index, text }]);
+			}
 		};
 		const editor = (component: string) =>
 			function SeriesCellEditor({
@@ -278,7 +314,49 @@ export function SeriesGridPage({
 				}),
 			),
 		];
-	}, [sources, field, base, project, network, type, attribute]);
+	}, [sources, field, apply]);
+
+	const names = useMemo(
+		() => sources.map(({ component }) => component),
+		[sources],
+	);
+	const labelList = held?.timesteps ?? [];
+	const [focused, setFocused] = useState<GridCell>();
+	const [goTo, setGoTo] = useState<GridCell>();
+	const [range, setRange] = useState<RangeRequest>();
+	const focusedComponent =
+		focused !== undefined && names.includes(focused.colId)
+			? { component: focused.colId, index: Number(focused.rowId) }
+			: undefined;
+	const paste = useCallback(
+		(text: string, at: GridCell) => {
+			if (!names.includes(at.colId)) {
+				return;
+			}
+			const { edits, dropped } = pastedEdits(
+				text,
+				{ component: at.colId, index: Number(at.rowId) },
+				names,
+				labelList.length,
+			);
+			apply(edits);
+			if (dropped > 0) {
+				toast(
+					`${plural(dropped, "pasted cell")} past the grid's edge left out.`,
+				);
+			}
+		},
+		[names, labelList.length, apply],
+	);
+	const problems = badCells(edits);
+	const elsewhere =
+		changedSeries(draft).reduce(
+			(count, { cells }) =>
+				count +
+				Object.values(cells).filter((text) => readValue(text) === undefined)
+					.length,
+			0,
+		) - problems.length;
 
 	const editedCount = Object.values(edits).reduce(
 		(count, cells) => count + Object.keys(cells).length,
@@ -347,22 +425,96 @@ export function SeriesGridPage({
 				) : held === undefined || loaded === undefined ? (
 					<Skeleton className="h-64 w-full" />
 				) : (
-					<DataGrid
-						columns={columns}
-						rows={rows}
-						rowId={rowId}
-						filterPlaceholder="Filter timesteps…"
-						summary={
-							editedCount === 0
-								? undefined
-								: `${plural(editedCount, "cell")} edited`
-						}
-						empty={
-							<p className="text-muted-foreground text-sm">
-								{network} has no time axis.
-							</p>
-						}
-					/>
+					<>
+						<CellProblems
+							cells={problems}
+							labels={labelList}
+							elsewhere={elsewhere}
+							onGoTo={({ component, index }) =>
+								setGoTo({ rowId: String(index), colId: component })
+							}
+						/>
+						<DataGrid
+							columns={columns}
+							rows={rows}
+							rowId={rowId}
+							focusCell={goTo}
+							onCellFocused={setFocused}
+							onPaste={paste}
+							actions={
+								<>
+									<span className="text-muted-foreground text-xs">
+										Ctrl+V pastes from the focused cell
+									</span>
+									<Button
+										variant="outline"
+										size="sm"
+										disabled={focusedComponent === undefined}
+										onClick={() =>
+											focusedComponent &&
+											setRange({
+												mode: "fill",
+												component: focusedComponent.component,
+												from: focusedComponent.index,
+												value:
+													rows[focusedComponent.index]?.cells[
+														focusedComponent.component
+													]?.text ?? "",
+											})
+										}
+									>
+										Fill down…
+									</Button>
+									<Button
+										variant="outline"
+										size="sm"
+										disabled={names.length === 0}
+										onClick={() =>
+											setRange({
+												mode: "set",
+												component:
+													focusedComponent?.component ?? names[0] ?? "",
+												from: focusedComponent?.index ?? 0,
+												value: "",
+											})
+										}
+									>
+										Set range…
+									</Button>
+									<Button
+										variant="outline"
+										size="sm"
+										disabled={history.length === 0}
+										onClick={() => {
+											writeSeriesDraft(project, network, history.at(-1));
+											setHistory((past) => past.slice(0, -1));
+										}}
+									>
+										<ArrowCounterClockwiseIcon data-icon="inline-start" />
+										Undo
+									</Button>
+								</>
+							}
+							filterPlaceholder="Filter timesteps…"
+							summary={
+								editedCount === 0
+									? undefined
+									: `${plural(editedCount, "cell")} edited`
+							}
+							empty={
+								<p className="text-muted-foreground text-sm">
+									{network} has no time axis.
+								</p>
+							}
+						/>
+						<RangeDialog
+							request={range}
+							components={names}
+							labels={labelList}
+							onApply={apply}
+							onClose={() => setRange(undefined)}
+						/>
+					</>
 				)}
 			</PageBody>
 		</>

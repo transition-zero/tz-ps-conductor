@@ -319,6 +319,7 @@ finding.
 | A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
 | One attribute's series across a type, read in windows at one version | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |
 | A network's series draft, held in IndexedDB | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft` | `features/series/series-draft-store` |
+| A spreadsheet paste as cell edits, a Fill down or Set range dialog, the list of cells that are not numbers | `pastedEdits`, `RangeDialog`, `CellProblems` | `features/series/series-grid-tools` |
 | The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 
@@ -348,6 +349,10 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
   does. Do not hand the grid API to features through the column context. If a second
   grid wants the same control, move it into the wrapper as a column option.
+- Community has no clipboard or range selection. `onPaste(text, cell)` hands over the
+  text pasted while a cell has focus and no editor is open, read from the paste event
+  (not the async clipboard API, so a test drives it with `userEvent.paste`), and
+  `onCellFocused` reports the focused cell; what a paste or a range does is the caller's.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and

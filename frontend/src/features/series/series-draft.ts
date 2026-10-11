@@ -3,7 +3,8 @@ import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { readValue } from "./csv";
 
 // url token -> attribute -> component -> timestep index -> the text typed into it.
-// The text, not a value, so a cell that does not read as one is kept and shown.
+// A value's text as `String` writes it; a cell that does not read as a value keeps
+// the text typed, so it can be shown and fixed.
 export type SeriesCells = Record<string, string>;
 export type SeriesChanges = Record<
 	string,
@@ -28,6 +29,12 @@ export interface ChangedSeries {
 	cells: SeriesCells;
 }
 
+export interface BadCell {
+	component: string;
+	index: number;
+	text: string;
+}
+
 export function withEdits(
 	draft: SeriesDraft | undefined,
 	baseVersion: string,
@@ -39,7 +46,11 @@ export function withEdits(
 	const attributes = changes[type] ?? {};
 	const columns = attributes[attribute] ?? {};
 	for (const { component, index, text } of edits) {
-		columns[component] = { ...columns[component], [index]: text.trim() };
+		const value = readValue(text);
+		columns[component] = {
+			...columns[component],
+			[index]: value === undefined ? text.trim() : String(value),
+		};
 	}
 	attributes[attribute] = columns;
 	changes[type] = attributes;
@@ -53,6 +64,16 @@ export function changedSeries(draft: SeriesDraft | undefined): ChangedSeries[] {
 				.filter(([, cells]) => Object.keys(cells).length > 0)
 				.map(([component, cells]) => ({ type, attribute, component, cells })),
 		),
+	);
+}
+
+export function badCells(
+	columns: Readonly<Record<string, SeriesCells>> | undefined,
+): BadCell[] {
+	return Object.entries(columns ?? {}).flatMap(([component, cells]) =>
+		Object.entries(cells)
+			.filter(([, text]) => readValue(text) === undefined)
+			.map(([index, text]) => ({ component, index: Number(index), text })),
 	);
 }
 
