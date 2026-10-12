@@ -97,7 +97,7 @@ class _GeneratorOnlyFramework(Framework):
         raise NotImplementedError
 
 
-pytestmark = pytest.mark.usefixtures("needs_components")
+pytestmark = pytest.mark.usefixtures("needs_series")
 
 
 @pytest.fixture(autouse=True)
