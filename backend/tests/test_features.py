@@ -34,6 +34,7 @@ from tests.steps.piecewise_curves import *  # noqa: F401, F403
 from tests.steps.pypsa_time_series import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403
 from tests.steps.run_listings import *  # noqa: F401, F403
+from tests.steps.run_logs import *  # noqa: F401, F403
 from tests.steps.series_index import *  # noqa: F401, F403
 from tests.steps.series_items import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403

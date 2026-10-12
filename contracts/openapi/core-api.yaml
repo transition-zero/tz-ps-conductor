@@ -1506,6 +1506,66 @@ components:
         limit: {type: integer}
         offset: {type: integer}
 
+    RunLogLine:
+      type: object
+      required: [seq, at, source, text]
+      properties:
+        seq:
+          type: integer
+          description: >-
+            Rises with every line the run's attempts write, so it is the cursor `after`
+            takes. The cap's marker is the one line that changes: it takes the `seq` of
+            the first line it dropped and its count is updated in place, so a reader
+            already past it does not see the final count.
+        at:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [solver, pypsa, linopy, composer]
+          description: >-
+            What wrote the line. `composer` marks a line Composer wrote itself: that the
+            attempt restarted after a recovery, or how many lines the cap dropped.
+        text: {type: string}
+
+    RunLogAttempt:
+      type: object
+      description: >-
+        The attempt a log page shows. `job_id` changes when the run is dispatched again,
+        and `attempt` counts from 1 within one job.
+      required: [job_id, attempt]
+      properties:
+        job_id: {type: string}
+        attempt: {type: integer}
+
+    RunLogPage:
+      type: object
+      description: One page of the solver's output for a run's latest attempt.
+      required: [lines, next_after, complete, attempt]
+      properties:
+        lines:
+          type: array
+          items: {$ref: '#/components/schemas/RunLogLine'}
+        next_after:
+          type: [integer, 'null']
+          description: >-
+            The `after` that asks for the lines past this page: the last line's `seq`, or
+            the `after` that was sent when the page holds no line. Null while the run has
+            written no line and no `after` was sent.
+        complete:
+          type: boolean
+          description: >-
+            True once the run has ended and this page reaches its last line, so no
+            further line can arrive.
+        attempt:
+          oneOf:
+            - $ref: '#/components/schemas/RunLogAttempt'
+            - type: 'null'
+          description: >-
+            The attempt whose lines the page holds: the one that wrote the run's most
+            recent line. Null while the run has written no line. When it changes between
+            pages, the lines read before belong to an earlier attempt.
+
     RunResults:
       type: object
       description: |
@@ -3791,6 +3851,46 @@ paths:
               schema: {$ref: '#/components/schemas/Run'}
         '404':
           description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/log:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [runs]
+      operationId: get_run_log
+      summary: Read the solver's output for a run, from a cursor.
+      description: |
+        The lines the latest attempt at the run has written, oldest first, while it runs
+        and after it ends. With `after`, the first `limit` lines past that cursor; with
+        no `after`, the last `limit` lines, so a first read shows the newest output.
+        Poll with `after` set to the page's `next_after` until `complete` is true.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0}
+          description: The `seq` of the last line already read.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 10000, default: 1000}
+          description: The most lines one page holds. Outside its bounds is a 422.
+      responses:
+        '200':
+          description: One page of the run's log.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunLogPage'}
+        '404':
+          description: Run not found (`run-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A cursor or limit outside its bounds.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

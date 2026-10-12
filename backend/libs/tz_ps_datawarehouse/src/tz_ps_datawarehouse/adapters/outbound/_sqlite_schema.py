@@ -62,3 +62,23 @@ JOBS = Table(
     # re-dispatch forks a new workflow, and DBOS chooses the forked id.
     Column("workflow_id", String, nullable=True),
 )
+
+RUN_LOG_LINES = Table(
+    "run_log_lines",
+    METADATA,
+    # The read cursor. AUTOINCREMENT, or SQLite reuses the numbers of the newest rows
+    # once a restart deletes them, and a reader past them would miss the lines written
+    # again.
+    Column("seq", Integer, primary_key=True, autoincrement=True),
+    Column("run_id", String, nullable=False),
+    Column("job_id", String, nullable=False),
+    Column("attempt", Integer, nullable=False),
+    Column("at", String, nullable=False),
+    Column("source", String, nullable=False),
+    Column("text", Text, nullable=False),
+    # Set on the one line that stands for what the cap dropped, and counts them.
+    Column("dropped", Integer, nullable=True),
+    Index("ix_run_log_lines_run", "run_id", "seq"),
+    Index("ix_run_log_lines_attempt", "job_id", "attempt", "seq"),
+    sqlite_autoincrement=True,
+)

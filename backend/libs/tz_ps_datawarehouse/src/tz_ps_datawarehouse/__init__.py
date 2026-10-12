@@ -33,6 +33,7 @@ from tz_ps_datawarehouse.errors import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.factories import build_run_store, build_warehouse
+from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.run_store import (
     DurableRunStore,
     RunFilter,
@@ -60,6 +61,7 @@ __all__ = [
     "StorageConfig",
     "WarehouseKind",
     "DuckdbLimits",
+    "LogCap",
     # contracts
     "DurableRunStore",
     "NetworkWarehouse",

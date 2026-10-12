@@ -277,20 +277,21 @@ def build_solver_dependencies(
 ) -> SolverDependencies:
     """A budget always, never ``None``: DuckDB left alone takes most of the machine."""
     limits = get_config(ComputeConfig).build_limits(storage.resolved_root_path)
-    return SolverDependencies(object_store, limits)
+    return SolverDependencies(object_store, limits, get_config(DurableConfig).log_poll_seconds)
 
 
 def _build_durable_runner_dependencies(
     storage: StorageConfig, object_store: ObjectStore
 ) -> DurableRunnerDependencies:
+    config = get_config(DurableConfig)
     return DurableRunnerDependencies(
         storage=storage,
         object_store=object_store,
-        runs=datawarehouse.build_run_store(storage),
+        runs=datawarehouse.build_run_store(storage, config.log_cap),
         networks=get_warehouse().networks,
         projects=get_warehouse().projects,
         solvers=build_solvers(storage, object_store),
-        config=get_config(DurableConfig),
+        config=config,
     )
 
 

@@ -9,17 +9,20 @@ reporting that it never finished.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import NamedTuple, Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 from tz_ps_models import (
     Job,
+    JobAttempt,
     JobStatus,
+    LogLine,
     NetworkRef,
     Outcome,
     RecordResult,
     Run,
+    RunLog,
     RunMeasurements,
     RunView,
     VersionId,
@@ -153,6 +156,41 @@ class RunStore(Protocol):
         recorded (first write stands); CONFLICT if a *different* terminal status was
         refused — a genuine fault the adapter logs, which an out-of-process caller
         should alert on and ack, never retry. Raises UnknownJobError if absent.
+        """
+        ...
+
+    def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
+        """Add ``lines`` after the attempt's last line, keeping it within the store's
+        ``LogCap``.
+
+        Past the cap the lines between the head and the tail are dropped, and one
+        ``COMPOSER`` line where they were counts them. Raises UnknownJobError if absent.
+        """
+        ...
+
+    def restart_log(self, job_id: str, attempt: int) -> None:
+        """Drop every line of this attempt, and no other's, before a recovered step
+        writes it again.
+
+        When there was a line to drop, a ``COMPOSER`` line notes the restart, so a
+        caller may restart every attempt before its first write. Raises UnknownJobError
+        if absent.
+        """
+        ...
+
+    def read_log(
+        self,
+        run_id: str,
+        *,
+        after: int | None = None,
+        limit: int,
+        attempt: JobAttempt | None = None,
+    ) -> RunLog:
+        """At most ``limit`` lines of one attempt at the run, in ``seq`` order.
+
+        With ``after``, the first lines whose ``seq`` is greater; without it, the last
+        ``limit`` lines. ``attempt`` None reads the attempt that wrote the run's most
+        recent line. Raises RunNotFoundError if the run is absent.
         """
         ...
 

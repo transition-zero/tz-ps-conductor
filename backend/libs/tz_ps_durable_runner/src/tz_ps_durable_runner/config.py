@@ -4,7 +4,11 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from pydantic import Field
+from tz_ps_datawarehouse import LogCap
 from tz_ps_models import Config
+from tz_ps_ports import DEFAULT_LOG_POLL_SECONDS
+
+_DEFAULT_LOG_CAP = LogCap()
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,10 @@ class DurableConfig(Config):
     storage_backoff_seconds: float = Field(default=5.0, ge=0.0)
     storage_backoff_rate: float = Field(default=3.0, ge=1.0)
 
+    log_head_lines: int = Field(default=_DEFAULT_LOG_CAP.head_lines, ge=0)
+    log_tail_lines: int = Field(default=_DEFAULT_LOG_CAP.tail_lines, ge=1)
+    log_poll_seconds: float = Field(default=DEFAULT_LOG_POLL_SECONDS, gt=0.0)
+
     @property
     def retry_policy(self) -> RetryPolicy:
         return RetryPolicy(self.max_attempts, self.backoff_seconds, self.backoff_rate)
@@ -47,3 +55,7 @@ class DurableConfig(Config):
         return RetryPolicy(
             self.storage_max_attempts, self.storage_backoff_seconds, self.storage_backoff_rate
         )
+
+    @property
+    def log_cap(self) -> LogCap:
+        return LogCap(self.log_head_lines, self.log_tail_lines)
