@@ -81,6 +81,13 @@ def _declare_seasonal_factor(attributes: dict[str, Any]) -> None:
     attributes["math"] = yaml.safe_dump(math)
 
 
+def _split_link_capacity(inputs: xr.Dataset) -> xr.Dataset:
+    capacity = inputs["flow_cap_max"].copy()
+    capacity.loc[{"nodes": "region1", "techs": "region1_to_region2"}] = 10000.0
+    capacity.loc[{"nodes": "region2", "techs": "region1_to_region2"}] = 20000.0
+    return inputs.assign(flow_cap_max=capacity)
+
+
 _CHANGES: dict[str, Callable[[Path], Path]] = {
     "config.init.time_cluster is set": lambda target: _rewrite(
         target, attributes=_edit_config(lambda init: init.update(time_cluster="clusters.csv"))
@@ -98,6 +105,9 @@ _CHANGES: dict[str, Callable[[Path], Path]] = {
         target, inputs=_add_seasonal_factor, attributes=_declare_seasonal_factor
     ),
     "the file is named model.json": lambda target: _rewrite(target.with_suffix(".json")),
+    "a transmission link's flow_cap_max differs between its two nodes": lambda target: _rewrite(
+        target, inputs=_split_link_capacity
+    ),
 }
 
 

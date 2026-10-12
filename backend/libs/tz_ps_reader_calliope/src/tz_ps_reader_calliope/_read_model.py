@@ -18,6 +18,7 @@ from tz_ps_reader_calliope._representable import (
     validate_config,
     validate_inputs,
     validate_labels,
+    validate_tech_level_values,
 )
 
 
@@ -40,7 +41,7 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
     validate_inputs(inputs, custom.keys())
     timesteps = _read_timesteps(inputs)
     inputs = inputs.assign_coords(timesteps=timesteps) if len(timesteps) else inputs
-    return ReadModel(
+    read = ReadModel(
         name=str(init.get("name") or fallback),
         timesteps=timesteps,
         inputs=_read_inputs(inputs, custom),
@@ -49,6 +50,8 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
         math=applied,
         custom_parameters=frozenset(custom),
     )
+    validate_tech_level_values(read)
+    return read
 
 
 def _read_timesteps(inputs: xr.Dataset) -> pd.DatetimeIndex:

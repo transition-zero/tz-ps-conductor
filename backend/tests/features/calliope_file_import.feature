@@ -31,13 +31,14 @@ Feature: Importing a Calliope model from a NetCDF file or a model.yaml
     And no imported network is created
 
     Examples:
-      | change                                         | named                    |
-      | config.init.time_cluster is set                | "time_cluster"           |
-      | config.init.resample is set                    | "resample"               |
-      | config.init.mode is "operate"                  | "mode" and "operate"     |
-      | calliope_version is "0.6.10"                   | "0.6.10" and "0.7.0"     |
-      | a custom-maths parameter varies over timesteps | "seasonal_factor"        |
-      | the file is named model.json                   | "'.json'"                |
+      | change                                                           | named                                   |
+      | config.init.time_cluster is set                                  | "time_cluster"                          |
+      | config.init.resample is set                                      | "resample"                              |
+      | config.init.mode is "operate"                                    | "mode" and "operate"                    |
+      | calliope_version is "0.6.10"                                     | "0.6.10" and "0.7.0"                    |
+      | a custom-maths parameter varies over timesteps                   | "seasonal_factor"                       |
+      | the file is named model.json                                     | "'.json'"                               |
+      | a transmission link's flow_cap_max differs between its two nodes | "flow_cap_max" and "region1_to_region2" |
 
   Scenario: An imported Calliope network accepts a pandas Series on the same dates
     Given the committed Calliope fixture "national_scale.nc"

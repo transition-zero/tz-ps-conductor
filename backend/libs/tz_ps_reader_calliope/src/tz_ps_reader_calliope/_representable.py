@@ -10,8 +10,9 @@ from collections.abc import Collection, Mapping
 from typing import Any, Final
 
 import xarray as xr
+from tz_ps_calliope import ReadModel
 from tz_ps_calliope.attribute_names import AttributeNameError, validate_label
-from tz_ps_calliope.import_network import FREE_TEXT
+from tz_ps_calliope.import_network import FREE_TEXT, list_tech_level_conflicts
 from tz_ps_calliope.registry import EntryKind, load_registry, read_registry_version
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
@@ -90,3 +91,11 @@ def validate_inputs(inputs: xr.Dataset, custom: Collection[str]) -> None:
                 f'the input "{name}" is declared neither by Calliope {read_registry_version()} '
                 "nor by the model's custom maths"
             )
+
+
+def validate_tech_level_values(read: ReadModel) -> None:
+    """A transmission tech's values and the Tech-only inputs are stored once, on the Tech,
+    so every active node of the tech must hold the same value."""
+    conflicts = list_tech_level_conflicts(read)
+    if conflicts:
+        raise _refuse("; ".join(conflicts))

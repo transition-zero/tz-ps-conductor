@@ -144,29 +144,76 @@ def _normalise(value: Any) -> MetadataValue:
     return normalise_extended_float(float(plain))  # type: ignore[no-any-return]
 
 
+def list_tech_level_conflicts(read: ReadModel) -> list[str]:
+    """One message for each value a tech holds at tech level only, a transmission tech's
+    value or a Tech-only input, that its active nodes do not all hold equally.
+
+    The reader calls this to refuse such a file before ``import_read_model`` runs.
+    """
+    transmission = _find_transmission_techs(read)
+    held: defaultdict[_Key, _Held] = defaultdict(_Held)
+    per_node: defaultdict[_PerNode, dict[str, _Value]] = defaultdict(dict)
+    for name, values in read.inputs.items():
+        if name in TECH_ONLY_INPUTS or _holds_any_tech(values, transmission):
+            _place_input(read, name, values, held, per_node)
+    active = _list_active_nodes(read)
+    return [
+        _describe_conflict(placed)
+        for placed, by_node in per_node.items()
+        if _is_tech_level_only(placed, transmission)
+        and active[placed.tech]
+        and not _is_uniform(by_node, active[placed.tech])
+    ]
+
+
+def _holds_any_tech(values: pd.Series, techs: frozenset[str]) -> bool:
+    if not techs or "techs" not in list_dimensions(values):
+        return False
+    return not techs.isdisjoint(str(tech) for tech in values.index.unique(level="techs"))
+
+
+def _list_active_nodes(read: ReadModel) -> defaultdict[str, list[str]]:
+    active: defaultdict[str, list[str]] = defaultdict(list)
+    for node, tech in read.active_pairs:
+        active[tech].append(node)
+    return active
+
+
+def _is_tech_level_only(placed: _PerNode, transmission: frozenset[str]) -> bool:
+    return placed.tech in transmission or placed.family in TECH_ONLY_INPUTS
+
+
+def _is_uniform(by_node: Mapping[str, _Value], nodes: Sequence[str]) -> bool:
+    found = [by_node.get(node, _UNSET) for node in nodes]
+    return all(value is not _UNSET and value == found[0] for value in found)
+
+
+def _describe_conflict(placed: _PerNode) -> str:
+    return (
+        f"{placed.attribute!r} differs between the nodes of tech {placed.tech!r}, "
+        "which holds it at tech level only"
+    )
+
+
 def _lift(
     read: ReadModel,
     transmission: frozenset[str],
     per_node: Mapping[_PerNode, dict[str, _Value]],
     held: defaultdict[_Key, _Held],
 ) -> None:
-    active: defaultdict[str, list[str]] = defaultdict(list)
-    for node, tech in read.active_pairs:
-        active[tech].append(node)
+    active = _list_active_nodes(read)
     for placed, by_node in per_node.items():
         nodes = active[placed.tech]
         if not nodes:
             # Calliope reads no value of a tech active nowhere.
             continue
-        found = [by_node.get(node, _UNSET) for node in nodes]
-        if all(value is not _UNSET and value == found[0] for value in found):
+        if _is_uniform(by_node, nodes):
             target = held[(TECH, placed.tech)]
             target.put(placed.attribute, by_node[nodes[0]], is_unmapped=placed.is_unmapped)
-        elif placed.tech in transmission or placed.family in TECH_ONLY_INPUTS:
-            raise ValueError(
-                f"{placed.attribute!r} differs between the nodes of tech {placed.tech!r}, "
-                "which holds it at tech level only"
-            )
+        elif _is_tech_level_only(placed, transmission):
+            # The reader refuses such a file (list_tech_level_conflicts); this guards a
+            # ReadModel built by hand.
+            raise ValueError(_describe_conflict(placed))
         else:
             for node in nodes:
                 if node in by_node:

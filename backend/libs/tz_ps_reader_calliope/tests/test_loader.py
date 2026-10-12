@@ -143,3 +143,38 @@ def test_a_model_yaml_calliope_refuses_is_unreadable_naming_calliope(tmp_path: P
 
     assert refused.value.reason is LoadFailureReason.UNREADABLE_CONTENT
     assert "Calliope could not read the model" in (refused.value.detail or "")
+
+
+def _split_link_capacity(inputs: xr.Dataset) -> xr.Dataset:
+    capacity = inputs["flow_cap_max"].copy()
+    capacity.loc[{"nodes": "region1", "techs": "region1_to_region2"}] = 10000.0
+    capacity.loc[{"nodes": "region2", "techs": "region1_to_region2"}] = 20000.0
+    return inputs.assign(flow_cap_max=capacity)
+
+
+def _split_carrier_out(inputs: xr.Dataset) -> xr.Dataset:
+    carrier_out = inputs["carrier_out"].copy()
+    carrier_out.loc[{"nodes": "region2", "techs": "region1_to_region2", "carriers": "power"}] = 0
+    return inputs.assign(carrier_out=carrier_out)
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        (_split_link_capacity, ["'flow_cap_max'", "'region1_to_region2'"]),
+        (_split_carrier_out, ["'carrier_out[carriers=power]'", "'region1_to_region2'"]),
+    ],
+    ids=["transmission", "tech-only"],
+)
+def test_a_tech_level_value_that_differs_between_nodes_is_refused_by_the_reader(
+    change: Callable[[xr.Dataset], xr.Dataset], named: list[str], rewrite_calliope_file: Any
+) -> None:
+    path = rewrite_calliope_file("national_scale.nc", inputs=change)
+
+    with pytest.raises(NetworkLoadError) as refused:
+        load_calliope_model(path)
+
+    assert refused.value.reason is LoadFailureReason.UNREADABLE_CONTENT
+    assert refused.value.detail is not None
+    for name in named:
+        assert name in refused.value.detail
