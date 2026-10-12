@@ -61,7 +61,7 @@ Evidence is from research on `main` at f7046bbf.
 - **An unreadable file has no HTTP mapping.**
   - `NetworkLoadError` carries a `LoadFailureReason` (`tz_ps_ports/errors.py:26-33`) and
     is unmapped.
-  - A missing reader is a bare `ImportError` (`tz_ps_http/dependencies.py:94-97`), which
+  - A missing reader is a bare `ImportError` (`backend/src/tz_ps_composer/dependencies.py:94-97`), which
     would surface as a 500.
 - **The response already holds most of the summary.** Create already answers
   `schemas.Network`, with `timesteps` and `component_counts` (`schemas.py:199-209`,

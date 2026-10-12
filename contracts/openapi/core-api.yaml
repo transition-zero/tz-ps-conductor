@@ -1520,8 +1520,10 @@ components:
         seq:
           type: integer
           description: >-
-            Rises with every line the run's attempts write and is never reused, so it is
-            the cursor `after` takes.
+            Rises with every line the run's attempts write, so it is the cursor `after`
+            takes. The cap's marker is the one line that changes: it takes the `seq` of
+            the first line it dropped and its count is updated in place, so a reader
+            already past it does not see the final count.
         at:
           type: string
           format: date-time
@@ -2000,7 +2002,7 @@ paths:
           required: false
           schema: {type: [string, 'null']}
           description: >-
-            The first version's description. Left out or blank, it is the request
+            The first version's description. Left out or empty, it is the request
             note.
       requestBody:
         required: true

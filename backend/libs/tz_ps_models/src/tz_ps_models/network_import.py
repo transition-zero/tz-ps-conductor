@@ -45,7 +45,11 @@ class NetworkFileWarning(BaseModel):
 
     @property
     def location(self) -> str:
-        parts = (self.component_type, self.name, self.attribute)
+        # An attribute without a name keeps the empty name part, so `Carrier..co2` does
+        # not read as a component called `co2`.
+        if self.attribute is not None:
+            return ".".join((self.component_type, self.name or "", self.attribute))
+        parts = (self.component_type, self.name)
         return ".".join(part for part in parts if part is not None)
 
     @staticmethod
