@@ -4,14 +4,16 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invalidateLanded } from "#/features/networks/latest-run";
+import { SaveAsNetworkDialog } from "#/features/networks/save-as-network-dialog";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { VersionName } from "#/features/versions/version-name";
 import { shortId } from "#/lib/short-id";
 import type { Run } from "#/sdk/generated/model/run";
 import { getGetRunSuspenseQueryOptions } from "#/sdk/generated/runs/runs";
+import { Button } from "#/ui/components/button";
 import {
 	PageBody,
 	PageHeader,
@@ -99,6 +101,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 	const succeeded = run.status === "succeeded";
 	const tab: RunTab = succeeded ? (search.tab ?? "results") : "log";
 	const solved = solvedFrom(run);
+	const [copying, setCopying] = useState(false);
 
 	return (
 		<PageBody>
@@ -134,6 +137,9 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 				</PageHeaderHeading>
 				{solved !== undefined && (
 					<PageHeaderActions>
+						<Button variant="outline" onClick={() => setCopying(true)}>
+							Save as new network…
+						</Button>
 						<DownloadResults run={run} solved={solved} />
 					</PageHeaderActions>
 				)}
@@ -175,6 +181,15 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 					)}
 				</TabsContent>
 			</Tabs>
+			{solved !== undefined && (
+				<SaveAsNetworkDialog
+					project={solved.project}
+					name={solved.network}
+					versionId={solved.version}
+					open={copying}
+					onOpenChange={setCopying}
+				/>
+			)}
 		</PageBody>
 	);
 }

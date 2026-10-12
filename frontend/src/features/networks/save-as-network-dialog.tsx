@@ -70,6 +70,7 @@ function suggestName(source: string, names: readonly string[]): string {
 interface SaveAsNetworkDialogProps {
 	project: string;
 	name: string;
+	versionId?: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -77,6 +78,7 @@ interface SaveAsNetworkDialogProps {
 export function SaveAsNetworkDialog({
 	project,
 	name,
+	versionId,
 	open,
 	onOpenChange,
 }: SaveAsNetworkDialogProps) {
@@ -96,6 +98,7 @@ export function SaveAsNetworkDialog({
 					<SaveAsNetworkForm
 						project={project}
 						name={name}
+						versionId={versionId}
 						onSubmittingChange={setSubmitting}
 						onDone={() => onOpenChange(false)}
 					/>
@@ -108,11 +111,13 @@ export function SaveAsNetworkDialog({
 function SaveAsNetworkForm({
 	project,
 	name,
+	versionId,
 	onSubmittingChange,
 	onDone,
 }: {
 	project: string;
 	name: string;
+	versionId: string | undefined;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
@@ -137,7 +142,7 @@ function SaveAsNetworkForm({
 		defaultValues: {
 			project,
 			name: "",
-			versionId: current,
+			versionId: versionId ?? current,
 			description: "",
 		},
 		onSubmit: async ({ value }) => {
@@ -204,10 +209,14 @@ function SaveAsNetworkForm({
 	}, [form, listed.data]);
 
 	useEffect(() => {
-		if (current !== "" && !form.getFieldMeta("versionId")?.isDirty) {
+		if (
+			versionId === undefined &&
+			current !== "" &&
+			!form.getFieldMeta("versionId")?.isDirty
+		) {
 			form.setFieldValue("versionId", current, { dontUpdateMeta: true });
 		}
-	}, [form, current]);
+	}, [form, current, versionId]);
 
 	return (
 		<form

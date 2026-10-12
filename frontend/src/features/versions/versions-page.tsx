@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useState } from "react";
 import { NetworkStatus } from "#/features/networks/network-status";
+import { SaveAsNetworkDialog } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { plural } from "#/lib/format-number";
@@ -64,6 +65,7 @@ export function VersionsPage({
 	const navigate = useNavigate();
 	const [selected, setSelected] = useState<string[]>([]);
 	const [restoring, setRestoring] = useState<NetworkVersion>();
+	const [copying, setCopying] = useState<string>();
 	const history = buildHistory(versions.items, network.version_id);
 	const current = history.rows.find((row) => row.current);
 
@@ -134,12 +136,24 @@ export function VersionsPage({
 								: () =>
 										compare(row.version.version_id, current.version.version_id)
 						}
+						onSaveAsNetwork={() => setCopying(row.version.version_id)}
 						onRestore={
 							row.current ? undefined : () => setRestoring(row.version)
 						}
 					/>
 				))}
 			</ul>
+			<SaveAsNetworkDialog
+				project={project}
+				name={name}
+				versionId={copying}
+				open={copying !== undefined}
+				onOpenChange={(open) => {
+					if (!open) {
+						setCopying(undefined);
+					}
+				}}
+			/>
 			{restoring !== undefined && (
 				<RestoreVersionDialog
 					project={project}
@@ -163,6 +177,7 @@ function VersionRow({
 	checked,
 	onCheckedChange,
 	onCompareWithCurrent,
+	onSaveAsNetwork,
 	onRestore,
 }: {
 	row: HistoryRow;
@@ -170,6 +185,7 @@ function VersionRow({
 	checked: boolean;
 	onCheckedChange: (checked: boolean) => void;
 	onCompareWithCurrent: (() => void) | undefined;
+	onSaveAsNetwork: () => void;
 	onRestore: (() => void) | undefined;
 }) {
 	const { version } = row;
@@ -228,12 +244,15 @@ function VersionRow({
 				<span className="w-36 shrink-0 text-muted-foreground text-xs tabular-nums">
 					{formatMoment(version.created_at)}
 				</span>
-				<span className="flex w-64 shrink-0 justify-end gap-2">
+				<span className="flex w-96 shrink-0 justify-end gap-2">
 					{onCompareWithCurrent !== undefined && (
 						<Button variant="outline" size="sm" onClick={onCompareWithCurrent}>
 							Compare with current
 						</Button>
 					)}
+					<Button variant="outline" size="sm" onClick={onSaveAsNetwork}>
+						Save as new network…
+					</Button>
 					{onRestore !== undefined && (
 						<Button variant="outline" size="sm" onClick={onRestore}>
 							Restore…
