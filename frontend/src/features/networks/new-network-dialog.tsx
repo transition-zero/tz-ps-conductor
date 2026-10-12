@@ -43,7 +43,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
-import { Tabs, TabsList, TabsTrigger } from "#/ui/components/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
 import {
 	fileProblem,
 	importFailureWords,
@@ -234,7 +234,8 @@ function NewNetworkForm({
 			await landImport(await settleImport(accepted));
 		} catch (error) {
 			const words =
-				readProblem(error)?.detail ?? "Could not check on the import.";
+				readProblem(error)?.detail ??
+				"Could not check on the import. It may still be running.";
 			if (open.current) {
 				show({ fields: {}, form: words });
 			} else {
@@ -330,16 +331,17 @@ function NewNetworkForm({
 						: `An empty network in ${projectLabel(project)} on a modelling framework. Components go in afterwards.`}
 				</DialogDescription>
 			</DialogHeader>
-			<form.Subscribe selector={(state) => state.isSubmitting}>
-				{(submitting) => (
-					<Tabs
-						value={mode}
-						onValueChange={(next: Mode) => {
-							reset();
-							setFailed(undefined);
-							form.setFieldValue("mode", next);
-						}}
-					>
+			<Tabs
+				className="gap-4"
+				value={mode}
+				onValueChange={(next: Mode) => {
+					reset();
+					setFailed(undefined);
+					form.setFieldValue("mode", next);
+				}}
+			>
+				<form.Subscribe selector={(state) => state.isSubmitting}>
+					{(submitting) => (
 						<TabsList className="w-full">
 							<TabsTrigger value="empty" disabled={submitting}>
 								New empty model
@@ -348,139 +350,153 @@ function NewNetworkForm({
 								Load a model
 							</TabsTrigger>
 						</TabsList>
-					</Tabs>
+					)}
+				</form.Subscribe>
+				{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
+				{failed !== undefined && (
+					<Alert variant="destructive">
+						<AlertTitle>Could not import {failed.file_name}</AlertTitle>
+						<AlertDescription>
+							<p>{importFailureWords(failed)}</p>
+							{failed.error != null && (
+								<p className="break-words font-mono text-muted-foreground text-xs">
+									{failed.error}
+								</p>
+							)}
+						</AlertDescription>
+					</Alert>
 				)}
-			</form.Subscribe>
-			{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
-			{failed !== undefined && (
-				<Alert variant="destructive">
-					<AlertTitle>Could not import {failed.file_name}</AlertTitle>
-					<AlertDescription>
-						<p>{importFailureWords(failed)}</p>
-						{failed.error != null && (
-							<p className="break-words font-mono text-muted-foreground text-xs">
-								{failed.error}
-							</p>
+				<TabsContent value={mode}>
+					<FieldGroup>
+						<div className="grid grid-cols-2 gap-4">
+							<form.Field
+								name="name"
+								validators={{
+									onChange: ({ value }) => nameRefusal(value, names, "network"),
+								}}
+							>
+								{(field) => {
+									const message = shownError(
+										refusal.fields.name,
+										field.state.meta,
+									);
+									return (
+										<Field data-invalid={message !== undefined}>
+											<FieldLabel htmlFor="new-network-name">Name</FieldLabel>
+											<Input
+												id="new-network-name"
+												value={field.state.value}
+												onBlur={field.handleBlur}
+												onChange={(event) => {
+													clear("name");
+													field.handleChange(event.target.value);
+												}}
+												aria-invalid={message !== undefined}
+											/>
+											<FieldMessage error={message} value={field.state.value} />
+										</Field>
+									);
+								}}
+							</form.Field>
+							<form.Field
+								name="framework"
+								validators={{
+									onChange: ({ value }) => frameworkProblem(value),
+								}}
+							>
+								{(field) => {
+									const message = shownError(
+										refusal.fields.framework,
+										field.state.meta,
+									);
+									return (
+										<Field data-invalid={message !== undefined}>
+											<FieldLabel htmlFor="new-network-framework">
+												Framework
+											</FieldLabel>
+											<Select
+												value={
+													field.state.value === "" ? null : field.state.value
+												}
+												onValueChange={(next) => {
+													clear("framework");
+													field.handleChange(next ?? "");
+												}}
+											>
+												<SelectTrigger
+													id="new-network-framework"
+													className="w-full"
+													onBlur={field.handleBlur}
+													aria-invalid={message !== undefined}
+												>
+													<SelectValue placeholder="Select a framework" />
+												</SelectTrigger>
+												<SelectContent>
+													{frameworks.map((framework) => (
+														<SelectItem key={framework} value={framework}>
+															{framework}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+											<FieldMessage
+												error={message}
+												description="The framework the network is modelled in."
+											/>
+										</Field>
+									);
+								}}
+							</form.Field>
+						</div>
+						{loading ? (
+							<form.Field
+								name="file"
+								validators={{
+									onChange: ({ value }) => fileProblem(value),
+								}}
+							>
+								{(field) => {
+									const message = shownError(
+										refusal.fields.file,
+										field.state.meta,
+									);
+									return (
+										<Field data-invalid={message !== undefined}>
+											<FieldLabel htmlFor="new-network-file">
+												Model file
+											</FieldLabel>
+											<Input
+												id="new-network-file"
+												type="file"
+												accept=".nc"
+												onBlur={field.handleBlur}
+												onChange={(event) => {
+													clear("file");
+													field.handleChange(event.target.files?.[0]);
+												}}
+												aria-invalid={message !== undefined}
+											/>
+											<FieldMessage
+												error={message}
+												description="A NetCDF (.nc) file of up to 1 GiB."
+											/>
+										</Field>
+									);
+								}}
+							</form.Field>
+						) : (
+							<TimeAxisFields
+								form={form}
+								fields="timeAxis"
+								idPrefix="new-network"
+								offerNone
+								refusal={refusal.fields.timesteps}
+								onEdit={() => clear("timesteps")}
+							/>
 						)}
-					</AlertDescription>
-				</Alert>
-			)}
-			<FieldGroup>
-				<div className="grid grid-cols-2 gap-4">
-					<form.Field
-						name="name"
-						validators={{
-							onChange: ({ value }) => nameRefusal(value, names, "network"),
-						}}
-					>
-						{(field) => {
-							const message = shownError(refusal.fields.name, field.state.meta);
-							return (
-								<Field data-invalid={message !== undefined}>
-									<FieldLabel htmlFor="new-network-name">Name</FieldLabel>
-									<Input
-										id="new-network-name"
-										value={field.state.value}
-										onBlur={field.handleBlur}
-										onChange={(event) => {
-											clear("name");
-											field.handleChange(event.target.value);
-										}}
-										aria-invalid={message !== undefined}
-									/>
-									<FieldMessage error={message} value={field.state.value} />
-								</Field>
-							);
-						}}
-					</form.Field>
-					<form.Field
-						name="framework"
-						validators={{ onChange: ({ value }) => frameworkProblem(value) }}
-					>
-						{(field) => {
-							const message = shownError(
-								refusal.fields.framework,
-								field.state.meta,
-							);
-							return (
-								<Field data-invalid={message !== undefined}>
-									<FieldLabel htmlFor="new-network-framework">
-										Framework
-									</FieldLabel>
-									<Select
-										value={field.state.value === "" ? null : field.state.value}
-										onValueChange={(next) => {
-											clear("framework");
-											field.handleChange(next ?? "");
-										}}
-									>
-										<SelectTrigger
-											id="new-network-framework"
-											className="w-full"
-											onBlur={field.handleBlur}
-											aria-invalid={message !== undefined}
-										>
-											<SelectValue placeholder="Select a framework" />
-										</SelectTrigger>
-										<SelectContent>
-											{frameworks.map((framework) => (
-												<SelectItem key={framework} value={framework}>
-													{framework}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-									<FieldMessage
-										error={message}
-										description="The framework the network is modelled in."
-									/>
-								</Field>
-							);
-						}}
-					</form.Field>
-				</div>
-				{loading ? (
-					<form.Field
-						name="file"
-						validators={{
-							onChange: ({ value }) => fileProblem(value),
-						}}
-					>
-						{(field) => {
-							const message = shownError(refusal.fields.file, field.state.meta);
-							return (
-								<Field data-invalid={message !== undefined}>
-									<FieldLabel htmlFor="new-network-file">Model file</FieldLabel>
-									<Input
-										id="new-network-file"
-										type="file"
-										accept=".nc"
-										onBlur={field.handleBlur}
-										onChange={(event) => {
-											clear("file");
-											field.handleChange(event.target.files?.[0]);
-										}}
-										aria-invalid={message !== undefined}
-									/>
-									<FieldMessage
-										error={message}
-										description="A NetCDF (.nc) file of up to 1 GiB."
-									/>
-								</Field>
-							);
-						}}
-					</form.Field>
-				) : (
-					<TimeAxisFields
-						form={form}
-						fields="timeAxis"
-						idPrefix="new-network"
-						offerNone
-						refusal={refusal.fields.timesteps}
-						onEdit={() => clear("timesteps")}
-					/>
-				)}
-			</FieldGroup>
+					</FieldGroup>
+				</TabsContent>
+			</Tabs>
 			{importing !== undefined && (
 				<p className="text-muted-foreground text-sm">
 					Importing {importing}. The import carries on if you close this dialog.

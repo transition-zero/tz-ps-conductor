@@ -461,8 +461,7 @@ for the owner's confirmation:
   #145 stays open.
 - **Imports run on their own queue, `tz-ps-import`,** at the solve queue's
   `worker_concurrency`. `APPLICATION_VERSION` went to 7 for the workflow and to 8 for
-  `ImportOutcome.warnings`. The record's migrations are 0006, 0007 and 0008, with 0006 on
-  0004 until #718's 0005 lands; whichever lands second re-points its `down_revision`.
+  `ImportOutcome.warnings`. The record's migrations are 0006, 0007 and 0008.
 - **Start-up submits again an import a stop left with no workflow (#741).**
   `submit_stranded_imports` runs after `mark_stranded_jobs_failed` and takes every import
   with no outcome whose workflow DBOS does not know. A claimed one is submitted under its
@@ -472,8 +471,9 @@ for the owner's confirmation:
   the network's first version, `VersionInfo.authoring_import_id` (git: an
   `Authoring-Import` trailer). A kill between the warehouse write and the step's
   checkpoint replays into `NetworkAlreadyExistsError`, which `_save_network` answers with
-  that version when the id is this import's. The JSON warehouse stores no id, so there it
-  still fails `network-exists`, although the network landed.
+  that version when the id is this import's. The JSON warehouse keeps the id until the network's
+  next write, so a replay before then finds the saved network; after a later write it still
+  fails `network-exists`.
 - **An import a later version bump strands is run again at start-up (#740),** as the
   owner chose on 10 Oct, with no second upload. DBOS will not recover a workflow another
   application version wrote, so `submit_stranded_imports` also takes an import with no
@@ -482,8 +482,8 @@ for the owner's confirmation:
   (decision 23), cancels the old workflow, and enqueues `import_durably` under the new
   id. It claims before it cancels, because a cancelled workflow is not live and no sweep
   would take it. A save that landed before the bump is answered by its
-  `authoring_import_id` in the git warehouse; the JSON warehouse still fails it
-  `network-exists`. Solves are unchanged: the job sweep fails them.
+  `authoring_import_id` in the git warehouse; the JSON warehouse answers it the same way until
+  the network's next write. Solves are unchanged: the job sweep fails them.
 - **`GET /imports/{id}` answers the network at the recorded version under the requested
   name,** so `network` is `null` once the network is renamed or deleted. There is no
   listing of imports.

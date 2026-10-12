@@ -219,7 +219,7 @@ file. The import then runs in the background. If you close the dialog, the impor
 continues, and a message tells you when it ends. If the server stops, the import
 starts again from the stored file when the server starts again, as long as the new
 server runs the same workflow version (`APPLICATION_VERSION`). After an upgrade that
-changes it, the import stays `running` and keeps its file. The file is deleted when
+changes it, the import runs again from the stored file when the server starts. The file is deleted when
 the import ends, whether it succeeded or failed, unless the server stops between
 recording the outcome and deleting the file, which leaves the file in `imports/`.
 
