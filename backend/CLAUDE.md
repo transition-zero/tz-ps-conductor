@@ -1458,7 +1458,7 @@ lost.
   `racing` fixture. A writer there names the version it read as `expected_version_id`:
   PostgreSQL reads the current version under the network lock, so a save with no guard
   never conflicts, where git can.
-- **The performance tests (design section 13) carry the `performance` marker,** which the
+- **The performance tests (design section 12) carry the `performance` marker,** which the
   default run deselects through `addopts`. `make test-performance` runs them alone, and the
   `performance` job in `backend.yml` runs that target. Each asserts a ratio between two
   times, never a time, except the keyframe test: a read's time is mostly the model built

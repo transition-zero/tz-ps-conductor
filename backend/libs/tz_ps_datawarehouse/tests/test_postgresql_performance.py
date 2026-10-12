@@ -1,4 +1,4 @@
-"""The performance tests of design section 13. Each asserts how a time grows, never a
+"""The performance tests of design section 12. Each asserts how a time grows, never a
 time itself, so it passes on any machine. ``make test-performance`` runs them; the
 default run leaves them out, because together they take minutes."""
 
@@ -62,7 +62,7 @@ sides alike, and a year would make the thousand saves take hours."""
 
 EDITED = ComponentKey(name="g0000", component_type="Generator")
 SLOWER_AT_MOST = 2.0
-"""Design section 13: the larger history may take at most twice the smaller one."""
+"""Design section 12: the larger history may take at most twice the smaller one."""
 REPEATS = 5
 SOLVES = 100
 
@@ -393,7 +393,7 @@ INPUTS_AT_MOST = 10 * 1024 * 1024
 def test_a_hundred_solves_copy_no_input_and_grow_the_database_linearly(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
-    """Design section 13 asks that nothing but the outputs grow. Each solve here passes
+    """Design section 12 asks that nothing but the outputs grow. Each solve here passes
     the keyframe interval, so each also writes a keyframe; that grows linearly too."""
     # Arrange
     warehouse = _open_warehouse(postgresql_url)

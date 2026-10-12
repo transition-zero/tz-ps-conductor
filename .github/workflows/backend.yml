@@ -111,7 +111,7 @@ jobs:
         # `--durations` names the slowest tests, so a slowdown is traced from the log.
         run: uv run pytest ${{ matrix.suite }} -n logical --durations=30 ${{ runner.os != 'Windows' && '--cov' || '' }}
 
-  # Design section 13's performance tests assert how a time grows, and take minutes, so
+  # Design section 12's performance tests assert how a time grows, and take minutes, so
   # they run here on one runner, alone on it, and `test` leaves them out.
   performance:
     if: >-

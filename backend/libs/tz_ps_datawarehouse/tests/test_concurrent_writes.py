@@ -181,7 +181,7 @@ def _add_a_bus_to_what_was_read(warehouses: Warehouses, name: str) -> VersionId:
 
 
 class TestARunAndAPersonRaceOnOneParent:
-    """Design section 13: whichever writes second waits, and only the person's save can
+    """Design section 12: whichever writes second waits, and only the person's save can
     be refused."""
 
     def test_a_person_who_saves_second_is_refused(self, racing: _Racing) -> None:
