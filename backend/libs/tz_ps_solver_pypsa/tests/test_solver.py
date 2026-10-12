@@ -32,6 +32,7 @@ from tz_ps_solver_pypsa.solver import PyPSASolver, _as_failure_reason
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_pypsa_network, build_solved_network
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.input_handover import write_input_handover
 
 _GENERATOR = ComponentKey(name="gen_1", component_type="Generator")
 
@@ -127,7 +128,7 @@ def _request_for(model: NetworkModel) -> SolveRequest:
     source = NetworkHandover(
         store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
     )
-    _write_input(source, model)
+    write_input_handover(source, model)
     return SolveRequest(
         "run-1",
         {},
@@ -136,43 +137,6 @@ def _request_for(model: NetworkModel) -> SolveRequest:
             store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
         ),
     )
-
-
-def _write_input(handover: NetworkHandover, model: NetworkModel) -> None:
-    """The warehouse's side of the handover, spelt out here because a solver may not
-    import the warehouse (#208 Part 1). Every series leaves the document."""
-    document = model.model_dump(mode="json")
-    series = [
-        parameter for parameter in document["parameters"] if parameter.get("value_kind") is None
-    ]
-    document["parameters"] = [
-        parameter for parameter in document["parameters"] if parameter.get("value_kind") is not None
-    ]
-    with handover.open_topology_for_write() as stream:
-        stream.write(json.dumps(document).encode("utf-8"))
-    _write_rows(handover, series)
-
-
-def _write_rows(handover: NetworkHandover, series: list[dict[str, Any]]) -> None:
-    rows = [
-        (
-            parameter["component_type"],
-            parameter["component_name"],
-            parameter["attribute"],
-            index,
-            float(value),
-        )
-        for parameter in series
-        for index, value in enumerate(parameter["values"])
-    ]
-    with open_connection(handover, None) as connection:
-        connection.execute(
-            "CREATE TABLE series (component_type VARCHAR, component_name VARCHAR, "
-            "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
-        )
-        if rows:
-            connection.executemany("INSERT INTO series VALUES (?, ?, ?, ?, ?)", rows)
-        connection.execute("COPY (SELECT * FROM series) TO 'handover://series' (FORMAT PARQUET)")
 
 
 def _solved_generator(model: NetworkModel) -> list[dict[str, Any]]:
@@ -375,7 +339,7 @@ def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
     source = NetworkHandover(
         store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
     )
-    _write_input(source, _single_bus_network(generator_capacity=2000))
+    write_input_handover(source, _single_bus_network(generator_capacity=2000))
     request = SolveRequest(
         "run-1",
         {},

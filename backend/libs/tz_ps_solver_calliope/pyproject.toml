@@ -25,6 +25,10 @@ dependencies = [
 [project.entry-points."tz_ps_runner.solvers"]
 calliope = "tz_ps_solver_calliope:CalliopeSolver"
 
+[dependency-groups]
+# The in-memory object store and the input handover writer the tests build requests with.
+dev = ["tz-ps-testing"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -33,6 +37,7 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_solver_calliope"]
 
 [tool.uv.sources]
+tz-ps-testing = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-calliope = { workspace = true }
