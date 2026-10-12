@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Coroutine
-from typing import Any, TypeVar
+from typing import Any, Self, TypeVar
 
 _Answer = TypeVar("_Answer")
 
@@ -18,21 +18,22 @@ class EventLoopThread:
             target=self._loop.run_forever, name="tz-ps-warehouse-loop", daemon=True
         )
 
+    def __enter__(self) -> Self:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exception: object) -> None:
+        if self._thread.is_alive():
+            self._loop.call_soon_threadsafe(self._loop.stop)
+            self._thread.join()
+        if not self._loop.is_closed():
+            self._loop.close()
+
     def run_until_complete(self, coroutine: Coroutine[Any, Any, _Answer]) -> _Answer:
         if threading.current_thread() is self._thread:
             coroutine.close()
             raise RuntimeError("a warehouse call from its own event loop would never finish")
         if not self._thread.is_alive():
             coroutine.close()
-            raise RuntimeError("a warehouse call before start() or after stop() would never finish")
+            raise RuntimeError("a warehouse call outside the loop's with block would never finish")
         return asyncio.run_coroutine_threadsafe(coroutine, self._loop).result()
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def stop(self) -> None:
-        if self._thread.is_alive():
-            self._loop.call_soon_threadsafe(self._loop.stop)
-            self._thread.join()
-        if not self._loop.is_closed():
-            self._loop.close()

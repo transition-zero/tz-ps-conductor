@@ -1060,9 +1060,10 @@ repeated here.
     `Threaded…` class, which runs each call whole in one worker thread, so the per-record
     locks hold.
   - **A `Sync…` class is the sync form of an async adapter.** It runs every call on one
-    `EventLoopThread`, a loop in a daemon thread that lives as long as its owner, because a
-    driver's connection pool binds to the loop that opened it. Never run a call with
-    `asyncio.run`: that makes a loop for each call and fails inside a running loop.
+    `EventLoopThread`, a loop in a daemon thread that runs for one `with` block, because a
+    driver's connection pool binds to the loop that opened it. It has no `start` or `stop`.
+    Never run a call with `asyncio.run`: that makes a loop for each call and fails inside a
+    running loop.
     `run_until_complete` keeps asyncio's own name. A call from the loop's own thread
     raises `RuntimeError`, because it would wait forever.
   - The contract suites run each backend directly and through both wrappers

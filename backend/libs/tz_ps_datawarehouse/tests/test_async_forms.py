@@ -5,6 +5,7 @@ import contextvars
 import inspect
 import threading
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, cast
 
@@ -166,8 +167,8 @@ class TestTheSyncWrapper:
     ) -> None:
         # Arrange
         # Not the fixture: stopping a loop blocked by the hang this test catches would hang too.
-        event_loop_thread = EventLoopThread()
-        event_loop_thread.start()
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread())
         raised: list[BaseException] = []
 
         class CallingBack:
@@ -188,17 +189,17 @@ class TestTheSyncWrapper:
         # Assert
         assert not caller.is_alive()
         assert len(raised) == 1
-        event_loop_thread.stop()
+        running.close()
 
-    @pytest.mark.parametrize("is_stopped", [False, True], ids=["before-start", "after-stop"])
+    @pytest.mark.parametrize("has_run", [False, True], ids=["before-the-block", "after-the-block"])
     def test_a_call_while_the_loop_is_not_running_raises_rather_than_waiting_forever(
-        self, is_stopped: bool
+        self, has_run: bool
     ) -> None:
         # Arrange
         event_loop_thread = EventLoopThread()
-        if is_stopped:
-            event_loop_thread.start()
-            event_loop_thread.stop()
+        if has_run:
+            with event_loop_thread:
+                pass
         projects = _sync_projects(_AnsweringProjects(), event_loop_thread)
         raised: list[BaseException] = []
 
@@ -217,7 +218,7 @@ class TestTheSyncWrapper:
         # Assert
         assert not caller.is_alive()
         assert [str(error) for error in raised] == [
-            "a warehouse call before start() or after stop() would never finish"
+            "a warehouse call outside the loop's with block would never finish"
         ]
 
 

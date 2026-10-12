@@ -39,10 +39,8 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 @pytest.fixture()
 def event_loop_thread() -> Iterator[EventLoopThread]:
-    started = EventLoopThread()
-    started.start()
-    yield started
-    started.stop()
+    with EventLoopThread() as started:
+        yield started
 
 
 def _sqlite_run_store(database_url: str, request: pytest.FixtureRequest) -> DurableRunStore:
