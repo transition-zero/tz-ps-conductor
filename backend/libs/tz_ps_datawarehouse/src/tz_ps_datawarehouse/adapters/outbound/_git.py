@@ -65,7 +65,10 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     holds_a_partition,
 )
-from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
+from tz_ps_datawarehouse.adapters.outbound.stored_network import (
+    AUTHORING_IMPORT_KEY,
+    StoredNetwork,
+)
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
 
@@ -1198,6 +1201,7 @@ def _migrate_network_file(
                 title="",
                 version_number=_MIGRATED_VERSION_NUMBER,
                 author_date=stored.created_at,
+                authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
             )
             logger.info("imported network %r (project %r)", key.name, key.project)
         else:
@@ -1251,6 +1255,7 @@ def _commit_network(
     title: str,
     version_number: int,
     author_date: datetime | None = None,
+    authoring_import_id: str | None = None,
 ) -> str:
     """A fresh import (``parent_sha=None``) carries fixed, empty title/description:
     the pre-migration JSON file stores neither, so there is nothing to recover. A
@@ -1271,6 +1276,7 @@ def _commit_network(
         version_number,
         author_date=author_date,
         status=network.status.value,
+        authoring_import_id=authoring_import_id,
     )
 
 

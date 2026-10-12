@@ -138,6 +138,7 @@ def _use_warehouse(monkeypatch: pytest.MonkeyPatch, root: Path, kind: WarehouseK
         (WarehouseKind.GIT, WarehouseKind.GIT),
         (WarehouseKind.NON_VERSIONED, WarehouseKind.NON_VERSIONED),
         (WarehouseKind.GIT, WarehouseKind.NON_VERSIONED),
+        (WarehouseKind.NON_VERSIONED, WarehouseKind.GIT),
     ],
 )
 def test_an_import_killed_after_its_save_succeeds_with_the_version_it_saved(
