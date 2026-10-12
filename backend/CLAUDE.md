@@ -1623,9 +1623,14 @@ lost.
   check that its run exists, and the contract suite creates a job for a run no store holds.
 - **SQLite holds runs and jobs because the durable path writes from many processes;**
   the unique idempotency column is what settles two concurrent claims. DBOS keeps its
-  own checkpoints in a second SQLite database, on every warehouse kind. `StorageConfig`
-  owns where both live (one `root_path`); a caller needing its own database asks
-  `StorageConfig.build_url` rather than composing the scheme.
+  own checkpoints in a second SQLite database. `StorageConfig` owns where both live (one
+  `root_path`); a caller needing its own database asks `StorageConfig.build_url` rather
+  than composing the scheme.
+- **On a `POSTGRESQL` warehouse, DBOS keeps its checkpoints in the warehouse's database,**
+  in its own `dbos` schema, so a deployment has one database and no `state` directory.
+  `build_workflows_url` answers `StorageConfig.warehouse_libpq_url`, the warehouse URL
+  without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
+  that schema itself at launch, so the database role needs `CREATE` on the database.
 - **Guarded writes, not read-modify-write.** A SQL adapter changes a record with one
   statement whose WHERE clause carries the precondition, and reads back only to report.
   pysqlite emits BEGIN before DML only, so a SELECT inside `engine.begin()` runs outside

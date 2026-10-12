@@ -27,6 +27,7 @@ STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
 POSTGRESQL_SCHEME = "postgresql+asyncpg"
+LIBPQ_SCHEME = "postgresql"
 DEFAULT_KEYFRAME_INTERVAL = 50
 
 
@@ -90,6 +91,13 @@ class StorageConfig(Config):
         if self.warehouse_url is None:
             return str(self.resolved_root_path)
         return urlunsplit(urlsplit(self.warehouse_url)._replace(query=""))
+
+    @property
+    def warehouse_libpq_url(self) -> str | None:
+        """``warehouse_url`` without asyncpg's driver name, as libpq and psycopg read it."""
+        if self.warehouse_url is None:
+            return None
+        return urlsplit(self.warehouse_url)._replace(scheme=LIBPQ_SCHEME).geturl()
 
     @property
     def duckdb_limits(self) -> DuckdbLimits:
