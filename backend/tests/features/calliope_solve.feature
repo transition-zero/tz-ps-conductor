@@ -7,6 +7,7 @@ Feature: Solving a Calliope network with HiGHS
     When a client submits a run for the Calliope network and polls it to completion
     Then the Calliope run succeeds
     And its objective equals a direct Calliope 0.7.0 HiGHS solve of the same file to 1e-6 relative
+    And every result it reads back equals the direct solve's to 1e-6 relative
     And each TechNode reads back flow_cap and a flow_out series for every carrier its Tech holds true in carrier_out
 
     Examples:

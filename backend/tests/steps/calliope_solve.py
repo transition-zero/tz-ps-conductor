@@ -6,13 +6,15 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from pytest_bdd import given, parsers, then, when
-from tz_ps_calliope.attribute_names import parse_attribute_name
+from tz_ps_calliope.attribute_names import build_attribute_name, parse_attribute_name
 
 from tests.steps.api_client import (
     PROJECT,
@@ -49,6 +51,7 @@ class CalliopeSolveContext:
     run: dict[str, Any] = field(default_factory=dict)
     held_before: set[tuple[str, str]] = field(default_factory=set)
     capacity: float | None = None
+    direct: _DirectSolve | None = None
 
 
 @pytest.fixture
@@ -108,13 +111,82 @@ def _submit_and_poll(context: LifecycleContext, solve: CalliopeSolveContext) -> 
     solve.run = poll_until_terminal(_client(context), solve.run_id).json()
 
 
-def _solve_directly(fixture: str) -> float:
+@dataclass(frozen=True)
+class _DirectSolve:
+    objective_name: str
+    objective: float
+    results: Any
+    transmission: frozenset[str]
+
+
+def _solve_directly(fixture: str) -> _DirectSolve:
     import calliope.model
 
     model = calliope.model.read_netcdf(_FIXTURES / f"{fixture}.nc")
     model.build(backend="highs")
     model.solve()
-    return float(model.results[model.config.build.objective])
+    base_tech = model.inputs["base_tech"].to_series()
+    return _DirectSolve(
+        objective_name=model.config.build.objective,
+        objective=float(model.results[model.config.build.objective]),
+        results=model.results,
+        transmission=frozenset(base_tech[base_tech == "transmission"].index),
+    )
+
+
+def _read_direct_solve(solve: CalliopeSolveContext) -> _DirectSolve:
+    if solve.direct is None:
+        solve.direct = _solve_directly(solve.fixture)
+    return solve.direct
+
+
+@dataclass(frozen=True)
+class _DirectValue:
+    """One value of a direct solve's results, where Composer places it: on a component of
+    a url token, or in the solved version's metadata when ``token`` is None."""
+
+    token: str | None
+    component: str
+    attribute: str
+    values: list[float]
+
+
+def _iterate_direct_values(direct: _DirectSolve) -> Iterator[_DirectValue]:
+    for variable in direct.results.data_vars:
+        array = direct.results[variable]
+        # The objective is the run's, not a result placed on the network.
+        if variable == direct.objective_name or not np.issubdtype(array.dtype, np.number):
+            continue
+        if not array.dims:
+            yield _place(direct, str(variable), {}, [float(array)])
+            continue
+        dimensions = [name for name in array.dims if name != "timesteps"]
+        flat = array.to_series()
+        frame = flat.unstack("timesteps") if "timesteps" in array.dims else flat.to_frame()
+        frame = frame.dropna(how="all")
+        for index, row in frame.iterrows():
+            labels = dict(
+                zip(dimensions, index if isinstance(index, tuple) else (index,), strict=True)
+            )
+            yield _place(direct, str(variable), labels, [float(value) for value in row])
+
+
+def _place(
+    direct: _DirectSolve, variable: str, labels: dict[str, Any], values: list[float]
+) -> _DirectValue:
+    labels = {dimension: str(label) for dimension, label in labels.items()}
+    tech, node = labels.pop("techs", None), labels.get("nodes")
+    if tech is not None and node is not None and tech not in direct.transmission:
+        labels.pop("nodes")
+        token, component = URL_TOKENS["TechNode"], f"{tech}@{node}"
+    elif tech is not None:
+        token, component = URL_TOKENS["Tech"], tech
+    elif node is not None:
+        labels.pop("nodes")
+        token, component = URL_TOKENS["Node"], node
+    else:
+        token, component = None, ""
+    return _DirectValue(token, component, build_attribute_name(variable, labels), values)
 
 
 @given(parsers.re(r'the Calliope example "(?P<fixture>[^"]+)" imported and saved(?:, with .+)?$'))
@@ -207,9 +279,66 @@ def _(calliope_solve_context: CalliopeSolveContext, named: str) -> None:
 
 @then("its objective equals a direct Calliope 0.7.0 HiGHS solve of the same file to 1e-6 relative")
 def _(calliope_solve_context: CalliopeSolveContext) -> None:
-    expected = _solve_directly(calliope_solve_context.fixture)
+    expected = _read_direct_solve(calliope_solve_context).objective
     objective = calliope_solve_context.run["objective"]
     assert objective == pytest.approx(expected, rel=1e-6), (objective, expected)
+
+
+@then("every result it reads back equals the direct solve's to 1e-6 relative")
+def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolveContext) -> None:
+    outputs = _read_results(lifecycle_context, calliope_solve_context)["outputs"]
+    metadata = _project().get_results(_NETWORK).model.metadata
+    problems: list[str] = []
+    expected_held: set[tuple[str, str, str]] = set()
+    for value in _iterate_direct_values(_read_direct_solve(calliope_solve_context)):
+        location = f"{value.token or 'metadata'}.{value.component}.{value.attribute}"
+        reported = _find_reported(outputs, metadata, value)
+        if any(math.isnan(number) for number in value.values):
+            # The results read leaves out a series holding a NaN, whole.
+            if reported is not None:
+                problems.append(f"{location} holds a NaN and is reported")
+            continue
+        if value.token is not None:
+            expected_held.add((value.token, value.attribute, value.component))
+        if reported is None:
+            problems.append(f"{location} is missing")
+            continue
+        expected = value.values * len(reported) if len(value.values) == 1 else value.values
+        mismatched = [
+            index
+            for index, (read, solved) in enumerate(zip(reported, expected, strict=True))
+            if read != pytest.approx(solved, rel=1e-6)
+        ]
+        if mismatched:
+            first = mismatched[0]
+            problems.append(
+                f"{location} differs at {len(mismatched)} values, first at index {first}: "
+                f"{reported[first]} against {expected[first]}"
+            )
+    reported_held = {
+        (token, attribute, component)
+        for token, by_attribute in outputs.items()
+        for attribute, by_component in by_attribute.items()
+        for component in by_component
+    }
+    problems += [
+        f"{token}.{component}.{attribute} is not in the direct results"
+        for token, attribute, component in sorted(reported_held - expected_held)
+    ]
+    assert expected_held, "the direct results hold nothing to compare"
+    assert problems == [], "\n".join(problems)
+
+
+def _find_reported(
+    outputs: dict[str, Any], metadata: dict[str, Any], value: _DirectValue
+) -> list[float] | None:
+    if value.token is None:
+        held = metadata.get(value.attribute)
+        return None if held is None else [float(held)]
+    found: list[float] | None = (
+        outputs.get(value.token, {}).get(value.attribute, {}).get(value.component)
+    )
+    return found
 
 
 @then(
