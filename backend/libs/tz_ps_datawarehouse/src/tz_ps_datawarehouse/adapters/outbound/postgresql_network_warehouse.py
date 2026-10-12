@@ -35,7 +35,6 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_records import (
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import NETWORK, PROJECT, VERSION
 from tz_ps_datawarehouse.adapters.outbound._postgresql_snapshots import (
     create_snapshot,
-    write_first_snapshots,
 )
 from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
@@ -73,7 +72,6 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             network_id = await _create_network(connection, project_id, network, save.created_at)
             row = await _create_first_version(connection, network_id, network, save)
-            await write_first_snapshots(connection, network_id, FIRST_VERSION)
         logger.info("created network %r (project %r)", network.name, network.project_name)
         return build_version_info(row)
 
