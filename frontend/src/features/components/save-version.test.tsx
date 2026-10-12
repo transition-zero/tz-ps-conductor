@@ -25,7 +25,14 @@ import {
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
-import { fireEvent, screen, userEvent, waitFor, within } from "#/test/render";
+import {
+	act,
+	fireEvent,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
@@ -657,8 +664,12 @@ test("a second Save before the first is answered sends nothing more", async () =
 	const save = dialog.getByRole("button", { name: "Save version" });
 
 	// Act
-	fireEvent.click(save);
-	fireEvent.click(save);
+	// Inside act, as userEvent does, so the save and the grid's refresh settle before
+	// the find starts; on a slow runner they outlast its one second.
+	await act(async () => {
+		fireEvent.click(save);
+		fireEvent.click(save);
+	});
 
 	// Assert
 	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
