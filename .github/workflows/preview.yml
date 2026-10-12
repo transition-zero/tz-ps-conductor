@@ -40,8 +40,10 @@ name: Preview
 #     --issuer-uri https://token.actions.githubusercontent.com \
 #     --attribute-mapping google.subject=assertion.sub,attribute.repository=assertion.repository \
 #     --attribute-condition "assertion.repository == 'transition-zero/tz-ps-composer' &&
-#       assertion.job_workflow_ref.startsWith(
-#         'transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/pull/')"
+#       (assertion.job_workflow_ref.startsWith(
+#         'transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/pull/') ||
+#        assertion.job_workflow_ref.startsWith(
+#         'transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/heads/'))"
 #   gcloud iam service-accounts create tz-ps-composer-deployer --project PROJECT
 #   gcloud iam service-accounts create tz-ps-composer-preview --project PROJECT
 #   gcloud iam service-accounts add-iam-policy-binding \
@@ -80,7 +82,11 @@ name: Preview
 # repoAdmin, not writer, because a teardown deletes the PR's images, and iap.admin on the
 # project because each deploy sets the IAP policy of a service that did not exist before
 # it, so no narrower resource exists to grant it on. run.admin lets it grant the IAP
-# service agent run.invoker on each service. The `preview` label comes from
+# service agent run.invoker on each service. The provider admits preview.yml on any branch
+# as well as on refs/pull/ because a PR closed by merging runs on its base branch, which
+# for a stacked PR is a feature branch; without it, that PR's teardown is refused and its
+# preview is left running. The
+# `preview` label comes from
 # .claude/skills/nightly/labels.tsv (`labels.sh ensure`).
 on:
   pull_request:
