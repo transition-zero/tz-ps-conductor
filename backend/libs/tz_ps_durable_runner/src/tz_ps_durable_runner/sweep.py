@@ -4,7 +4,8 @@ that will ever answer them. The job sweep fails those and nothing else.
 
 An import whose process stopped before its workflow was enqueued has no workflow at all,
 and one whose workflow an older version wrote will never be recovered; the import sweep
-runs either again, since its staged file is still on disk.
+runs either again, since its staged file is still on disk. One whose workflow ended
+without recording an outcome is failed.
 """
 
 from __future__ import annotations
@@ -13,7 +14,16 @@ import logging
 
 from dbos import DBOS, WorkflowStatus, WorkflowStatusString
 from tz_ps_datawarehouse import DurableRunStore, ImportStore
-from tz_ps_models import FailureReason, Job, NetworkImport, Outcome, RecordResult
+from tz_ps_models import (
+    FailureReason,
+    ImportFailureReason,
+    ImportOutcome,
+    Job,
+    NetworkImport,
+    Outcome,
+    RecordResult,
+)
+from tz_ps_ports import ImportSteps
 
 from tz_ps_durable_runner.executor import DbosImportExecutor, submit_import_workflow
 from tz_ps_durable_runner.runtime import JobCompletion, build_workflow_id
@@ -26,6 +36,11 @@ _LIVE_STATUSES = frozenset(
         WorkflowStatusString.PENDING.value,
         WorkflowStatusString.DELAYED.value,
     }
+)
+
+
+_ENDED_WITHOUT_OUTCOME = ImportOutcome.build_failure(
+    ImportFailureReason.UNKNOWN, "the import stopped unexpectedly; the server log holds the cause"
 )
 
 
@@ -72,26 +87,30 @@ def _build_stranded_outcome(job_id: str) -> Outcome:
     )
 
 
-def submit_stranded_imports(store: ImportStore) -> list[str]:
+def submit_stranded_imports(store: ImportStore, steps: ImportSteps) -> list[str]:
     """An import claimed under a workflow id with no workflow is submitted under that
     same id, so a submission racing this sweep starts the one workflow, not two."""
     executor = DbosImportExecutor(store)
     submitted = []
     for pending in store.list_pending_dispatches():
-        if _has_finished_import(store, pending.import_id):
-            # list_pending_dispatches() is a snapshot, and a submission that failed to
-            # enqueue records its outcome while this sweep runs.
-            continue
-        if _submit_if_stranded(store, executor, pending):
-            submitted.append(pending.import_id)
+        try:
+            if _sweep_import(store, steps, executor, pending):
+                submitted.append(pending.import_id)
+        except Exception:
+            # One import must not stop the server from starting.
+            logger.exception("the sweep could not settle import %r", pending.import_id)
     if submitted:
         logger.warning("submitted %d stranded imports again: %s", len(submitted), submitted)
     return submitted
 
 
-def _submit_if_stranded(
-    store: ImportStore, executor: DbosImportExecutor, pending: NetworkImport
+def _sweep_import(
+    store: ImportStore, steps: ImportSteps, executor: DbosImportExecutor, pending: NetworkImport
 ) -> bool:
+    if _has_finished_import(store, pending.import_id):
+        # list_pending_dispatches() is a snapshot, and a submission that failed to
+        # enqueue records its outcome while this sweep runs.
+        return False
     if pending.workflow_id is None:
         executor.submit_import(pending.import_id)
         return True
@@ -99,8 +118,13 @@ def _submit_if_stranded(
     if status is None:
         submit_import_workflow(pending.import_id, pending.workflow_id)
         return True
-    if status.status in _LIVE_STATUSES and not _is_recoverable(status):
+    if status.status in _LIVE_STATUSES:
+        if _is_recoverable(status):
+            return False
         return _rerun_import(store, pending.import_id, pending.workflow_id)
+    if status.status != WorkflowStatusString.SUCCESS.value:
+        # Through the steps, which delete the staged file once the outcome is recorded.
+        steps.record_outcome(pending.import_id, _ENDED_WITHOUT_OUTCOME)
     return False
 
 

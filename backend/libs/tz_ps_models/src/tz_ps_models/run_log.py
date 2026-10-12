@@ -34,8 +34,10 @@ class LogLine(BaseModel):
 
 
 class RunLogLine(BaseModel):
-    """``seq`` rises with every line written to the store and is never reused, so it is a
-    cursor across a run's attempts and across a restart."""
+    """``seq`` rises with every line written to the store, so it is a cursor across a
+    run's attempts and across a restart. The cap's marker is the one line that changes:
+    it takes the ``seq`` of the first line it dropped and its count is updated in place,
+    so a reader already past it does not see the final count."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
