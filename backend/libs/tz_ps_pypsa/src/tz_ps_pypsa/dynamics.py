@@ -17,7 +17,13 @@ import logging
 from typing import Any
 
 import pandas as pd
-from tz_ps_models import ComponentKey, ComponentType, NamedModel, NetworkModel
+from tz_ps_models import (
+    ComponentKey,
+    ComponentType,
+    NamedModel,
+    NetworkFileWarning,
+    NetworkModel,
+)
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import Parameter, SeriesSupport
 
@@ -154,6 +160,9 @@ def _set_series(
                 attribute,
                 component_type,
                 str(component_name),
+                extra=NetworkFileWarning.build_log_extra(
+                    component_type, str(component_name), attribute
+                ),
             )
             continue
         component = base_model.find_component(
@@ -206,6 +215,7 @@ def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_compon
                     component_type,
                     base_model.framework_name,
                     read_registry_version(),
+                    extra=NetworkFileWarning.build_log_extra(component_type),
                 )
             continue
         capable = series_fields[normalised]

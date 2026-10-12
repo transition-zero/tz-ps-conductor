@@ -84,7 +84,7 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
                    format-number.ts, short-id.ts, invalidate-all.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
-                   networks, explorer, download, run-log
+                   networks, explorer, download, run-log, series, indexed-db
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -195,15 +195,24 @@ hooks.
 
 ## Forms
 
+- **A form is made with `useAppForm`** from `src/features/forms/app-form.ts`, never
+  TanStack's `useForm`. That file is the one `createFormHook` call, and also exports
+  `withForm`, for a part of one form, and `withFieldGroup`, for fields that several
+  forms share, typed by their own shape and mounted under a key of the form's values:
+  `<TimeAxisFields form={form} fields="timeAxis" />`. Either takes `form` as a typed
+  prop; never cast `form`. Its `fieldComponents` and `formComponents` stay empty until
+  a second form needs the same field component.
 - A form's refusal goes through `mapProblem` in
-  `src/features/forms/problem.ts`: to the field its `location` names, else to the
-  field its slug from `type` concerns, else to the top of the form. A mutation with
+  `src/features/forms/problem.ts`: to the field its `location` names (with the `body.`
+  or `query.` prefix stripped, since an import's name and framework travel in the
+  query), else to the field its slug from `type` concerns, else to the top of the form. A mutation with
   no form, such as an edit in place or a confirmed delete, toasts the problem
   document's `detail` from `readProblem`.
 - Server refusals live in component state beside the TanStack Form, not in its error
   map, and a field's refusal clears when that field is edited. `useRefusal` in
   `src/features/forms/refusal.ts` holds that state, and `shownError` shows a field's
-  refusal, else its first error once touched.
+  refusal, else its first error once touched. A refusal the client builds itself, such
+  as a name another write took while an import waited, goes in with `useRefusal().show`.
 - **Every field's message goes through `FieldMessage`** in
   `src/features/forms/field-message.tsx`. Its line keeps its height whether it
   shows an error, a warning, a description or nothing, so a message appearing does not
@@ -226,6 +235,21 @@ hooks.
   with a `source` whose `mode` is `"edit"`, and applying writes each changed field
   through the draft as a cell edit would. Split it into a form of its own only when its
   behaviour diverges.
+- **A file input is a `form.Field` holding the `File`,** set with
+  `field.handleChange(event.target.files?.[0])` and checked by its `onChange` validator,
+  as `fileProblem` in `src/features/networks/network-import.ts` checks the import's
+  file. The generated mutation takes it as `data: { file }` and sends `FormData`.
+- **A long job is polled with a plain loop over the generated call, not `useQuery`**:
+  `settleImport` reads `getImport` every `IMPORT_POLL_MS` (2 s) until
+  the import ends, so the wait survives the dialog unmounting. The upload holds the
+  dialog as any submit does; once the API has accepted the file the footer offers
+  "Continue in background". An import that ends after the dialog closed is announced by
+  a toast: "Imported <name>." with an Open action, or "Could not
+  import <file>." with `importFailureWords`' reason. A reload loses it.
+- **A one-off landing summary travels in router state,** not the cache or the URL:
+  the import passes the finished `NetworkImport` as
+  `HistoryState.imported`, declared in `network-import.ts`, and `ImportedSummary` on the
+  network page reads it and clears it on Dismiss by replacing the history entry.
 - A form dialog stays open while it submits: Cancel is disabled and the dialog ignores
   Escape, outside clicks and its close button until the submission settles, including
   the invalidation after it. Otherwise a request finishing after a cancel closes a
@@ -282,6 +306,25 @@ finding.
 | Saving a `Blob` as a file | `saveFile(fileName, blob)` | `features/runs/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |
+| A write's `If-Match`, and refreshing every read under the network after it | `ifMatch(version)`, `settle(queryClient, network)` | `features/series/series-write` |
+| A whole series, read in windows at one version, and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
+| A series CSV or its template, and reading a CSV back | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
+| A column of values from a CSV, each with its file row, and its `name [unit]` header | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
+| An uploaded series file: one column of values, or timestep and value pairs | `readSeriesCsv` | `features/series/csv` |
+| Timestep and value pairs put in axis order, date-times matched with or without seconds | `matchTimesteps` | `features/series/match` |
+| Filling a series' gaps forward, back, linearly or with a constant | `fillGaps` | `features/series/fill` |
+| A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
+| Writing one series from a dialog: the locked dialog, the save (If-Match, no-op skip, stale Reload, refusals), the version title and description following the dialog's text until edited, the footer | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
+| Writing many whole series as one `PATCH …/series`: If-Match, an empty patch not sent, stale Reload, refusals listed by component | `useSeriesPatch`, `SaveProblems` (`problems`) | `features/series/series-save` |
+| One attribute across a type as a CSV: `timestep` then a column per component headed `name [unit]`, read back and planned against the held series (one match, one fill, no-op columns left out) | `writeWideCsv`, `readWideCsv`, `planWideUpload`, `WideUploadDialog` | `features/series/csv`, `wide-upload`, `wide-upload-dialog` |
+| The wide template, Download all and Upload for all buttons, shared by the series sheet and the grid page | `WideTemplateButton`, `wideTemplate`, `DownloadAllButton`, `UploadAllButton`, `saveCsv` | `features/series/wide-series-actions` |
+| Whether another network's axis is the same, and the series a network offers to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
+| A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
+| One attribute's series across a type, read in windows at one version | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |
+| A network's series draft, held in IndexedDB | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft` | `features/series/series-draft-store` |
+| A spreadsheet paste as cell edits, a Fill down or Set range dialog, the list of cells that are not numbers | `pastedEdits`, `RangeDialog`, `CellProblems` | `features/series/series-grid-tools` |
+| The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
+| A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 
 ## Grids
 
@@ -309,6 +352,12 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
   does. Do not hand the grid API to features through the column context. If a second
   grid wants the same control, move it into the wrapper as a column option.
+- Community has no clipboard or range selection. `onPaste(text, cell, rows)` hands over
+  the text pasted while a cell has focus and no editor is open, read from the paste event
+  (not the async clipboard API, so a test drives it with `userEvent.paste`), with the ids
+  of the rows shown from that cell down, in their order, so a paste can skip the rows a
+  filter hides. `onCellFocused` reports the focused cell; what a paste or a range does is
+  the caller's.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and
@@ -380,7 +429,8 @@ under jsdom, which fails every `renderWithRouter` test.
   its own `createRouter` call, so the router options tests run under cannot drift
   from the app's.
 - `src/test/setup.ts` shims what jsdom lacks (`matchMedia`, `ResizeObserver`,
-  `scrollIntoView`, `getAnimations`, `scrollTo`) and clears `localStorage`, the
+  `scrollIntoView`, `getAnimations`, `scrollTo`), swaps jsdom's `FormData` for Node's,
+  and clears `localStorage`, the
   root's classes and Sonner's toasts after each test.
 - `src/test/server.ts` composes the generated per-tag handlers; override one endpoint
   for a single test with `server.use(...)`.
@@ -396,10 +446,23 @@ under jsdom, which fails every `renderWithRouter` test.
   the store's key (Iberia 2035 / iberia-base, `v-8`, by default).
 - `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
   serve Iberia 2035's two networks and open a component grid on iberia-base.
+- `arrangeSeries()`, `serveSeries(values, labels)` and `openSheet(buttonName)` in
+  `src/test/series.ts` serve a generators grid with a series and open its side sheet;
+  `serveTypeSeries(series)` answers the generators' p_max_pu across components, and
+  `capturePatches()` records each `PATCH …/series`.
+- jsdom has no IndexedDB, so `src/test/indexed-db.ts` stands in for the calls the series
+  draft store makes, and `setup.ts` empties it after each test. A reload is
+  `unmount()`, then `forgetLoadedSeriesDrafts()`, then a fresh render.
 - `new FakeLog().serve()` in `src/test/run-log.ts` answers `GET /runs/{id}/log` as the API
   does; `write`, `numbered`, `retry` and `ended` drive it, and `reads` records each query.
   `src/test/server.ts` answers every other run with an empty, complete log, because the
   generated one is random and the Log tab polls until it is complete.
+- **A multipart upload is tested with Node's `File`,** from `node:buffer`, cast to
+  `File`: Node's fetch, which MSW answers, cannot read the bytes of jsdom's, and jsdom's
+  `FormData` sends it as `"[object File]"`, hence the swap in `setup.ts`. The handler
+  reads the body with `request.text()` and matches the part's `filename`, because Node's
+  multipart parser fails on it under jsdom. Fake a size with
+  `Object.defineProperty(file, "size", …)`. `new-network-import.test.tsx` has the pattern.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.

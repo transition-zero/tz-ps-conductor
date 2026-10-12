@@ -12,6 +12,9 @@ export const NO_SERIES: TypeSeries = {};
 export const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
+export const isSeriesCapable = (field: FieldDescription) =>
+	field.series_support !== "none" && !field.is_output;
+
 export function isSet(row: ComponentBody, key: string): boolean {
 	const value = row[key];
 	return value !== undefined && value !== null;

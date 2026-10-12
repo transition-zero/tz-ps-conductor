@@ -55,6 +55,7 @@ import type { ImportFailureReason } from './importFailureReason.ts';
 import type { ImportStatus } from './importStatus.ts';
 import type { LoadFailureReason } from './loadFailureReason.ts';
 import type { Network } from './network.ts';
+import type { WriteWarning } from './writeWarning.ts';
 
 /**
  * An upload waiting to become version 1 of a new network, or one that has.
@@ -91,4 +92,6 @@ export interface NetworkImport {
   load_failure_reason?: LoadFailureReason | null;
   /** The network at the version the import wrote, with its component counts and time axis. Null until the import succeeds, and once that version, or the network, is gone or renamed. */
   network?: Network | null;
+  /** What the file reader could not carry into the network, such as a row with no name. Each has type `network-file-warning` and a location of the component type, then its name and attribute where known (`Carrier`, `Generator.gen1.p_nom`). Empty until the import ends; a failed import keeps those raised before it failed. */
+  warnings: WriteWarning[];
 }

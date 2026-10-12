@@ -254,6 +254,46 @@ rules already cover a long submit. A mockup is added to the spec in rung 3.
 
 **Decided:** A, the dialog, then polling: "Load a model" uploads, the dialog shows "Importing…" and polls the import, then opens the network page with an "Imported" summary. The import carries on if the dialog is closed, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/325#issuecomment-6084051382).
 
+**Mockup.** The dialog in each state, and the landing:
+
+```text
+ New network                                   [x]     New network                                   [x]
+ An empty network in Sandbox on a modelling           A network in Sandbox read from a model file,
+ framework. Components go in afterwards.              which becomes its first version.
+ [ New empty model |  Load a model  ]                 [ New empty model |  Load a model  ]
+ Name       [ New network 1          ]                Name        [ example_3              ]
+ Framework  [ PyPSA                v ]                Framework   [ PyPSA                v ]
+ Time axis                                            Model file  [ Choose file  example_3.nc ]
+ First timestep [ 2026-01-01 00:00   ]                            A NetCDF (.nc) file of up to 1 GiB.
+ Count [ None ]   Frequency [ Hourly v]
+                     [ Cancel ] [ Create network ]                       [ Cancel ] [ Import model ]
+
+ While it runs                                        When it fails
+ Importing example_3.nc. The import carries on        +- Could not import example_3.nc ------------+
+ if you close this dialog.                            | The file is not a network PyPSA can read.  |
+     [ Continue in background ] [ (o) Importing… ]    | Could not read example_3.nc: NetCDF: ...   |
+                                                      +--------------------------------------------+
+                                                                          [ Cancel ] [ Import model ]
+
+ The network page, on landing
+ example_3                                       [ Run ] [...]
+ +- (v) Imported example_3.nc ------------------------ [ Dismiss ] -+
+ | Bus 3   Generator 4   Load 2                                    |
+ | 3 timesteps, 2015-01-01T00:00 to 2015-01-01T02:00               |
+ | 1 warning                                                       |
+ |  * Carrier: A row with no name was skipped.                     |
+ +-----------------------------------------------------------------+
+ Components ...
+```
+
+- **Closing the dialog while it runs leaves the import running.** The upload itself holds
+  the dialog open, as every form dialog does; once the API has accepted the file, the
+  footer offers "Continue in background", and the end is announced by a toast:
+  "Imported example_3." with an Open action that lands on the summary, or "Could not
+  import example_3.nc." with the reason.
+- **A name another write took while the import waited** goes back on the name field,
+  with the next free name filled in.
+
 ### 12. Where an import job lives — **Decided**
 
 The import is now a durable job (decision 6), but it is not a solve. Runs are "solves of a network
@@ -335,3 +375,120 @@ table takes the next free number when it is built.
 4. #728 Report what the import did
 5. #729 Load a model from the New network dialog
 6. #730 Document importing locally and in Docker
+
+## As built
+
+### Decided during the build
+
+The stack was built unattended. These conventions were taken on the owner's behalf, and
+the owner confirmed decisions 13 to 22 on 10 Oct 2026:
+
+13. **The route parses the form itself (#726),** through python-multipart's
+    `MultipartParser` in `tz_ps_http.multipart`, not FastAPI's `UploadFile`. Starlette
+    spools the whole file to the system temp directory before the route runs, which would
+    defeat decisions 5 and 7. The body is declared by hand in `openapi_extra`.
+14. **`ImportStore` is a storage contract in `tz_ps_datawarehouse`, beside `RunStore`, and
+    `NetworkImports` in `tz_ps_composer` puts the project, the store, the staging space
+    and the executor together (#726),** not methods on `Project` or `ProjectFactory`.
+15. **`http_server.max_import_bytes` is read per request by the FastAPI dependency
+    `read_max_import_bytes` (#726),** not passed into `build_app` as `allowed_origins` is.
+16. **`ImportExecutor.submit_import` is a port of its own beside `Executor` (#727),** so a
+    solve-only executor carries no import method. The composition root wires two
+    executors.
+17. **`NetworkImports` is the `ImportSteps` the workflow calls (#727),** as
+    `LocalSolveWorker` is the `SolveSteps`. The composition root imports it inside
+    `_build_import_steps()`, because `project.py` imports `dependencies.py`.
+18. **`DurableRuntime.imports` is optional (#727).** An import recovered into a runtime
+    without it raises `ImportStepsNotBoundError`.
+19. **A reader reports a warning by logging it with
+    `extra=NetworkFileWarning.build_log_extra(...)` (#728).** A record without the extra is
+    not reported. Not taken: every WARNING on the thread, or a warning channel on the
+    `FileLoader` port.
+20. **`add_log_handler` lives in `logging_config` (#728),** and attaches to the root and to
+    each package logger `configure_logging` stopped propagating.
+21. **Four of #729's choices are written into `frontend/CLAUDE.md` as conventions (#730):**
+    a long job is polled by a plain loop over the generated call, not `useQuery`; an import
+    that ends after its dialog closed is announced by a toast; a one-off landing summary
+    travels in router state (`HistoryState.imported`); `src/test/setup.ts` swaps jsdom's
+    `FormData` for Node's.
+22. **The import id is carried as genealogy, like `copied_from` (#741):**
+    `NetworkWarehouse.add(..., authoring_import_id=)`, read back as
+    `VersionInfo.authoring_import_id`. A replayed save that meets `network-exists`
+    succeeds when the network's first version carries its own import's id.
+
+Taken on the owner's behalf while building the owner's 10 Oct decision below, and waiting
+for the owner's confirmation:
+
+23. **The claim moves with `ImportStore.record_redispatch(import_id, held_by,
+    workflow_id)` (#740),** one guarded update that answers `DUPLICATE` unless `held_by`
+    holds the claim and the import has no outcome, so the claim stays the guard against a
+    second workflow. Not taken: clearing the claim and calling `record_dispatch` again,
+    which leaves a window where nothing holds it.
+
+### Where the build differs from the plan above
+
+- **Rung 0 has no timing guard.** A wall-clock bound in CI is flaky; #732 records the
+  timings instead (40 × 8760 from 53.8 s to about 3 s; the 200-generator file from 332 s
+  to 13.3 s). `_create_wanted_table` and `_create_kept_timesteps_table` still use
+  `executemany`.
+- **The upload answers 202 `NetworkImport` with `Location: /api/imports/{id}`,** not 201
+  with an `ETag` as decision 3 first said, because the import is a job (decision 6).
+- **The `file` part must carry a `filename`, and other parts are skipped.** The body is read
+  up to the file part's headers before the project, the name and the framework are
+  checked, so a form with no `file` part is 422 even when the name is taken.
+- **The limit counts the file's bytes as they stream, with no `Content-Length` check,** so
+  a browser sees the 413 only after it has sent the limit's worth. The app therefore
+  refuses a file over 1 GiB before it sends it (`MAX_IMPORT_BYTES`), which also caps the
+  app at 1 GiB when a deployment raises the server's limit.
+- **The staged file is `<root>/imports/<uuid>.nc`** (`ImportStagingSpace`), not a
+  `tempfile` under `<root>/tmp` deleted in a `finally`: it must outlive the request. The
+  workflow's last step records the outcome and then deletes it. Nothing sweeps a file left
+  by a kill between staging and recording.
+- **`unknown-framework` at submit also covers a framework with no file reader.** In the
+  job, `ImportFailureReason` is `network-file-unreadable`, `network-exists`,
+  `project-not-found`, `invalid-network-values`, `dispatch-error` or `unknown`, spelt as
+  problem slugs. A `LoadFailureReason` travels as the import's `load_failure_reason`, not
+  as a problem's `reason` member. A file that reads but cannot be modelled is a leftover
+  `ValueError` or `TypeError`, not a new typed error, so a reader bug raising either reads
+  as an unreadable file. `error` is the reader's own text with the staged path replaced by
+  the file's name; the app shows its own words above it (`importFailureWords`).
+- **Warnings are captured in `NetworkImports.import_staged_file`, around
+  `Project.import_network`,** which returns a `VersionInfo` and no warnings. Only WARNING
+  and above on the importing thread are captured, so an empty unnamed row (INFO) is not
+  reported. A failed import keeps the warnings logged before it failed. Each is a
+  `WriteWarning` of type `network-file-warning` at `Type.name.attribute`, with the
+  framework's type name. #145's reporting criterion is met for whatever a reader logs;
+  #145 stays open.
+- **Imports run on their own queue, `tz-ps-import`,** at the solve queue's
+  `worker_concurrency`. `APPLICATION_VERSION` went to 7 for the workflow and to 8 for
+  `ImportOutcome.warnings`. The record's migrations are 0006, 0007 and 0008.
+- **Start-up submits again an import a stop left with no workflow (#741).**
+  `submit_stranded_imports` runs after `mark_stranded_jobs_failed` and takes every import
+  with no outcome whose workflow DBOS does not know. A claimed one is submitted under its
+  claimed workflow id, so DBOS starts it once; an unclaimed one goes through
+  `DbosImportExecutor.submit_import`.
+- **A replayed save answers the network it saved (#741).** The import id is genealogy on
+  the network's first version, `VersionInfo.authoring_import_id` (git: an
+  `Authoring-Import` trailer). A kill between the warehouse write and the step's
+  checkpoint replays into `NetworkAlreadyExistsError`, which `_save_network` answers with
+  that version when the id is this import's. The JSON warehouse keeps the id until the network's
+  next write, so a replay before then finds the saved network; after a later write it still
+  fails `network-exists`.
+- **An import a later version bump strands is run again at start-up (#740),** as the
+  owner chose on 10 Oct, with no second upload. DBOS will not recover a workflow another
+  application version wrote, so `submit_stranded_imports` also takes an import with no
+  outcome whose workflow is live (enqueued, pending or delayed) but fails the predicate
+  `mark_stranded_jobs_failed` uses. It moves the claim to a new workflow id
+  (decision 23), cancels the old workflow, and enqueues `import_durably` under the new
+  id. It claims before it cancels, because a cancelled workflow is not live and no sweep
+  would take it. A save that landed before the bump is answered by its
+  `authoring_import_id` in the git warehouse; the JSON warehouse answers it the same way until
+  the network's next write. Solves are unchanged: the job sweep fails them.
+- **`GET /imports/{id}` answers the network at the recorded version under the requested
+  name,** so `network` is `null` once the network is renamed or deleted. There is no
+  listing of imports.
+- **The app:** the upload holds the dialog, and only the poll (every 2 s) continues once
+  the footer's "Continue in background" closes it. A name another write took while the
+  import waited goes back on the name field with the next free name filled in.
+  `mapProblem` strips `query.` as well as `body.`. The summary sorts the counts by type
+  name.
