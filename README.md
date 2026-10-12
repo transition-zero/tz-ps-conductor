@@ -203,9 +203,16 @@ or pass the JSON itself in that variable.
 
 ## Previews
 
-Add the `preview` label to a pull request to deploy it to its own Cloud Run service. The
-PR gets one comment with the preview's URL and the commit it was built from. Each push
-redeploys it, and removing the label or closing the PR deletes it.
+A member of the `software-team` team comments exactly `/preview` on a pull request to
+deploy it to its own Cloud Run service. The PR gets one comment with the preview's URL and
+the commit it was built from. A push does not redeploy it: comment `/preview` again.
+Comment `/preview stop` to delete the preview. Closing or merging the PR also deletes it
+while the PR carries the `preview` label, which the workflow sets when a deploy starts.
+The workflow reacts to the comment: eyes when it accepts the command, a rocket when it
+finishes, and a thumbs-down when it refuses, with the reason in the run's summary. If the
+PR closes before the deploy starts, nothing is deployed, the comment gets a confused
+reaction, and the workflow posts a comment saying so. A
+draft is deployed like any other open PR, and a PR from a fork is not.
 
 Open the URL in a browser and sign in with your TZ Google account. No other account can
 open a preview.
@@ -213,8 +220,6 @@ open a preview.
 A preview starts with the sample project and keeps nothing. When it has no requests for
 up to 15 minutes, the instance shuts down: its data is lost, and a solve still running
 stops. The next visit starts a fresh, seeded instance.
-
-A draft PR onto a feature branch is not deployed; mark it ready, or target `main`.
 
 The one-off Google Cloud setup and the repository variables are in the header of
 `.github/workflows/preview.yml`.
