@@ -448,7 +448,7 @@ def _solve_the_current_version(warehouse: Warehouse, handover: NetworkHandover, 
 SEARCH_NETWORKS = 100
 SEARCH_VERSIONS = 100
 SEARCH_SLOWER_AT_MOST = 10.0
-"""Design section 13: a hundred times the versions may take at most ten times as long."""
+"""Design section 12: a hundred times the versions may take at most ten times as long."""
 SEARCH_REPEATS = 21
 SEARCHED = NetworkKey(project=PROJECT, name="searched")
 
