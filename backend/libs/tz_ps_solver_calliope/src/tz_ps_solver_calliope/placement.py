@@ -2,7 +2,8 @@
 
 A result over ``nodes`` goes on the Node, over ``techs`` on the Tech, and over both on
 the TechNode, or on a transmission Tech with ``nodes=`` in its name, since a
-transmission tech has no TechNode. A result over neither is network metadata. Every other dimension goes into the attribute's name.
+transmission tech has no TechNode. A result over neither is network metadata.
+Every other dimension goes into the attribute's name.
 """
 
 from __future__ import annotations
