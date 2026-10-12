@@ -109,3 +109,9 @@ class NetworkNotSolvedError(ComposerError):
             f"network {name!r} in project {project!r} has no results to report (status {status})"
         )
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
+
+
+class FileTooLargeError(ComposerError):
+    def __init__(self, max_bytes: int) -> None:
+        super().__init__(f"the file is larger than the {max_bytes} bytes an import takes")
+        self.max_bytes = max_bytes

@@ -40,6 +40,7 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
+import { FakeLog } from "#/test/run-log";
 import { server } from "#/test/server";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
@@ -284,7 +285,7 @@ test("a run whose network names no version reads no versions", async () => {
 	expect(versionReads).toEqual([]);
 });
 
-test("a queued run opens on its Log, with Results disabled, the queue step current, and where solver output will go", async () => {
+test("a queued run opens on its Log, with Results disabled, the queue step current, and the solver output waiting for it to start", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -302,7 +303,9 @@ test("a queued run opens on its Log, with Results disabled, the queue step curre
 		"Finished",
 	]);
 	expect(
-		screen.getByText(/Solver output isn't captured yet\./),
+		within(screen.getByRole("log", { name: "Solver output" })).getByText(
+			"Waiting for the solver to start.",
+		),
 	).toBeInTheDocument();
 });
 
@@ -649,4 +652,60 @@ describe("Download results (JSON)", () => {
 		).toBeInTheDocument();
 		expect(downloads).toEqual([]);
 	});
+});
+
+function statusPill(name: RegExp) {
+	return header().getByText(name);
+}
+
+function preview() {
+	return screen.queryByRole("log", { name: "Latest solver output" });
+}
+
+test("a running run's status pill previews the log on hover and on keyboard focus", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeNetwork();
+	arrangeRun(RUNNING);
+	new FakeLog().serve().write(["Running HiGHS 1.11.0"]);
+	await renderRun();
+	const pill = statusPill(/^Running · /);
+
+	// Act
+	await userEvent.hover(pill);
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+	// Assert
+	await waitFor(() =>
+		expect(preview()).toHaveTextContent("Running HiGHS 1.11.0"),
+	);
+	await userEvent.unhover(pill);
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await waitFor(() => expect(preview()).not.toBeInTheDocument());
+
+	for (let i = 0; i < 50 && document.activeElement !== pill; i++) {
+		await userEvent.tab();
+	}
+	expect(pill).toHaveFocus();
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await waitFor(() =>
+		expect(preview()).toHaveTextContent("Running HiGHS 1.11.0"),
+	);
+});
+
+test("a finished run's status pill shows no preview and takes no focus", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeNetwork();
+	arrangeRun(FAILED);
+	await renderRun();
+	const pill = statusPill(/^Failed · /);
+
+	// Act
+	await userEvent.hover(pill);
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+	// Assert
+	expect(preview()).not.toBeInTheDocument();
+	expect(pill.closest("[tabindex]")).toBeNull();
 });

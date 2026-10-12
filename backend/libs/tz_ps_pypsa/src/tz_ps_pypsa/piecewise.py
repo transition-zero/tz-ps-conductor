@@ -16,7 +16,7 @@ import logging
 import math
 from typing import Any
 
-from tz_ps_models import ComponentKey, ComponentModel, NetworkModel, Parameter
+from tz_ps_models import ComponentKey, ComponentModel, NetworkFileWarning, NetworkModel, Parameter
 from tz_ps_models.parameter import ValueKind
 
 logger = logging.getLogger(__name__)
@@ -27,12 +27,12 @@ def import_curves(base_model: NetworkModel, components: Any, component_type: str
     if not piecewise:
         return
     for attribute, frame in sorted(piecewise.items()):
-        for name, x_values, values in _list_curves(frame, attribute):
+        for name, x_values, values in _list_curves(frame, attribute, component_type):
             _set_curve(base_model, ComponentKey(name, component_type), attribute, x_values, values)
 
 
 def _list_curves(
-    frame: Any, attribute: str
+    frame: Any, attribute: str, component_type: str
 ) -> list[tuple[str, tuple[float, ...], tuple[float, ...]]]:
     """One entry per component the frame holds a curve for.
 
@@ -53,6 +53,7 @@ def _list_curves(
                 str(name),
                 attribute,
                 len(pairs),
+                extra=NetworkFileWarning.build_log_extra(component_type, str(name), attribute),
             )
             continue
         found.append((str(name), tuple(x for x, _ in pairs), tuple(y for _, y in pairs)))
@@ -93,6 +94,7 @@ def _set_curve(
             key.component_type,
             key.name,
             attribute,
+            extra=NetworkFileWarning.build_log_extra(key.component_type, key.name, attribute),
         )
         return
     holder = type(component)
@@ -106,6 +108,7 @@ def _set_curve(
             key.component_type,
             key.name,
             attribute,
+            extra=NetworkFileWarning.build_log_extra(key.component_type, key.name, attribute),
         )
         return
     try:
@@ -131,4 +134,5 @@ def _set_curve(
             key.name,
             attribute,
             refused,
+            extra=NetworkFileWarning.build_log_extra(key.component_type, key.name, attribute),
         )
