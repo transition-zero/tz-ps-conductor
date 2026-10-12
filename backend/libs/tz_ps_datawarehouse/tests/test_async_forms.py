@@ -259,6 +259,15 @@ def _list_methods(port: type) -> dict[str, Callable[..., Any]]:
     return methods
 
 
+def _list_properties(port: type) -> set[str]:
+    return {
+        name
+        for base in port.__mro__
+        for name, member in vars(base).items()
+        if isinstance(member, property)
+    }
+
+
 def _list_signatures(port: type) -> dict[str, inspect.Signature]:
     return {name: inspect.signature(member) for name, member in _list_methods(port).items()}
 
@@ -270,13 +279,13 @@ def _list_shapes(port: type) -> dict[str, tuple[inspect.Signature, bool]]:
     }
 
 
-_SYNC_AND_ASYNC_PORTS = [
+_SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (NetworkWarehouse, AsyncNetworkWarehouse),
     (ProjectWarehouse, AsyncProjectWarehouse),
     (DurableRunStore, AsyncDurableRunStore),
 ]
 
-_WRAPPERS_AND_THEIR_PORTS = [
+_WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (SyncNetworkWarehouse, NetworkWarehouse),
     (SyncProjectWarehouse, ProjectWarehouse),
     (SyncDurableRunStore, DurableRunStore),
@@ -307,3 +316,9 @@ class TestNoPortMethodChangesItsSignature:
         self, wrapper: type, port: type
     ) -> None:
         assert _list_shapes(wrapper) == _list_shapes(port)
+
+    @pytest.mark.parametrize(("form", "port"), _SYNC_AND_ASYNC_PORTS + _WRAPPERS_AND_THEIR_PORTS)
+    def test_each_form_and_wrapper_has_the_properties_of_its_port(
+        self, form: type, port: type
+    ) -> None:
+        assert _list_properties(form) == _list_properties(port)

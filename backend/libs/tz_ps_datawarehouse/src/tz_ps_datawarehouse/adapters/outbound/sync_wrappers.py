@@ -3,9 +3,11 @@ from __future__ import annotations
 from datetime import datetime
 
 from tz_ps_models import (
+    CopiedFrom,
     Job,
     JobStatus,
     NetworkDiff,
+    NetworkDocument,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -83,9 +85,20 @@ class SyncNetworkWarehouse:
         self._networks = networks
         self._loop_thread = loop_thread
 
-    def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
+    @property
+    def keeps_history(self) -> bool:
+        return self._networks.keeps_history
+
+    def add(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
+    ) -> VersionInfo:
         return self._loop_thread.run_until_complete(
-            self._networks.add(network, title, description=description)
+            self._networks.add(network, title, description=description, copied_from=copied_from)
         )
 
     def update(
@@ -98,6 +111,7 @@ class SyncNetworkWarehouse:
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
     ) -> VersionInfo:
         return self._loop_thread.run_until_complete(
             self._networks.update(
@@ -108,6 +122,7 @@ class SyncNetworkWarehouse:
                 description=description,
                 parent_version_id=parent_version_id,
                 expected_version_id=expected_version_id,
+                restored_from=restored_from,
             )
         )
 
@@ -137,6 +152,13 @@ class SyncNetworkWarehouse:
     ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.get_series_index(key, version_id=version_id)
+        )
+
+    def get_document(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkDocument:
+        return self._loop_thread.run_until_complete(
+            self._networks.get_document(key, version_id=version_id)
         )
 
     def get_version(

@@ -4,9 +4,11 @@ from asyncio import to_thread
 from datetime import datetime
 
 from tz_ps_models import (
+    CopiedFrom,
     Job,
     JobStatus,
     NetworkDiff,
+    NetworkDocument,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -74,8 +76,21 @@ class ThreadedNetworkWarehouse:
     def __init__(self, networks: NetworkWarehouse) -> None:
         self._networks = networks
 
-    async def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
-        return await to_thread(self._networks.add, network, title, description=description)
+    @property
+    def keeps_history(self) -> bool:
+        return self._networks.keeps_history
+
+    async def add(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
+    ) -> VersionInfo:
+        return await to_thread(
+            self._networks.add, network, title, description=description, copied_from=copied_from
+        )
 
     async def update(
         self,
@@ -87,6 +102,7 @@ class ThreadedNetworkWarehouse:
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
     ) -> VersionInfo:
         return await to_thread(
             self._networks.update,
@@ -97,6 +113,7 @@ class ThreadedNetworkWarehouse:
             description=description,
             parent_version_id=parent_version_id,
             expected_version_id=expected_version_id,
+            restored_from=restored_from,
         )
 
     async def write_handover(
@@ -124,6 +141,11 @@ class ThreadedNetworkWarehouse:
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
         return await to_thread(self._networks.get_series_index, key, version_id=version_id)
+
+    async def get_document(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkDocument:
+        return await to_thread(self._networks.get_document, key, version_id=version_id)
 
     async def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None

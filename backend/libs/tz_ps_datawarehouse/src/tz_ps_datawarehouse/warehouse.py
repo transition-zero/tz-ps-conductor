@@ -644,8 +644,16 @@ class AsyncProjectWarehouse(Protocol):
 class AsyncNetworkWarehouse(Protocol):
     """Each method keeps the contract that ``NetworkWarehouse`` documents for its namesake."""
 
+    @property
+    def keeps_history(self) -> bool: ...
+
     async def add(
-        self, network: NetworkModel, title: str, *, description: str = ""
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
     ) -> VersionInfo: ...
 
     async def update(
@@ -658,6 +666,7 @@ class AsyncNetworkWarehouse(Protocol):
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
     ) -> VersionInfo: ...
 
     async def write_handover(
@@ -676,6 +685,10 @@ class AsyncNetworkWarehouse(Protocol):
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex: ...
+
+    async def get_document(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkDocument: ...
 
     async def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
