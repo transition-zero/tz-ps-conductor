@@ -1,10 +1,13 @@
 """Refuse a Calliope registry bump that makes stored data unreadable.
 
-A stored network holds Calliope parameters and lookups as attributes, so four changes
-break one written before the bump:
+A stored network holds Calliope parameters and lookups as attributes, and settings as
+attributes of its Global, so five changes break one written before the bump:
 
-  - a removed parameter or lookup: the attribute is no longer declared;
-  - a lookup whose dtype changed: a stored value of the old dtype no longer validates;
+  - a removed parameter, lookup or setting: the attribute is no longer declared;
+  - one whose kind changed, such as a parameter that became an output: it is no longer
+    accepted as written;
+  - a lookup or setting whose dtype changed: a stored value of the old dtype no longer
+    validates;
   - a parameter that loses its resample_method, or its series capability: a stored
     series on it is no longer accepted.
 
@@ -31,7 +34,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 ARTEFACT = Path("backend/libs/tz_ps_calliope/src/tz_ps_calliope/registry/calliope.gen.json")
 BASE_REF = "origin/main"
 
-_INPUTS = (EntryKind.PARAMETER, EntryKind.LOOKUP)
+_STORED = (EntryKind.PARAMETER, EntryKind.LOOKUP, EntryKind.SETTING)
+_TYPED_BY_DTYPE = (EntryKind.LOOKUP, EntryKind.SETTING)
 
 
 def compare(before: Registry, after: Registry) -> tuple[list[str], list[str]]:
@@ -41,13 +45,16 @@ def compare(before: Registry, after: Registry) -> tuple[list[str], list[str]]:
     for name, old in sorted(before.entries.items()):
         new = after.entries.get(name)
         if new is None:
-            if old.kind in _INPUTS:
+            if old.kind in _STORED:
                 blocking.append(f"REMOVED   {old.kind} {name}")
             else:
                 reported.append(f"OUTPUT GONE {old.kind} {name}")
             continue
-        if old.kind is EntryKind.LOOKUP and new.dtype != old.dtype:
-            blocking.append(f"DTYPE     lookup {name}: {old.dtype} -> {new.dtype}")
+        if old.kind in _STORED and new.kind is not old.kind:
+            blocking.append(f"KIND      {name}: {old.kind} -> {new.kind}")
+            continue
+        if old.kind in _TYPED_BY_DTYPE and new.dtype != old.dtype:
+            blocking.append(f"DTYPE     {old.kind} {name}: {old.dtype} -> {new.dtype}")
         if old.kind is EntryKind.PARAMETER and old.resample_method and not new.resample_method:
             blocking.append(f"RESAMPLE  parameter {name} lost its resample_method")
         elif old.series and not new.series:
@@ -63,7 +70,7 @@ def _report(blocking: list[str], reported: list[str]) -> tuple[int, list[str]]:
         for line in blocking:
             print(f"  {line}")
         return 1, blocking
-    print("No narrowing: every stored parameter and lookup stays readable.")
+    print("No narrowing: every stored parameter, lookup and setting stays readable.")
     return 0, []
 
 

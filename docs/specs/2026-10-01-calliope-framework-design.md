@@ -905,8 +905,9 @@ mode without being imported again.
 `make calliope-registry`, `make calliope-registry-check` and
 `make calliope-registry-narrowing-check` mirror the PyPSA targets. The check also fails
 when the artefact's version and the solver's runtime pin differ. The narrowing check
-refuses a bump that removes a parameter, changes its `dtype` or takes away its
-`resample_method`.
+refuses a bump that removes a parameter, lookup or setting, changes its kind, changes a
+lookup's or setting's `dtype`, or takes away a parameter's `resample_method` or series
+capability. Settings count because Composer stores them as attributes of the `Global`.
 
 ### Solver details
 

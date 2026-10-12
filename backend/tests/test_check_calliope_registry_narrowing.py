@@ -52,6 +52,18 @@ def _drop_the_resample_method(document: dict[str, Any]) -> None:
     document["entries"]["source_use_max"]["resample_method"] = None
 
 
+def _remove_a_setting(document: dict[str, Any]) -> None:
+    del document["entries"]["ensure_feasibility"]
+
+
+def _change_a_setting_dtype(document: dict[str, Any]) -> None:
+    document["entries"]["ensure_feasibility"]["dtype"] = "string"
+
+
+def _make_a_parameter_an_output(document: dict[str, Any]) -> None:
+    document["entries"]["flow_cap_max"]["kind"] = "variable"
+
+
 def _compare(tmp_path: Path, change: Callable[[dict[str, Any]], None]) -> tuple[int, list[str]]:
     before = _committed()
     after = copy.deepcopy(before)
@@ -70,6 +82,9 @@ def _compare(tmp_path: Path, change: Callable[[dict[str, Any]], None]) -> tuple[
         (_remove_flow_cap_max, "flow_cap_max"),
         (_change_a_lookup_dtype, "cap_method"),
         (_drop_the_resample_method, "source_use_max"),
+        (_remove_a_setting, "ensure_feasibility"),
+        (_change_a_setting_dtype, "ensure_feasibility"),
+        (_make_a_parameter_an_output, "flow_cap_max"),
     ],
 )
 def test_a_narrowing_bump_is_refused(
