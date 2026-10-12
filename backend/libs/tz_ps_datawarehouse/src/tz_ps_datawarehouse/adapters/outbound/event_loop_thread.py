@@ -14,9 +14,7 @@ class EventLoopThread:
 
     def __init__(self) -> None:
         self._loop = asyncio.new_event_loop()
-        self._thread = threading.Thread(
-            target=self._loop.run_forever, name="tz-ps-warehouse-loop", daemon=True
-        )
+        self._thread = threading.Thread(target=self._run, name="tz-ps-warehouse-loop", daemon=True)
 
     def __enter__(self) -> Self:
         self._thread.start()
@@ -29,6 +27,11 @@ class EventLoopThread:
         if not self._loop.is_closed():
             self._loop.close()
 
+    def _run(self) -> None:
+        self._loop.run_forever()
+        self._loop.run_until_complete(_cancel_running_calls())
+        self._loop.run_until_complete(self._loop.shutdown_asyncgens())
+
     def run_until_complete(self, coroutine: Coroutine[Any, Any, _Answer]) -> _Answer:
         if threading.current_thread() is self._thread:
             coroutine.close()
@@ -37,3 +40,10 @@ class EventLoopThread:
             coroutine.close()
             raise RuntimeError("a warehouse call outside the loop's with block would never finish")
         return asyncio.run_coroutine_threadsafe(coroutine, self._loop).result()
+
+
+async def _cancel_running_calls() -> None:
+    running = asyncio.all_tasks() - {asyncio.current_task()}
+    for task in running:
+        task.cancel()
+    await asyncio.gather(*running, return_exceptions=True)

@@ -1065,7 +1065,8 @@ repeated here.
     Never run a call with `asyncio.run`: that makes a loop for each call and fails inside a
     running loop.
     `run_until_complete` keeps asyncio's own name. A call from the loop's own thread
-    raises `RuntimeError`, because it would wait forever.
+    raises `RuntimeError`, because it would wait forever. Closing the block cancels each
+    call still running on the loop thread, and its caller gets `CancelledError`.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
