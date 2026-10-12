@@ -25,7 +25,7 @@ Every write is one transaction. SQL can search across networks and across versio
 | Version key | A network id and a version number that counts up within the network. No uuid. |
 | What a save writes | Only the values that changed. An unchanged value writes nothing. |
 | Inputs and outputs | One table. An output is a parameter like any other, marked `is_output`. |
-| Snapshots | One mechanism for reads. A snapshot lists the live rows of one version. Each network has one current snapshot, updated in place, and keyframes, which are immutable copies of it taken every N changes. |
+| Snapshots | One mechanism for reads. A snapshot, called a keyframe, lists the live rows of one version and never changes. A save writes one every N changes. There is no current snapshot; section 4.3 says why. |
 | Search | One search, across networks and across versions: which versions hold a value. Parity with the searches tz-core serves is not a goal of this epic. |
 | Series rows | Arrays in PostgreSQL. Parquet in the object store through pg_lake is recorded in section 11 as a possible later move. |
 | Archive | By last access, not by age. |
@@ -66,11 +66,9 @@ An output is a value row like any other, with `is_output` true. The framework re
 
 **Removal row.** One row that says "version X removed row R". It is a row and not a column on R, because of branches. Take the example of section 5: version 3 and version 4 both branch from version 2, and both remove `city`. One `removed_in` column on the `city` row can hold version 3 or version 4, not both. Two removal rows hold both: `(city, removed in 3)` and `(city, removed in 4)`.
 
-**Snapshot.** The full list of the row ids live in one version of a network: one row for each live component row and one for each live value row, keyed by a snapshot id. A snapshot is exact for one version, which it names. There are two kinds, and one read mechanism serves both.
+**Snapshot.** The full list of the row ids live in one version of a network: one row for each live component row and one for each live value row, keyed by a snapshot id. A snapshot is exact for one version, which it names. Every snapshot is a keyframe.
 
-**Current snapshot.** One for each network, exact for the network's current version. Every save that makes a version current updates it in place, in the same transaction, so it cannot drift: two row changes for each value the save changed. A read of the current version takes its rows and runs no lineage query. It is the denormalised copy that keeps the latest version ready.
-
-**Keyframe.** An immutable snapshot. An optimisation: it changes no answer. Without it, a read of an old version visits every row an ancestor added, including rows a later ancestor replaced, so a long history makes such reads slow. The code writes a keyframe every N changes by copying the current snapshot. A read of any version other than the current one starts from the nearest keyframe on its ancestor list and applies only the changes since. Nothing updates a keyframe; the code and its tests hold that rule, because the schema cannot.
+**Keyframe.** An immutable snapshot. An optimisation: it changes no answer. Without it, a read of an old version visits every row an ancestor added, including rows a later ancestor replaced, so a long history makes such reads slow. A save writes a keyframe when the changes since the nearest keyframe reach N, from the section 5 read of the new version. A read of any version, the current one included, starts from the nearest keyframe on its ancestor list and applies only the changes since. Nothing updates a keyframe; the code and its tests hold that rule, because the schema cannot.
 
 **asyncpg.** The PostgreSQL driver for Python that this backend uses: the library that opens a connection to a PostgreSQL server, sends it SQL, and receives the rows. SQLAlchemy, which the run store already uses, does not talk to a database itself; it hands each statement to a driver for that engine. Python ships a driver for SQLite in its standard library, `sqlite3`, which is why the run store needed no extra package. Python ships no driver for PostgreSQL, so this backend adds one. asyncpg is the fastest of the PostgreSQL drivers, and it is async only, so the warehouse ports gain an async form, and the sync form that the contract suites and the Python API call is a wrapper that runs the coroutine. psycopg 3 also has an async mode under SQLAlchemy; asyncpg is chosen for speed. The database URL names the driver after the plus sign: `postgresql+asyncpg://host/warehouse`. DuckDB does not use it; DuckDB's `postgres` extension carries its own connection, which is why section 8 has a staging table.
 
@@ -90,7 +88,6 @@ erDiagram
     VALUE ||--o{ VALUE_REMOVAL : "removed by"
     VERSION ||--o{ VALUE_REMOVAL : "removed"
     NETWORK ||--o{ SNAPSHOT : "has"
-    NETWORK |o--o| SNAPSHOT : "current snapshot"
     VERSION }o--|| SNAPSHOT : "nearest keyframe"
     SNAPSHOT ||--o{ SNAPSHOT_COMPONENT : "lists live"
     SNAPSHOT ||--o{ SNAPSHOT_VALUE : "lists live"
@@ -113,7 +110,6 @@ erDiagram
         text name "unique within the project"
         timestamptz created_at
         int current_version_number
-        bigint current_snapshot_id FK
     }
     VERSION {
         bigint network_id PK, FK
@@ -206,7 +202,6 @@ CREATE TABLE network (
   name                    text NOT NULL,
   created_at              timestamptz NOT NULL,
   current_version_number  int,
-  current_snapshot_id     bigint,                 -- section 4.3
   UNIQUE (project_id, name)
 );
 
@@ -301,8 +296,6 @@ CREATE TABLE snapshot (
   UNIQUE (snapshot_id, network_id)
 );
 
-ALTER TABLE network ADD FOREIGN KEY (current_snapshot_id, network_id)
-  REFERENCES snapshot (snapshot_id, network_id) DEFERRABLE INITIALLY DEFERRED;
 ALTER TABLE version ADD FOREIGN KEY (keyframe_snapshot_id, network_id)
   REFERENCES snapshot (snapshot_id, network_id) DEFERRABLE INITIALLY DEFERRED;
 
@@ -319,18 +312,25 @@ CREATE TABLE snapshot_value (
 );
 ```
 
-Two kinds of snapshot share these tables:
+Every snapshot is a keyframe. `version.keyframe_snapshot_id` names the nearest keyframe on the version's ancestor list, the version's own if it has one. A keyframe is written once, under a new snapshot id, and never changes after that.
 
-- **The current snapshot**, the one `network.current_snapshot_id` names. A save that makes a version current updates its rows in place and sets its `version_number` to the new number. It is the only snapshot that is ever updated.
-- **A keyframe**, which `version.keyframe_snapshot_id` names: the nearest keyframe on the version's ancestor list, the version's own if it has one. A keyframe is written by copying the current snapshot's rows under a new snapshot id, and never changes after that.
+`version` points at a snapshot, and `snapshot` points at `network`, so the pointer gets its foreign key after `snapshot` exists. The key pairs the snapshot with the network, so a version cannot name a missing snapshot or a snapshot of another network. PostgreSQL checks it at commit, because a network delete, and `delete_version` of a version that owns a keyframe, remove a snapshot and the row that points at it in one transaction.
 
-`network` and `version` each point at a snapshot, and `snapshot` points at `network`, so the two pointers get their foreign keys after `snapshot` exists. Each key pairs the snapshot with the network, so a pointer cannot name a missing snapshot or a snapshot of another network. PostgreSQL checks both at commit, because a network delete, and `delete_version` of a version that owns a keyframe, remove a snapshot and the row that points at it in one transaction.
+`snapshot.version_number` names the version a keyframe is exact for. It has no foreign key to `version`, because the first version's keyframe is written before the version row that points at it. The immutability of a keyframe is a rule of the code, pinned by the tests of section 13, and not a constraint the schema can state.
 
-`snapshot.version_number` has no foreign key to `version`, because the current snapshot's number moves with every save. The immutability of a keyframe is a rule of the code, pinned by the tests of section 13, and not a constraint the schema can state.
-
-The first version of a network creates both: the current snapshot, and a keyframe copied from it. A later version gets a keyframe when `changes_since_keyframe` plus the changes of its own save pass N. N is a config value, 50 by default, and section 13 has the test that tunes it. Removals of outputs count as changes, so a run of solves reaches a keyframe as a run of edits does. A snapshot of 10,000 components with 20 attributes each is about 210,000 small rows.
+The first version of a network gets a keyframe. A later version gets one when `changes_since_keyframe` plus the changes of its own save reach N, whether or not the version becomes current. N is a config value, 50 by default, and section 13 has the test that tunes it. Removals of outputs count as changes, so a run of solves reaches a keyframe as a run of edits does. A snapshot of 10,000 components with 20 attributes each is about 210,000 small rows.
 
 A snapshot lists row ids and not a flag on the value rows, because an `UPDATE` of a value row makes a new copy of a row that can carry a 70 KB array, and a flag would flip on every save.
+
+**Why there is no current snapshot.** An earlier form of this design kept one more snapshot for each network: a current snapshot, exact for the current version and updated in place by every save that made a version current. It was dropped for these reasons:
+
+- It was the one snapshot that changed. Every save had to keep it in step row by row, and a save that made an older branch current had to rebuild it whole.
+- It duplicated the newest keyframe on a solved network. A save of a solved network changes thousands of rows, so nearly every such save reaches N and writes a keyframe, and the current snapshot was then a second copy of the same 200,000 row ids.
+- It decided which versions could get a keyframe. A keyframe was copied from the current snapshot, so a run's save that lost the race to an edit got none.
+
+The cost is that a read of the current version now applies up to N changes past its keyframe, where it applied none. A read visits about 200,000 rows and builds the model in Python, so N more rows is small; the read tests of section 13 hold it to that.
+
+One alternative was considered and rejected: a keyframe for every version that becomes current, with a periodic job that deletes the keyframes no longer needed. That writes a full copy of the live row ids on every save, a one-attribute edit included, deletes most of them again later, and needs a second scheduled job with its own locking.
 
 ## 5. Reading a version
 
@@ -354,27 +354,18 @@ The `p_nom` value rows of `gas`, the component row of `city`, and the output row
 
 Version 2, the solve, wrote no input row; it wrote its output rows, such as D. Versions 3 and 4 are edits, so each removed D. Version 3's ancestor list is `{3, 2, 1}`. A read of version 3 asks two questions of each row: was it added in 3, 2 or 1, and was it removed in 3, 2 or 1? Row A: added in 1, removed in 3, so hidden. Row B: added in 1, its removal is in 4, which is not an ancestor of 3, so shown. Row C: added in 3, shown. Row D: added in 2, removed in 3, hidden. Version 3 holds `gas` at 200 MW and `city`, and no results. The same two questions give version 4 `gas` at 100 MW, no `city` and no results, and version 2 `gas` at 100 MW, `city` and the results.
 
-A real read does not start from the root. It starts from a snapshot and applies a segment of changes. One small query picks them:
-
-| Version read | Snapshot | Segment |
-|---|---|---|
-| The current version | The current snapshot | Empty |
-| Any other version `V` | `V`'s keyframe | Every ancestor of `V` that is not an ancestor of the keyframe's version |
+A real read does not start from the root. It starts from the version's keyframe and applies a segment of changes: every ancestor of the version that is not an ancestor of the keyframe's version. For a version that owns its keyframe the segment is empty. One small query picks both:
 
 ```sql
-SELECT CASE WHEN v.version_number = n.current_version_number
-            THEN n.current_snapshot_id ELSE v.keyframe_snapshot_id END AS snapshot_id,
-       CASE WHEN v.version_number = n.current_version_number
-            THEN ARRAY[]::int[]
-            ELSE ARRAY(SELECT a FROM unnest(v.ancestors) a WHERE a <> ALL(kv.ancestors)) END AS segment
+SELECT v.keyframe_snapshot_id AS snapshot_id,
+       ARRAY(SELECT a FROM unnest(v.ancestors) a WHERE a <> ALL(kv.ancestors)) AS segment
 FROM version v
-JOIN network n   ON n.network_id = v.network_id
 JOIN snapshot k  ON k.snapshot_id = v.keyframe_snapshot_id
 JOIN version kv  ON kv.network_id = v.network_id AND kv.version_number = k.version_number
 WHERE v.network_id = :network AND v.version_number = :v;
 ```
 
-One query then reads the rows, whichever kind of snapshot it was given. It takes the snapshot's rows, adds the rows added on the segment, and drops the rows removed on the segment:
+One query then reads the rows. It takes the snapshot's rows, adds the rows added on the segment, and drops the rows removed on the segment:
 
 ```sql
 SELECT x.*
@@ -388,7 +379,7 @@ WHERE x.network_id = :network
   );
 ```
 
-The same query, on `component` and `snapshot_component`, gives the live components. For the current version the segment is empty, so the two conditions on it match nothing, and the rows visited are the live rows and nothing else. For any other version the rows visited are the keyframe's live rows plus at most N changes. Nothing walks up the history: the segment is a constant array, and PostgreSQL tests `= ANY` against a hash set. `is_output` plays no part in the read; a caller that wants inputs only adds `AND NOT x.is_output`.
+The same query, on `component` and `snapshot_component`, gives the live components. For a version that owns its keyframe the segment is empty, so the two conditions on it match nothing, and the rows visited are the live rows and nothing else. For any other version, the current one included, the rows visited are the keyframe's live rows plus at most N changes. Nothing walks up the history: the segment is a constant array, and PostgreSQL tests `= ANY` against a hash set. `is_output` plays no part in the read; a caller that wants inputs only adds `AND NOT x.is_output`.
 
 `get_version` reads the components and values this way and rebuilds the document that `NetworkModel` parses. That rebuild must produce the same document the model serialises, and the contract suite's save-then-load tests hold it to that. `get_record`, `list_versions` and `list_records` read `version` and `network` only.
 
@@ -405,14 +396,13 @@ The same query, on `component` and `snapshot_component`, gives the live componen
 5. For each added or changed value, insert one value row with `added_in` = the new version number. For each added component, one component row.
 6. For each removed or changed value, insert one removal row. For each removed component, one component removal row and one removal row for each of its values.
 7. Run the guard: `UPDATE network SET current_version_number = :new WHERE network_id = :id AND current_version_number = :expected`. `:expected` is the version number that `expected_version_id` names, when the caller gives one. An id that is not the exact text of a version number, such as `01` or `v1`, names no version, so `:expected` is 0, which no version holds, and the guard raises `VersionConflictError`. When the caller gives none, `:expected` is the current version that step 1 read under the lock, so the guard passes. Zero rows raises `VersionConflictError`, and the rollback removes everything above.
-8. Bring the current snapshot in step, and set its `version_number` to the new number. In the common case the parent was the current version: delete the removed row ids and insert the added ones. When the parent was an older version, so that this save made a branch current, replace the snapshot's rows with the section 5 read of the new version.
-9. If the count passed N, insert a `snapshot` row for the new version, copy the current snapshot's rows into it, and set the version row's `keyframe_snapshot_id` to it and `changes_since_keyframe` to zero.
+8. If the count reached N, insert a `snapshot` row for the new version, insert into it the row ids of the section 5 read of the new version, and set the version row's `keyframe_snapshot_id` to it and `changes_since_keyframe` to zero. This holds whether or not step 7 made the version current.
 
-`add` takes none of steps 1, 2, 3 and 7. It inserts the network row with `current_version_number` = 1, so a committed network always has a current version, and the guard never compares against `NULL`. `UNIQUE (project_id, name)` refuses a second network of the same name, and the save raises `NetworkAlreadyExistsError`. Steps 4 to 6 then write version 1 with every value added, and version 1 gets both snapshots, as section 4.3 says.
+`add` takes none of steps 1, 2, 3 and 7. It inserts the network row with `current_version_number` = 1, so a committed network always has a current version, and the guard never compares against `NULL`. `UNIQUE (project_id, name)` refuses a second network of the same name, and the save raises `NetworkAlreadyExistsError`. Steps 4 to 6 then write version 1 with every value added, and version 1 gets a keyframe, as section 4.3 says.
 
 Outputs need no special step. The model clears its results on every edit, so a submitted model after an edit holds no outputs, and step 6 writes one removal row for each of the parent's live output rows. An unedited copy of a solved version still holds the parent's outputs, so the diff finds them unchanged and writes nothing for them. A model that brings its own outputs, such as an imported solved network, adds them in step 5 like any other value.
 
-A save that changes one attribute of one component of an unsolved network writes one value row, one removal row and one version row, and one delete and one insert in the current snapshot.
+A save that changes one attribute of one component of an unsolved network writes one value row, one removal row and one version row, and no snapshot row until the count reaches N.
 
 ### 6.2 A run's save (`update` with a `SolveResult`)
 
@@ -421,11 +411,11 @@ A save that changes one attribute of one component of an unsolved network writes
 3. Insert one removal row for each of the parent's live output rows. This is "the parent with its outputs dropped" from the contract.
 4. Insert the output rows from the output handover, as section 8 describes, with `is_output` true.
 5. Run the same `UPDATE`, with the parent as `:expected`. Zero rows is not an error: the version stays in history, and the current version stays where the other writer put it.
-6. If the `UPDATE` changed the row, steps 8 and 9 of 6.1. If it changed no row, the current snapshot stays as it is, because the current version did not change, and the version gets no keyframe of its own; the next save on its branch that becomes current writes one when the count has passed N.
+6. Step 8 of 6.1, whether or not the `UPDATE` changed the row. A run's save that lost the race still gets a keyframe when its count reaches N.
 
 ### 6.3 A person's series write (`update` with a `SeriesChange`)
 
-Steps 1 and 4 of 6.1 come first: the lock, then the version row. Then one value row for each series the change names, from the staged parquet as section 8 describes, one removal row for each series it replaces or removes, and one removal row for each of the parent's live output rows, because a series change is an edit. Then steps 7 to 9 of 6.1.
+Steps 1 and 4 of 6.1 come first: the lock, then the version row. Then one value row for each series the change names, from the staged parquet as section 8 describes, one removal row for each series it replaces or removes, and one removal row for each of the parent's live output rows, because a series change is an edit. Then steps 7 and 8 of 6.1.
 
 ### 6.4 A slice of the time axis (`update` with a `TimestepsChange`)
 
@@ -436,7 +426,7 @@ A slice keeps the parent's timesteps at `keep_indices` and cuts every series to 
 3. Insert the version row, as step 4 of 6.1 does. `timesteps` holds the parent's labels at the kept indexes. `status` is the caller's, or not run, and `metadata` is empty, because a slice is an edit.
 4. For each of the parent's live input series, insert one value row that holds the kept values, and one removal row for the old row.
 5. Insert one removal row for each of the parent's live output rows.
-6. Steps 7 to 9 of 6.1.
+6. Steps 7 and 8 of 6.1.
 
 A scalar, a constant and a curve have no time axis, so a slice writes no row for them. An array has no index column, so building the new array renumbers the kept values from 0:
 
@@ -569,7 +559,7 @@ Option B stays recorded as a possible later move, not a planned one. pg_lake has
 
 **Lineage.** A read on each branch after a removal on one branch. The same row removed on two branches. A keyframe boundary: the version before, the keyframe, and the version after read the same live set. `delete_version` of a version that owns a keyframe. The search of section 9 across branches. A save that changes one attribute of an unsolved network writes exactly three rows. An unedited copy of a solved version writes one version row and nothing else, and reads back with the results. A solve writes one removal row for each of the parent's outputs. Two networks with the same version numbers never see each other's rows.
 
-**Snapshots.** After every kind of save, the current snapshot equals the lineage read from the nearest keyframe on the current version. A save that makes an older branch current rebuilds it. A run's save that lost the race leaves it unchanged and writes no keyframe. A keyframe written by a save equals the current snapshot at that moment, and a keyframe never changes afterwards: after a thousand later saves, every keyframe still equals the lineage read of the version it is exact for.
+**Snapshots.** Every keyframe equals the lineage read from the root of the version it is exact for, after every kind of save, and still does after a thousand later saves. The first version gets a keyframe. A save whose count reaches N writes one, a run's save that lost the race included. A read of the current version equals its lineage read from the root.
 
 **Archive.** A content read sets `last_accessed_at` at most once a day, and a metadata read never does. The policy picks only rows whose every holding version is past the period. A read of an archived version restores and answers.
 
@@ -594,20 +584,19 @@ The numbers in this document rest on these estimates, not yet confirmed against 
 
 | Operation | Rows written or visited |
 |---|---|
-| A person's save of one attribute, unsolved network | 3 rows, plus one delete and one insert in the current snapshot |
+| A person's save of one attribute, unsolved network | 3 rows, and a keyframe once every N changes |
 | A person's edit of a solved network | 3 rows, plus one removal row for each of the parent's 8,000 outputs |
 | A slice of the time axis | One value row and one removal row for each of the 2,000 input series, and one removal row for each of the parent's 8,000 outputs |
 | A bulk save that changes every value of 10,000 components | About 200,000 rows, and a keyframe of the same size |
 | A run's save | The version row, 8,000 removal rows for the parent's outputs, and 8,000 output rows, 560 MB as raw floats |
-| A read of the current version | Its live rows, about 200,000, through the current snapshot |
-| A read of any other version | About 200,000 keyframe rows plus at most N changes |
+| A read of any version, the current one included | About 200,000 keyframe rows plus at most N changes |
 | 100 solved versions | 56 GB of outputs as arrays; inputs shared, a few hundred MB |
 
 ## 15. Build order, for the epic
 
 1. Async forms of the warehouse ports and the run store port, with the sync forms as wrappers, and async wrappers over the git, JSON and SQLite adapters.
 2. The spine, config, migrations, the driver, the embedded PostgreSQL for tests, and `ProjectWarehouse` on PostgreSQL through the contract suite.
-3. `NetworkWarehouse` with lineage reads, the current snapshot and a person's save; no series.
+3. `NetworkWarehouse` with lineage reads, the first keyframe and a person's save; no series.
 4. Value rows for series, the handover crossings, a run's save, `write_handover`, `SeriesChange` and `TimestepsChange`.
 5. Keyframes, `delete_version` and the performance tests.
 6. The search of section 9, behind a port.
