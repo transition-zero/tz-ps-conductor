@@ -9,7 +9,10 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import {
+	getListFrameworkComponentTypesMockHandler,
+	getListFrameworkSolveOptionsMockHandler,
+} from "#/sdk/generated/registry/registry.msw";
 import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
@@ -24,6 +27,7 @@ import {
 	networkPage,
 	project,
 	projectPage,
+	pypsaSolveOptions,
 	run,
 	runPage,
 	version,
@@ -119,17 +123,21 @@ interface Posted {
 	idempotencyKey: string | null;
 }
 
-function arrangeCreate(log: string[] = []) {
+function arrangeCreate(log: string[] = [], bodies: string[] = []) {
 	const posted: Posted[] = [];
 	server.use(
-		http.post("*/projects/:project/networks/:name/runs", ({ request }) => {
-			log.push("run");
-			posted.push({
-				path: new URL(request.url).pathname,
-				idempotencyKey: request.headers.get("Idempotency-Key"),
-			});
-			return HttpResponse.json(QUEUED, { status: 202 });
-		}),
+		http.post(
+			"*/projects/:project/networks/:name/runs",
+			async ({ request }) => {
+				log.push("run");
+				bodies.push(await request.text());
+				posted.push({
+					path: new URL(request.url).pathname,
+					idempotencyKey: request.headers.get("Idempotency-Key"),
+				});
+				return HttpResponse.json(QUEUED, { status: 202 });
+			},
+		),
 	);
 	return posted;
 }
@@ -869,4 +877,300 @@ test("clicking a running run's pill opens the run", async () => {
 	expect(
 		await screen.findByRole("heading", { name: "Run r-1" }),
 	).toBeInTheDocument();
+});
+
+async function openRunDialog() {
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	return within(await screen.findByRole("alertdialog"));
+}
+
+async function choose(
+	dialog: ReturnType<typeof within>,
+	label: string,
+	option: string,
+) {
+	await userEvent.click(await dialog.findByLabelText(label));
+	await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+function sentParams(bodies: string[]) {
+	return bodies.map((body) => (body === "" ? undefined : JSON.parse(body)));
+}
+
+test("Run… pre-fills the solver and method with the published defaults, and keeps the rest under a collapsed Advanced", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+
+	// Assert
+	expect(await dialog.findByLabelText("Solver")).toHaveTextContent("highs");
+	expect(dialog.getByLabelText("Method")).toHaveTextContent("Default");
+	expect(dialog.queryByLabelText("Threads")).not.toBeInTheDocument();
+	const advanced = dialog.getByRole("button", { name: "Advanced" });
+	expect(advanced).toHaveAttribute("aria-expanded", "false");
+
+	// Act
+	await userEvent.click(advanced);
+
+	// Assert
+	expect(dialog.getByLabelText("Threads")).toHaveValue(null);
+	expect(dialog.getByLabelText("Transmission losses")).toHaveValue(0);
+	expect(
+		dialog.getByRole("checkbox", { name: "Include objective constant" }),
+	).not.toBeChecked();
+	expect(dialog.getByLabelText("Crossover")).toHaveTextContent("Default");
+	expect(
+		dialog.getByText("How many threads HiGHS may use."),
+	).toBeInTheDocument();
+});
+
+test("an untouched Run dialog posts no solve_params, so the solve is today's", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Solver");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(sentParams(bodies)).toEqual([undefined]);
+});
+
+test("choosing HiGHS ipm and 4 threads posts exactly those", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+
+	// Act
+	await choose(dialog, "Method", "ipm");
+	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
+	await userEvent.type(dialog.getByLabelText("Threads"), "4");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(sentParams(bodies)).toEqual([
+		{ solve_params: { method: "ipm", threads: 4 } },
+	]);
+});
+
+test("a raw solver option row and a framework flag are posted, and a value put back to its default is not", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Advanced" }),
+	);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("checkbox", { name: "Assign all duals" }),
+	);
+	const losses = dialog.getByLabelText("Transmission losses");
+	await userEvent.clear(losses);
+	await userEvent.type(losses, "2");
+	await userEvent.clear(losses);
+	await userEvent.type(losses, "0");
+	await userEvent.click(dialog.getByRole("button", { name: "Add option" }));
+	await userEvent.type(dialog.getByLabelText("Option name 1"), "presolve");
+	await userEvent.type(dialog.getByLabelText("Option value 1"), "off");
+	await userEvent.click(dialog.getByRole("button", { name: "Add option" }));
+	await userEvent.type(dialog.getByLabelText("Option name 2"), "random_seed");
+	await userEvent.type(dialog.getByLabelText("Option value 2"), "7");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(sentParams(bodies)).toEqual([
+		{
+			solve_params: {
+				solver_options: { presolve: "off", random_seed: 7 },
+				assign_all_duals: true,
+			},
+		},
+	]);
+});
+
+test("HiGHS-only options are unavailable for another solver, and are not posted for it", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	server.use(
+		getListFrameworkSolveOptionsMockHandler(
+			pypsaSolveOptions(["highs", "glpk"]),
+		),
+	);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await choose(dialog, "Method", "ipm");
+	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
+	await userEvent.type(dialog.getByLabelText("Threads"), "4");
+
+	// Act
+	await choose(dialog, "Solver", "glpk");
+
+	// Assert
+	expect(dialog.getByLabelText("Method")).toBeDisabled();
+	expect(dialog.getByLabelText("Threads")).toBeDisabled();
+	expect(
+		dialog.getAllByText("Applies only when the solver is highs."),
+	).toHaveLength(5);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(sentParams(bodies)).toEqual([{ solve_params: { solver: "glpk" } }]);
+});
+
+test("a solve option the server refuses is shown on its field, and the dialog stays open to fix it", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const bodies: string[] = [];
+	const keys: (string | null)[] = [];
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/runs",
+			async ({ request }) => {
+				bodies.push(await request.text());
+				keys.push(request.headers.get("Idempotency-Key"));
+				if (bodies.length > 1) {
+					return HttpResponse.json(QUEUED, { status: 202 });
+				}
+				return HttpResponse.json(
+					{
+						type: "/problems/invalid-solve-params",
+						title: "Invalid solve params",
+						status: 422,
+						detail: "the solve params hold 1 problem(s)",
+						errors: [
+							{
+								location: "body.solve_params.threads",
+								message: "at most 64 threads",
+							},
+						],
+					},
+					{
+						status: 422,
+						headers: { "Content-Type": "application/problem+json" },
+					},
+				);
+			},
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Advanced" }),
+	);
+	await userEvent.type(dialog.getByLabelText("Threads"), "999");
+	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await dialog.findByText("at most 64 threads")).toBeInTheDocument();
+	expect(dialog.getByLabelText("Threads")).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+	expect(screen.getByText("Not run yet")).toBeInTheDocument();
+
+	// Act
+	const threads = dialog.getByLabelText("Threads");
+	await userEvent.clear(threads);
+	await userEvent.type(threads, "8");
+
+	// Assert
+	expect(dialog.queryByText("at most 64 threads")).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(sentParams(bodies)).toEqual([
+		{ solve_params: { threads: 999 } },
+		{ solve_params: { threads: 8 } },
+	]);
+	expect(keys[1]).toMatch(/.+/);
+	expect(keys[1]).not.toBe(keys[0]);
+});
+
+test("a threads count below its minimum is refused before posting", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Advanced" }),
+	);
+
+	// Act
+	await userEvent.type(dialog.getByLabelText("Threads"), "0");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await dialog.findByText("At least 1.")).toBeInTheDocument();
+	expect(bodies).toEqual([]);
+});
+
+test("Save and run… posts the run with the options chosen in its dialog", async () => {
+	// Arrange
+	arrangeNetwork();
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/components\\:batch", () =>
+			HttpResponse.json({
+				version_id: "v-9",
+				components: [],
+				warnings: [],
+				removed: [],
+			}),
+		),
+	);
+	storeDraft([EDIT]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and run" }),
+	);
+
+	// Act
+	await choose(dialog, "Method", "hipo");
+	await userEvent.click(dialog.getByRole("button", { name: "Save and run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(sentParams(bodies)).toEqual([{ solve_params: { method: "hipo" } }]);
 });

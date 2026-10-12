@@ -1,0 +1,291 @@
+import { CaretRightIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { cn } from "cn";
+import { type ReactNode, useId } from "react";
+import { withFieldGroup } from "#/features/forms/app-form";
+import { FieldMessage } from "#/features/forms/field-message";
+import type { SolveOption } from "#/sdk/generated/model/solveOption";
+import { Button } from "#/ui/components/button";
+import { Checkbox } from "#/ui/components/checkbox";
+import {
+	Field,
+	FieldContent,
+	FieldLabel,
+	FieldLegend,
+	FieldSet,
+} from "#/ui/components/field";
+import { Input } from "#/ui/components/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/ui/components/select";
+import {
+	blockedBy,
+	type ChoiceValue,
+	controlOf,
+	isMainOption,
+	optionLabel,
+	problemOf,
+	type RawRow,
+	type SolveChoice,
+	selectItems,
+	shownValue,
+} from "./solve-options";
+
+interface OptionProps {
+	option: SolveOption;
+	value: ChoiceValue;
+	touched: boolean;
+	blocked: string | undefined;
+	refusal: string | undefined;
+	disabled: boolean;
+	onChange: (value: ChoiceValue) => void;
+}
+
+export const SolveOptionsFields = withFieldGroup({
+	defaultValues: {} as SolveChoice,
+	props: {
+		options: undefined as readonly SolveOption[] | undefined,
+		failed: false,
+		refusals: {} as Partial<Record<string, string>>,
+		advanced: false,
+		disabled: false,
+		onAdvancedChange: (_open: boolean) => {},
+		onEdit: (_name: string) => {},
+	},
+	render: function SolveOptionsFieldsRender({
+		group,
+		options,
+		failed,
+		refusals,
+		advanced,
+		disabled,
+		onAdvancedChange,
+		onEdit,
+	}) {
+		const advancedId = useId();
+		if (options === undefined) {
+			return (
+				<p className="text-muted-foreground text-sm">
+					{failed
+						? "Could not read the solve options. Run solves with the defaults."
+						: "Reading the solve options…"}
+				</p>
+			);
+		}
+		const main = options.filter(isMainOption);
+		const rest = options.filter((option) => !isMainOption(option));
+		return (
+			<group.Subscribe selector={(state) => state.values}>
+				{(choice) => {
+					const control = (option: SolveOption) => (
+						<OptionField
+							key={option.name}
+							option={option}
+							value={shownValue(option, choice)}
+							touched={choice[option.name] !== undefined}
+							blocked={blockedBy(option, options, choice)}
+							refusal={refusals[option.name]}
+							disabled={disabled}
+							onChange={(value) => {
+								onEdit(option.name);
+								group.setFieldValue(option.name, value);
+							}}
+						/>
+					);
+					return (
+						<div className="flex flex-col gap-2">
+							<div className="grid grid-cols-2 gap-x-4 gap-y-2">
+								{main.map(control)}
+							</div>
+							{rest.length > 0 && (
+								<>
+									<Button
+										type="button"
+										variant="ghost"
+										size="sm"
+										className="self-start"
+										aria-expanded={advanced}
+										aria-controls={advancedId}
+										onClick={() => onAdvancedChange(!advanced)}
+									>
+										<CaretRightIcon
+											className={cn(
+												"transition-transform",
+												advanced && "rotate-90",
+											)}
+										/>
+										Advanced
+									</Button>
+									{advanced && (
+										<div
+											id={advancedId}
+											className="grid max-h-[45vh] grid-cols-2 gap-x-4 gap-y-3 overflow-y-auto pe-1"
+										>
+											{rest.map(control)}
+										</div>
+									)}
+								</>
+							)}
+						</div>
+					);
+				}}
+			</group.Subscribe>
+		);
+	},
+});
+
+function OptionField(props: OptionProps) {
+	const { option, value, touched, blocked, refusal, disabled } = props;
+	const id = useId();
+	const label = optionLabel(option.name);
+	const error =
+		refusal ??
+		(touched && blocked === undefined ? problemOf(option, value) : undefined);
+	const message = (
+		<FieldMessage error={error} description={blocked ?? option.description} />
+	);
+	const kind = controlOf(option);
+	const off = disabled || blocked !== undefined;
+
+	if (kind === "rows") {
+		return <RowsField {...props} label={label} message={message} />;
+	}
+	if (kind === "checkbox") {
+		return (
+			<Field
+				orientation="horizontal"
+				data-invalid={error !== undefined}
+				className="col-span-2"
+			>
+				<Checkbox
+					id={id}
+					aria-labelledby={`${id}-label`}
+					checked={value === true}
+					disabled={off}
+					onCheckedChange={(checked) => props.onChange(checked === true)}
+				/>
+				<FieldContent>
+					<FieldLabel id={`${id}-label`} htmlFor={id}>
+						{label}
+					</FieldLabel>
+					{message}
+				</FieldContent>
+			</Field>
+		);
+	}
+	return (
+		<Field data-invalid={error !== undefined} className="gap-1.5">
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			{kind === "select" ? (
+				<Select
+					value={String(value)}
+					disabled={off}
+					onValueChange={(next) => props.onChange(String(next ?? ""))}
+					items={selectItems(option)}
+				>
+					<SelectTrigger
+						id={id}
+						className="w-full"
+						aria-invalid={error !== undefined}
+					>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{selectItems(option).map((item) => (
+							<SelectItem key={item.value} value={item.value}>
+								{item.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			) : (
+				<Input
+					id={id}
+					type={kind === "number" ? "number" : "text"}
+					step={option.value_type === "integer" ? 1 : "any"}
+					placeholder="Default"
+					value={String(value)}
+					disabled={off}
+					aria-invalid={error !== undefined}
+					onChange={(event) => props.onChange(event.target.value)}
+				/>
+			)}
+			{message}
+		</Field>
+	);
+}
+
+function RowsField({
+	value,
+	disabled,
+	onChange,
+	label,
+	message,
+}: OptionProps & {
+	label: string;
+	message: ReactNode;
+}) {
+	const rows = Array.isArray(value) ? value : [];
+	const edit = (index: number, row: RawRow) =>
+		onChange(rows.map((each, at) => (at === index ? row : each)));
+	return (
+		<FieldSet className="col-span-2 gap-1.5">
+			<FieldLegend variant="label" className="mb-0">
+				{label}
+			</FieldLegend>
+			{rows.map((row, index) => {
+				const number = index + 1;
+				return (
+					// biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their place
+					<div key={index} className="flex items-center gap-2">
+						<Input
+							aria-label={`Option name ${number}`}
+							placeholder="Name"
+							className="font-mono"
+							value={row.key}
+							disabled={disabled}
+							onChange={(event) =>
+								edit(index, { ...row, key: event.target.value })
+							}
+						/>
+						<Input
+							aria-label={`Option value ${number}`}
+							placeholder="Value"
+							className="font-mono"
+							value={row.value}
+							disabled={disabled}
+							onChange={(event) =>
+								edit(index, { ...row, value: event.target.value })
+							}
+						/>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-sm"
+							aria-label={`Remove option ${number}`}
+							disabled={disabled}
+							onClick={() => onChange(rows.filter((_, at) => at !== index))}
+						>
+							<XIcon />
+						</Button>
+					</div>
+				);
+			})}
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				className="self-start"
+				disabled={disabled}
+				onClick={() => onChange([...rows, { key: "", value: "" }])}
+			>
+				<PlusIcon />
+				Add option
+			</Button>
+			{message}
+		</FieldSet>
+	);
+}

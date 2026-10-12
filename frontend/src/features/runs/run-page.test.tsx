@@ -257,6 +257,54 @@ test("a queued run names itself, its status, the network and version it solves, 
 	expect(screen.queryByRole("button", { name: /Run again/ })).toBeNull();
 });
 
+function solveOptions() {
+	const list = header().queryByRole("list", { name: "Solve options" });
+	return list === null
+		? []
+		: within(list)
+				.getAllByRole("listitem")
+				.map((item) => item.textContent);
+}
+
+test("a run's header lists the solve options it was submitted with", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun({
+		...QUEUED,
+		solve_params: {
+			method: "hipo",
+			threads: 8,
+			crossover: true,
+			solver_options: { presolve: "off", random_seed: 7 },
+		},
+	});
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(solveOptions()).toEqual([
+		"method hipo",
+		"threads 8",
+		"crossover true",
+		"solver_options presolve=off, random_seed=7",
+	]);
+});
+
+test("a run submitted with no choice says it solved with the defaults", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(QUEUED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(header().getByText("Solve options")).toBeInTheDocument();
+	expect(header().getByText("Defaults")).toBeInTheDocument();
+	expect(solveOptions()).toEqual([]);
+});
+
 test("a run whose version is not listed shows the version's id", async () => {
 	// Arrange
 	arrangeNetwork();

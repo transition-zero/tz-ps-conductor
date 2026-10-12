@@ -32,6 +32,7 @@ import { RunLog } from "./run-log";
 import { PreviewedRunPill } from "./run-log-preview";
 import { RunResults } from "./run-results";
 import { RUN_POLL_MS } from "./run-status";
+import { formatSolveParam } from "./solve-options";
 import { solvedFrom } from "./solved";
 import { prefetchRunResults } from "./solved-components";
 
@@ -131,6 +132,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 						<span aria-hidden>·</span>
 						<span>submitted {formatMoment(run.submitted_at)}</span>
 					</PageHeaderSubtitle>
+					<SolveParams params={run.solve_params} />
 				</PageHeaderHeading>
 				{solved !== undefined && (
 					<PageHeaderActions>
@@ -176,5 +178,28 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 				</TabsContent>
 			</Tabs>
 		</PageBody>
+	);
+}
+
+function SolveParams({ params }: { params: Run["solve_params"] }) {
+	const chosen = Object.entries(params);
+	return (
+		<div className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
+			<span>Solve options</span>
+			{chosen.length === 0 ? (
+				<span className="text-foreground">Defaults</span>
+			) : (
+				<ul aria-label="Solve options" className="flex flex-wrap gap-1.5">
+					{chosen.map(([name, value]) => (
+						<li
+							key={name}
+							className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-foreground text-xs"
+						>
+							{name} {formatSolveParam(value)}
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
 	);
 }
