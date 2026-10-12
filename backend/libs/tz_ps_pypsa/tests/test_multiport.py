@@ -311,3 +311,19 @@ class TestTheOutputPortFamily:
 
         assert link_type.is_output_attribute("bus2") is False
         assert link_type.is_output_attribute("efficiency2") is False
+
+
+@pytest.mark.parametrize("model", [Link, Process], ids=["Link", "Process"])
+def test_the_port_validator_agrees_with_every_input_port_familys_pattern(model: Any) -> None:
+    # The validator and PortFamily.pattern are two declarations of one rule, so a name
+    # one admits and the other refuses would be stored but never found by its family.
+    validator: re.Pattern[str] = model._PORT_ATTRIBUTE
+    for family in _find_type(model.__name__).port_families:
+        if not family.input:
+            continue
+        for suffix in ("2", "10", "2\n", "1", "02", "2x", ""):
+            name = f"{family.name}{suffix}"
+            admitted = validator.match(name)
+
+            assert (admitted is not None) is (re.match(family.pattern, name) is not None), name
+            assert admitted is None or admitted.group("family") == family.name, name
