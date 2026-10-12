@@ -553,11 +553,15 @@ class TestRowsWithNoName:
     """
 
     @staticmethod
-    def _carrier_network(rows: dict[str, dict[str, Any]]) -> SimpleNamespace:
+    def _carrier_network(
+        rows: dict[str, dict[str, Any]],
+        undeclared: dict[str, dict[str, Any]] | None = None,
+    ) -> SimpleNamespace:
         carriers = _mock_components(
             "Carrier",
             defaults={"co2_emissions": 0.0, "nice_name": ""},
             rows=rows,
+            undeclared=undeclared,
         )
         return SimpleNamespace(name="n", components=[carriers], snapshots=None)
 
@@ -592,6 +596,20 @@ class TestRowsWithNoName:
         warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
         assert any("Carrier" in message for message in warnings)
         assert any("co2_emissions" in message for message in warnings)
+
+    def test_a_value_only_in_an_undeclared_column_is_warned_about(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Arrange
+        network = self._carrier_network({"": {}, "coal": {}}, undeclared={"x-coord": {"": 4.0}})
+
+        # Act
+        with caplog.at_level("WARNING"):
+            _import(network)
+
+        # Assert
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert any("'x-coord'" in message for message in warnings)
 
 
 class TestTheGenericFallback:
