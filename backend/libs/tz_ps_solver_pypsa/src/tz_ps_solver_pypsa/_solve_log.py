@@ -65,6 +65,9 @@ class _SolveOutput:
                 chunk = file.read()
         except FileNotFoundError:
             return
+        except OSError as error:
+            logger.warning("Could not read the solver's scratch file %s: %s", self._path, error)
+            return
         self._read_to += len(chunk)
         *complete, self._partial = (self._partial + chunk).split(b"\n")
         self._add_solver_lines(complete)
@@ -93,8 +96,11 @@ class _RecordRouter(logging.Handler):
         output = _current.get()
         if output is None:
             return
-        source = _LOGGER_SOURCES[record.name.partition(".")[0]]
-        output.add_record(source, record.getMessage())
+        try:
+            source = _LOGGER_SOURCES[record.name.partition(".")[0]]
+            output.add_record(source, record.getMessage())
+        except Exception:
+            self.handleError(record)
 
 
 class _Routing:
