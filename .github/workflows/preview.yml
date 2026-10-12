@@ -190,7 +190,7 @@ jobs:
           GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
           PREVIEW_ACCESS_DOMAIN: ${{ vars.PREVIEW_ACCESS_DOMAIN }}
         run: |
-          python3 backend/ci_scripts/preview_plan.py --event "$EVENT" --comment="$COMMENT" \
+          python3 -I backend/ci_scripts/preview_plan.py --event "$EVENT" --comment="$COMMENT" \
             --pr "$PR" --sha "$SHA" --state "$STATE" --head-repository "$HEAD_REPOSITORY" \
             --repository "$REPOSITORY" --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
             --workload-identity-provider "$GCP_WORKLOAD_IDENTITY_PROVIDER" \
@@ -272,10 +272,13 @@ jobs:
             pending) reason="they are not an active member of software-team" ;;
             active)
               case "$REFUSAL" in
+                "") ;;
                 closed) reason="PR $PR is closed" ;;
                 fork) reason="a PR from a fork is not deployed" ;;
+                *) reason="the plan refused it as \"$REFUSAL\"" ;;
               esac
               ;;
+            *) echo "Unexpected membership state: $MEMBERSHIP" >&2; exit 1 ;;
           esac
           if [ -z "$reason" ]; then
             gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes

@@ -1293,3 +1293,64 @@ def test_a_teardown_skips_only_what_is_not_found_and_fails_on_any_other_error(
     assert "2>&1" in step["run"]
     assert "NOT_FOUND|cannot find|not found" in step["run"]
     assert "exit 1" in step["run"]
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(
+    ("state", "refusal", "outcome"),
+    [
+        ("active", "", "accepted"),
+        ("pending", "", "refused"),
+        ("none", "", "refused"),
+        ("", "", "failed"),
+        ("maintainer", "", "failed"),
+        ("", "closed", "failed"),
+        ("active", "closed", "refused"),
+        ("active", "fork", "refused"),
+        ("active", "weird-new-reason", "refused"),
+    ],
+)
+def test_the_membership_decision_accepts_only_active_with_no_refusal(
+    tmp_path: Path, state: str, refusal: str, outcome: str
+) -> None:
+    env = {**_DECIDE_ENV, "MEMBERSHIP": state, "REFUSAL": refusal}
+
+    ran = _run_step(_decide_step(), tmp_path, env=env)
+
+    assert (ran.completed.returncode != 0) is (outcome == "failed"), ran.completed.stderr
+    assert ran.outputs.get("accepted") == {"accepted": "true", "refused": "false"}.get(outcome)
+    assert any("content=eyes" in call for call in ran.calls) is (outcome == "accepted")
+    if refusal == "weird-new-reason" and state == "active":
+        assert "weird-new-reason" in ran.summary
+
+
+def test_the_membership_lookup_cannot_fail_silently() -> None:
+    authorise = _preview_jobs()["authorise"]
+    lookup = _lookup_step()
+
+    assert lookup["id"] == "membership"
+    assert "continue-on-error" not in lookup
+    assert "continue-on-error" not in authorise
+    assert _compact(_decide_step()["env"]["MEMBERSHIP"]) == "${{steps.membership.outputs.state}}"
+    assert [step["id"] for step in authorise["steps"] if step.get("id") == "membership"] == [
+        "membership"
+    ]
+
+
+def test_the_plan_script_runs_in_isolated_mode() -> None:
+    jobs = _preview_jobs()
+    plan = jobs[_preview_plan_job(jobs)]
+
+    assert "python3 -I backend/ci_scripts/preview_plan.py " in _run_line(plan, _PREVIEW_PLAN)
+
+
+def test_codeowners_owns_itself() -> None:
+    lines = [
+        line.split()
+        for line in _CODEOWNERS.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    owners = [fields[1:] for fields in lines if fields[0].lstrip("/") == ".github/CODEOWNERS"]
+
+    assert owners
+    assert owners[-1] == [_TEAM]
