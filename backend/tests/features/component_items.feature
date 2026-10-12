@@ -73,6 +73,13 @@ Feature: One component, and the version every component route answers
     Then the API answers 404
     And the problem is a "component-type-not-found"
 
+  Scenario: A type the framework does not declare is not found by a create whose body names a declared one
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When {"component_type": "Bus", "name": "w"} is sent to "widgets" of "acme"/"baseline"
+    Then the API answers 404
+    And the problem is a "component-type-not-found"
+
   Scenario Outline: A create answers the version it wrote, the component and no warnings on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline"
