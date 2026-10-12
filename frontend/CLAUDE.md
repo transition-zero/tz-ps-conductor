@@ -435,7 +435,7 @@ under jsdom, which fails every `renderWithRouter` test.
   `total` is a random integer, so without it every test that renders the shell hangs.
   The default framework listing beside it, PyPSA alone, keeps the frameworks rail and
   the framework picker (shown only for more than one) the same on every run.
-- MSW is set to `onUnhandledRequest: "error"` in `src/test/setup.ts` — a test hitting an
+- MSW is set to `onUnhandledFrame: "error"` in `src/test/setup.ts` — a test hitting an
   unmocked endpoint is a missing handler, not a warning. `check:boundaries` fails if
   that setting changes.
 - Grid tests: `src/test/setup.ts` calls `configureGridForTests()`, which suppresses row

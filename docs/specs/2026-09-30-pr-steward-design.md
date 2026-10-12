@@ -124,12 +124,12 @@ the run.
    check only takes PRs based on `main`, and the owner moves its bottom rung onto `main`
    once the branch's work has landed there.
 7a. **Merge risk.** CodeRabbit's walkthrough rates each PR's merge risk, as
-   "**Merge Risk:** _🔵 Low_", between `final_review_risk` markers, with the commit the
-   rating covers. Each `PR Ready` owner PR carries one `merge-risk:<level>` label that
-   copies the rating, so the level shows in PR lists. A rating of a commit older than the
-   head, such as one from before a fix pushed after CodeRabbit was paused, keeps its label
-   and is listed in the report as out of date. The label informs people; no merge is
-   gated on it. A PR CodeRabbit has not rated gets no label.
+   "**Merge Risk:** _🔵 Low_" or "**Merge Risk:** **🔵 Low**", between `final_review_risk`
+   markers, with the commit the rating covers. Each `PR Ready` owner PR carries one
+   `merge-risk:<level>` label that copies the rating, so the level shows in PR lists. A
+   rating of a commit older than the head, such as one from before a fix pushed after
+   CodeRabbit was paused, keeps its label and is listed in the report as out of date. The
+   label informs people; no merge is gated on it. A PR CodeRabbit has not rated gets no label.
 8. **Report.** Replace the tracker's status comment with what this run did, what each open
    PR waits for and on whom, and anything refused. Then release the marker by editing it
    to `pr-steward:released`.
