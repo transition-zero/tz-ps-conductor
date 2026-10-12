@@ -862,6 +862,125 @@ test("a port family whose name holds a bracket still gives its members columns",
 	).toBeInTheDocument();
 });
 
+// Calliope's family shape: the base is the family's own field, and a member names
+// its dimensions in brackets. The pattern is the one tz_ps_calliope publishes.
+const BRACKETED = componentTypeDescription("Link", "links", {
+	fields: [field("cost_flow_cap", { display_name: "Cost of flow capacity." })],
+	port_families: [
+		portFamily("cost_flow_cap", "cost_flow_cap", {
+			pattern: String.raw`^cost_flow_cap\[[^\[\]]+\](?![\s\S])`,
+		}),
+	],
+});
+
+test("a bracketed member a row sets gets a column of its own", async () => {
+	// Arrange
+	arrange({
+		description: BRACKETED,
+		rows: [
+			component("Link", "ccgt", {
+				cost_flow_cap: 5,
+				"cost_flow_cap[costs=monetary]": 750,
+				"cost_flow_cap[a][b]": 1,
+				cost_flow_capx: 2,
+			}),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid("links");
+
+	// Assert
+	const header = await screen.findByTestId(
+		gridTestId.headerCell("cost_flow_cap[costs=monetary]"),
+	);
+	expect(
+		within(header).getByText("Cost of flow capacity. [costs=monetary]"),
+	).toBeInTheDocument();
+	expect(cell("ccgt", "cost_flow_cap[costs=monetary]")).toHaveTextContent(
+		"750",
+	);
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("cost_flow_cap[a][b]")),
+	).not.toBeInTheDocument();
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("cost_flow_capx")),
+	).not.toBeInTheDocument();
+});
+
+test("bracketed members follow their base in name order", async () => {
+	// Arrange
+	arrange({
+		description: BRACKETED,
+		rows: [
+			component("Link", "ccgt", {
+				"cost_flow_cap[costs=monetary]": 750,
+				cost_flow_cap: 5,
+				"cost_flow_cap[carriers=power,costs=monetary]": 700,
+				"cost_flow_cap[costs=emissions]": 0.4,
+			}),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid("links");
+
+	// Assert
+	await screen.findByTestId(
+		gridTestId.headerCell("cost_flow_cap[costs=monetary]"),
+	);
+	const order = [
+		"cost_flow_cap",
+		"cost_flow_cap[carriers=power,costs=monetary]",
+		"cost_flow_cap[costs=emissions]",
+		"cost_flow_cap[costs=monetary]",
+	].map((column) =>
+		Number(
+			screen
+				.getByTestId(gridTestId.headerCell(column))
+				.getAttribute("aria-colindex"),
+		),
+	);
+	expect(order).toEqual([...order].sort((a, b) => a - b));
+});
+
+test("the published pattern, not the port number, decides a member", async () => {
+	// Arrange
+	arrange({
+		description: componentTypeDescription("Link", "links", {
+			fields: LINK.fields,
+			port_families: [
+				portFamily("bus", "bus1", {
+					pattern: String.raw`^bus[23](?![\s\S])`,
+					references: fieldReference("Bus"),
+				}),
+			],
+		}),
+		rows: [
+			component("Link", "chp", {
+				bus0: "gas",
+				bus1: "ES1",
+				bus2: "heat",
+				bus4: "co2",
+			}),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid("links");
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.headerCell("bus2")),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("bus4")),
+	).not.toBeInTheDocument();
+});
+
 test("a type of many pages is read a few pages at a time", async () => {
 	// Arrange
 	arrange();
