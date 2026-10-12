@@ -120,6 +120,7 @@ name: Preview
 # service agent run.invoker on each service. The `preview` label comes from
 # .claude/skills/nightly/labels.tsv (`labels.sh ensure`).
 on:
+  pull_request:
   issue_comment:
     types: [created]
   pull_request_target:
@@ -132,6 +133,36 @@ defaults:
     shell: bash
 
 jobs:
+  credential-probe:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Try to authenticate from a PR branch
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Use the credentials
+        run: gcloud auth list && gcloud run services list --project "${{ vars.GCP_PROJECT_ID }}" --region "${{ vars.GCP_REGION }}"
+
+  environment-probe:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: preview
+    permissions: {}
+    steps:
+      - name: Say whether the environment's variable is readable
+        env:
+          CLIENT_ID: ${{ vars.PREVIEW_APP_CLIENT_ID }}
+        run: |
+          if [ -n "$CLIENT_ID" ]; then echo "PREVIEW_APP_CLIENT_ID is non-empty"; else echo "PREVIEW_APP_CLIENT_ID is empty"; fi
+
   plan:
     if: >-
       (github.event_name == 'issue_comment'
@@ -501,7 +532,7 @@ jobs:
           header: preview
           number: ${{ github.event.issue.number }}
           message: |
-            ### Preview
+            ### Preview PR-COPY-MARKER
 
             `${{ needs.plan.outputs.sha_tag }}` is deployed to ${{ steps.deploy.outputs.url }}.
 
@@ -597,7 +628,7 @@ jobs:
           message="The preview was not deployed: this PR closed before the deploy started, so its preview has been removed."
           gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$message"
           {
-            echo "### Preview not deployed"
+            echo "### Preview not deployed PR-COPY-MARKER"
             echo
             echo "PR $PR closed before the deploy built, so its preview was removed."
           } >> "$GITHUB_STEP_SUMMARY"
