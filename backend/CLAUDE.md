@@ -1571,8 +1571,9 @@ lost.
   database was created with.
 - **The tests run against a real server from the `embedded-postgres` wheel,** on Linux and
   Windows alike: one server for each pytest-xdist worker (`postgresql_server`), one
-  empty database for each test (`postgresql_url`). The contract suites reach it as the
-  `postgresql` param of `_both_warehouses`, through `build_warehouse`. A backend whose
+  empty database for each test (`postgresql_url`). Both are `tz_ps_testing` fixtures, so
+  the durable runner's suite launches DBOS on the same server. The contract suites reach
+  it as the `postgresql` param of `_both_warehouses`, through `build_warehouse`. A backend whose
   `_Warehouses.stores_series` is False skips, through `needs_series`, the tests that need
   it; that marks a backend still being built, not a guarantee it does not keep.
   `records_a_rename_version` is a guarantee: only

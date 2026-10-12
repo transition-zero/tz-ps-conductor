@@ -2915,7 +2915,6 @@ sqlite = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "embedded-postgres" },
     { name = "tz-ps-datawarehouse", extra = ["postgresql", "sqlite"] },
     { name = "tz-ps-testing" },
 ]
@@ -2938,7 +2937,6 @@ provides-extras = ["sqlite", "postgresql"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "embedded-postgres", specifier = ">=18.6.3" },
     { name = "tz-ps-datawarehouse", extras = ["sqlite", "postgresql"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
@@ -2974,6 +2972,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
+    { name = "tz-ps-testing" },
 ]
 
 [package.metadata]
@@ -2985,7 +2984,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" }]
+dev = [
+    { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
+]
 
 [[package]]
 name = "tz-ps-http"
@@ -3182,8 +3184,9 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_testing" }
 dependencies = [
     { name = "duckdb" },
+    { name = "embedded-postgres" },
     { name = "pytest" },
-    { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
+    { name = "tz-ps-datawarehouse", extra = ["postgresql", "sqlite"] },
     { name = "tz-ps-duckdb-filesystem" },
     { name = "tz-ps-durable-runner" },
     { name = "tz-ps-local-objectstore" },
@@ -3194,8 +3197,9 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "duckdb", specifier = ">=1.1" },
+    { name = "embedded-postgres", specifier = ">=18.6.3" },
     { name = "pytest", specifier = ">=8" },
-    { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-datawarehouse", extras = ["sqlite", "postgresql"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-local-objectstore", editable = "libs/tz_ps_local_objectstore" },

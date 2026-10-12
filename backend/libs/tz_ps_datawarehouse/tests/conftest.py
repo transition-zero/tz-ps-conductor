@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shutil
-import tempfile
-import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import partial
@@ -12,9 +9,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-from embedded_postgres.postgres_server import get_server
 from sqlalchemy import event, text
-from sqlalchemy.engine import URL, Engine, make_url
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
@@ -52,33 +48,9 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
 )
-from tz_ps_datawarehouse.config import POSTGRESQL_SCHEME
 from tz_ps_models import NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-
-
-@pytest.fixture(scope="session")
-def postgresql_server() -> Iterator[URL]:
-    """One server for each test process, so each pytest-xdist worker starts its own."""
-    # Not under tmp_path: on Windows, Python 3.13 makes its 0o700 folders unreadable to initdb.
-    folder = Path(tempfile.gettempdir()) / f"tz-ps-postgresql-{uuid.uuid4().hex}"
-    folder.mkdir()
-    server = get_server(folder / "data", cleanup_mode="delete")
-    try:
-        yield make_url(server.get_uri()).set(drivername=POSTGRESQL_SCHEME, password=None)
-    finally:
-        server.cleanup()
-        shutil.rmtree(folder, ignore_errors=True)
-
-
-@pytest.fixture()
-def postgresql_url(postgresql_server: URL) -> Iterator[str]:
-    """An empty database of its own for each test."""
-    database = f"test_{uuid.uuid4().hex}"
-    _run_as_administrator(postgresql_server, f'CREATE DATABASE "{database}"')
-    yield postgresql_server.set(database=database).render_as_string(hide_password=False)
-    _run_as_administrator(postgresql_server, f'DROP DATABASE "{database}" WITH (FORCE)')
 
 
 @pytest.fixture()
@@ -141,19 +113,6 @@ _RECORD_RUN = (
     "INSERT INTO runs (run_id, solve_params_json, created_at) VALUES (:run_id, '{}', now()) "
     "ON CONFLICT (run_id) DO NOTHING"
 )
-
-
-def _run_as_administrator(server: URL, statement: str) -> None:
-    async def run() -> None:
-        # CREATE DATABASE refuses to run inside a transaction.
-        engine = create_async_engine(server, isolation_level="AUTOCOMMIT", poolclass=NullPool)
-        try:
-            async with engine.connect() as connection:
-                await connection.exec_driver_sql(statement)
-        finally:
-            await engine.dispose()
-
-    asyncio.run(run())
 
 
 @pytest.fixture()
