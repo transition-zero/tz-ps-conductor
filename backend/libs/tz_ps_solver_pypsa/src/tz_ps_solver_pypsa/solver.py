@@ -4,19 +4,24 @@ from __future__ import annotations
 
 import importlib.util
 import time
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from tz_ps_models import FailureReason
+from tz_ps_models import FailureReason, LogLine, LogSource, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
     SolveError,
+    SolveOptionsBuilder,
     Solver,
     SolverDependencies,
     SolveRequest,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_pypsa.solve_options import SOLVER
 
+from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, describe_optimize_call
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
 if TYPE_CHECKING:
@@ -31,6 +36,15 @@ _OPTIMAL_STATUS = "ok"
 def _is_pypsa_importable() -> bool:
     """Whether the pypsa runtime can be imported. Side-effect free."""
     return importlib.util.find_spec("pypsa") is not None
+
+
+def _read_installed_solvers() -> tuple[str, ...]:
+    """linopy reads which solvers are installed and licensed when it is imported."""
+    if importlib.util.find_spec("linopy") is None:
+        return ()
+    import linopy
+
+    return tuple(linopy.available_solvers)
 
 
 def _as_failure_reason(condition: str) -> FailureReason:
@@ -49,7 +63,7 @@ def _clear_highs_log_file(linopy_model: linopy.Model | None) -> None:
         highs.setOptionValue("log_file", "")
 
 
-class PyPSASolver(Solver):
+class PyPSASolver(Solver, SolveOptionsBuilder):
     framework = FRAMEWORK_NAME
 
     def __init__(self, dependencies: SolverDependencies) -> None:
@@ -62,6 +76,10 @@ class PyPSASolver(Solver):
         # processes share, so nothing is swept there.
         if self._limits is not None:
             discard_left_scratch_files(self._limits.spill_directory)
+        self._installed_solvers = _read_installed_solvers()
+
+    def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
+        return declared.build_with_allowed_values(SOLVER, self._installed_solvers)
 
     def is_provisioned(self) -> bool:
         return _is_pypsa_importable()
@@ -72,9 +90,19 @@ class PyPSASolver(Solver):
         from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
 
         read = read_input_handover(request.input_handover, self._limits)
+        arguments = build_optimize_arguments(request.params)
+        request.log.write(
+            [
+                LogLine(
+                    at=datetime.now(UTC),
+                    source=LogSource.COMPOSER,
+                    text=describe_optimize_call(arguments),
+                )
+            ]
+        )
         scratch = self._limits.spill_directory if self._limits is not None else None
         with collect_solve_output(request.log, scratch, self._log_poll_seconds) as log_file:
-            seconds = self._optimize(read.network, log_file)
+            seconds = self._optimize(read.network, log_file, arguments)
         outcome = SolveMeasurements(self._get_objective(read.network), seconds)
         return self._write_output_handover(
             request, build_solved_network(read.model, read.network, outcome)
@@ -103,18 +131,17 @@ class PyPSASolver(Solver):
             )
         return float(objective)
 
-    def _optimize(self, pypsa_network: pypsa.Network, log_file: Path) -> float:
+    def _optimize(
+        self, pypsa_network: pypsa.Network, log_file: Path, arguments: Mapping[str, Any]
+    ) -> float:
         """Returns the wall-clock seconds the solve took, which nothing else reports.
 
         ``log_to_console`` stays at its default: the server's console keeps the solver's
         output as well as ``log_fn``.
         """
-        # TODO(#39): let params select the solver and pass its options; defaults to HiGHS.
         started = time.monotonic()
         try:
-            status, condition = pypsa_network.optimize(
-                include_objective_constant=False, log_fn=str(log_file)
-            )
+            status, condition = pypsa_network.optimize(**arguments, log_fn=str(log_file))
         finally:
             _clear_highs_log_file(pypsa_network.model)
         if status != _OPTIMAL_STATUS:

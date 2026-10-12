@@ -607,6 +607,17 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
+- **`GET /frameworks/{framework}/solve-options` publishes `Framework.solve_options` as the
+  framework's solver on this machine can honour them** (`Runner.build_solve_options`), in
+  declared order, as `SolveOptionPage`. Its tag digests the framework's `revision` with
+  `SolveOptions.revision`, because the solver list is a fact about the machine that
+  `revision` does not cover. `POST …/runs` takes an optional `{solve_params}` body;
+  `Network.solve` checks non-empty params against the same options before it saves, so a
+  refusal stores nothing: `InvalidSolveParamsError`, 422 `invalid-solve-params`, one
+  `errors` entry per param located as `body.solve_params.<name>` (a raw solver option as
+  `body.solve_params.solver_options.<key>`), in location order. A `null` value is the
+  option left unchosen. The run stores the params as sent and every run read answers
+  them.
 - **A framework or component type missing from a `/frameworks/…` path is 404; one named
   anywhere else (a body, a filter, or a `/projects/…` path) stays 422.** The framework
   reads turn `UnknownFrameworkError` and `UnknownComponentTypeError` into
@@ -1780,6 +1791,19 @@ DuckDB binds that solver alone.
   pass `log_to_console=False`:** the owner chose to keep HiGHS on the server's console.
   HiGHS writes from C to file descriptor 1, so never redirect it to capture the output;
   that would take every concurrent solve's and the server's own.
+- **A framework declares its solve options; its solver narrows what depends on the
+  machine.** `Framework.solve_options` (`tz_ps_models.SolveOptions`) lists each option's
+  type, default, description, allowed values, minimum and the conditions it applies
+  under; it is part of `revision`. A solver that is also a `SolveOptionsBuilder`
+  (`tz_ps_ports`) narrows it in `build_solve_options`, reading the machine once at
+  creation: `PyPSASolver` reads `linopy.available_solvers` there and narrows `solver` to
+  it, which PyPSA declares open. A solver that is not one publishes the declared options
+  unchanged. The PyPSA solver maps `SolveRequest.params` onto `optimize` in
+  `_optimize_call.py`, reading only names the framework declares, so an unknown key never
+  reaches PyPSA; the HiGHS options go into `solver_options` under HiGHS's names and win
+  over the same raw option. With no params the call is
+  `optimize(include_objective_constant=False)`. The call it makes, without `log_fn`, is
+  the solver log's first line, source `composer`.
 - **The PyPSA solver deletes every file in `<spill_directory>/solver-logs/` when it is
   created** (owner, 2026-10-10). A file is left there by a process killed mid-solve, or
   on Windows when HiGHS still held it as the solve ended; the delete at the solve's end is

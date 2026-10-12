@@ -1,0 +1,90 @@
+# Bound to tests/steps/solve_options.py and run by tests/test_features.py. The running API
+# and the status and problem steps are api_lifecycle's.
+#
+# "a running API against an empty warehouse" runs the real PyPSA solver, which reads the
+# installed solvers off the machine; the stub solver of "a running API whose solver
+# reports ..." reads none, so it narrows nothing.
+
+Feature: Choosing how a run is solved
+
+  Scenario: A framework publishes the options its solve takes
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" is a string defaulting to "highs", offering the solvers installed here
+    And option "method" offers simplex, ipm, hipo and pdlp, and applies only when "solver" is "highs"
+    And option "include_objective_constant" is a boolean defaulting to false
+    And the options are listed in this order
+      | name                       |
+      | solver                     |
+      | method                     |
+      | threads                    |
+      | crossover                  |
+      | time_limit                 |
+      | mip_gap                    |
+      | solver_options             |
+      | include_objective_constant |
+      | linearized_unit_commitment |
+      | transmission_losses        |
+      | assign_all_duals           |
+      | compute_infeasibilities    |
+
+  Scenario: The solve options are revalidated before reuse, and answer 304 while current
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the response must be revalidated before it is reused
+    When the solve options of framework "pypsa" are read again with the ETag they were served
+    Then the API answers 304
+    And the response carries no body
+
+  Scenario: The solve options of a framework this deployment lacks are not found
+    Given a running API against an empty warehouse
+    When the solve options of framework "calliope" are read
+    Then the API answers 404
+    And the problem is a "framework-not-found"
+
+  Scenario: A run keeps the solve params it was submitted with
+    Given a running API whose solver reports an objective of "1500.0" in 2.5 seconds
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline" with solve params '{"method": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
+    Then the API answers 202
+    And the run reads solve params '{"method": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
+    When the run is polled until it reaches a terminal state
+    Then the run succeeded
+    And the run reads solve params '{"method": "ipm", "threads": 8, "crossover": true, "solver_options": {"presolve": "off"}}'
+    And the run is listed with the solve params it reads
+
+  Scenario: A run submitted with no choice keeps no solve params
+    Given a running API whose solver reports an objective of "1500.0" in 2.5 seconds
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    Then the API answers 202
+    And the run reads solve params '{}'
+
+  Scenario Outline: A solve param the framework does not offer is refused, and no run starts
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline" with solve params '<params>'
+    Then the API answers 422
+    And the problem is a "invalid-solve-params"
+    And the refusal locates "<location>"
+    And no run is listed
+
+    Examples:
+      | params                               | location                                  |
+      | {"solver": "no-such-solver"}         | body.solve_params.solver                  |
+      | {"method": "barrier"}                | body.solve_params.method                  |
+      | {"threads": 0}                       | body.solve_params.threads                 |
+      | {"threads": true}                    | body.solve_params.threads                 |
+      | {"time_limit": "an hour"}            | body.solve_params.time_limit              |
+      | {"assign_all_duals": "yes"}          | body.solve_params.assign_all_duals        |
+      | {"multi_investment_periods": true}   | body.solve_params.multi_investment_periods |
+      | {"solver_options": {"presolve": []}} | body.solve_params.solver_options.presolve |
+
+  Scenario: Every refused solve param is listed in one answer
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline" with solve params '{"method": "barrier", "threads": -1, "colour": "blue"}'
+    Then the API answers 422
+    And the problem is a "invalid-solve-params"
+    And the refusal locates "body.solve_params.colour", "body.solve_params.method", "body.solve_params.threads" in that order

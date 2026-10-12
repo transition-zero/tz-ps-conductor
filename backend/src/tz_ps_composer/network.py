@@ -1030,8 +1030,12 @@ class Network:
         instead of solving again; unlike a solve failure it does raise,
         IdempotencyConflictError, when the key was used for another request. It also
         validates the network before anything is submitted, so a problem
-        ``validate`` reports raises InvalidNetworkValuesError."""
+        ``validate`` reports raises InvalidNetworkValuesError, and checks ``params``
+        against the framework's solve options, raising InvalidSolveParamsError."""
         self.validate()
+        if params:
+            options = (runner or get_runner()).build_solve_options(self.framework_name)
+            options.validate_params(params)
         if self.version is None or self._model.model_dump_json() != self._saved_document:
             self._save_before_solving()
         resolved = runner or get_runner()

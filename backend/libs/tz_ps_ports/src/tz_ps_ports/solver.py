@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
-from tz_ps_models import LogLine
+from tz_ps_models import LogLine, SolveOptions
 
 from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
@@ -116,6 +116,18 @@ class Solver(Protocol):
         Raise ``TransientSolveError(detail)`` when the failure is environmental and a
         retry may succeed. Anything else is treated as permanent.
         """
+        ...
+
+
+@runtime_checkable
+class SolveOptionsBuilder(Protocol):
+    """A solver whose choices depend on the machine it runs on. A solver that is not one
+    takes the framework's declared options as they stand."""
+
+    def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
+        """``declared`` narrowed to what this machine can honour, such as the solvers
+        installed. Called per request, so it must read the machine once, at creation,
+        never here."""
         ...
 
 

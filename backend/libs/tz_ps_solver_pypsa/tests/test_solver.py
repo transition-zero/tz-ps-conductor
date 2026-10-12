@@ -768,3 +768,171 @@ def test_concurrent_solves_keep_their_own_pypsa_and_linopy_records(tmp_path: Pat
     # Assert
     for log in logs:
         assert log.count(LogSource.LINOPY, "Solve problem using Highs solver") == 1
+
+
+@pytest.fixture
+def optimize_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """Each call's keyword arguments, before the real optimize runs with them."""
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    calls: list[dict[str, object]] = []
+    optimize = OptimizationAccessor.__call__
+
+    def record(self: OptimizationAccessor, **kwargs: Any) -> tuple[str, str]:
+        calls.append(kwargs)
+        return optimize(self, **kwargs)
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", record)
+    return calls
+
+
+def _solve_with(params: dict[str, Any], scratch: Path) -> _KeptLog:
+    log = _KeptLog()
+    request = replace(
+        _request_for(_single_bus_network(generator_capacity=2000)), params=params, log=log
+    )
+    _logging_solver(scratch).solve(request)
+    return log
+
+
+def _arguments_without_log_fn(calls: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [{key: value for key, value in call.items() if key != "log_fn"} for call in calls]
+
+
+@requires_pypsa
+def test_a_solve_with_no_params_calls_optimize_as_it_always_has(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Act
+    _solve_with({}, tmp_path)
+
+    # Assert
+    assert _arguments_without_log_fn(optimize_calls) == [{"include_objective_constant": False}]
+
+
+@requires_pypsa
+def test_a_param_the_framework_does_not_offer_never_reaches_pypsa(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Act
+    _solve_with({"colour": "blue", "multi_investment_periods": True}, tmp_path)
+
+    # Assert
+    assert _arguments_without_log_fn(optimize_calls) == [{"include_objective_constant": False}]
+
+
+@requires_pypsa
+def test_chosen_params_are_mapped_onto_the_optimize_call(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Arrange
+    params: dict[str, Any] = {
+        "solver": "highs",
+        "method": "ipm",
+        "threads": 1,
+        "crossover": False,
+        "time_limit": 60,
+        "mip_gap": 0.01,
+        "solver_options": {"presolve": "off", "threads": 4},
+        "include_objective_constant": True,
+        "assign_all_duals": True,
+        "linearized_unit_commitment": False,
+        "transmission_losses": 0,
+        "compute_infeasibilities": False,
+    }
+
+    # Act
+    _solve_with(params, tmp_path)
+
+    # Assert
+    assert _arguments_without_log_fn(optimize_calls) == [
+        {
+            "solver_name": "highs",
+            "solver_options": {
+                "presolve": "off",
+                "threads": 1,
+                "solver": "ipm",
+                "run_crossover": "off",
+                "time_limit": 60,
+                "mip_rel_gap": 0.01,
+            },
+            "include_objective_constant": True,
+            "linearized_unit_commitment": False,
+            "transmission_losses": 0,
+            "assign_all_duals": True,
+            "compute_infeasibilities": False,
+        }
+    ]
+
+
+@requires_pypsa
+def test_the_chosen_method_and_threads_reach_highs(tmp_path: Path) -> None:
+    # Act
+    log = _solve_with(
+        {"method": "ipm", "threads": 1, "solver_options": {"presolve": "off"}}, tmp_path
+    )
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "IPX model has") == 1
+    assert log.count(LogSource.SOLVER, "IPM       iterations") == 1
+
+
+@requires_pypsa
+def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
+    # Act
+    log = _solve_with({"method": "ipm", "threads": 1}, tmp_path)
+
+    # Assert
+    assert log.lines[0].source is LogSource.COMPOSER
+    assert log.lines[0].text == (
+        "Solving with optimize(solver_options={'solver': 'ipm', 'threads': 1}, "
+        "include_objective_constant=False)"
+    )
+
+
+@requires_pypsa
+def test_the_solver_log_of_a_solve_with_no_params_names_todays_call(tmp_path: Path) -> None:
+    # Act
+    log = _solve_with({}, tmp_path)
+
+    # Assert
+    assert log.lines[0].text == "Solving with optimize(include_objective_constant=False)"
+
+
+@requires_pypsa
+def test_the_solver_offers_exactly_the_solvers_installed_here() -> None:
+    # Arrange
+    import linopy
+
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    assert offered.get_option("solver").allowed_values == tuple(linopy.available_solvers)
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    "name",
+    [
+        "linearized_unit_commitment",
+        "transmission_losses",
+        "assign_all_duals",
+        "compute_infeasibilities",
+    ],
+)
+def test_a_framework_option_defaults_to_what_pypsa_defaults_it_to(name: str) -> None:
+    # Arrange
+    import inspect
+
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    pypsa_default = inspect.signature(OptimizationAccessor.__call__).parameters[name].default
+
+    # Act
+    declared = Framework.get(FRAMEWORK_NAME).solve_options.get_option(name).default
+
+    # Assert
+    assert declared == pypsa_default

@@ -1974,6 +1974,28 @@ def list_framework_standard_types(
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 
+@router.get(
+    "/frameworks/{framework}/solve-options",
+    operation_id="list_framework_solve_options",
+    response_model=schemas.SolveOptionPage,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The options a run of a network on this framework may choose in `solve_params`, "
+        "in the order the framework declares them. A choice that depends on the machine, "
+        "such as the solver, offers only what this deployment has installed."
+    ),
+)
+def list_framework_solve_options(
+    framework: str, response: Response, runner: RunnerDep, if_none_match: IfNoneMatch = None
+) -> schemas.SolveOptionPage | Response:
+    found = _get_installed_framework(framework)
+    options = runner.build_solve_options(found.name)
+    body = schemas.SolveOptionPage(items=list(options.options))
+    etag = _build_etag(_hash_revisions([found.revision, options.revision]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
 def _build_component_type_summary(component_type: ComponentType) -> schemas.ComponentTypeSummary:
     return schemas.ComponentTypeSummary(
         component_type=component_type.name,
@@ -2380,7 +2402,11 @@ def _find_imported_network(
     response_model=schemas.Run,
     responses=schemas.build_problem_responses(404, 409, 422, 503),
     tags=["runs"],
-    description="Submit a run for the stored network's latest version.",
+    description=(
+        "Submit a run for the stored network's latest version. `solve_params` chooses "
+        "how it is solved, from the framework's solve options; left out, the run is "
+        "solved with the framework's defaults."
+    ),
 )
 def create_run(
     project: ProjectSegment,
@@ -2388,10 +2414,15 @@ def create_run(
     response: Response,
     runner: RunnerDep,
     projects: ProjectsDep,
+    body: Annotated[schemas.RunCreate | None, RequestBody()] = None,
     idempotency_key: IdempotencyKey = None,
 ) -> schemas.Run:
     network = _get_network(project, name, projects)
-    submitted = network.solve(runner=runner, idempotency_key=idempotency_key)
+    submitted = network.solve(
+        params=(body or schemas.RunCreate()).solve_params,
+        runner=runner,
+        idempotency_key=idempotency_key,
+    )
     response.headers["Location"] = _build_path("runs", submitted.run_id)
     return _build_run_resource(
         runner.get_run(submitted.run_id), runner.get_latest_job(submitted.run_id)
@@ -2525,6 +2556,7 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         finished_at=attempt.finished_at,
         objective=run.objective,
         solve_seconds=run.solve_seconds,
+        solve_params=dict(run.solve_params),
     )
 
 

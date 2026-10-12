@@ -59,6 +59,7 @@ import {
   ReferenceKind,
   ReferenceStrength,
   SeriesSupport,
+  SolveOptionType,
   ValueType
 } from '../model';
 import type {
@@ -68,6 +69,7 @@ import type {
   FieldReference,
   Framework,
   FrameworkPage,
+  SolveOptionPage,
   StandardTypePage
 } from '../model';
 
@@ -87,4 +89,6 @@ export const getGetFrameworkComponentTypeResponseMock = (overrideResponse: Parti
 export const getListFrameworkStandardTypesResponseMock = (overrideResponse: Partial<Extract<StandardTypePage, object>> = {}): StandardTypePage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), values: {
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.datatype.boolean(),faker.number.int(),faker.number.float({fractionDigits: 2}),faker.string.alpha({length: {min: 10, max: 20}}),])
       }})), ...overrideResponse})
+
+export const getListFrameworkSolveOptionsResponseMock = (overrideResponse: Partial<Extract<SolveOptionPage, object>> = {}): SolveOptionPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), value_type: faker.helpers.arrayElement(Object.values(SolveOptionType)), default: faker.helpers.arrayElement([{}, undefined]), description: faker.string.alpha({length: {min: 10, max: 20}}), allowed_values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), null]), minimum: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), applies_when: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({option: faker.string.alpha({length: {min: 10, max: 20}}), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),])))})), undefined])})), ...overrideResponse})
 
