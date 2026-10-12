@@ -206,6 +206,48 @@ test("a queued run waits for the solver to start, then shows its first lines", a
 	expect(log.reads.every((read) => read.get("after") === null)).toBe(true);
 });
 
+test("a running run whose log cannot be read says so, not that the solver has yet to start", async () => {
+	// Arrange
+	arrangeRun(RUNNING);
+	server.use(
+		http.get("*/runs/:id/log", () =>
+			HttpResponse.json({ status: 500 }, { status: 500 }),
+		),
+	);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(
+		await section().findByText("Could not read the solver's output."),
+	).toBeInTheDocument();
+	expect(section().queryByText("Waiting for the solver to start.")).toBeNull();
+});
+
+test("a log that stops refreshing keeps its lines and says it could not refresh them", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeRun(RUNNING);
+	new FakeLog().serve().write(["Running HiGHS 1.11.0"]);
+	await renderRun();
+	await waitFor(() => expect(shownLines()).toEqual(["Running HiGHS 1.11.0"]));
+	server.use(
+		http.get("*/runs/:id/log", () =>
+			HttpResponse.json({ status: 500 }, { status: 500 }),
+		),
+	);
+
+	// Act
+	await tick(2_000);
+
+	// Assert
+	expect(
+		await section().findByText("Could not refresh the solver's output."),
+	).toBeInTheDocument();
+	expect(shownLines()).toEqual(["Running HiGHS 1.11.0"]);
+});
+
 test("status changes are announced politely, apart from the log", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -253,6 +295,26 @@ test("a new attempt replaces the lines of the one before, and is labelled", asyn
 	expect(
 		within(output()).getByText("Restarted after a recovery."),
 	).toHaveAttribute("data-source", "composer");
+});
+
+test("a restart of the same attempt drops the lines read before it", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeRun(RUNNING);
+	const log = new FakeLog().serve();
+	log.write(["first try"]);
+	await renderRun();
+	await waitFor(() => expect(shownLines()).toEqual(["first try"]));
+
+	// Act
+	const restart =
+		"The attempt restarted after a recovery; the lines it wrote before were dropped.";
+	log.write([restart], "composer");
+	log.write(["second try"]);
+	await tick(2_000);
+
+	// Assert
+	await waitFor(() => expect(shownLines()).toEqual([restart, "second try"]));
 });
 
 test("the output follows new lines until scrolled up, and Jump to latest returns to them", async () => {

@@ -604,6 +604,62 @@ def test_a_scratch_file_that_cannot_be_removed_is_logged_as_a_warning(
     ] == [logging.WARNING]
 
 
+@pytest.fixture
+def refused_log_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    open_ = Path.open
+
+    def refuse(path: Path, *args: Any, **kwargs: Any) -> Any:
+        if path.parent.name == "solver-logs":
+            raise PermissionError(13, "Permission denied", str(path))
+        return open_(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", refuse)
+
+
+@requires_pypsa
+@pytest.mark.usefixtures("refused_log_read")
+def test_a_scratch_file_that_cannot_be_read_does_not_fail_the_solve(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    request = _request_for(_single_bus_network(generator_capacity=2000))
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_solver_pypsa"):
+        written = _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert (_topology_of(written)["status"], {r.levelno for r in caplog.records}) == (
+        "succeeded",
+        {logging.WARNING},
+    )
+
+
+@requires_pypsa
+def test_the_highs_log_file_is_closed_when_the_solve_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    from pypsa.optimization.optimize import OptimizationAccessor
+    from tz_ps_solver_pypsa import solver as solver_module
+
+    cleared: list[object] = []
+    monkeypatch.setattr(solver_module, "_clear_highs_log_file", cleared.append)
+
+    def explode(self: OptimizationAccessor, **_: object) -> None:
+        raise RuntimeError("the solver crashed")
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", explode)
+    request = _request_for(_single_bus_network(generator_capacity=2000))
+
+    # Act
+    with pytest.raises(RuntimeError):
+        _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert len(cleared) == 1
+
+
 def test_creating_the_solver_deletes_every_file_left_in_its_log_directory(
     tmp_path: Path,
 ) -> None:
