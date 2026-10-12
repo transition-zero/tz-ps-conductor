@@ -31,7 +31,7 @@ def _notebooks() -> list[Path]:
 def _list_notebook_params(*, is_calliope_installed: bool) -> list[Any]:
     """Each notebook as a test case. A Calliope notebook solves through Calliope, so on a
     host without the calliope extra it is skipped rather than failed. A PyPSA notebook is
-    not marked, so a host without pypsa still fails it, as before Calliope was added."""
+    not marked, so a host without pypsa still fails it."""
     skip = pytest.mark.skip(reason="calliope runtime required")
     return [
         pytest.param(

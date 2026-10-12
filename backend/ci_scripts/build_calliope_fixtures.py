@@ -6,7 +6,8 @@ Run by hand, not in CI, with Calliope installed (the backend's dev group pins it
 
 The two shipped examples are written through ``calliope.examples`` and ``to_netcdf()``
 without solving. Each small model is built to break one assumption of the import or the
-export (the Calliope design spec's test plan) and is read through ``calliope.read_dict``.
+export, as the test plan in docs/specs/2026-10-01-calliope-framework-design.md lists, and
+is read through ``calliope.read_dict``.
 Committing the files keeps Calliope out of every test that only reads one.
 
 A model's content is reproducible; its bytes are not, because Calliope records when the

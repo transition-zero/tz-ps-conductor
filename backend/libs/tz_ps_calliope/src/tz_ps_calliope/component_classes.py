@@ -67,7 +67,7 @@ class CalliopeComponent(ComponentModel):
         return self
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
-        """Pydantic validates no ``update``, so a refused name would otherwise reach the
+        """Pydantic checks no ``update``, so a refused name would otherwise reach the
         wire and fail only when the network is loaded back."""
         copied: CalliopeComponent = super().model_copy(update=update, deep=deep)
         copied._validate_each_attribute_name()

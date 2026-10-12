@@ -1,4 +1,7 @@
-"""Calliope's whole-network rules, R5 to R10, which ``validate()`` runs at every save.
+"""Calliope's whole-network rules, which ``validate()`` runs at every save.
+
+R5 to R10 are named as in docs/specs/2026-10-01-calliope-framework-design.md, "Rules the
+framework enforces".
 
 A component that failed to build its class is a generic ``ComponentModel`` holding any
 value of any kind, and these rules must not raise for it, so every value is read as held

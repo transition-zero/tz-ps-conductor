@@ -1,4 +1,4 @@
-"""The input handover the runner writes from the warehouse, without either.
+"""Writes the input handover as the runner does from the warehouse, without importing either.
 
 A solver may not import the warehouse, so a solver's suite writes its input through this.
 Every series leaves the document for the parquet, as the warehouse's handover does.

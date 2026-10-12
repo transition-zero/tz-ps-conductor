@@ -47,9 +47,9 @@ Feature: Building a Calliope network over HTTP
       | base_tech                     | "nuclear" |
       | carrier_out[carriers=power]   | 3         |
 
-  # The spec's first row puts base_tech's series on the TechNode. base_tech is declared
-  # on Tech alone, and a series on an attribute a type does not declare is stored
-  # for every framework (is_writable_outside_a_solve), so the row writes it on the Tech.
+  # base_tech is declared on Tech alone, and a series on an attribute a type does not
+  # declare is stored for every framework (is_writable_outside_a_solve), so the base_tech
+  # row writes its series on the Tech.
   Scenario Outline: R2: a series on a family that takes none, or of the wrong length, is refused
     Given a Calliope network with 48 timesteps and TechNode "ccgt@region1"
     When a client PUTs a <length>-value series on the series item "<token>"/"<attribute>"/"<component>"

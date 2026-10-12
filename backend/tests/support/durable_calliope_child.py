@@ -1,5 +1,5 @@
 """Child process for the Calliope crash-recovery test: submit a solve of a Calliope
-network, then block inside the solver so the parent can kill this process mid-flight.
+network, then block inside the solver so the parent can kill this process while the solve runs.
 
 Run: python durable_calliope_child.py <state_dir>
 

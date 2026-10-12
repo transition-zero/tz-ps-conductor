@@ -16,7 +16,7 @@ from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
 def test_a_relative_path_holding_a_colon_is_not_mistaken_for_a_url(tmp_path: Path) -> None:
     # urlparse reads everything before the first colon as a scheme, so a file named
-    # `net:2030.nc` looked like a remote URL and was refused unread.
+    # `net:2030.nc` would read as a remote URL and be refused unread.
     from tz_ps_reader_support import validate_path_is_openable
 
     validate_path_is_openable("net:2030.nc")

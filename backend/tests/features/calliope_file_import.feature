@@ -3,7 +3,7 @@
 
 Feature: Importing a Calliope model from a NetCDF file or a model.yaml
 
-  A Calliope model written with to_netcdf() becomes a composer Network through
+  A Calliope model written with to_netcdf() becomes a Composer Network through
   load_network_file("calliope", path), with no Calliope code. Each value is placed on
   Global, Node, Tech or TechNode, and a model Composer cannot represent is refused,
   naming why. A model.yaml is read by Calliope itself, which the reader's yaml extra

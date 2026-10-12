@@ -42,8 +42,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
-| `make calliope-registry` | Regenerate the Calliope registry artifact from the pinned Calliope maths. |
-| `make calliope-registry-check` | Verify the committed Calliope registry matches its pinned source and the runtime pin (CI drift check). |
+| `make calliope-registry` | Regenerate the Calliope registry artefact from the pinned Calliope maths. |
+| `make calliope-registry-check` | Check that the committed Calliope registry matches its pinned source and the runtime pin (CI drift check). |
 | `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter or lookup, changes a lookup's dtype, or takes series capability away (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
@@ -282,8 +282,8 @@ repeated here.
   component capability is its own choice — PyPSA generates a typed class per component;
   a framework may instead keep generic `ComponentModel`s keyed by attribute and declare
   capability from a vendored registry. `get_series_fields` resolves both.
-- **Code two frameworks' readers or solvers share goes in a support package, which names
-  no framework.** `tz_ps_reader_support` holds the NetCDF opener; `tz_ps_solver_support`
+- **Code that two frameworks' readers or solvers share goes in a support package that
+  names no framework.** `tz_ps_reader_support` holds the NetCDF opener; `tz_ps_solver_support`
   reads an input handover into a model and wide frames and writes the output handover. The `the support
   packages do not know about frameworks` import contract forbids every framework package
   in it, and `tests/test_import_contracts.py` fails when a `tz_ps_*_support` member or a

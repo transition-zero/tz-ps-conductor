@@ -124,7 +124,7 @@ Over HTTP:
 
 `save` calls `validate()`, so every state a network passes through while a client builds
 it one request at a time must pass `validate()`. A batch is checked only at its end
-state, but a design that needs one would refuse every client that writes one component
+state, but a design that needs a batch would refuse every client that writes one component
 per request, so no Calliope rule relies on it.
 
 ## What the spike established
@@ -1084,9 +1084,9 @@ Option A: declared attributes on `Global` (`mode`, `ensure_feasibility`, `object
 
 ### 5. Shared solver code - **Decided**
 
-Option A, with a change of timing: `tz_ps_solver_support` lands in its own commit with no
-behaviour change immediately before the Calliope solver, not second, so its boundary is
-drawn while its second user is written. It also takes the discard-on-failure wrapper
+Option A. `tz_ps_solver_support` lands in its own commit with no behaviour change,
+immediately before the Calliope solver, so its boundary is drawn while its second user is
+written. It also takes the discard-on-failure wrapper
 around the output write. `list_output_attributes` stays in `tz_ps_solver_pypsa`, because
 the Calliope solver places results by their dimensions from the registry and never calls
 it; it moves only if a second solver does.
@@ -1114,13 +1114,14 @@ Option A: NetCDF through xarray with no Calliope; `model.yaml` through
 
 ### 7. Contract shape - **Decided**
 
-Not the option above, which #520 superseded: `PortFamily` gains a required `pattern`, in
+Neither option below, because #520 removed per-type component schemas from the contract.
+`PortFamily` gains a required `pattern`, in
 the model and the contract, as `docs/specs/2026-10-05-generic-component-bodies-design.md`
 planned. The same field drives the family lookup of decision 11, so the contract and the
 server read one declaration. A Calliope family is one per bracket-capable name, with
 `base` the unbracketed name; the pattern says only "member of this family", and R3 stays
-Calliope's own check. Overturn to rename `PortFamily` to `AttributeFamily` now, with
-`IncomingReference.port_family`.
+Calliope's own check. Overturn if `PortFamily` must be renamed to `AttributeFamily`, with
+`IncomingReference.port_family`, in this epic.
 
 - **Option A: one `components.gen.yaml` over both registries,** type names and URL tokens
   unique across frameworks ignoring case, and `framework` on `/component-types`. A third
@@ -1175,11 +1176,10 @@ PyPSA.
 
 ### 11. How a framework declares references and whole-network checks - **Decided**
 
-Option A as it now stands. References need nothing new: #437 shipped
-`ParameterType.references`. The hook is
-`Framework.list_network_problems(model) -> list[Inconsistency]`, not `validate_network`, because `list_` is the vocabulary's verb for
-every known member as a list; its default answers `[]`, and a whole-component problem is
-located at `name` ("Rules the framework enforces"). The family lookup is generalised in
+Option A. References need nothing new: #437 shipped `ParameterType.references`. The hook
+is `Framework.list_network_problems(model) -> list[Inconsistency]`, named with `list_`, the
+vocabulary's verb for every known member as a list. Its default answers `[]`. A
+whole-component problem is located at `name` ("Rules the framework enforces"). The family lookup is generalised in
 `tz_ps_models`: `ComponentType.find_parameter_type(attribute)` answers a declared field,
 or for a name a family's `pattern` fully matches, that family's base field.
 `_find_parameter_type`, `find_reference` and `is_output_attribute` all read it, and
@@ -1252,8 +1252,8 @@ Option A: no `TechNode` for a transmission tech.
   together. The HTTP route writes one component per request, and no framework hook runs
   on an add.
 - **Option C: a batch write route that creates several components in one version.**
-  Solves this and other ordering problems, and `POST …/components:batch` now exists, so
-  it is buildable; but a client building a link must send the link and both endpoints
+  Solves this and other ordering problems, and `POST …/components:batch` makes it
+  buildable; but a client building a link must send the link and both endpoints
   in one request, and a client writing one component per request cannot build one.
 
 **Recommendation:** A.
@@ -1345,7 +1345,7 @@ multi-port class behaviour are worth a shared design.
 - **Order:** sub-issues 1, 4, 3, 5, 7a, 2, 8, 9, 6, then 7b. 7a is NetCDF import with
   `build_model_definition`, whose first commit moves the NetCDF opener; 7b is
   `model.yaml`. Sub-issue 4 comes before 3 because it is the riskiest change to shared
-  code and fixes the contract shape 3, 5 and 6 read. Sub-issue 2 moves to just before 8
+  code and fixes the contract shape 3, 5 and 6 read. Sub-issue 2 comes just before 8
   (decision 5).
 - **Cut first to last:** 6; 7b; the adversarial solve fixtures of 8; R8's effective-maths
   merge, keeping R8's shape check; 9 last, because the notebook is a success signal.

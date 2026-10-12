@@ -44,8 +44,8 @@ def test_regenerating_from_the_pinned_maths_reproduces_the_artefact(
 
     generator = _generator()
     version = generator.pinned_calliope_version(generator.PYPROJECT)
-    # The tag's maths files are byte for byte the installed wheel's, so the wheel stands
-    # in for GitHub and the test needs no network. `make calliope-registry-check` fetches.
+    # The tag's maths files are byte for byte the installed wheel's, so the test reads
+    # the wheel in place of GitHub and needs no network. `make calliope-registry-check` fetches.
     assert importlib.metadata.version("calliope") == version
     math_dir = Path(calliope.__file__).parent / "math"
     prefix = f"{generator.RAW_BASE}/v{version}/src/calliope/math/"
