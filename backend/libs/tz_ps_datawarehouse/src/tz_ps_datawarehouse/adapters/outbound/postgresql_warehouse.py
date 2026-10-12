@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import ExitStack
 from functools import partial
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -28,12 +29,13 @@ def build_postgresql_warehouse(url: str) -> Warehouse:
     """Every call runs on one event loop thread of its own, which ``stop`` ends."""
     migrate_to_head(url)
     engine = build_engine(url)
-    loop_thread = EventLoopThread()
-    loop_thread.start()
+    running = ExitStack()
+    loop_thread = running.enter_context(EventLoopThread())
+    running.callback(_dispose_on_the_loop_thread, engine, loop_thread)
     return Warehouse(
         networks=SyncNetworkWarehouse(PostgresqlNetworkWarehouse(engine), loop_thread),
         projects=SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread),
-        stop=partial(_stop_on_the_loop_thread, engine, loop_thread),
+        stop=running.close,
     )
 
 
@@ -47,13 +49,11 @@ def build_async_postgresql_warehouse(url: str) -> AsyncWarehouse:
     )
 
 
-def _stop_on_the_loop_thread(engine: AsyncEngine, loop_thread: EventLoopThread) -> None:
+def _dispose_on_the_loop_thread(engine: AsyncEngine, loop_thread: EventLoopThread) -> None:
     try:
         loop_thread.run_until_complete(_stop_engine(engine), timeout=STOP_SECONDS)
     except TimeoutError:
         logger.warning("the warehouse event loop is busy, so its connections end with the process")
-    finally:
-        loop_thread.stop()
 
 
 async def _stop_engine(engine: AsyncEngine) -> None:
