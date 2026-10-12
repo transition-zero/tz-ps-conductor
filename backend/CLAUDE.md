@@ -1343,7 +1343,12 @@ lost.
   completed-once marker: a root can move to `NON_VERSIONED`, gain or change records, and
   move back. `_git._migrate_network_file` skips a record whose mtime matches its marker
   (one `stat`, no lock, no git call); a mismatch reads the key, then the document, and
-  commits it off the tip titled `"Imported an update made outside git"`. An unparseable
+  commits it off the tip titled `"Imported an update made outside git"`. A record whose
+  `authoring_import_id` is not the one on current's first commit was deleted and
+  imported again under `NON_VERSIONED`: it is committed with no parent, and its old
+  version and attempt refs are deleted in the same ref transaction, as a delete then
+  create would leave them. A record with no import id cannot be told apart from an
+  edit. An unparseable
   file raises `CorruptRecordError`, as the JSON adapter does; `_git._validate_string`
   checks each extracted name is a `str` before `encode_segment`, because `NetworkKey`
   validates nothing and the encoder fails with different builtin errors per type.

@@ -138,6 +138,7 @@ def _wait_for_the_outcome(store: ImportStore, import_id: str) -> None:
     deadline = time.monotonic() + _TIMEOUT_SECONDS
     while store.get(import_id).outcome is None and time.monotonic() < deadline:
         time.sleep(0.02)
+    assert store.get(import_id).outcome is not None, f"import {import_id!r} has no outcome"
 
 
 def test_an_import_claimed_but_never_enqueued_runs_under_its_claimed_workflow(

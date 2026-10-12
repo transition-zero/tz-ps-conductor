@@ -20,11 +20,12 @@ from tz_ps_durable_runner import (
     start_durable_runtime,
     stop_durable_runtime,
 )
-from tz_ps_models import ImportOutcome, ImportStatus, NetworkImport
+from tz_ps_models import ImportOutcome, ImportStatus, NetworkImport, NetworkKey, NetworkModel
 
 from tests.support.durable_import_child import (
     AFTER_SAVE,
     ATTEMPTS,
+    FIXTURE,
     IMPORT_ID,
     NETWORK,
     PROJECT,
@@ -32,8 +33,13 @@ from tests.support.durable_import_child import (
     build_network_imports,
     build_runner,
 )
-from tz_ps_composer import NetworkImports
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_composer import NetworkImports, Project
+from tz_ps_composer.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
+    get_series_staging_space,
+    get_warehouse,
+)
 
 _CHILD = Path(__file__).parent / "support" / "durable_import_child.py"
 _TIMEOUT_SECONDS = 60.0
@@ -163,3 +169,41 @@ def test_an_import_killed_after_its_save_succeeds_with_the_version_it_saved(
     versions = imports.projects.get(PROJECT).list_versions(NETWORK)
     assert [version.version_id for version in versions] == [imported.outcome.version_id]
     assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
+
+
+def _create_the_earlier_network(*, same_content: bool) -> None:
+    project = Project.build_factory(get_warehouse(), get_series_staging_space()).create(PROJECT)
+    if same_content:
+        project.import_network(
+            NETWORK, FIXTURE, framework="pypsa", title="earlier", import_id="earlier-import"
+        )
+    else:
+        get_warehouse().networks.add(
+            NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "earlier"
+        )
+
+
+@pytest.mark.parametrize("same_content", [True, False], ids=["same-content", "other-content"])
+def test_an_import_of_a_network_recreated_under_non_versioned_succeeds_under_git(
+    tmp_path: Path,
+    relaunch: Callable[[], NetworkImports],
+    monkeypatch: pytest.MonkeyPatch,
+    same_content: bool,
+) -> None:
+    # Arrange
+    _use_warehouse(monkeypatch, tmp_path, WarehouseKind.GIT)
+    _create_the_earlier_network(same_content=same_content)
+    _use_warehouse(monkeypatch, tmp_path, WarehouseKind.NON_VERSIONED)
+    get_warehouse().networks.delete(NetworkKey(project=PROJECT, name=NETWORK))
+    import_id = _kill_child_mid_import(tmp_path, AFTER_SAVE)
+    _use_warehouse(monkeypatch, tmp_path, WarehouseKind.GIT)
+
+    # Act
+    imports = relaunch()
+
+    # Assert
+    imported = _wait_for_the_outcome(imports, import_id)
+    assert imported.status is ImportStatus.SUCCEEDED, imported
+    assert imported.outcome is not None
+    versions = imports.projects.get(PROJECT).list_versions(NETWORK)
+    assert [version.version_id for version in versions] == [imported.outcome.version_id]

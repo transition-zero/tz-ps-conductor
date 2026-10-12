@@ -99,7 +99,8 @@ def main(state_dir: Path, *, after_save: bool) -> None:
             imports=BlockingImportSteps(imports, state_dir, after_save=after_save),
         )
     )
-    imports.projects.create(PROJECT)
+    if not imports.projects.has_project(PROJECT):
+        imports.projects.create(PROJECT)
     submitted = imports.submit(
         PROJECT,
         NETWORK,
