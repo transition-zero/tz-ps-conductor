@@ -75,19 +75,25 @@ function besideItsInput(
 }
 
 // The input fields a row may carry, in declared order, each port-family member a
-// row sets (a name the family's published `pattern` matches) placed after its
-// family's base, and with `outputs` the output fields too,
-// except that an `_opt` output follows its input.
+// row or `series` holds (a name the family's published `pattern` matches) placed
+// after its family's base, and with `outputs` the output fields and output family
+// members too, except that an `_opt` output follows its input.
 export function gridFields(
 	description: ComponentTypeDescription,
 	rows: readonly ComponentBody[],
-	{ outputs = false }: { outputs?: boolean } = {},
+	{
+		outputs = false,
+		series = NO_SERIES,
+	}: { outputs?: boolean; series?: TypeSeries } = {},
 ): FieldDescription[] {
-	const keys = new Set(rows.flatMap((row) => Object.keys(row)));
+	const keys = new Set([
+		...rows.flatMap((row) => Object.keys(row)),
+		...Object.keys(series),
+	]);
 	const membersByBase = new Map<string, FieldDescription[]>();
 	for (const family of description.port_families) {
 		const base = description.fields.find((field) => field.name === family.base);
-		if (!family.input || base === undefined) {
+		if ((!family.input && !outputs) || base === undefined) {
 			continue;
 		}
 		const pattern = new RegExp(family.pattern);
