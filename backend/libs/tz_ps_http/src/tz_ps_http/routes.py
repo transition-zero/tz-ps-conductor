@@ -206,6 +206,11 @@ PageOffset = Annotated[int, Query(ge=0)]
 RunFilterQuery = Annotated[str | None, Query(min_length=1)]
 RunLogAfter = Annotated[int | None, Query(ge=0)]
 RunLogLimit = Annotated[int, Query(ge=1, le=10_000)]
+# The query parameters every version write takes. A series patch needs them here rather
+# than in the body, which the route streams unparsed: its top-level keys are url tokens,
+# so a "title" member would read as one.
+VersionTitleQuery = Annotated[schemas.VersionTitle | None, Query()]
+VersionDescriptionQuery = Annotated[str | None, Query()]
 
 
 class _NamePathConvertor(PathConvertor):
@@ -695,6 +700,8 @@ async def update_network_series(
     response: Response,
     projects: ProjectsDep,
     if_match: IfMatch = None,
+    title: VersionTitleQuery = None,
+    description: VersionDescriptionQuery = None,
 ) -> schemas.NetworkVersion:
     """The body is streamed as bytes and never parsed here: DuckDB is what reads it, so
     no number in it becomes a Python float on the way to storage, and the body is never
@@ -705,7 +712,15 @@ async def update_network_series(
     _validate_media_type(request)
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
     info = await asyncio.to_thread(
-        _write_the_version, projects, project, name, body, request, if_match
+        _write_the_version,
+        projects,
+        project,
+        name,
+        body,
+        request,
+        if_match,
+        title or "update series",
+        _build_version_description(description, request),
     )
     _set_etag(response, info.version_id)
     return _build_version_resource(info)
@@ -788,13 +803,24 @@ async def write_network_series_item(
     response: Response,
     projects: ProjectsDep,
     if_match: IfMatch = None,
+    title: VersionTitleQuery = None,
+    description: VersionDescriptionQuery = None,
 ) -> schemas.NetworkVersion:
     """Read as bytes, as ``update_network_series`` reads its body."""
     _validate_media_type(request)
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
     item = SeriesItem(component_type, attribute, component_name)
     info = await asyncio.to_thread(
-        _write_the_version, projects, project, name, body, request, if_match, item
+        _write_the_version,
+        projects,
+        project,
+        name,
+        body,
+        request,
+        if_match,
+        title or f"update series {_describe_series_item(item)}",
+        _build_version_description(description, request),
+        item,
     )
     _set_etag(response, info.version_id)
     return _build_version_resource(info)
@@ -821,14 +847,16 @@ def delete_network_series_item(
     response: Response,
     projects: ProjectsDep,
     if_match: IfMatch = None,
+    title: VersionTitleQuery = None,
+    description: VersionDescriptionQuery = None,
 ) -> schemas.NetworkVersion:
     item = SeriesItem(component_type, attribute, component_name)
     with _validate_if_match(if_match):
         info = projects.get(project).delete_series_item(
             name,
             item,
-            title=f"delete series {_describe_series_item(item)}",
-            description=_build_request_note(request),
+            title=title or f"delete series {_describe_series_item(item)}",
+            description=_build_version_description(description, request),
             staging_id=get_correlation_id(request),
             expected_version_id=if_match,
         )
@@ -875,6 +903,8 @@ def _write_the_version(
     body: Iterator[bytes],
     request: Request,
     if_match: VersionId | None,
+    title: str,
+    description: str,
     item: SeriesItem | None = None,
 ) -> VersionInfo:
     holder = projects.get(project)
@@ -883,10 +913,8 @@ def _write_the_version(
             name,
             body,
             item=item,
-            title="update series"
-            if item is None
-            else f"update series {_describe_series_item(item)}",
-            description=_build_request_note(request),
+            title=title,
+            description=description,
             staging_id=get_correlation_id(request),
             expected_version_id=if_match,
         )
@@ -2254,8 +2282,8 @@ async def import_network(
     response: Response,
     imports: NetworkImportsDep,
     max_bytes: MaxImportBytes,
-    title: Annotated[schemas.VersionTitle | None, Query()] = None,
-    description: Annotated[str | None, Query()] = None,
+    title: VersionTitleQuery = None,
+    description: VersionDescriptionQuery = None,
 ) -> schemas.NetworkImport:
     _validate_media_type(request, FORM_MEDIA_TYPE)
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())

@@ -84,7 +84,7 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
                    format-number.ts, short-id.ts, invalidate-all.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
-                   networks, explorer, download, run-log
+                   networks, explorer, download, run-log, series
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -195,6 +195,13 @@ hooks.
 
 ## Forms
 
+- **A form is made with `useAppForm`** from `src/features/forms/app-form.ts`, never
+  TanStack's `useForm`. That file is the one `createFormHook` call, and also exports
+  `withForm`, for a part of one form, and `withFieldGroup`, for fields that several
+  forms share, typed by their own shape and mounted under a key of the form's values:
+  `<TimeAxisFields form={form} fields="timeAxis" />`. Either takes `form` as a typed
+  prop; never cast `form`. Its `fieldComponents` and `formComponents` stay empty until
+  a second form needs the same field component.
 - A form's refusal goes through `mapProblem` in
   `src/features/forms/problem.ts`: to the field its `location` names (with the `body.`
   or `query.` prefix stripped, since an import's name and framework travel in the
@@ -299,6 +306,17 @@ finding.
 | Saving a `Blob` as a file | `saveFile(fileName, blob)` | `features/runs/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |
+| A write's `If-Match`, and refreshing every read under the network after it | `ifMatch(version)`, `settle(queryClient, network)` | `features/series/series-write` |
+| A whole series, read in windows at one version, and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
+| A series CSV or its template, and reading a CSV back | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
+| A column of values from a CSV, each with its file row, and its `name [unit]` header | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
+| An uploaded series file: one column of values, or timestep and value pairs | `readSeriesCsv` | `features/series/csv` |
+| Timestep and value pairs put in axis order, date-times matched with or without seconds | `matchTimesteps` | `features/series/match` |
+| Filling a series' gaps forward, back, linearly or with a constant | `fillGaps` | `features/series/fill` |
+| A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
+| Writing one series from a dialog: the locked dialog, the save (If-Match, no-op skip, stale Reload, refusals), the version title and description following the dialog's text until edited, the footer | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
+| Whether another network's axis is the same, and the series a network offers to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
+| A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
 
 ## Grids
 
@@ -413,6 +431,8 @@ under jsdom, which fails every `renderWithRouter` test.
   the store's key (Iberia 2035 / iberia-base, `v-8`, by default).
 - `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
   serve Iberia 2035's two networks and open a component grid on iberia-base.
+- `arrangeSeries()`, `serveSeries(values, labels)` and `openSheet(buttonName)` in
+  `src/test/series.ts` serve a generators grid with a series and open its side sheet.
 - `new FakeLog().serve()` in `src/test/run-log.ts` answers `GET /runs/{id}/log` as the API
   does; `write`, `numbered`, `retry` and `ended` drive it, and `reads` records each query.
   `src/test/server.ts` answers every other run with an empty, complete log, because the

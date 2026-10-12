@@ -1,11 +1,12 @@
 import { CaretUpDownIcon, WarningIcon } from "@phosphor-icons/react";
-import { useForm, useStore } from "@tanstack/react-form";
+import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
+import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
@@ -132,7 +133,7 @@ function SaveAsNetworkForm({
 			label: versionLabel(version),
 		}));
 
-	const form = useForm({
+	const form = useAppForm({
 		defaultValues: {
 			project,
 			name: "",

@@ -772,6 +772,13 @@ repeated here.
   `component-not-found` and an absent series 404 `series-not-found`. **Whether a series is
   held is read off the index, never by loading the network:** only an absence, or a `PUT`
   the warehouse refused, loads it, to tell a missing component from a missing series.
+- **Every series write takes an optional `title` and `description` in the query**
+  (`PATCH …/series`, and an item's `PUT` and `DELETE`), so a client can record how a
+  series was made. The title follows the batch's rules (`VersionTitle`, 422 at
+  `query.title`); left out it is the server's, `update series`, `update series <url
+  token> <component> <attribute>` or `delete series …`, and a description left out or
+  blank is the request note. **They stay out of the body:** the route never parses it,
+  and a patch's top-level keys are url tokens, so a `title` member would read as one.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
   `RunResult`'s result parameters into `OutputSeries` values and nests them into the
   wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
