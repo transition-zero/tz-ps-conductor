@@ -286,18 +286,28 @@ def _imports_module(path: Path, module: str) -> bool:
     return False
 
 
+# PyPSA-only modules that need no pypsa import. _solve_log.py routes the pypsa and
+# linopy loggers by name and reads the HiGHS log file linopy writes.
+_PYPSA_ONLY_WITHOUT_THE_IMPORT = frozenset({"_solve_log.py"})
+
+
 def test_every_pypsa_solver_module_imports_pypsa() -> None:
     # Code that never touches pypsa belongs in tz_ps_solver_support, where a second
     # framework's solver can reach it without installing pypsa.
     package = _PYPROJECT.parent / "libs" / "tz_ps_solver_pypsa" / "src" / "tz_ps_solver_pypsa"
-    modules = sorted(path for path in package.rglob("*.py") if path.name != "__init__.py")
+    modules = {
+        path.relative_to(package).as_posix(): path
+        for path in sorted(package.rglob("*.py"))
+        if path.name != "__init__.py"
+    }
     assert modules, package
 
     assert [
-        path.relative_to(package).as_posix()
-        for path in modules
-        if not _imports_module(path, "pypsa")
+        name
+        for name, path in modules.items()
+        if not _imports_module(path, "pypsa") and name not in _PYPSA_ONLY_WITHOUT_THE_IMPORT
     ] == []
+    assert set(modules) >= _PYPSA_ONLY_WITHOUT_THE_IMPORT
 
 
 def test_every_solver_package_is_in_the_warehouse_contract() -> None:
