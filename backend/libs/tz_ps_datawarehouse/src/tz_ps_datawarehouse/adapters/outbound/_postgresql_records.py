@@ -9,6 +9,7 @@ from sqlalchemy import Row, Select, and_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import (
+    CopiedFrom,
     NetworkKey,
     NetworkRecord,
     NetworkStatus,
@@ -102,5 +103,17 @@ def build_version_info(row: Row[Any]) -> VersionInfo:
         created_at=row.created_at,
         parent_version_id=None if parent is None else VersionId(str(parent)),
         authoring_run_id=row.authoring_run_id,
+        restored_from=None if row.restored_from is None else VersionId(row.restored_from),
+        copied_from=_build_copied_from(row),
         status=NetworkStatus(row.status),
+    )
+
+
+def _build_copied_from(row: Row[Any]) -> CopiedFrom | None:
+    if row.copied_from_project is None:
+        return None
+    return CopiedFrom(
+        project=row.copied_from_project,
+        network=row.copied_from_network,
+        version_id=VersionId(row.copied_from_version_id),
     )

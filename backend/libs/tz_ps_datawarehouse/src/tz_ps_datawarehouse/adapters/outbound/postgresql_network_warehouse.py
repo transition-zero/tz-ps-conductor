@@ -12,7 +12,9 @@ from sqlalchemy import Row, Select, delete, insert, select
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
+    CopiedFrom,
     NetworkDiff,
+    NetworkDocument,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -55,14 +57,26 @@ class _Save(NamedTuple):
     title: str
     description: str
     created_at: datetime
+    copied_from: CopiedFrom | None = None
 
 
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def add(self, network: NetworkModel, title: str, *, description: str = "") -> VersionInfo:
-        save = _Save(title, description, created_at=datetime.now(UTC))
+    @property
+    def keeps_history(self) -> bool:
+        return True
+
+    async def add(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
+    ) -> VersionInfo:
+        save = _Save(title, description, datetime.now(UTC), copied_from)
         async with self._engine.begin() as connection:
             project_id = await _lock_project(connection, network.project_name)
             if project_id is None:
@@ -82,6 +96,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         description: str = "",
         parent_version_id: VersionId = VersionId.LATEST,
         expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
     ) -> VersionInfo:
         raise NotImplementedError(NO_COMPONENTS)
 
@@ -103,6 +118,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
+        raise NotImplementedError(NO_COMPONENTS)
+
+    async def get_document(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkDocument:
         raise NotImplementedError(NO_COMPONENTS)
 
     async def get_version(
@@ -233,6 +253,17 @@ async def _create_first_version(
         .values(framework_name=network.framework_name, network_description=network.description)
         .values(metadata=network.metadata, timesteps=list(network.timesteps))
         .values(created_at=save.created_at, last_accessed_at=save.created_at)
+        .values(_build_copied_from_columns(save.copied_from))
         .returning(*VERSION.c)
     )
     return (await connection.execute(statement)).one()
+
+
+def _build_copied_from_columns(copied_from: CopiedFrom | None) -> dict[str, str | None]:
+    if copied_from is None:
+        return {}
+    return {
+        "copied_from_project": copied_from.project,
+        "copied_from_network": copied_from.network,
+        "copied_from_version_id": str(copied_from.version_id),
+    }
