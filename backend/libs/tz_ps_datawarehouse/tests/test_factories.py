@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
+from tz_ps_datawarehouse.errors import PostgresqlDriverNotInstalledError
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
 
@@ -83,6 +85,22 @@ def test_the_pair_shares_one_root(tmp_path: Path, kind: WarehouseKind) -> None:
 
 def _postgresql_storage(url: str) -> StorageConfig:
     return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [build_warehouse, build_async_warehouse, build_run_store, build_async_run_store],
+)
+def test_a_postgresql_store_without_its_driver_names_the_extra_to_install(
+    build: Callable[[StorageConfig], object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setitem(sys.modules, "asyncpg", None)
+    storage = _postgresql_storage("postgresql+asyncpg://composer@localhost/composer")
+
+    # Act / Assert
+    with pytest.raises(PostgresqlDriverNotInstalledError, match=r"tz-ps-composer\[postgresql\]"):
+        build(storage)
 
 
 def test_the_postgresql_kind_builds_a_warehouse_on_its_database(postgresql_url: str) -> None:

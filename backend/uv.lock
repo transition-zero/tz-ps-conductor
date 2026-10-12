@@ -2752,7 +2752,7 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_app" }
 dependencies = [
     { name = "fastapi" },
-    { name = "tz-ps-composer-backend", extra = ["pypsa"] },
+    { name = "tz-ps-composer-backend", extra = ["git", "pypsa"] },
     { name = "tz-ps-http" },
     { name = "tz-ps-models" },
     { name = "tz-ps-pypsa" },
@@ -2769,7 +2769,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
-    { name = "tz-ps-composer-backend", extras = ["pypsa"], editable = "." },
+    { name = "tz-ps-composer-backend", extras = ["pypsa", "git"], editable = "." },
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
@@ -2793,7 +2793,7 @@ dependencies = [
     { name = "opentelemetry-sdk" },
     { name = "pandas" },
     { name = "pydantic" },
-    { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
+    { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-durable-runner" },
     { name = "tz-ps-local-objectstore" },
     { name = "tz-ps-ports" },
@@ -2801,6 +2801,12 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+git = [
+    { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
+]
+postgresql = [
+    { name = "tz-ps-datawarehouse", extra = ["postgresql"] },
+]
 pypsa = [
     { name = "tz-ps-pypsa" },
     { name = "tz-ps-reader-pypsa" },
@@ -2848,7 +2854,9 @@ requires-dist = [
     { name = "opentelemetry-sdk", specifier = ">=1.44,<1.45" },
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pydantic", specifier = ">=2.7" },
-    { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-datawarehouse", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-datawarehouse", extras = ["sqlite"], marker = "extra == 'git'", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-local-objectstore", editable = "libs/tz_ps_local_objectstore" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
@@ -2859,7 +2867,7 @@ requires-dist = [
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "tz-ps-solver-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_solver_pypsa" },
 ]
-provides-extras = ["pypsa", "pypsa-import"]
+provides-extras = ["pypsa", "pypsa-import", "git", "postgresql"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -3004,6 +3012,12 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+git = [
+    { name = "tz-ps-composer-backend", extra = ["git"] },
+]
+postgresql = [
+    { name = "tz-ps-composer-backend", extra = ["postgresql"] },
+]
 pypsa = [
     { name = "tz-ps-composer-backend", extra = ["pypsa"] },
 ]
@@ -3020,13 +3034,15 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
     { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "tz-ps-composer-backend", editable = "." },
+    { name = "tz-ps-composer-backend", extras = ["git"], marker = "extra == 'git'", editable = "." },
+    { name = "tz-ps-composer-backend", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "." },
     { name = "tz-ps-composer-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
-provides-extras = ["pypsa"]
+provides-extras = ["pypsa", "git", "postgresql"]
 
 [package.metadata.requires-dev]
 dev = [

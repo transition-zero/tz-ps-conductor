@@ -11,16 +11,35 @@ fi
 # Run from the backend workspace root regardless of where the script is invoked.
 cd "$(dirname "$0")/.."
 
+# The warehouse's database, and the only one installed: git (the default) or postgresql.
+database="${DATABASE:-git}"
+case "$database" in
+  git | postgresql) ;;
+  *)
+    echo "DATABASE must be 'git' or 'postgresql', not '$database'" >&2
+    exit 64
+    ;;
+esac
+
 # Store under this checkout rather than the shared default in the home directory: two
 # checkouts on either side of a change to a stored vocabulary cannot read each other's
 # records, and every worktree on this machine would otherwise write the same folder.
 if [[ -z "${TZ_PS_COMPOSER_CONFIG:-}" ]]; then
-  export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
+  storage="\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\""
+  if [[ "$database" == postgresql ]]; then
+    if [[ -z "${WAREHOUSE_URL:-}" ]]; then
+      echo "DATABASE=postgresql needs WAREHOUSE_URL=postgresql+asyncpg://user@host/name" >&2
+      exit 64
+    fi
+    storage="$storage, \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_url\": \"$WAREHOUSE_URL\""
+  fi
+  export TZ_PS_COMPOSER_CONFIG="{\"storage\": {$storage}}"
 fi
 
-# --package selects the API member; its pypsa extra adds the solver. The DBOS runtime
-# is a core dependency.
-uv sync --package tz-ps-http --extra pypsa
+# --package selects the API member; its pypsa extra adds the solver, and the database's
+# extra its driver. The DBOS runtime is a core dependency. --no-dev, because the member's
+# test packages install both databases.
+uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database"
 # --no-sync: the sync above is authoritative, and a plain `uv run` would sync again
 # without the extras.
 exec uv run --no-sync tz-ps-http

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -14,11 +15,14 @@ from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.errors import PostgresqlDriverNotInstalledError
 
 logger = logging.getLogger(__name__)
 
 _MIGRATIONS = "_migrations"
+_DRIVER = "asyncpg"
 
 MIGRATION_LOCK_KEY = 7_302_918_464
 """An arbitrary advisory lock key, held for the whole of a migration so that processes
@@ -34,7 +38,13 @@ class LoopBoundEngine(NamedTuple):
 
 
 def build_engine(url: str) -> AsyncEngine:
+    _validate_driver_installed()
     return create_async_engine(url)
+
+
+def _validate_driver_installed() -> None:
+    if importlib.util.find_spec(_DRIVER) is None:
+        raise_logged(logger, PostgresqlDriverNotInstalledError())
 
 
 def start_migrated_engine(url: str) -> LoopBoundEngine:

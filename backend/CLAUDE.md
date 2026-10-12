@@ -49,7 +49,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
+| `make serve` | Install (with the PyPSA runtime and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -171,6 +171,16 @@ repeated here.
   The same rule puts `pandas` in `tz-ps-composer-backend`'s `dependencies`:
   `Network.build_frame` answers a `DataFrame`, and every shipped install already carries
   pandas through a framework extra.
+- **A deployment installs one database, the one `DATABASE` names.** The root package's
+  `git` and `postgresql` extras hold each one's driver, and `DATABASE` takes the same
+  names: `--build-arg DATABASE` for the image, `make serve DATABASE=…` for
+  `scripts/serve.sh`. Only the `git` image installs git, and only the `postgresql` image
+  the driver and DuckDB's `postgres` extension. `serve.sh` syncs with `--no-dev`, because a
+  member's test packages install both databases. The published wheel installs `git` with
+  no extra, through `tz-ps-app`, and offers `postgresql` as its one extra:
+  `PUBLISHED_EXTRAS` in `generate_release_manifest.py` names it, and every other extra is
+  folded in. A `POSTGRESQL` warehouse built without its driver raises
+  `PostgresqlDriverNotInstalledError`, which names the extra.
 - **One distribution holds one object store backend, and names it.**
   `tz_ps_local_objectstore` holds `LocalObjectStore` and re-exports it; an S3 or GCS
   adapter arrives as `tz_ps_s3_objectstore` or `tz_ps_gcs_objectstore`, not as an extra,
@@ -365,7 +375,7 @@ repeated here.
   so `uvicorn tz_ps_http.app:app` never allows a cross-origin caller.
 - **`logging`:** with no `file`, the log goes to `<root>/logs/tz-ps-composer.log` at
   INFO, resolved in the composition root, and `"file": null` turns it off. The image's
-  `deploy/config.json` sets `console_level` INFO and a file at
+  `deploy/config.git.json` and `config.postgresql.json` set `console_level` INFO and a file at
   `/data/logs/tz-ps-composer.log`, so a container logs to its console and to the storage
   mounted at `/data`.
 - **Nothing below the composition root reads config.** The root reads it and hands

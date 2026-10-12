@@ -6,10 +6,8 @@ requires-python = ">=3.12,<3.14"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
     "pydantic>=2.7",
-    # The sqlite extra, not the bare package: this package calls build_run_store, which
-    # constructs the SQLite adapter unconditionally, so that driver is required rather
-    # than optional. duckdb needs no extra; it is a plain warehouse dependency.
-    "tz-ps-datawarehouse[sqlite]",
+    # The bare package: the database extra below decides which driver is installed.
+    "tz-ps-datawarehouse",
     # The composition root is the one package that may name an object store adapter.
     "tz-ps-local-objectstore",
     "tz-ps-ports",
@@ -33,6 +31,10 @@ pypsa = ["tz-ps-pypsa", "tz-ps-reader-pypsa", "tz-ps-solver-pypsa"]
 # the pypsa runtime, so a host that only accepts and validates an upload installs
 # neither the framework nor its solver stack.
 pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
+# The database, named as `DATABASE` names it for the image and `make serve`. A
+# deployment installs exactly one; `git` is the default and keeps its runs in SQLite.
+git = ["tz-ps-datawarehouse[sqlite]"]
+postgresql = ["tz-ps-datawarehouse[postgresql]"]
 # No `http` extra: tz-ps-http depends on this package, so an extra here would make
 # the two depend on each other. Install the API with `uv sync --package tz-ps-http`.
 

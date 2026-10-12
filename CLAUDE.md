@@ -11,7 +11,7 @@ tz-ps-composer/
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
                  # and the frontend generates its client from it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
-  deploy/        # the image's config.json and entrypoint.sh
+  deploy/        # the image's config file for each DATABASE, and entrypoint.sh
   Dockerfile     # the full-stack image: frontend, release wheel, slim runtime
   ci_scripts/    # repo-wide hook scripts (check_action_pins.sh, trufflehog.sh)
   .github/
@@ -103,7 +103,7 @@ toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
 there that leaves out the `dev` group of `backend/pyproject.toml` removes `pre-commit`,
 and every commit in every worktree then fails with "No module named pre_commit". Three
 syncs do that: `--no-dev`, `--only-group`, and `--package <member>`. `make serve` and the
-root `make dev` run the last, as `uv sync --package tz-ps-http --extra pypsa` in
+root `make dev` run the first and the last, as `uv sync --package tz-ps-http --no-dev …` in
 `backend/scripts/serve.sh`. Run `make -C backend install` in the
 main checkout to put it back. Do not judge a commit by filtering its output for `Failed`
 alone; check that the commit exists.
