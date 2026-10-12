@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from enum import StrEnum
 
@@ -27,6 +28,51 @@ class ImportFailureReason(StrEnum):
     UNKNOWN = "unknown"
 
 
+_LOCATION_KEY = "tz_ps_network_file_location"
+
+
+class NetworkFileWarning(BaseModel):
+    """What a file reader could not carry into the network. A reader reports one by logging
+    at WARNING or above with ``extra=NetworkFileWarning.build_log_extra(...)``; a record
+    logged without it is not reported to the import."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    message: str
+    component_type: str
+    name: str | None = None
+    attribute: str | None = None
+
+    @property
+    def location(self) -> str:
+        # An attribute without a name keeps the empty name part, so `Carrier..co2` does
+        # not read as a component called `co2`.
+        if self.attribute is not None:
+            return ".".join((self.component_type, self.name or "", self.attribute))
+        parts = (self.component_type, self.name)
+        return ".".join(part for part in parts if part is not None)
+
+    @staticmethod
+    def build_log_extra(
+        component_type: str, name: str | None = None, attribute: str | None = None
+    ) -> dict[str, object]:
+        # One key holding a tuple, because LogRecord refuses an extra called ``name``.
+        return {_LOCATION_KEY: (component_type, name, attribute)}
+
+    @classmethod
+    def find_in_log_record(cls, record: logging.LogRecord) -> NetworkFileWarning | None:
+        located = getattr(record, _LOCATION_KEY, None)
+        if located is None:
+            return None
+        component_type, name, attribute = located
+        return cls(
+            message=record.getMessage(),
+            component_type=component_type,
+            name=name,
+            attribute=attribute,
+        )
+
+
 class ImportOutcome(BaseModel):
     """``load_failure_reason`` holds a ``tz_ps_ports.LoadFailureReason`` value, as text
     because that vocabulary sits above this package."""
@@ -37,10 +83,13 @@ class ImportOutcome(BaseModel):
     failure_reason: ImportFailureReason | None = None
     detail: str | None = None
     load_failure_reason: str | None = None
+    warnings: tuple[NetworkFileWarning, ...] = ()
 
     @classmethod
-    def build_success(cls, version_id: VersionId) -> ImportOutcome:
-        return cls(version_id=version_id)
+    def build_success(
+        cls, version_id: VersionId, *, warnings: tuple[NetworkFileWarning, ...] = ()
+    ) -> ImportOutcome:
+        return cls(version_id=version_id, warnings=warnings)
 
     @classmethod
     def build_failure(
@@ -49,9 +98,13 @@ class ImportOutcome(BaseModel):
         detail: str,
         *,
         load_failure_reason: str | None = None,
+        warnings: tuple[NetworkFileWarning, ...] = (),
     ) -> ImportOutcome:
         return cls(
-            failure_reason=failure_reason, detail=detail, load_failure_reason=load_failure_reason
+            failure_reason=failure_reason,
+            detail=detail,
+            load_failure_reason=load_failure_reason,
+            warnings=warnings,
         )
 
     @property

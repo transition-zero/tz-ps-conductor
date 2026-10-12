@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+import threading
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
@@ -12,6 +14,7 @@ from tz_ps_models import (
     ImportOutcome,
     ImportRequest,
     InvalidNetworkValuesError,
+    NetworkFileWarning,
     NetworkImport,
     NetworkKey,
     UnknownFrameworkError,
@@ -21,6 +24,7 @@ from tz_ps_ports import ImportExecutor, NetworkLoadError
 
 from tz_ps_composer.dependencies import get_file_loader
 from tz_ps_composer.import_staging import ImportStagingSpace
+from tz_ps_composer.logging_config import add_log_handler
 from tz_ps_composer.project import ProjectFactory
 
 logger = logging.getLogger(__name__)
@@ -94,11 +98,13 @@ class NetworkImports:
     def import_staged_file(self, import_id: str) -> ImportOutcome:
         request = self.store.get(import_id).request
         path = self.staging.build_path(request.staged_file)
+        warnings: list[NetworkFileWarning] = []
         try:
-            saved = self._save_network(import_id, request, path)
+            with _capture_network_file_warnings(warnings):
+                saved = self._save_network(import_id, request, path)
         except Exception as failure:
-            return _build_failure(import_id, failure, request, path)
-        return ImportOutcome.build_success(saved)
+            return _build_failure(import_id, failure, request, path, tuple(warnings))
+        return ImportOutcome.build_success(saved, warnings=tuple(warnings))
 
     def _save_network(self, import_id: str, request: ImportRequest, path: Path) -> VersionId:
         """A replay after a stop between the save and the step's checkpoint finds the
@@ -148,8 +154,34 @@ def _validate_importable_framework(framework: str) -> None:
         )
 
 
+class _NetworkFileWarningHandler(logging.Handler):
+    def __init__(self, warnings: list[NetworkFileWarning]) -> None:
+        super().__init__(logging.WARNING)
+        self._warnings = warnings
+        # Another import, or a solve, may be logging on another thread at the same time.
+        self._thread = threading.get_ident()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread != self._thread:
+            return
+        warning = NetworkFileWarning.find_in_log_record(record)
+        if warning is not None:
+            self._warnings.append(warning)
+
+
+@contextmanager
+def _capture_network_file_warnings(warnings: list[NetworkFileWarning]) -> Iterator[None]:
+    """Appends to ``warnings`` each one the reader logs on this thread."""
+    with add_log_handler(_NetworkFileWarningHandler(warnings)):
+        yield
+
+
 def _build_failure(
-    import_id: str, failure: Exception, request: ImportRequest, path: Path
+    import_id: str,
+    failure: Exception,
+    request: ImportRequest,
+    path: Path,
+    warnings: tuple[NetworkFileWarning, ...],
 ) -> ImportOutcome:
     for error_types, reason in _REASON_BY_ERROR:
         if isinstance(failure, error_types):
@@ -158,9 +190,12 @@ def _build_failure(
                 reason,
                 _build_detail(failure, request, path),
                 load_failure_reason=_find_load_failure_reason(failure),
+                warnings=warnings,
             )
     logger.exception("import %r failed unexpectedly", import_id, exc_info=failure)
-    return ImportOutcome.build_failure(ImportFailureReason.UNKNOWN, _UNEXPECTED_DETAIL)
+    return ImportOutcome.build_failure(
+        ImportFailureReason.UNKNOWN, _UNEXPECTED_DETAIL, warnings=warnings
+    )
 
 
 def _build_detail(failure: Exception, request: ImportRequest, path: Path) -> str:

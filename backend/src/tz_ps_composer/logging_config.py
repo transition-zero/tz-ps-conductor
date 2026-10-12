@@ -12,6 +12,8 @@ import importlib.metadata
 import logging
 import logging.handlers
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
@@ -120,7 +122,9 @@ def configure_logging(config: LoggingConfig) -> None:
             file_handler.setFormatter(formatter)
             handlers.append(file_handler)
 
-        lowest_level = min(handler.level for handler in handlers)
+        # Never above WARNING: an import's warning capture needs the record made even when
+        # every handler here drops it.
+        lowest_level = min(*(handler.level for handler in handlers), logging.WARNING)
         for name in _list_logger_names():
             logger = logging.getLogger(name)
             for handler in list(logger.handlers):
@@ -132,6 +136,23 @@ def configure_logging(config: LoggingConfig) -> None:
                 logger.addHandler(handler)
 
         _last_applied = effective
+
+
+@contextmanager
+def add_log_handler(handler: logging.Handler) -> Iterator[None]:
+    """Hands ``handler`` every record once, for as long as the block runs: through the root,
+    and directly from each package logger ``configure_logging`` stopped propagating."""
+    loggers = [logging.getLogger()]
+    loggers += [
+        logger for logger in map(logging.getLogger, _list_logger_names()) if not logger.propagate
+    ]
+    for logger in loggers:
+        logger.addHandler(handler)
+    try:
+        yield
+    finally:
+        for logger in loggers:
+            logger.removeHandler(handler)
 
 
 def clear_logging_handlers() -> None:
