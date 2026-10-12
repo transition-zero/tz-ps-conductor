@@ -218,7 +218,7 @@ function ReadOnlyPanel({
 								series={series.data}
 							/>
 						)}
-						{version !== undefined && (
+						{version !== undefined && field.series_support !== "none" && (
 							<Link
 								to="/projects/$project/networks/$name/components/$type/series/$attribute"
 								params={{
