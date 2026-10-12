@@ -21,8 +21,9 @@ This design gives three things:
    GitHub release puts the backend, the PyPSA framework and solver, and the built
    frontend on a machine, and `tz-ps-composer serve` runs them as one process on one
    port, with defaults that need no config file.
-2. **One preview.** A pull request that carries the `preview` label gets its own
-   instance on Cloud Run, seeded with sample data, with the URL posted on the PR.
+2. **One preview.** A member of `software-team` comments `/preview` on a pull request
+   and it gets its own instance on Cloud Run, seeded with sample data, with the URL
+   posted on the PR.
 3. **One image for a live release later.** The same image that serves a preview can
    serve a live backend with a persistent git warehouse, with the frontend served by it
    or from GitHub Pages. The knobs both need are built here; the hosting is #458's.
@@ -60,8 +61,8 @@ Ruled by the owner during design, in order.
 3. **The API moves under `/api`.** The SPA and the API share an origin, and the browser
    route `/projects/{project}` and the API path `/projects/{project}` are the same
    string today, which only works because in-app navigation never requests a page URL.
-4. **Previews run on Cloud Run, one per PR, only for PRs carrying the `preview`
-   label**, ephemeral and seeded on start. A preview is private: IAP on the Cloud Run
+4. **Previews run on Cloud Run, one per PR, only when a `software-team` member comments
+   `/preview`**, ephemeral and seeded on start. A preview is private: IAP on the Cloud Run
    service lets in only the organisation's Google accounts (owner, 2026-10-03).
 5. **No git means the non-versioned warehouse**, chosen automatically and announced at
    start, not a hard error.
@@ -309,15 +310,38 @@ uv tool install ./tz_ps_composer-X.Y.Z+nightly.YYYYMMDD-py3-none-any.whl
 
 ## Previews on Cloud Run
 
-A preview exists for a pull request while it carries the `preview` label.
-`.github/workflows/preview.yml` triggers on `pull_request` with types `labeled`,
-`synchronize`, `ready_for_review`, `unlabeled` and `closed`. Its first job, `plan`, runs
-only when the event concerns the label: `labeled` or `unlabeled` with the label
-`preview`, or another type on a PR that carries it. Every other job needs `plan`, so an
-unlabeled PR runs nothing and costs nothing. `plan` runs
-`backend/ci_scripts/preview_plan.py`, which maps the event to `deploy`
-(`labeled`, `synchronize`, `ready_for_review`) or `teardown` (`unlabeled`, `closed`) and
-derives every name below from the PR number and the head commit.
+A member of the team `software-team` deploys any open pull request, draft or not, by
+commenting exactly `/preview` on it, and removes its preview by commenting exactly
+`/preview stop`. Closing or merging a PR removes its preview while the PR carries the
+`preview` label. `.github/workflows/preview.yml` triggers on `issue_comment` (type
+`created`) and `pull_request_target` (type `closed`) only, so a push, a label added by
+hand and a draft marked ready start nothing. Both events run the copy of the file on
+`main`, never the PR's own.
+
+The workflow has four jobs. `plan` runs `backend/ci_scripts/preview_plan.py` from `main`
+with no secret. It reads the PR through the API for its head commit, state and head
+repository, because an `issue_comment` payload carries none of them. It maps the comment,
+which must be exactly `/preview` or `/preview stop` after trimming ASCII whitespace, or the
+close, to `deploy`, `teardown` or `none`, and derives every name below from the PR number
+and the head commit. `authorise` is the only job in the environment `preview`, whose
+deployment branch policy allows only `main`. It mints a token from an organisation-owned
+GitHub App that holds only Members: read, looks up the commenter's membership of
+`software-team`, and reacts to the comment with eyes when accepted or thumbs-down when
+refused, naming the reason in the run's summary: not a member, not an active member, PR
+closed, or PR from a fork. `deploy` and `teardown` hold the Google credentials and add a
+rocket reaction when they finish. A deploy that finds its PR closed after adding the label
+builds nothing and removes the preview as `teardown` does. It then adds a confused
+reaction in place of the rocket, and posts one plain comment: "The preview was not
+deployed: this PR closed before the deploy started, so its preview has been removed."
+This covers a waiting teardown that a later deploy replaced, because GitHub keeps one
+waiting job per queue. A PR from a fork is never deployed.
+
+The `preview` label is a status the workflow sets: a preview is up or being deployed.
+`deploy` adds it before it builds and reads the PR's state again afterwards, so a PR
+closed in between deploys nothing. A deploy that fails before the image push begins
+removes a label it added. A teardown removes the label after it deletes the service and
+images. A close tears down only a PR that carries the label, and a member's
+`/preview stop` clears a preview whose label was removed by hand.
 
 **A preview is private** (Ruling 4). The service is deployed with
 `--no-allow-unauthenticated --iap`: IAP sits on the Cloud Run service itself, with no
@@ -336,24 +360,28 @@ that does not.
 **Where previews run.** Previews run in the shared project `model-builder-dev`, in
 `europe-west4`, until #648 moves them to a project of their own. The deployer's
 project-level `roles/run.admin` and `roles/iap.admin` also reach every other Cloud Run
-service and IAP setting in `model-builder-dev`. A `pull_request` run uses the PR's own copy
-of `preview.yml`, so until #648 anyone who can push a branch to this repository can edit
-it and act with those roles. A PR that edits only `preview_plan.py` cannot: the first step of
-`deploy` and of `teardown`, before any PR code runs in that job, rebuilds the action and
-every name the job acts on from the event, the PR number, the head commit and the
-repository variables, and fails when a plan output differs. A later step of `plan` could
-not do this, because the plan script can switch off the steps after it in its own job.
+service and IAP setting in `model-builder-dev`. Only `preview.yml` on
+`main` can get those roles, because the provider below admits no other file or ref, and
+`.github/CODEOWNERS` gives `preview.yml` and `preview_plan.py` to `@transition-zero/software-team`,
+whose review a ruleset on `main` requires. The first step of `deploy` and of `teardown`,
+before any PR code runs in that job, rebuilds the action and every name the job acts on
+from the event, the command, the PR number and the repository variables, and fails when a
+plan output differs.
 The project's Terraform, in `transition-zero/scenario-builder-infra`, owns a shared
 Workload Identity pool named `github`. Previews use a pool of their own, `tz-ps-composer`,
 made by the header's commands and outside that Terraform, whose provider admits only
-`preview.yml` on a pull request ref. The setup commands keep their placeholders, so the
+`preview.yml` on `refs/heads/main`. The setup commands keep their placeholders, so the
 move repeats them with the new project and deletes the pool with no change to that
 repository.
 
 **Dormant until set up.** The workflow reads five repository variables:
 `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`,
 `GCP_SERVICE_ACCOUNT` and `PREVIEW_ACCESS_DOMAIN`. While any is unset, `plan` names the missing ones in its job
-summary and succeeds, and no job reaches Google Cloud.
+summary and succeeds, and no job reaches Google Cloud. The App's client id
+(`PREVIEW_APP_CLIENT_ID`) and private key (`PREVIEW_APP_PRIVATE_KEY`) are an
+environment variable and secret of `preview`, not repository ones, so a workflow on
+another branch cannot read them. Until they are stored, a command fails at the token step
+and deploys nothing.
 
 **The image.** A multi-stage `Dockerfile` at the repository root replaces
 `backend/Dockerfile`:
@@ -385,10 +413,10 @@ seeded too. Another config, such as the non-versioned warehouse, is a whole docu
 and its API; `api` runs `tz-ps-http` for the API alone, under the same `/api` paths. The
 entrypoint checks the value before it seeds, so a mistyped mode changes nothing.
 
-**On `labeled`, `synchronize` or `ready_for_review`,** for an open PR that is not a
-draft onto a feature branch (the `deploy` job carries the repository's draft guard):
+**On an accepted `/preview`,** for an open PR from a branch in this repository, draft or
+not (no pull request event starts the workflow, so there is no draft guard):
 
-1. build the image from the PR's head commit at the repository root, with
+1. build the image from the head commit `plan` read at the repository root, with
    `--build-arg VERSION=0.0.0+pr<number>.<short sha>`. The build runs before the job
    authenticates, so no credentials file is in the build context;
 2. authenticate through Workload Identity Federation, so GitHub holds no
@@ -419,10 +447,10 @@ still running, and the next request starts a fresh, seeded one. At 4 GiB and 1 v
 with instance-based billing, a running preview costs roughly $0.09 to $0.12 an hour,
 and nothing while scaled to zero.
 
-**On `unlabeled` or `closed`:** delete the service, delete the PR's image package from
-the registry, and delete the sticky comment. The `teardown` job carries no draft guard,
-so a PR closed as a draft still loses its preview. A service or package that does not
-exist is skipped.
+**On an accepted `/preview stop`, or a close of a PR that carries the label:** delete the
+service, delete the PR's image package from the registry, delete the sticky comment and
+remove the label. A service or package that does not exist is skipped, and so is a label
+the PR does not carry.
 
 The `deploy` and `teardown` jobs of one PR share one concurrency group, so they run one
 at a time and a teardown never races a deploy. A running job is never cancelled. Only one
@@ -444,8 +472,8 @@ Google Workspace domain whose accounts open previews:
 3. Create the Workload Identity pool `tz-ps-composer` and its OIDC provider
    `tz-ps-composer` for `https://token.actions.githubusercontent.com`, mapping
    `attribute.repository` and accepting only `assertion.repository ==
-   'transition-zero/tz-ps-composer'` with an `assertion.job_workflow_ref` that starts
-   `transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/pull/`.
+   'transition-zero/tz-ps-composer'` with an `assertion.job_workflow_ref` that equals
+   `transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/heads/main`.
 4. Create two service accounts: `tz-ps-composer-deployer`, which the workflow
    impersonates, and `tz-ps-composer-preview`, which the service runs as and which
    holds no role.
@@ -462,6 +490,11 @@ Google Workspace domain whose accounts open previews:
    - `roles/iam.serviceAccountUser` on `tz-ps-composer-preview`.
 6. Set the five repository variables with `gh variable set`, `PREVIEW_ACCESS_DOMAIN`
    to DOMAIN.
+7. Create a GitHub App owned by `transition-zero` with no webhook and the one
+   organisation permission Members: read, install it on the organisation, create the
+   environment `preview` with a deployment branch policy that allows only `main`, and
+   store the App's client id as the environment variable `PREVIEW_APP_CLIENT_ID` and its
+   private key as the environment secret `PREVIEW_APP_PRIVATE_KEY`.
 
 The `preview` label is in `.claude/skills/nightly/labels.tsv`; `labels.sh ensure`, which
 the nightly and the PR steward run, creates it.
@@ -554,13 +587,15 @@ Pages calling the backend cross-origin. Which one, and where the backend runs, i
   `/tz-ps-composer/` with `404.html`, and deploys nothing while `PAGES_API_BASE_URL`
   is unset. The deploy itself is exercised by a dispatch once it is on `main`.
 - **The preview:** `backend/tests/test_preview_plan.py` runs the plan script over events,
-  PR numbers, SHAs and unset variables, and `test_release_workflow.py` pins
-  `preview.yml`'s structure: the label gate, nothing reaching Google Cloud while
-  unconfigured, the draft guard on `deploy` only, credentials only through Workload
-  Identity Federation and only after the build, the deploy flags, sign-in through IAP
+  PR numbers, SHAs and unset variables, and `test_release_workflow.py` checks
+  `preview.yml`'s structure: the two triggers, the comment filter, the membership check,
+  nothing reaching Google Cloud while unconfigured, no draft guard, the label added before
+  the build, credentials only through Workload Identity Federation and only after the
+  build, the deploy flags, sign-in through IAP
   with only the IAP service agent as invoker and only the access domain let through, no
   public access anywhere, one sticky comment posted and deleted, and the teardown. The live
-  behaviour is exercised by the first PR to carry the label once the setup is done.
+  behaviour is exercised by the first `/preview` comment from a member once the setup is
+  done.
 
 ## The work, in order
 

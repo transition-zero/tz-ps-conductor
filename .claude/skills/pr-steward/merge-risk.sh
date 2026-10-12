@@ -5,14 +5,15 @@
 set -euo pipefail
 
 # CodeRabbit's walkthrough carries its rating between `final_review_risk` markers, as
-# "**Merge Risk:** _<emoji> <Level>_", and names the commit it covers in a coverage
-# comment. The level's own word names the label, so a level not seen before still maps.
+# "**Merge Risk:** _<emoji> <Level>_" or "**Merge Risk:** **<emoji> <Level>**", and names
+# the commit it covers in a coverage comment. The level's own word names the label, so a
+# level not seen before still maps.
 jq -r '
 	. as $pr
 	| [.comments[] | select(.user.login == "coderabbitai[bot]")
 	 | select(.body | contains("<!-- final_review_risk_start -->"))]
 	| (max_by(.updated_at) // null) as $walkthrough
-	| ($walkthrough.body // "" | capture("\\*\\*Merge Risk:\\*\\* _(?:[^ _]+ )?(?<level>[A-Za-z]+)_")?) as $rating
+	| ($walkthrough.body // "" | capture("\\*\\*Merge Risk:\\*\\* (?<mark>_|\\*\\*)(?:[^ _*]+ )?(?<level>[A-Za-z]+)\\k<mark>")?) as $rating
 	| ($walkthrough.body // "" | capture("\"coveredCommitId\":\"(?<sha>[0-9a-f]{7,40})\"")?) as $covered
 	| [$pr.labels[].name | select(startswith("merge-risk:"))] as $held
 	| $pr.head as $head
