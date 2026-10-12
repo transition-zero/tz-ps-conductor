@@ -3,6 +3,8 @@ import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
 import {
 	getGetNetworkSeriesItemQueryKey,
+	getGetNetworkSeriesQueryKey,
+	getNetworkSeries,
 	getNetworkSeriesItem,
 } from "#/sdk/generated/networks/networks";
 
@@ -59,6 +61,77 @@ export function seriesQueryOptions(address: SeriesAddress) {
 			"windows",
 		],
 		queryFn: () => readSeries(address),
+	});
+}
+
+export interface AttributeAddress {
+	project: string;
+	network: string;
+	type: string;
+	attribute: string;
+}
+
+export interface AttributeSeries {
+	version_id: string;
+	timesteps: string[];
+	// component -> values; only the components holding a series.
+	series: Record<string, ExtendedFloat[]>;
+}
+
+// One attribute's series across a type, every window at the first's version. A
+// window holds SERIES_WINDOW values in all, shared between the type's components.
+export async function readAttributeSeries(
+	{ project, network, type, attribute }: AttributeAddress,
+	components: number,
+): Promise<AttributeSeries> {
+	const limit = Math.max(
+		1,
+		Math.floor(SERIES_WINDOW / Math.max(1, components)),
+	);
+	const read = (offset: number, version?: string) =>
+		getNetworkSeries(project, network, {
+			type: [type],
+			attribute: [attribute],
+			offset,
+			limit,
+			...(version === undefined ? {} : { version }),
+		});
+	const first = await read(0);
+	const timesteps = [...first.timesteps];
+	const series: Record<string, ExtendedFloat[]> = {};
+	const add = (window: typeof first) => {
+		for (const [component, values] of Object.entries(
+			window.series[type]?.[attribute] ?? {},
+		)) {
+			const held = series[component] ?? [];
+			held.push(...values);
+			series[component] = held;
+		}
+	};
+	add(first);
+	let last = first;
+	while (last.timesteps.length === limit) {
+		last = await read(timesteps.length, first.version_id);
+		timesteps.push(...last.timesteps);
+		add(last);
+	}
+	return { version_id: first.version_id, timesteps, series };
+}
+
+export function attributeSeriesQueryOptions(
+	address: AttributeAddress,
+	components: number,
+) {
+	const { project, network, type, attribute } = address;
+	return queryOptions({
+		queryKey: [
+			...getGetNetworkSeriesQueryKey(project, network, {
+				type: [type],
+				attribute: [attribute],
+			}),
+			"windows",
+		],
+		queryFn: () => readAttributeSeries(address, components),
 	});
 }
 

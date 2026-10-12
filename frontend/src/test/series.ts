@@ -152,3 +152,78 @@ function cellOf(name: string): [string, string] {
 export function stat(sheet: ReturnType<typeof within>, label: string) {
 	return sheet.getByText(label, { selector: "dt" }).nextElementSibling;
 }
+
+// Answers `GET …/series` for the generators' p_max_pu, windowed as the API does.
+export function serveTypeSeries(
+	series: Record<string, ExtendedFloat[]>,
+	labels: readonly string[] = LABELS,
+	version = "v-7",
+) {
+	const reads: SeriesRead[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			reads.push({
+				offset: query.get("offset"),
+				limit: query.get("limit"),
+				version: query.get("version"),
+			});
+			const offset = Number(query.get("offset") ?? 0);
+			const end = offset + Number(query.get("limit") ?? labels.length);
+			return HttpResponse.json({
+				version_id: version,
+				timesteps: labels.slice(offset, end),
+				series: {
+					generators: {
+						p_max_pu: Object.fromEntries(
+							Object.entries(series).map(([name, values]) => [
+								name,
+								values.slice(offset, end),
+							]),
+						),
+					},
+				},
+			});
+		}),
+	);
+	return reads;
+}
+
+export interface Patch {
+	ifMatch: string | null;
+	title: string | null;
+	description: string | null;
+	body: unknown;
+}
+
+export function capturePatches(answer?: () => Response | undefined) {
+	const patches: Patch[] = [];
+	server.use(
+		http.patch(
+			"*/projects/:project/networks/:name/series",
+			async ({ request }) => {
+				const query = new URL(request.url).searchParams;
+				patches.push({
+					ifMatch: request.headers.get("If-Match"),
+					title: query.get("title"),
+					description: query.get("description"),
+					body: await request.json(),
+				});
+				return (
+					answer?.() ??
+					HttpResponse.json({
+						version_id: "v-10",
+						version_number: 10,
+						title: query.get("title") ?? "update series",
+						created_at: "2026-10-11T09:00:00Z",
+						parent_version_id: "v-7",
+						authoring_run_id: null,
+						restored_from: null,
+						copied_from: null,
+					})
+				);
+			},
+		),
+	);
+	return patches;
+}

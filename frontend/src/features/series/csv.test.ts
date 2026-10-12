@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import {
 	parseCsv,
 	readLabels,
@@ -6,6 +7,7 @@ import {
 	readSeriesHeader,
 	readValue,
 	readValueColumn,
+	readWideCsv,
 } from "./csv";
 
 test("a one-column file is read a label a row, its timestep header skipped in any case", () => {
@@ -464,4 +466,117 @@ test("a file with a third column is refused", () => {
 		problem:
 			"Row 1 has 3 columns. Upload one column of values, or two: timestep and value.",
 	});
+});
+
+test("a wide file delimited by semicolons reads decimal commas", () => {
+	// Act
+	const read = readWideCsv(
+		"timestep;wind_north;solar_south\n2030-01-01T00:00;0,5;1,25\n",
+	);
+
+	// Assert
+	expect(read).toEqual({
+		delimiter: ";",
+		timesteps: [{ label: "2030-01-01T00:00", row: 2 }],
+		columns: [
+			{
+				header: { text: "wind_north", name: "wind_north", unit: undefined },
+				values: new Map([[2, 0.5]]),
+			},
+			{
+				header: { text: "solar_south", name: "solar_south", unit: undefined },
+				values: new Map([[2, 1.25]]),
+			},
+		],
+	});
+});
+
+test("a wide file is read a column per component, each value keyed by its file row and a blank cell left out", () => {
+	// Act
+	const read = readWideCsv(
+		"timestep,wind_north [per unit],solar_south\n2030-01-01T00:00,0.5,\n 2030-01-01T01:00 ,NaN,0.25\n",
+	);
+
+	// Assert
+	expect(read).toEqual({
+		delimiter: ",",
+		timesteps: [
+			{ label: "2030-01-01T00:00", row: 2 },
+			{ label: "2030-01-01T01:00", row: 3 },
+		],
+		columns: [
+			{
+				header: {
+					text: "wind_north [per unit]",
+					name: "wind_north",
+					unit: "per unit",
+				},
+				values: new Map<number, ExtendedFloat>([
+					[2, 0.5],
+					[3, "NaN"],
+				]),
+			},
+			{
+				header: { text: "solar_south", name: "solar_south", unit: undefined },
+				values: new Map([[3, 0.25]]),
+			},
+		],
+	});
+});
+
+test("a wide column left wholly blank is kept, holding no values", () => {
+	// Act
+	const read = readWideCsv("timestep,a,b\n2030-01-01T00:00,1,\n");
+
+	// Assert
+	expect(read).toMatchObject({
+		columns: [
+			{ header: { name: "a" } },
+			{ header: { name: "b" }, values: new Map() },
+		],
+	});
+});
+
+test.each([
+	[
+		"a first row holding a value",
+		"2030-01-01T00:00,1\n2030-01-01T01:00,2\n",
+		"The first row names a component above each column; column 2 has none.",
+	],
+	[
+		"a value column with no name",
+		"timestep,a,\n2030-01-01T00:00,1,2\n",
+		"The first row names a component above each column; column 3 has none.",
+	],
+	[
+		"a component named twice",
+		"timestep,a,b,a\n2030-01-01T00:00,1,2,3\n",
+		"a heads columns 2 and 4. Each component takes one column.",
+	],
+	[
+		"a value that is not a number",
+		"timestep,a,b\n2030-01-01T00:00,1,2\n2030-01-01T01:00,1,n/a\n",
+		"b: Row 3 holds no number.",
+	],
+	[
+		"values with no timestep",
+		"timestep,a,b\n2030-01-01T00:00,1,2\n,1,\n",
+		"Row 3 has a value but no timestep.",
+	],
+	[
+		"a timestep column alone",
+		"timestep\n2030-01-01T00:00\n",
+		"The file has no component columns. Put each component's values in a column after the timestep.",
+	],
+	[
+		"no value anywhere",
+		"timestep,a,b\n2030-01-01T00:00,,\n",
+		"The file holds no values.",
+	],
+])("a wide file with %s is refused", (_, text, problem) => {
+	// Act
+	const read = readWideCsv(text);
+
+	// Assert
+	expect(read).toEqual({ problem });
 });

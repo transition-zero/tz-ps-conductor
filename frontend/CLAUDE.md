@@ -84,7 +84,7 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
                    format-number.ts, short-id.ts, invalidate-all.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
-                   networks, explorer, download, run-log, series
+                   networks, explorer, download, run-log, series, indexed-db
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -315,8 +315,16 @@ finding.
 | Filling a series' gaps forward, back, linearly or with a constant | `fillGaps` | `features/series/fill` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog: the locked dialog, the save (If-Match, no-op skip, stale Reload, refusals), the version title and description following the dialog's text until edited, the footer | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
+| Writing many whole series as one `PATCH …/series`: If-Match, an empty patch not sent, stale Reload, refusals listed by component | `useSeriesPatch`, `SaveProblems` (`problems`) | `features/series/series-save` |
+| One attribute across a type as a CSV: `timestep` then a column per component headed `name [unit]`, read back and planned against the held series (one match, one fill, no-op columns left out) | `writeWideCsv`, `readWideCsv`, `planWideUpload`, `WideUploadDialog` | `features/series/csv`, `wide-upload`, `wide-upload-dialog` |
+| The wide template, Download all and Upload for all buttons, shared by the series sheet and the grid page | `WideTemplateButton`, `wideTemplate`, `DownloadAllButton`, `UploadAllButton`, `saveCsv` | `features/series/wide-series-actions` |
 | Whether another network's axis is the same, and the series a network offers to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
 | A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
+| One attribute's series across a type, read in windows at one version | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |
+| A network's series draft, held in IndexedDB | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft` | `features/series/series-draft-store` |
+| A spreadsheet paste as cell edits, a Fill down or Set range dialog, the list of cells that are not numbers | `pastedEdits`, `RangeDialog`, `CellProblems` | `features/series/series-grid-tools` |
+| The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
+| A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 
 ## Grids
 
@@ -344,6 +352,12 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
   does. Do not hand the grid API to features through the column context. If a second
   grid wants the same control, move it into the wrapper as a column option.
+- Community has no clipboard or range selection. `onPaste(text, cell, rows)` hands over
+  the text pasted while a cell has focus and no editor is open, read from the paste event
+  (not the async clipboard API, so a test drives it with `userEvent.paste`), with the ids
+  of the rows shown from that cell down, in their order, so a paste can skip the rows a
+  filter hides. `onCellFocused` reports the focused cell; what a paste or a range does is
+  the caller's.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and
@@ -432,7 +446,12 @@ under jsdom, which fails every `renderWithRouter` test.
 - `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
   serve Iberia 2035's two networks and open a component grid on iberia-base.
 - `arrangeSeries()`, `serveSeries(values, labels)` and `openSheet(buttonName)` in
-  `src/test/series.ts` serve a generators grid with a series and open its side sheet.
+  `src/test/series.ts` serve a generators grid with a series and open its side sheet;
+  `serveTypeSeries(series)` answers the generators' p_max_pu across components, and
+  `capturePatches()` records each `PATCH …/series`.
+- jsdom has no IndexedDB, so `src/test/indexed-db.ts` stands in for the calls the series
+  draft store makes, and `setup.ts` empties it after each test. A reload is
+  `unmount()`, then `forgetLoadedSeriesDrafts()`, then a fresh render.
 - `new FakeLog().serve()` in `src/test/run-log.ts` answers `GET /runs/{id}/log` as the API
   does; `write`, `numbered`, `retry` and `ended` drive it, and `reads` records each query.
   `src/test/server.ts` answers every other run with an empty, complete log, because the
