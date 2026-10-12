@@ -424,7 +424,7 @@ export const TimeAxisFields = withFieldGroup({
 														/>
 														<FieldMessage
 															error={message}
-															description={`A one-column CSV, one label per row, in axis order. Up to ${formatCount(MAX_TIMESTEPS)} rows.`}
+															description={`A CSV of one label per row, in axis order; from several columns, pick one. Up to ${formatCount(MAX_TIMESTEPS)} rows.`}
 														/>
 													</Field>
 													<group.Subscribe

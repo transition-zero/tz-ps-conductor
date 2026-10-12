@@ -279,7 +279,7 @@ function UploadSeries({
 						: "grid gap-4"
 				}
 			>
-				<div className="grid gap-4">
+				<div className="grid min-w-0 gap-4">
 					<form.Field name="file">
 						{(field) => (
 							<Field data-invalid={problem !== undefined}>
@@ -316,68 +316,70 @@ function UploadSeries({
 								/>
 								<FieldMessage
 									error={problem}
-									description="One column of values, or two: timestep and value. A first row that is not a number is read as the header."
+									description="One column of values, or two: timestep and value; from more, pick them. A first row that is not a number is read as the header."
 								/>
 							</Field>
 						)}
 					</form.Field>
 					{wideRead !== undefined && (
-						<ColumnPicker
-							preview={wideRead.preview}
-							roles={columnRoles(labelsColumn, valuesColumn)}
-							onPick={(column) =>
-								assign === "labels"
-									? pickColumns(
-											wideRead.text,
-											column,
-											valuesColumn === column ? undefined : valuesColumn,
-										)
-									: pickColumns(
-											wideRead.text,
-											labelsColumn === column ? undefined : labelsColumn,
-											column,
-										)
-							}
-						>
-							<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-								<RadioGroup
-									aria-label="Column role"
-									value={assign}
-									onValueChange={(next) =>
-										form.setFieldValue(
-											"assign",
-											next === "labels" ? "labels" : "values",
-										)
-									}
-									className="flex gap-4"
-								>
-									{(["labels", "values"] as const).map((role) => (
-										<Label
-											key={role}
-											htmlFor={`upload-series-assign-${role}`}
-											className="font-normal"
-										>
-											<RadioGroupItem
-												id={`upload-series-assign-${role}`}
-												value={role}
-											/>
-											{role === "labels" ? "Labels" : "Values"}
-										</Label>
-									))}
-								</RadioGroup>
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									disabled={labelsColumn === undefined}
-									onClick={() =>
-										pickColumns(wideRead.text, undefined, valuesColumn)
-									}
-								>
-									No labels
-								</Button>
-							</div>
-						</ColumnPicker>
+						<div data-wide className="min-w-0">
+							<ColumnPicker
+								preview={wideRead.preview}
+								roles={columnRoles(labelsColumn, valuesColumn)}
+								onPick={(column) =>
+									assign === "labels"
+										? pickColumns(
+												wideRead.text,
+												column,
+												valuesColumn === column ? undefined : valuesColumn,
+											)
+										: pickColumns(
+												wideRead.text,
+												labelsColumn === column ? undefined : labelsColumn,
+												column,
+											)
+								}
+							>
+								<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+									<RadioGroup
+										aria-label="Column role"
+										value={assign}
+										onValueChange={(next) =>
+											form.setFieldValue(
+												"assign",
+												next === "labels" ? "labels" : "values",
+											)
+										}
+										className="flex w-auto gap-4"
+									>
+										{(["labels", "values"] as const).map((role) => (
+											<Label
+												key={role}
+												htmlFor={`upload-series-assign-${role}`}
+												className="font-normal"
+											>
+												<RadioGroupItem
+													id={`upload-series-assign-${role}`}
+													value={role}
+												/>
+												{role === "labels" ? "Labels" : "Values"}
+											</Label>
+										))}
+									</RadioGroup>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										disabled={labelsColumn === undefined}
+										onClick={() =>
+											pickColumns(wideRead.text, undefined, valuesColumn)
+										}
+									>
+										No labels
+									</Button>
+								</div>
+							</ColumnPicker>
+						</div>
 					)}
 					{plan !== undefined && "columns" in plan && plan.columns === 1 && (
 						<UploadPreview
