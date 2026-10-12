@@ -99,6 +99,13 @@ def test_a_workspace_extra_a_member_needs_is_folded_in() -> None:
     assert "alembic>=1.19.1" in dependencies
 
 
+def test_the_postgresql_driver_installs_only_with_its_extra() -> None:
+    project = _committed()["project"]
+
+    assert not any(_name(requirement) == "asyncpg" for requirement in project["dependencies"])
+    assert "asyncpg>=0.30" in project["optional-dependencies"]["postgresql"]
+
+
 def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
     project = _committed()["project"]
 
