@@ -123,6 +123,10 @@ erDiagram
         timestamptz last_accessed_at
         text authoring_run_id "null for a person's save"
         text authoring_attempt_id UK
+        text restored_from "the version a restore wrote back, as given"
+        text copied_from_project "with the two below, the source of a copy"
+        text copied_from_network
+        text copied_from_version_id
         text status
         text framework_name
         text network_description
@@ -216,6 +220,10 @@ CREATE TABLE version (
   last_accessed_at             timestamptz NOT NULL,
   authoring_run_id             text,
   authoring_attempt_id         text UNIQUE,
+  restored_from                text,
+  copied_from_project          text,
+  copied_from_network          text,
+  copied_from_version_id       text,
   status                       text NOT NULL,
   framework_name               text NOT NULL,
   network_description          text NOT NULL,
@@ -378,7 +386,7 @@ WHERE x.network_id = :network
 
 The same query, on `component` and `snapshot_component`, gives the live components. For a version that owns its keyframe the segment is empty, so the two conditions on it match nothing, and the rows visited are the live rows and nothing else. For any other version, the current one included, the rows visited are the keyframe's live rows plus at most N changes. Nothing walks up the history: the segment is a constant array, and PostgreSQL tests `= ANY` against a hash set. `is_output` plays no part in the read; a caller that wants inputs only adds `AND NOT x.is_output`.
 
-`get_version` reads the components and values this way and rebuilds the document that `NetworkModel` parses. That rebuild must produce the same document the model serialises, and the contract suite's save-then-load tests hold it to that. `get_record`, `list_versions` and `list_records` read `version` and `network` only.
+`get_version` reads the components and values this way and rebuilds the document that `NetworkModel` parses. That rebuild must produce the same document the model serialises, and the contract suite's save-then-load tests hold it to that. `get_record`, `list_versions` and `list_records` read `version` and `network` only. `get_document` reads the live rows as `get_version` does, but it answers each series by its length and never reads `values`.
 
 ## 6. Writing
 
@@ -393,7 +401,7 @@ The same query, on `component` and `snapshot_component`, gives the live componen
 7. Run the guard: `UPDATE network SET current_version_number = :new WHERE network_id = :id AND current_version_number = :expected`. `:expected` is the version number that `expected_version_id` names, when the caller gives one. An id that is not the exact text of a version number, such as `01` or `v1`, names no version, so `:expected` is 0, which no version holds, and the guard raises `VersionConflictError`. When the caller gives none, `:expected` is the current version that step 1 read under the lock, so the guard passes. Zero rows raises `VersionConflictError`, and the rollback removes everything above.
 8. If the count reached N, insert a `snapshot` row for the new version, insert into it the row ids of the section 5 read of the new version, and set the version row's `keyframe_snapshot_id` to it and `changes_since_keyframe` to zero. This holds whether or not step 7 made the version current.
 
-`add` takes none of steps 1, 2, 3 and 7. It inserts the network row with `current_version_number` = 1, so a committed network always has a current version, and the guard never compares against `NULL`. `UNIQUE (project_id, name)` refuses a second network of the same name, and the save raises `NetworkAlreadyExistsError`. Steps 4 to 6 then write version 1 with every value added, and version 1 gets a keyframe, as section 4.3 says.
+`restored_from` and `copied_from` go on the version row as text, as the caller gives them, with no foreign key: the version a restore names, or the network a copy came from, can be deleted or renamed later. `add` takes none of steps 1, 2, 3 and 7. It inserts the network row with `current_version_number` = 1, so a committed network always has a current version, and the guard never compares against `NULL`. `UNIQUE (project_id, name)` refuses a second network of the same name, and the save raises `NetworkAlreadyExistsError`. Steps 4 to 6 then write version 1 with every value added, and version 1 gets a keyframe, as section 4.3 says.
 
 Outputs need no special step. The model clears its results on every edit, so a submitted model after an edit holds no outputs, and step 6 writes one removal row for each of the parent's live output rows. An unedited copy of a solved version still holds the parent's outputs, so the diff finds them unchanged and writes nothing for them. A model that brings its own outputs, such as an imported solved network, adds them in step 5 like any other value.
 
