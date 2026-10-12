@@ -152,7 +152,7 @@ def test_no_module_of_the_package_creates_tables_outside_a_migration() -> None:
     assert creating == []
 
 
-async def _create_network_with_snapshot(connection: Any, name: str) -> tuple[int, int]:
+async def _create_network_with_keyframe(connection: Any, name: str) -> tuple[int, int]:
     network_id = (
         await connection.execute(
             text(
@@ -172,31 +172,41 @@ async def _create_network_with_snapshot(connection: Any, name: str) -> tuple[int
             {"network_id": network_id},
         )
     ).scalar_one()
+    await connection.execute(
+        text(
+            "INSERT INTO version (network_id, version_number, ancestors, keyframe_snapshot_id,"
+            " changes_since_keyframe, title, created_at, last_accessed_at, status,"
+            " framework_name, network_description, metadata, timesteps)"
+            " VALUES (:network_id, 1, '{1}', :snapshot_id, 0, 'create network', now(), now(),"
+            " 'not_run', 'pypsa', '', '{}', '{}')"
+        ),
+        {"network_id": network_id, "snapshot_id": snapshot_id},
+    )
     return int(network_id), int(snapshot_id)
 
 
-async def _point_north_at_the_snapshot_of(engine: AsyncEngine, owner: str) -> None:
+async def _point_north_at_the_keyframe_of(engine: AsyncEngine, owner: str) -> None:
     await migrate(engine)
     async with engine.begin() as connection:
-        north, north_snapshot = await _create_network_with_snapshot(connection, "north")
-        _, south_snapshot = await _create_network_with_snapshot(connection, "south")
+        north, north_snapshot = await _create_network_with_keyframe(connection, "north")
+        _, south_snapshot = await _create_network_with_keyframe(connection, "south")
         snapshot_id = north_snapshot if owner == "north" else south_snapshot
         await connection.execute(
-            text("UPDATE network SET current_snapshot_id = :snapshot WHERE network_id = :id"),
+            text("UPDATE version SET keyframe_snapshot_id = :snapshot WHERE network_id = :id"),
             {"snapshot": snapshot_id, "id": north},
         )
 
 
-def test_a_network_may_point_at_its_own_snapshot(postgresql_url: str) -> None:
+def test_a_version_may_point_at_a_keyframe_of_its_own_network(postgresql_url: str) -> None:
     # Act
     _run_on_the_database(
-        postgresql_url, lambda engine: _point_north_at_the_snapshot_of(engine, "north")
+        postgresql_url, lambda engine: _point_north_at_the_keyframe_of(engine, "north")
     )
 
 
-def test_a_network_may_not_point_at_another_networks_snapshot(postgresql_url: str) -> None:
+def test_a_version_may_not_point_at_a_keyframe_of_another_network(postgresql_url: str) -> None:
     # Act / Assert
-    with pytest.raises(IntegrityError, match="fk_network_current_snapshot_id_network_id"):
+    with pytest.raises(IntegrityError, match="fk_version_keyframe_snapshot_id_network_id"):
         _run_on_the_database(
-            postgresql_url, lambda engine: _point_north_at_the_snapshot_of(engine, "south")
+            postgresql_url, lambda engine: _point_north_at_the_keyframe_of(engine, "south")
         )

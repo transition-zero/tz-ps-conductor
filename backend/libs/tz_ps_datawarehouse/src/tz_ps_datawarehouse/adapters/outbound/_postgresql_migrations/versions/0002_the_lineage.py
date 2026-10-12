@@ -149,16 +149,6 @@ def _create_snapshot_rows(table: str, listed: str) -> None:
 
 def _add_the_snapshot_columns() -> None:
     """``NOT NULL`` with no default, so a database already holding a version refuses it."""
-    op.add_column("network", sa.Column("current_snapshot_id", sa.BigInteger(), nullable=True))
-    op.create_foreign_key(
-        op.f("fk_network_current_snapshot_id_network_id"),
-        "network",
-        "snapshot",
-        ["current_snapshot_id", "network_id"],
-        ["snapshot_id", "network_id"],
-        deferrable=True,
-        initially="DEFERRED",
-    )
     op.add_column("version", sa.Column("keyframe_snapshot_id", sa.BigInteger(), nullable=False))
     op.add_column("version", sa.Column("changes_since_keyframe", sa.Integer(), nullable=False))
     op.create_foreign_key(
@@ -178,10 +168,6 @@ def downgrade() -> None:
     )
     op.drop_column("version", "changes_since_keyframe")
     op.drop_column("version", "keyframe_snapshot_id")
-    op.drop_constraint(
-        op.f("fk_network_current_snapshot_id_network_id"), "network", type_="foreignkey"
-    )
-    op.drop_column("network", "current_snapshot_id")
     for table in (
         "value_removal",
         "snapshot_value",
