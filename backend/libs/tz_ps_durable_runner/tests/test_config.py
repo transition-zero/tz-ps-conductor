@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_durable_runner import DurableConfig, RetryPolicy, build_workflows_url
 
 
@@ -65,3 +65,14 @@ def test_the_workflows_database_is_separate_from_the_jobs_database() -> None:
 
     assert build_workflows_url(storage) != storage.jobs_url
     assert build_workflows_url(storage).endswith("dbos.sqlite")
+
+
+def test_a_postgresql_warehouse_keeps_the_workflows_in_its_own_database() -> None:
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_url="postgresql+asyncpg://composer@db.internal:5433/composer?host=/run/pg",
+    )
+
+    assert build_workflows_url(storage) == (
+        "postgresql://composer@db.internal:5433/composer?host=/run/pg"
+    )

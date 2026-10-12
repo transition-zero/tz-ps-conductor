@@ -459,6 +459,11 @@ The run and job contracts are the `RunStore` docstrings
   `if __name__ == "__main__":`,** because each solve runs in a child started with
   `spawn`, which imports the parent's `__main__`. `tz-ps-composer serve` and `uvicorn`
   do.
+- **On a `POSTGRESQL` warehouse, DBOS keeps its checkpoints in the warehouse's database,**
+  in its own `dbos` schema, so a deployment has one database and no `state` directory.
+  `build_workflows_url` answers `StorageConfig.warehouse_libpq_url`, the warehouse URL
+  without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
+  that schema itself at launch, so the database role needs `CREATE` on the database.
 - **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in
   that variable, the child never sees.

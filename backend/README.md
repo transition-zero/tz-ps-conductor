@@ -369,8 +369,10 @@ process launches and cannot be changed without restarting it.
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
 checkpoints) and `jobs.sqlite` (the run, job and import records), an `imports` directory
-holding each uploaded file until its import ends, and the object store at
-`objects`, which holds an attempt's input and output until the attempt is recorded,
+holding each uploaded file until its import ends, and the object store at `objects`. A
+`POSTGRESQL` warehouse keeps the runs and jobs in its own database instead, beside the
+networks, and DBOS's checkpoints in the `dbos` schema; its import records stay in
+`jobs.sqlite`. The object store holds an attempt's input and output until the attempt is recorded,
 and a series upload until it is stored. Results are not kept there: a solve writes them
 as a version of the network it read, in the warehouse.
 
@@ -481,7 +483,8 @@ reason `retries_exhausted`.
   waiting for traffic.
 - **Run a single process.** A SQLite system database is a file on one machine, so
   the process that owns it must be the only one launching DBOS — `--workers 1`.
-  Moving to Postgres is a connection-string change. This constrains DBOS only:
+  A `POSTGRESQL` warehouse does not lift this: every process recovers workflows as the
+  same DBOS executor, and the object store is a local folder. This constrains DBOS only:
   because completion travels the runner's inbound seam rather than `DBOS.recv`, a
   future webhook or queue consumer reporting outcomes need not share that database.
 - **Results are the network version the run wrote**, so a run that finished before a

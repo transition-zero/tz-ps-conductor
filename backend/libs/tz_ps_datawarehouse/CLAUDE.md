@@ -130,7 +130,7 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   from `_run_statements.RunStatements` and the solver log's from
   `_run_log_statements.RunLogStatements`, and build their models in `_run_records`, so the
   two cannot answer differently. Only the time columns differ: text on SQLite, `timestamptz`
-  on PostgreSQL. DBOS keeps its checkpoints in SQLite on every warehouse kind.
+  on PostgreSQL.
 - **The PostgreSQL run store stops with the persistence that built it.** In
   `build_persistence` it runs on the warehouse's engine and loop thread, and
   `Persistence.stop` ends both. `build_run_store` alone starts an engine of its own, which
