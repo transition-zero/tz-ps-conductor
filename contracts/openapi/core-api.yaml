@@ -65,6 +65,7 @@ tags:
   - name: components
   - name: registry
   - name: runs
+  - name: imports
 
 components:
 
@@ -189,6 +190,12 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: Opaque id of a run, as returned by create_run.
+    ImportId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: Opaque id of an import, as returned by import_network.
   schemas:
 
     Error:
@@ -1566,6 +1573,96 @@ components:
             recent line. Null while the run has written no line. When it changes between
             pages, the lines read before belong to an earlier attempt.
 
+    NetworkImport:
+      type: object
+      description: >-
+        An upload waiting to become version 1 of a new network, or one that has.
+      required: [id, status, project, name, framework, file_name, submitted_at]
+      properties:
+        id: {type: string}
+        status: {$ref: '#/components/schemas/ImportStatus'}
+        project:
+          type: string
+          description: The project the network goes into; `_unassigned` for none.
+        name:
+          type: string
+          description: The name the new network takes.
+        framework: {type: string}
+        file_name:
+          type: string
+          description: The name the file was uploaded under, without any directory.
+        submitted_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the import began reading the file. Null until it does.
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the import succeeded or failed. Null until it does. An import that
+            failed before it started has this and no `started_at`.
+        error:
+          type: [string, 'null']
+          description: >-
+            Why the import failed, in words; it names the file as it was uploaded. Null
+            unless `status` is `failed`.
+        failure_reason:
+          oneOf:
+            - $ref: '#/components/schemas/ImportFailureReason'
+            - type: 'null'
+          description: Why the import failed, as a category. Null unless `status` is `failed`.
+        load_failure_reason:
+          oneOf:
+            - $ref: '#/components/schemas/LoadFailureReason'
+            - type: 'null'
+          description: >-
+            Why the file could not be read, when the reader said. Null unless
+            `failure_reason` is `network-file-unreadable`, and for a file that read but
+            could not be modelled.
+        network:
+          oneOf:
+            - $ref: '#/components/schemas/Network'
+            - type: 'null'
+          description: >-
+            The network at the version the import wrote, with its component counts and
+            time axis. Null until the import succeeds, and once that version, or the
+            network, is gone or renamed.
+
+    ImportStatus:
+      type: string
+      enum: [queued, running, succeeded, failed]
+
+    ImportFailureReason:
+      type: string
+      description: >-
+        Why an import failed. The names match the problem slugs a refusal at upload
+        uses: `network-exists` is a name another write took while the import waited, and
+        `network-file-unreadable` a file that is not a network the framework can read or
+        model. `dispatch-error` is an import nothing would queue; `unknown` is anything
+        else, which the server log explains.
+      enum:
+        - network-file-unreadable
+        - network-exists
+        - project-not-found
+        - invalid-network-values
+        - dispatch-error
+        - unknown
+
+    LoadFailureReason:
+      type: string
+      description: >-
+        Why the reader could not read a network file. `unreadable_content` covers both a
+        file of another format and one holding a value the reader will not decode.
+      enum:
+        - file_not_found
+        - permission_denied
+        - not_a_file
+        - unreadable_content
+        - load_failed
+
     RunResults:
       type: object
       description: |
@@ -1852,6 +1949,123 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks:import:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+    post:
+      tags: [imports]
+      operationId: import_network
+      summary: Upload a network file to import as a new network.
+      description: |
+        The file is the form's one part, named `file`; the network's name,
+        framework, title and description travel in the query. The import is
+        queued and runs as a job: poll the Location until its status is terminal.
+
+        A missing project, a name the project already holds, and a framework this
+        deployment cannot read are refused before the file is kept, and so is a
+        file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
+        by default). Each refusal keeps nothing.
+      parameters:
+        - name: name
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: >-
+            The new network's name. It must fit in a URL path segment, so `/`, `?`,
+            `#`, a control character, `.` and `..` are refused.
+        - name: framework
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: The framework whose reader reads the file, such as `pypsa`.
+        - name: title
+          in: query
+          required: false
+          schema: {type: [string, 'null']}
+          description: >-
+            The first version's title, on one line. Left out, it names the file.
+        - name: description
+          in: query
+          required: false
+          schema: {type: [string, 'null']}
+          description: >-
+            The first version's description. Left out or empty, it is the request
+            note.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '202':
+          description: Accepted. Location header points at the import resource.
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkImport'}
+        '404':
+          description: Project not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: A network of that name already exists in the project (`network-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '413':
+          description: The file is larger than the server takes (`file-too-large`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: The body is not `multipart/form-data`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error, including a form with no `file` part, or a framework
+            this deployment does not register or has no file reader for
+            (`unknown-framework`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /imports/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      tags: [imports]
+      operationId: get_import
+      summary: Get an import's status.
+      description: |
+        Poll this until `status` is `succeeded` or `failed`. A succeeded import
+        carries the network it wrote; a failed one says why. The uploaded file is
+        deleted either way.
+      responses:
+        '200':
+          description: The import.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkImport'}
+        '404':
+          description: Import not found (`import-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

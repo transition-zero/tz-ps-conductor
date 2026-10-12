@@ -1,0 +1,86 @@
+# Bound to tests/steps/network_file_uploads.py and run by tests/test_features.py.
+#
+# The import runs as a durable job on the app's own runtime. "garbage.nc" is generated
+# bytes that are not a network file.
+
+Feature: Running a network file import
+
+  Scenario: An uploaded file becomes version 1 of a new network
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "example_3.nc"
+    And the import's network is "iberia" of "acme", holding what "example_3.nc" holds
+    And network "iberia" of "acme" reads back holding what "example_3.nc" holds
+    And the only version of network "iberia" of "acme" is titled "Import example_3.nc"
+    And no file is staged
+
+  Scenario: A title given with the upload titles the version
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" titled "Baseline"
+    And the import is polled until it ends
+    Then the only version of network "iberia" of "acme" is titled "Baseline"
+
+  Scenario: A file that is not a network fails the import
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "garbage.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "failed" for network "iberia" of "acme" from file "garbage.nc"
+    And the import failed as "network-file-unreadable" with load failure "unreadable_content"
+    And project "acme" holds no network "iberia"
+    And no file is staged
+
+  Scenario: A staged file gone before the import ran fails the import without naming it
+    Given a running API whose imports wait to be run
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the staged file is deleted
+    And the waiting imports are run
+    And the import is polled until it ends
+    Then the import failed as "network-file-unreadable" with load failure "file_not_found"
+    And the import's error names "example_3.nc" and not the staged file
+
+  Scenario: A staged file gone from a path holding a backslash is not named either
+    Given the server's home directory has a backslash in its path
+    And a running API whose imports wait to be run
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the staged file is deleted
+    And the waiting imports are run
+    And the import is polled until it ends
+    Then the import failed as "network-file-unreadable" with load failure "file_not_found"
+    And the import's error names "example_3.nc" and not the staged file
+
+  Scenario: A name taken while the import waited fails the import
+    Given a running API whose imports wait to be run
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And project "acme" gains an empty network "iberia"
+    And the waiting imports are run
+    And the import is polled until it ends
+    Then the import reads "failed" for network "iberia" of "acme" from file "example_3.nc"
+    And the import failed as "network-exists" with no load failure
+    And no file is staged
+
+  Scenario: A name another import took while this one waited fails the import
+    Given a running API whose imports wait to be run
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the waiting imports are run one after another
+    And the import is polled until it ends
+    Then the import reads "failed" for network "iberia" of "acme" from file "example_3.nc"
+    And the import failed as "network-exists" with no load failure
+    And no file is staged
+
+  Scenario: An import nothing will queue fails at once
+    Given a running API whose imports cannot be queued
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    Then the API answers 202
+    And the import reads "failed" for network "iberia" of "acme" from file "example_3.nc"
+    And the import failed as "dispatch-error" with no load failure
+    And no file is staged

@@ -17,14 +17,16 @@ from typing import TypeVar, cast
 
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
-from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind
-from tz_ps_durable_runner import DurableConfig
+from tz_ps_datawarehouse import ImportStore, StorageConfig, Warehouse, WarehouseKind
+from tz_ps_durable_runner import DbosImportExecutor, DurableConfig
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
 from tz_ps_ports import (
     FILE_LOADER_ENTRY_POINT_GROUP,
     FileLoader,
+    ImportExecutor,
+    ImportSteps,
     ObjectStore,
     SolverDependencies,
 )
@@ -37,6 +39,7 @@ from tz_ps_composer.durability import (
     stop_durable_runner,
 )
 from tz_ps_composer.errors import InvalidConfigError
+from tz_ps_composer.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
@@ -60,6 +63,7 @@ _sections: dict[str, object] | None = None
 _runner: Runner | None = None
 _warehouse: Warehouse | None = None
 _object_store: ObjectStore | None = None
+_import_store: ImportStore | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
@@ -227,9 +231,28 @@ def get_series_staging_space() -> SeriesStagingSpace:
     return SeriesStagingSpace(get_object_store(), get_config(StorageConfig).duckdb_limits)
 
 
+def get_import_store() -> ImportStore:
+    global _import_store
+    with _lock:
+        if _import_store is None:
+            _import_store = datawarehouse.build_import_store(get_config(StorageConfig))
+        return _import_store
+
+
+def get_import_staging_space() -> ImportStagingSpace:
+    root = get_config(StorageConfig).resolved_root_path
+    return ImportStagingSpace(root / IMPORT_STAGING_DIRECTORY)
+
+
+def get_import_executor() -> ImportExecutor:
+    # The executor enqueues into the durable runtime, which only get_runner() starts.
+    get_runner()
+    return DbosImportExecutor(get_import_store())
+
+
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _warehouse, _object_store, _frameworks_discovered
+    global _sections, _warehouse, _object_store, _import_store, _frameworks_discovered
     with _lock:
         try:
             clear_runner()
@@ -241,6 +264,7 @@ def clear_dependencies() -> None:
                 _sections = None
                 _warehouse = None
                 _object_store = None
+                _import_store = None
 
 
 def build_logging_config() -> LoggingConfig:
@@ -292,6 +316,22 @@ def _build_durable_runner_dependencies(
         projects=get_warehouse().projects,
         solvers=build_solvers(storage, object_store),
         config=config,
+        imports=_build_import_steps(),
+        import_store=get_import_store(),
+    )
+
+
+def _build_import_steps() -> ImportSteps:
+    # Imported here because project.py, which NetworkImports builds on, imports this module.
+    from tz_ps_composer.network_imports import NetworkImports
+    from tz_ps_composer.project import Project
+
+    store = get_import_store()
+    return NetworkImports(
+        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        store=store,
+        staging=get_import_staging_space(),
+        executor=DbosImportExecutor(store),
     )
 
 

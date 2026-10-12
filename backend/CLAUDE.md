@@ -1110,7 +1110,8 @@ repeated here.
   listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
   `title`, `description`, `restored_from` and `copied_from` because the Protocol requires
   them, and stores none; its answer names no run and no parent, a replay
-  rewrites the one version, and `update()` is last-write-wins: a solve that raced an
+  rewrites the one version, an `authoring_import_id` is kept until the next write so a
+  replayed import finds the network it saved, and `update()` is last-write-wins: a solve that raced an
   edit overwrites it. A person's save that names an `expected_version_id` is checked
   against the record's `version_id` under the record lock, and refused when another
   write landed first. A run version is authored onto whatever is stored when the publish
@@ -1307,7 +1308,12 @@ lost.
   completed-once marker: a root can move to `NON_VERSIONED`, gain or change records, and
   move back. `_git._migrate_network_file` skips a record whose mtime matches its marker
   (one `stat`, no lock, no git call); a mismatch reads the key, then the document, and
-  commits it off the tip titled `"Imported an update made outside git"`. An unparseable
+  commits it off the tip titled `"Imported an update made outside git"`. A record whose
+  `authoring_import_id` is not the one on current's first commit was deleted and
+  imported again under `NON_VERSIONED`: it is committed with no parent, and its old
+  version and attempt refs are deleted in the same ref transaction, as a delete then
+  create would leave them. A record with no import id cannot be told apart from an
+  edit. An unparseable
   file raises `CorruptRecordError`, as the JSON adapter does; `_git._validate_string`
   checks each extracted name is a `str` before `encode_segment`, because `NetworkKey`
   validates nothing and the encoder fails with different builtin errors per type.
