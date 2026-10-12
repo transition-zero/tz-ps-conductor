@@ -155,6 +155,23 @@ async def _run_in_turn(*steps: Callable[[], Awaitable[int]]) -> list[int]:
     return [await step() for step in steps]
 
 
+def test_the_async_postgresql_form_builds_on_a_running_loop(postgresql_url: str) -> None:
+    # Arrange
+    async def build_then_create() -> bool:
+        warehouse = build_async_warehouse(_postgresql_storage(postgresql_url))
+        try:
+            await warehouse.projects.create(ProjectModel(name="acme"))
+            return await warehouse.projects.exists("acme")
+        finally:
+            await warehouse.stop()
+
+    # Act
+    is_created = asyncio.run(build_then_create())
+
+    # Assert
+    assert is_created
+
+
 def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> None:
     # Arrange
     storage = _storage(tmp_path, WarehouseKind.NON_VERSIONED)

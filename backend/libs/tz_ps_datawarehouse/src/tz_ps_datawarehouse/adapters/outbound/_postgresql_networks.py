@@ -11,8 +11,9 @@ from tz_ps_models import NetworkKey, VersionId
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import VersionAt, find_version
+from tz_ps_datawarehouse.adapters.outbound._postgresql_records import share_project_row
 from tz_ps_datawarehouse.adapters.outbound._postgresql_saves import HeldNetwork
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import NETWORK, PROJECT
+from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import NETWORK
 from tz_ps_datawarehouse.errors import NetworkNotFoundError, VersionNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -49,20 +50,6 @@ async def get_version_at(
     return found
 
 
-async def lock_project(connection: AsyncConnection, project: str) -> int | None:
-    """In key-share mode: a rename or delete of the project waits for this call's
-    transaction, and this call waits for one already running and then finds the project
-    gone."""
-    statement = (
-        select(PROJECT.c.project_id)
-        .where(PROJECT.c.name == project)
-        # read=True: key_share alone renders FOR NO KEY UPDATE, which serialises every network.
-        .with_for_update(read=True, key_share=True)
-    )
-    found: int | None = (await connection.execute(statement)).scalar()
-    return found
-
-
 async def lock_network(connection: AsyncConnection, key: NetworkKey) -> HeldNetwork:
     """For a write: two writes to one network take their version numbers in turn."""
     return await _get_locked_network(connection, key, _build_network_row_query().with_for_update())
@@ -82,7 +69,7 @@ def _build_network_row_query() -> Select[Any]:
 async def _get_locked_network(
     connection: AsyncConnection, key: NetworkKey, statement: Select[Any]
 ) -> HeldNetwork:
-    project_id = await lock_project(connection, key.project)
+    project_id = await share_project_row(connection, key.project)
     row = None
     if project_id is not None:
         where = (NETWORK.c.project_id == project_id, NETWORK.c.name == key.name)

@@ -5,6 +5,7 @@ import contextvars
 import inspect
 import threading
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, cast
 
@@ -26,7 +27,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _postgresql_engine as postgresql_engine_module
 from tz_ps_datawarehouse.adapters.outbound import event_loop_thread as event_loop_thread_module
-from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import LoopBoundEngine, build_engine
+from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql_network_search import (
     PostgresqlNetworkSearch,
@@ -239,8 +240,8 @@ class TestTheSyncWrapper:
     ) -> None:
         # Arrange
         # Not the fixture: stopping a loop blocked by the hang this test catches would hang too.
-        event_loop_thread = EventLoopThread()
-        event_loop_thread.start()
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread())
         raised: list[BaseException] = []
 
         class CallingBack:
@@ -261,17 +262,17 @@ class TestTheSyncWrapper:
         # Assert
         assert not caller.is_alive()
         assert len(raised) == 1
-        event_loop_thread.stop()
+        running.close()
 
-    @pytest.mark.parametrize("is_stopped", [False, True], ids=["before-start", "after-stop"])
+    @pytest.mark.parametrize("has_run", [False, True], ids=["before-the-block", "after-the-block"])
     def test_a_call_while_the_loop_is_not_running_raises_rather_than_waiting_forever(
-        self, is_stopped: bool
+        self, has_run: bool
     ) -> None:
         # Arrange
         event_loop_thread = EventLoopThread()
-        if is_stopped:
-            event_loop_thread.start()
-            event_loop_thread.stop()
+        if has_run:
+            with event_loop_thread:
+                pass
         projects = _sync_projects(_AnsweringProjects(), event_loop_thread)
         raised: list[BaseException] = []
 
@@ -290,16 +291,16 @@ class TestTheSyncWrapper:
         # Assert
         assert not caller.is_alive()
         assert [str(error) for error in raised] == [
-            "a warehouse call before start() or after stop() would never finish"
+            "a warehouse call outside the loop's with block would never finish"
         ]
 
-    def test_stop_returns_while_a_call_blocks_the_loop(
+    def test_the_end_of_the_block_returns_while_a_call_blocks_the_loop(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
         monkeypatch.setattr(event_loop_thread_module, "STOP_SECONDS", 0.1)
-        event_loop_thread = EventLoopThread()
-        event_loop_thread.start()
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread())
         release = threading.Event()
 
         async def block_the_loop() -> None:
@@ -309,7 +310,7 @@ class TestTheSyncWrapper:
             target=event_loop_thread.run_until_complete, args=(block_the_loop(),), daemon=True
         )
         caller.start()
-        stopping = threading.Thread(target=event_loop_thread.stop, daemon=True)
+        stopping = threading.Thread(target=running.close, daemon=True)
 
         # Act
         stopping.start()
@@ -320,14 +321,14 @@ class TestTheSyncWrapper:
         release.set()
         assert has_returned
 
-    def test_the_postgresql_warehouse_stops_while_a_call_blocks_the_loop(
+    def test_the_postgresql_warehouse_disposes_of_its_engine_while_a_call_blocks_the_loop(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
         monkeypatch.setattr(event_loop_thread_module, "STOP_SECONDS", 0.1)
         monkeypatch.setattr(postgresql_engine_module, "STOP_SECONDS", 0.1)
-        event_loop_thread = EventLoopThread()
-        event_loop_thread.start()
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread())
         blocking, release = threading.Event(), threading.Event()
 
         async def block_the_loop() -> None:
@@ -340,15 +341,16 @@ class TestTheSyncWrapper:
         caller.start()
         assert blocking.wait(timeout=5)
         engine = build_engine("postgresql+asyncpg://localhost/never-opened")
-        started = LoopBoundEngine(engine, event_loop_thread)
-        stopping = threading.Thread(target=started.stop, daemon=True)
+        dispose = postgresql_engine_module._dispose_on_the_loop_thread
+        disposing = threading.Thread(target=dispose, args=(engine, event_loop_thread), daemon=True)
 
         # Act
-        stopping.start()
-        stopping.join(timeout=5)
+        disposing.start()
+        disposing.join(timeout=5)
 
         # Assert
-        has_returned = not stopping.is_alive()
+        has_returned = not disposing.is_alive()
+        running.close()
         release.set()
         assert has_returned
 

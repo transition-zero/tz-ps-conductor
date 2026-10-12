@@ -25,7 +25,7 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine, migrate
+from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine, migrate_to_head
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
@@ -153,10 +153,8 @@ def _run_as_administrator(server: URL, statement: str) -> None:
 
 @pytest.fixture()
 def event_loop_thread() -> Iterator[EventLoopThread]:
-    started = EventLoopThread()
-    started.start()
-    yield started
-    started.stop()
+    with EventLoopThread() as started:
+        yield started
 
 
 def _sqlite_run_store(database_url: str, request: pytest.FixtureRequest) -> DurableRunStore:
@@ -172,9 +170,10 @@ def _sqlite_run_store_through_the_async_form(
 
 def _postgresql_run_store(database_url: str, request: pytest.FixtureRequest) -> DurableRunStore:
     loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
-    engine = build_engine(request.getfixturevalue("postgresql_url"))
+    url = request.getfixturevalue("postgresql_url")
+    migrate_to_head(url)
+    engine = build_engine(url)
     request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
-    loop_thread.run_until_complete(migrate(engine))
     return SyncDurableRunStore(PostgresqlRunStore(engine), loop_thread)
 
 

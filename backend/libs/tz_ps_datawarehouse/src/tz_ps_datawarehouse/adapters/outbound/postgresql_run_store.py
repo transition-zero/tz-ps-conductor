@@ -25,6 +25,7 @@ from tz_ps_models.run import validate_a_pinned_version
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
     build_engine,
+    migrate_to_head,
     start_migrated_engine,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import JOBS, RUNS
@@ -69,14 +70,12 @@ _STATEMENTS = RunStatements(RUNS, JOBS, _build_now)
 
 def build_postgresql_run_store(url: str) -> DurableRunStore:
     """Every call runs on one event loop thread of its own, which ends with the process."""
-    engine, loop_thread = start_migrated_engine(url)
-    return SyncDurableRunStore(PostgresqlRunStore(engine), loop_thread)
+    started = start_migrated_engine(url)
+    return SyncDurableRunStore(PostgresqlRunStore(started.engine), started.loop_thread)
 
 
 def build_async_postgresql_run_store(url: str) -> AsyncDurableRunStore:
-    """The connections open on the caller's event loop at the first call, so the
-    migration runs on a loop of its own first."""
-    start_migrated_engine(url).stop()
+    migrate_to_head(url)
     return PostgresqlRunStore(build_engine(url))
 
 

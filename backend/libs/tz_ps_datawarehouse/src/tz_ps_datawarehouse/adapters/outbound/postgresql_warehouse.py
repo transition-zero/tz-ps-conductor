@@ -6,6 +6,7 @@ from functools import partial
 
 from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
     build_engine,
+    migrate_to_head,
     start_migrated_engine,
     stop_engine,
 )
@@ -29,14 +30,13 @@ from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
 def build_postgresql_warehouse(url: str, limits: DuckdbLimits, keyframe_interval: int) -> Warehouse:
     """Every call runs on one event loop thread of its own, which ``stop`` ends."""
-    started = start_migrated_engine(url)
-    engine, loop_thread = started
+    engine, loop_thread, stop = start_migrated_engine(url)
     return Warehouse(
         networks=SyncNetworkWarehouse(
             PostgresqlNetworkWarehouse(engine, limits, keyframe_interval), loop_thread
         ),
         projects=SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread),
-        stop=started.stop,
+        stop=stop,
         search=SyncNetworkSearch(PostgresqlNetworkSearch(engine), loop_thread),
     )
 
@@ -44,9 +44,7 @@ def build_postgresql_warehouse(url: str, limits: DuckdbLimits, keyframe_interval
 def build_async_postgresql_warehouse(
     url: str, limits: DuckdbLimits, keyframe_interval: int
 ) -> AsyncWarehouse:
-    """The connections open on the caller's event loop at the first call, so the
-    migration runs on a loop of its own first."""
-    start_migrated_engine(url).stop()
+    migrate_to_head(url)
     engine = build_engine(url)
     return AsyncWarehouse(
         networks=PostgresqlNetworkWarehouse(engine, limits, keyframe_interval),

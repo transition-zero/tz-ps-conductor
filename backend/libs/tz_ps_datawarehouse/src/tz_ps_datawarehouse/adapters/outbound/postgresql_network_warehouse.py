@@ -74,13 +74,13 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_networks import (
     get_version_at,
     lock_network,
     lock_network_for_read,
-    lock_project,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_records import (
     BYTE_ORDER,
     build_network_record,
     build_network_records_query,
     build_version_info,
+    share_project_row,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_saves import (
     Change,
@@ -189,7 +189,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         document = network.model_dump(mode="json")
         fields = replace(build_fields(document, title, description), copied_from=copied_from)
         async with self._engine.begin() as connection:
-            project_id = await lock_project(connection, network.project_name)
+            project_id = await share_project_row(connection, network.project_name)
             if project_id is None:
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             network_id = await _create_network(connection, project_id, network, fields.created_at)

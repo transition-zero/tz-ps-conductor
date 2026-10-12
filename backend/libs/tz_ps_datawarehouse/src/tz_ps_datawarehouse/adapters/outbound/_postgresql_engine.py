@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 from typing import NamedTuple
 
@@ -8,6 +12,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import STOP_SECONDS, EventLoopThread
 
@@ -25,16 +30,7 @@ class LoopBoundEngine(NamedTuple):
 
     engine: AsyncEngine
     loop_thread: EventLoopThread
-
-    def stop(self) -> None:
-        try:
-            self.loop_thread.run_until_complete(stop_engine(self.engine), timeout=STOP_SECONDS)
-        except TimeoutError:
-            logger.warning(
-                "the event loop is busy, so the engine's connections end with the process"
-            )
-        finally:
-            self.loop_thread.stop()
+    stop: Callable[[], None]
 
 
 def build_engine(url: str) -> AsyncEngine:
@@ -42,15 +38,12 @@ def build_engine(url: str) -> AsyncEngine:
 
 
 def start_migrated_engine(url: str) -> LoopBoundEngine:
-    loop_thread = EventLoopThread()
-    loop_thread.start()
-    started = LoopBoundEngine(build_engine(url), loop_thread)
-    try:
-        loop_thread.run_until_complete(migrate(started.engine))
-    except BaseException:
-        started.stop()
-        raise
-    return started
+    migrate_to_head(url)
+    engine = build_engine(url)
+    running = ExitStack()
+    loop_thread = running.enter_context(EventLoopThread())
+    running.callback(_dispose_on_the_loop_thread, engine, loop_thread)
+    return LoopBoundEngine(engine, loop_thread, running.close)
 
 
 async def stop_engine(engine: AsyncEngine) -> None:
@@ -60,18 +53,35 @@ async def stop_engine(engine: AsyncEngine) -> None:
         logger.exception("a PostgreSQL engine did not close its connections")
 
 
-async def migrate(engine: AsyncEngine) -> None:
-    async with engine.begin() as connection:
-        await connection.execute(
-            text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
-        )
-        await connection.run_sync(_upgrade_to_head)
+def migrate_to_head(url: str) -> None:
+    """A worker thread runs it on a loop of its own, so a caller on a running loop can call it."""
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        worker.submit(lambda: asyncio.run(_migrate(url))).result()
 
 
 def build_migration_config() -> Config:
     configuration = Config()
     configuration.set_main_option("script_location", str(Path(__file__).parent / _MIGRATIONS))
     return configuration
+
+
+def _dispose_on_the_loop_thread(engine: AsyncEngine, loop_thread: EventLoopThread) -> None:
+    try:
+        loop_thread.run_until_complete(stop_engine(engine), timeout=STOP_SECONDS)
+    except TimeoutError:
+        logger.warning("the event loop is busy, so the engine's connections end with the process")
+
+
+async def _migrate(url: str) -> None:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
+            )
+            await connection.run_sync(_upgrade_to_head)
+    finally:
+        await engine.dispose()
 
 
 def _upgrade_to_head(connection: Connection) -> None:

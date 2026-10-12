@@ -21,6 +21,7 @@ stored body, which is where listing reads it from.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -49,7 +50,10 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
-from tz_ps_datawarehouse.errors import SearchNotSupportedError
+from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.errors import ReservedProjectError, SearchNotSupportedError
+
+RESERVED_PROJECT = ""
 
 
 def _stop_nothing() -> None:
@@ -200,6 +204,17 @@ def find_renamed_project(
         if step is None:
             return current if renamed else None
         current, since, renamed = step.new_name, step.renamed_at, True
+
+
+def validate_not_reserved(target_logger: logging.Logger, name: str) -> None:
+    if name == RESERVED_PROJECT:
+        raise_logged(target_logger, ReservedProjectError(name))
+
+
+def validate_renameable(target_logger: logging.Logger, old: str, new_name: str) -> None:
+    for name in (old, new_name):
+        validate_not_reserved(target_logger, name)
+    ProjectModel(name=new_name)
 
 
 class ProjectWarehouse(Protocol):
