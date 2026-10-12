@@ -120,7 +120,8 @@ repeated here.
   through a `pytest11` entry point — `--import-mode=importlib` resolves every `tests/`
   directory to the bare module `tests`, so no member can import another's conftest.
   Consumers put `tz-ps-testing` in a dev group, never in `[project.dependencies]`;
-  import-linter enforces that no shipped module imports it.
+  import-linter enforces that no shipped module imports it, by keeping it the top row of
+  the layers contract.
 - **The test process never resets or replaces an OpenTelemetry global provider.** Each
   can be set only once per process, and `ProxyTracer` caches the first real tracer it
   resolves, so a reset leaves a module-level tracer bound to the old provider. A
