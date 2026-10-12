@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import SystemDatabaseMismatchError
-from tz_ps_durable_runner.executor import DbosExecutor
+from tz_ps_durable_runner.executor import DbosExecutor, DbosImportExecutor
 from tz_ps_durable_runner.runtime import (
     APP_NAME,
     APPLICATION_VERSION,
@@ -20,13 +20,14 @@ from tz_ps_durable_runner.runtime import (
     stop_durable_runtime,
 )
 from tz_ps_durable_runner.storage import WORKFLOWS_DATABASE, build_workflows_url
-from tz_ps_durable_runner.sweep import mark_stranded_jobs_failed
+from tz_ps_durable_runner.sweep import mark_stranded_jobs_failed, submit_stranded_imports
 
 __all__ = [
     "APP_NAME",
     "APPLICATION_VERSION",
     "WORKFLOWS_DATABASE",
     "DbosExecutor",
+    "DbosImportExecutor",
     "DurableConfig",
     "DurableRuntime",
     "JobCompletion",
@@ -36,4 +37,5 @@ __all__ = [
     "mark_stranded_jobs_failed",
     "start_durable_runtime",
     "stop_durable_runtime",
+    "submit_stranded_imports",
 ]

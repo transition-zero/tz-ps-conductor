@@ -61,8 +61,9 @@ Everything is kept under `~/tz-ps-composer`:
 | --- | --- |
 | `projects/` | The current version of each project and its networks, one directory per record. |
 | `.git/` | Every version of each of them. |
-| `state/` | The run and job records, and the checkpoints that resume a solve after a restart. |
+| `state/` | The run and job records, each run's solver log, and the checkpoints that resume a solve after a restart. |
 | `objects/` | What a solve reads and writes while it runs. |
+| `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
 | `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
 | `config.json` | Optional, and never written by Composer. See [Configuration](backend/README.md#configuration). |
 
@@ -196,16 +197,25 @@ that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
 anything non-empty runs `tz-ps-composer seed` before `serve`; seeding is safe to repeat
 on the same storage. The image ships its own config, `deploy/config.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
-console and to `/data/logs/tz-ps-composer.log`. To change the config, for example to the
+console and to `/data/logs/tz-ps-composer.log`. The solver's output also reaches the
+console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
+change the config, for example to the
 non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
 
 ## Previews
 
-Add the `preview` label to a pull request to deploy it to its own Cloud Run service. The
-PR gets one comment with the preview's URL and the commit it was built from. Each push
-redeploys it, and removing the label or closing the PR deletes it.
+A member of the `software-team` team comments exactly `/preview` on a pull request to
+deploy it to its own Cloud Run service. The PR gets one comment with the preview's URL and
+the commit it was built from. A push does not redeploy it: comment `/preview` again.
+Comment `/preview stop` to delete the preview. Closing or merging the PR also deletes it
+while the PR carries the `preview` label, which the workflow sets when a deploy starts.
+The workflow reacts to the comment: eyes when it accepts the command, a rocket when it
+finishes, and a thumbs-down when it refuses, with the reason in the run's summary. If the
+PR closes before the deploy starts, nothing is deployed, the comment gets a confused
+reaction, and the workflow posts a comment saying so. A
+draft is deployed like any other open PR, and a PR from a fork is not.
 
 Open the URL in a browser and sign in with your TZ Google account. No other account can
 open a preview.
@@ -213,8 +223,6 @@ open a preview.
 A preview starts with the sample project and keeps nothing. When it has no requests for
 up to 15 minutes, the instance shuts down: its data is lost, and a solve still running
 stops. The next visit starts a fresh, seeded instance.
-
-A draft PR onto a feature branch is not deployed; mark it ready, or target `main`.
 
 The one-off Google Cloud setup and the repository variables are in the header of
 `.github/workflows/preview.yml`.

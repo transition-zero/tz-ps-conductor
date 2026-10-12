@@ -29,8 +29,9 @@ import {
 import { DownloadResults } from "./download-results";
 import { formatMoment, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
+import { PreviewedRunPill } from "./run-log-preview";
 import { RunResults } from "./run-results";
-import { RUN_POLL_MS, RunPill } from "./run-status";
+import { RUN_POLL_MS } from "./run-status";
 import { solvedFrom } from "./solved";
 import { prefetchRunResults } from "./solved-components";
 
@@ -110,7 +111,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 						</span>
 					</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
-						<RunPill run={run} />
+						<PreviewedRunPill run={run} />
 						{run.network != null && (
 							<>
 								<span aria-hidden>·</span>

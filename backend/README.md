@@ -277,13 +277,16 @@ Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
 | `backoff_rate` | `2.0` | Multiplier applied to the wait after each further attempt. |
+| `log_head_lines` | `1000` | How many of an attempt's first solver log lines are kept. See [The solver log](#the-solver-log). |
+| `log_tail_lines` | `9000` | How many of an attempt's last solver log lines are kept. |
+| `log_poll_seconds` | `1.0` | How often a running solve's log file is read into the run store. |
 
 The three retry fields are read when a job is submitted and travel with it. Changing
 them affects jobs submitted afterwards; a job already in flight keeps the policy it
 started with, including across a restart.
 
-`worker_concurrency` is fixed when the process launches and cannot be changed without
-restarting it.
+`worker_concurrency` and the three log fields are fixed when the process launches and
+cannot be changed without restarting it.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -291,6 +294,25 @@ checkpoints) and `jobs.sqlite` (the run and job records), and the object store a
 `objects`, which holds an attempt's input and output until the attempt is recorded,
 and a series upload until it is stored. Results are not kept there: a solve writes them
 as a version of the network it read, in the warehouse.
+
+### The solver log
+
+While a solve runs, the solver's output (HiGHS, through linopy's `log_fn`) and the
+`pypsa` and `linopy` log records are written to `jobs.sqlite`, in the `run_log_lines`
+table, kept per attempt. `GET /api/runs/{id}/log` reads the latest attempt's lines, and
+the run page's Log tab shows them as they arrive.
+
+- **The cap.** Each attempt keeps its first `log_head_lines` and its last
+  `log_tail_lines` lines. The lines between them are dropped, and one line from the
+  source `composer` says how many. When DBOS recovers an attempt after a crash, the
+  lines that attempt wrote before are dropped, and a `composer` line says so.
+- **The file.** HiGHS writes to a file under `<storage.root_path>/solve-spill/solver-logs/`,
+  which is read every `log_poll_seconds` and deleted when the solve ends. A process
+  killed part way through a solve leaves its file there, and so can a solve on Windows.
+  At start-up, before any solve runs, the service deletes every file in that directory.
+  A file it cannot delete is logged as a warning and left.
+- **The console.** HiGHS still writes to the server's console too, so the terminal or
+  `docker logs` shows every solve's output, interleaved when solves run at once.
 
 ### Retrying a transient failure
 

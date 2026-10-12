@@ -194,6 +194,12 @@ class RunNotFoundError(KeyError):
         self.run_id = run_id
 
 
+class ImportNotFoundError(KeyError):
+    def __init__(self, import_id: str) -> None:
+        super().__init__(f"no import with id {import_id!r}")
+        self.import_id = import_id
+
+
 class IdempotencyConflictError(RuntimeError):
     """Deliberately not a KeyError: the key is known and present — the operation is
     refused by a state precondition, not a missing or duplicate key.

@@ -3,12 +3,18 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from dbos import DBOS, SetWorkflowID
-from tz_ps_datawarehouse import DurableRunStore
+from tz_ps_datawarehouse import DurableRunStore, ImportStore
 from tz_ps_models import NetworkRef, RecordResult
-from tz_ps_ports import Executor
+from tz_ps_ports import Executor, ImportExecutor
 
 from tz_ps_durable_runner.config import RetryPolicy
-from tz_ps_durable_runner.runtime import QUEUE_NAME, build_workflow_id, solve_durably
+from tz_ps_durable_runner.runtime import (
+    IMPORT_QUEUE_NAME,
+    QUEUE_NAME,
+    build_workflow_id,
+    import_durably,
+    solve_durably,
+)
 
 
 class DbosExecutor(Executor):
@@ -36,3 +42,21 @@ class DbosExecutor(Executor):
                 self._retries,
                 self._storage_retries,
             )
+
+
+class DbosImportExecutor(ImportExecutor):
+    def __init__(self, dispatches: ImportStore) -> None:
+        self._dispatches = dispatches
+
+    def submit_import(self, import_id: str) -> None:
+        workflow_id = build_workflow_id(import_id)
+        if self._dispatches.record_dispatch(import_id, workflow_id) is not RecordResult.APPLIED:
+            return
+        submit_import_workflow(import_id, workflow_id)
+
+
+def submit_import_workflow(import_id: str, workflow_id: str) -> None:
+    """DBOS takes the workflow id as an idempotency key, so a second submission under an
+    id it already holds starts nothing."""
+    with SetWorkflowID(workflow_id):
+        DBOS.enqueue_workflow(IMPORT_QUEUE_NAME, import_durably, import_id)

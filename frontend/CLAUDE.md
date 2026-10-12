@@ -84,7 +84,7 @@ pnpm generate-routes  # regenerate routeTree.gen.ts by hand
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
                    format-number.ts, short-id.ts, invalidate-all.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
-                   networks, explorer, download
+                   networks, explorer, download, run-log
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -166,6 +166,14 @@ hooks.
   uses `useQuery(getXQueryOptions(...))`.
 - Never write a hook around a generated builder. A plain function that returns
   query options is fine.
+- **A run's log is Orval's infinite query** (`get_run_log`'s `useInfinite` override,
+  paged by `after`), built by `runLogQueryOptions(id)` and followed by
+  `useFollowRunLog(query)`, which takes the query's result rather than wrapping the
+  builder. It polls with `fetchNextPage` every `LOG_POLL_MS`, never `refetchInterval`,
+  which would read every page again, and `staleTime` is `Infinity` for the same reason.
+  Before the first line there is no cursor, so it refetches the first page instead. It
+  stops once the last page is `complete`. The Log tab and the hover preview share its
+  cache key.
 - Mutations use the generated hooks and, on success, invalidate by the generated
   key: `queryClient.invalidateQueries({ queryKey: getListProjectsQueryKey() })`.
   The explorer and the pages read the same queries, so one invalidation refreshes
@@ -269,6 +277,11 @@ finding.
 | A draft's list of changes | `ChangeList`, `ChangeRow`, `OpBadge` | `features/components/change-list` |
 | A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen` | `features/explorer/tree` |
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
+| A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` (Base UI's preview card) | `ui/components/hover-card` |
+| A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
+| Saving a `Blob` as a file | `saveFile(fileName, blob)` | `features/runs/save-file` |
+| A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
+| A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |
 
 ## Grids
 
@@ -383,6 +396,10 @@ under jsdom, which fails every `renderWithRouter` test.
   the store's key (Iberia 2035 / iberia-base, `v-8`, by default).
 - `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
   serve Iberia 2035's two networks and open a component grid on iberia-base.
+- `new FakeLog().serve()` in `src/test/run-log.ts` answers `GET /runs/{id}/log` as the API
+  does; `write`, `numbered`, `retry` and `ended` drive it, and `reads` records each query.
+  `src/test/server.ts` answers every other run with an empty, complete log, because the
+  generated one is random and the Log tab polls until it is complete.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.

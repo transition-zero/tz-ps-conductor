@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
 from copy import deepcopy
@@ -323,9 +324,22 @@ class StoredSeries:
     ) -> None:
         connection.execute(f"CREATE TABLE series ({_build_column_declarations()})")
         if rows:
-            connection.executemany(
-                f"INSERT INTO series VALUES ({', '.join('?' * len(SERIES_COLUMNS))})",
-                list(rows),
+            # Not executemany: it runs a statement per row, which is minutes for an hourly
+            # year of a few dozen series.
+            # A NaN inside a DOUBLE[] parameter reaches unnest as NULL, so NaNs travel as
+            # a flag beside a placeholder and are put back in the select.
+            unnested = ", ".join(
+                f"unnest(?::{_COLUMN_TYPES[name]}[]) AS {name}" for name in SERIES_COLUMNS[:-1]
+            )
+            columns = [list(column) for column in zip(*rows, strict=True)]
+            is_nan = [math.isnan(value) for value in columns[-1]]
+            columns[-1] = [0.0 if value != value else value for value in columns[-1]]
+            connection.execute(
+                f"INSERT INTO series SELECT {', '.join(SERIES_COLUMNS[:-1])}, "
+                f"CASE WHEN is_nan THEN 'NaN'::DOUBLE ELSE value END "
+                f"FROM (SELECT {unnested}, unnest(?::DOUBLE[]) AS value, "
+                "unnest(?::BOOLEAN[]) AS is_nan)",
+                [*columns, is_nan],
             )
 
     def read(self) -> Iterator[Row]:

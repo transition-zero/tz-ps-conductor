@@ -1,0 +1,408 @@
+"""The steps here share ``lifecycle_context`` with api_lifecycle.py."""
+
+from __future__ import annotations
+
+import json
+import time
+from collections import Counter
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from httpx import Response
+from pytest_bdd import given, parsers, then, when
+from tz_ps_http.routes import get_import_executor_dependency
+
+from tests.steps.api_client import (
+    build_client,
+    create_network,
+    create_project,
+    get,
+    network_url,
+    networks_url,
+)
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tz_ps_composer import Network
+from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+from tz_ps_composer.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
+    get_import_executor,
+    get_import_staging_space,
+    get_import_store,
+)
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+NETCDF_MEDIA_TYPE = "application/x-netcdf"
+GENERATED_FILE = "big.nc"
+GARBAGE_FILE = "garbage.nc"
+_LIMIT_IN_REFUSALS = 200_000
+_TERMINAL_IMPORT_STATUSES = ("succeeded", "failed")
+_POLL_TIMEOUT_SECONDS = 120.0
+
+
+def _read_upload(file_name: str) -> bytes:
+    if file_name == GENERATED_FILE:
+        return b"\0" * (_LIMIT_IN_REFUSALS + 1)
+    if file_name == GARBAGE_FILE:
+        return b"this is not a network file\n" * 64
+    return (FIXTURES / file_name).read_bytes()
+
+
+@dataclass
+class HeldImports:
+    """Stands in for the app's import executor and dispatches nothing until a step
+    hands the held ids to the real one."""
+
+    import_ids: list[str] = field(default_factory=list)
+
+    def submit_import(self, import_id: str) -> None:
+        self.import_ids.append(import_id)
+
+
+@pytest.fixture
+def held_imports() -> Iterator[HeldImports]:
+    yield HeldImports()
+
+
+def _imports_url(project: str) -> str:
+    return f"/api/projects/{project}/networks:import"
+
+
+def _upload(
+    context: LifecycleContext,
+    project: str,
+    network: str,
+    framework: str,
+    file_name: str,
+    body: bytes,
+    title: str | None = None,
+) -> None:
+    params = {"name": network, "framework": framework}
+    if title is not None:
+        params["title"] = title
+    response: Response = _client(context).post(
+        _imports_url(project),
+        params=params,
+        files={"file": (file_name, body, NETCDF_MEDIA_TYPE)},
+    )
+    context.response = response
+
+
+def _expect_what_the_file_holds(file_name: str) -> tuple[dict[str, int], list[str]]:
+    network = Network.load_network_file("pypsa", FIXTURES / file_name)
+    spellings = ComponentTypeSpellings.find_for_framework("pypsa")
+    assert spellings is not None
+    counts = spellings.count_by_url_token(
+        Counter(component.component_type for component in network.components)
+    )
+    return counts, list(network.timesteps)
+
+
+def _assert_holds_what_the_file_holds(network: Any, file_name: str) -> None:
+    counts, timesteps = _expect_what_the_file_holds(file_name)
+    assert counts and timesteps, (counts, timesteps)
+    assert (network["component_counts"], network["timesteps"]) == (counts, timesteps), network
+
+
+def _list_staged_files() -> list[Path]:
+    directory = get_import_staging_space().directory
+    return sorted(directory.iterdir()) if directory.exists() else []
+
+
+def _wait_until(predicate: Callable[[], bool], waiting_for: str) -> None:
+    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+    while not predicate():
+        assert time.monotonic() < deadline, f"timed out waiting for {waiting_for}"
+        time.sleep(0.02)
+
+
+def _start_holding_imports(context: LifecycleContext, held: HeldImports) -> None:
+    overrides = {get_import_executor_dependency: lambda: held}
+    _start(context, build_client(context.stack, overrides))
+
+
+@given(parsers.parse("a running API whose imports take at most {limit:d} bytes"))
+def _(
+    lifecycle_context: LifecycleContext,
+    held_imports: HeldImports,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: int,
+) -> None:
+    monkeypatch.setenv(ENV_VAR, json.dumps({"http_server": {"max_import_bytes": limit}}))
+    clear_dependencies()
+    _start_holding_imports(lifecycle_context, held_imports)
+
+
+class _RefusingExecutor:
+    def submit_import(self, import_id: str) -> None:
+        raise RuntimeError("the queue is down")
+
+
+@given("a running API whose imports cannot be queued")
+def _(lifecycle_context: LifecycleContext) -> None:
+    refusing = _RefusingExecutor()
+    overrides = {get_import_executor_dependency: lambda: refusing}
+    _start(lifecycle_context, build_client(lifecycle_context.stack, overrides))
+
+
+@given("the server's home directory has a backslash in its path")
+def _(isolated_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # An OSError renders its filename with repr(), which doubles a backslash on any OS.
+    home = isolated_home / "back\\slash"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    clear_dependencies()
+
+
+@given("a running API whose imports wait to be run")
+def _(lifecycle_context: LifecycleContext, held_imports: HeldImports) -> None:
+    _start_holding_imports(lifecycle_context, held_imports)
+
+
+@given(parsers.parse('project "{project}" exists for uploads'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    assert create_project(_client(lifecycle_context), project).status_code == 201
+
+
+@given(parsers.parse('project "{project}" holds an empty network "{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    assert create_network(_client(lifecycle_context), project, network).status_code == 201
+
+
+@given(parsers.parse('framework "{name}" is registered with no file reader'))
+def _(register_stub_framework: Callable[[str], object], name: str) -> None:
+    register_stub_framework(name)
+
+
+@when(
+    parsers.parse(
+        '"{file_name}" is uploaded to project "{project}" as network "{network}" on framework '
+        '"{framework}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, file_name: str, project: str, network: str, framework: str
+) -> None:
+    _upload(lifecycle_context, project, network, framework, file_name, _read_upload(file_name))
+
+
+@when(
+    parsers.parse(
+        'a file of {size:d} bytes is uploaded to project "{project}" as network "{network}" on '
+        'framework "{framework}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, size: int, project: str, network: str, framework: str
+) -> None:
+    _upload(lifecycle_context, project, network, framework, "sized.nc", b"\0" * size)
+
+
+@when(
+    parsers.parse(
+        'the bytes of "{file_name}" are sent to project "{project}" as network "{network}" '
+        "without a form"
+    )
+)
+def _(lifecycle_context: LifecycleContext, file_name: str, project: str, network: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).post(
+        _imports_url(project),
+        params={"name": network, "framework": "pypsa"},
+        content=_read_upload(file_name),
+        headers={"Content-Type": NETCDF_MEDIA_TYPE},
+    )
+
+
+@when(
+    parsers.parse('a form with no file part is sent to project "{project}" as network "{network}"')
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    lifecycle_context.response = _client(lifecycle_context).post(
+        _imports_url(project),
+        params={"name": network, "framework": "pypsa"},
+        files={"notes": (None, b"not a file")},
+    )
+
+
+@when("the import is fetched")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None
+    location = lifecycle_context.response.headers["Location"]
+    lifecycle_context.response = get(_client(lifecycle_context), location)
+
+
+@when(
+    parsers.parse(
+        '"{file_name}" is uploaded to project "{project}" as network "{network}" titled "{title}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, file_name: str, project: str, network: str, title: str
+) -> None:
+    body = _read_upload(file_name)
+    _upload(lifecycle_context, project, network, "pypsa", file_name, body, title)
+
+
+@when(parsers.parse('project "{project}" gains an empty network "{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    assert create_network(_client(lifecycle_context), project, network).status_code == 201
+
+
+@when("the staged file is deleted")
+def _() -> None:
+    (staged,) = _list_staged_files()
+    staged.unlink()
+
+
+@when("the waiting imports are run")
+def _(held_imports: HeldImports) -> None:
+    assert held_imports.import_ids, "no import is waiting"
+    for import_id in held_imports.import_ids:
+        get_import_executor().submit_import(import_id)
+
+
+@when("the waiting imports are run one after another")
+def _(held_imports: HeldImports) -> None:
+    assert held_imports.import_ids, "no import is waiting"
+    for import_id in held_imports.import_ids:
+        get_import_executor().submit_import(import_id)
+        deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+        while get_import_store().get(import_id).outcome is None:
+            assert time.monotonic() < deadline, f"import {import_id} never ended"
+            time.sleep(0.02)
+
+
+@when("the import is polled until it ends")
+def _(lifecycle_context: LifecycleContext) -> None:
+    location = f"/api/imports/{_body(lifecycle_context)['id']}"
+    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        lifecycle_context.response = get(_client(lifecycle_context), location)
+        if _body(lifecycle_context)["status"] in _TERMINAL_IMPORT_STATUSES:
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"the import never ended: {_body(lifecycle_context)}")
+
+
+@when(parsers.parse('import "{import_id}" is fetched'))
+def _(lifecycle_context: LifecycleContext, import_id: str) -> None:
+    lifecycle_context.response = get(_client(lifecycle_context), f"/api/imports/{import_id}")
+
+
+@then("the Location header points at the import")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None
+    location = lifecycle_context.response.headers["Location"]
+    assert location == f"/api/imports/{_body(lifecycle_context)['id']}"
+
+
+@then(
+    parsers.parse(
+        'the import reads "{status}" for network "{network}" of "{project}" from file "{file_name}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, status: str, network: str, project: str, file_name: str
+) -> None:
+    body = _body(lifecycle_context)
+    assert (body["status"], body["project"], body["name"], body["file_name"]) == (
+        status,
+        project,
+        network,
+        file_name,
+    ), body
+    assert body["framework"] == "pypsa" and body["submitted_at"], body
+
+
+@then(parsers.parse('the staged file holds the bytes of "{file_name}"'))
+def _(file_name: str) -> None:
+    staged = _list_staged_files()
+    assert len(staged) == 1, staged
+    assert staged[0].read_bytes() == _read_upload(file_name)
+
+
+@then("no file is staged")
+def _() -> None:
+    # An import records its outcome before it discards its file, so a poll can see both.
+    _wait_until(lambda: _list_staged_files() == [], "the staged file to be discarded")
+
+
+@then(parsers.parse('the refusal names the field "{location}"'))
+def _(lifecycle_context: LifecycleContext, location: str) -> None:
+    errors = _body(lifecycle_context)["errors"]
+    assert [error["location"] for error in errors] == [location], errors
+
+
+@then(
+    parsers.parse(
+        'the import\'s network is "{network}" of "{project}", holding what "{file_name}" holds'
+    )
+)
+def _(lifecycle_context: LifecycleContext, network: str, project: str, file_name: str) -> None:
+    body = _body(lifecycle_context)
+    imported = body["network"]
+    assert imported is not None, body
+    assert (imported["project"], imported["name"], imported["framework"]) == (
+        project,
+        network,
+        "pypsa",
+    ), imported
+    _assert_holds_what_the_file_holds(imported, file_name)
+
+
+@then(
+    parsers.parse('network "{network}" of "{project}" reads back holding what "{file_name}" holds')
+)
+def _(lifecycle_context: LifecycleContext, network: str, project: str, file_name: str) -> None:
+    response = get(_client(lifecycle_context), network_url(project, network))
+    assert response.status_code == 200, response.text
+    _assert_holds_what_the_file_holds(response.json(), file_name)
+
+
+@then(parsers.parse('the only version of network "{network}" of "{project}" is titled "{title}"'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str, title: str) -> None:
+    response = get(_client(lifecycle_context), f"{network_url(project, network)}/versions")
+    versions = response.json()["items"]
+    assert [version["title"] for version in versions] == [title], versions
+    assert versions[0]["description"].startswith("request urn:uuid:"), versions
+    assert _body(lifecycle_context)["network"]["version_id"] == versions[0]["version_id"]
+
+
+@then(
+    parsers.parse(
+        'the import failed as "{failure_reason}" with load failure "{load_failure_reason}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, failure_reason: str, load_failure_reason: str) -> None:
+    body = _body(lifecycle_context)
+    assert (body["failure_reason"], body["load_failure_reason"]) == (
+        failure_reason,
+        load_failure_reason,
+    ), body
+    assert body["error"] and body["network"] is None, body
+
+
+@then(parsers.parse('the import failed as "{failure_reason}" with no load failure'))
+def _(lifecycle_context: LifecycleContext, failure_reason: str) -> None:
+    body = _body(lifecycle_context)
+    assert (body["failure_reason"], body["load_failure_reason"]) == (failure_reason, None), body
+    assert body["error"] and body["network"] is None, body
+
+
+@then(parsers.parse('the import\'s error names "{file_name}" and not the staged file'))
+def _(lifecycle_context: LifecycleContext, file_name: str) -> None:
+    body = _body(lifecycle_context)
+    staged_file = get_import_store().get(body["id"]).request.staged_file
+    error = body["error"]
+    assert file_name in error, error
+    assert Path(staged_file).stem not in error, error
+
+
+@then(parsers.parse('project "{project}" holds no network "{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    listed = get(_client(lifecycle_context), networks_url(project)).json()["items"]
+    assert network not in [entry["name"] for entry in listed], listed

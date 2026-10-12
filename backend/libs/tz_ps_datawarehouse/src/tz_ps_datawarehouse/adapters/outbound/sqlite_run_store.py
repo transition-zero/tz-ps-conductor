@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -17,11 +18,16 @@ from tz_ps_models import (
     ExtendedFloat,
     FailureReason,
     Job,
+    JobAttempt,
     JobStatus,
+    LogLine,
+    LogSource,
     NetworkRef,
     Outcome,
     RecordResult,
     Run,
+    RunLog,
+    RunLogLine,
     RunMeasurements,
     RunView,
     VersionId,
@@ -35,13 +41,14 @@ from tz_ps_datawarehouse.adapters.outbound._sqlite_records import (
     parse_model_or_none,
     serialize_model,
 )
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, RUNS
+from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, RUN_LOG_LINES, RUNS
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
     RunNotFoundError,
     UnknownJobError,
 )
+from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 
 logger = logging.getLogger(__name__)
@@ -54,10 +61,15 @@ _LATEST_JOB = JOBS.alias("latest_job")
 # reported.
 _UNREADABLE_DETAIL = "the stored outcome could not be read"
 
+_DEFAULT_LOG_CAP = LogCap()
+
+_RESTART_TEXT = "The attempt restarted after a recovery; the lines it wrote before were dropped."
+
 
 class SqliteRunStore(DurableRunStore):
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, log_cap: LogCap = _DEFAULT_LOG_CAP) -> None:
         self._engine = build_engine(url)
+        self._log_cap = log_cap
         migrate(self._engine)
 
     def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
@@ -186,6 +198,56 @@ class SqliteRunStore(DurableRunStore):
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED
 
+    def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
+        with self._engine.begin() as connection:
+            run_id = self._get_job(connection, job_id).run_id
+            if lines:
+                rows = [_serialize_log_line(run_id, job_id, attempt, line) for line in lines]
+                connection.execute(RUN_LOG_LINES.insert(), rows)
+                _drop_the_lines_past_the_cap(connection, run_id, job_id, attempt, self._log_cap)
+        logger.debug("logged %d lines for job %r attempt %d", len(lines), job_id, attempt)
+
+    def restart_log(self, job_id: str, attempt: int) -> None:
+        with self._engine.begin() as connection:
+            run_id = self._get_job(connection, job_id).run_id
+            dropped = connection.execute(
+                RUN_LOG_LINES.delete().where(*_build_columns_naming_attempt(job_id, attempt))
+            ).rowcount
+            if dropped:
+                restart = LogLine(
+                    at=datetime.now(UTC), source=LogSource.COMPOSER, text=_RESTART_TEXT
+                )
+                connection.execute(
+                    RUN_LOG_LINES.insert().values(
+                        **_serialize_log_line(run_id, job_id, attempt, restart)
+                    )
+                )
+        logger.info(
+            "restarted the log of job %r attempt %d: %d lines dropped", job_id, attempt, dropped
+        )
+
+    def read_log(
+        self,
+        run_id: str,
+        *,
+        after: int | None = None,
+        limit: int,
+        attempt: JobAttempt | None = None,
+    ) -> RunLog:
+        with self._engine.connect() as connection:
+            self._get_run(connection, run_id)
+            chosen = attempt if attempt is not None else _find_latest_attempt(connection, run_id)
+            if chosen is None:
+                return RunLog(attempt=None, lines=[])
+            statement = select(RUN_LOG_LINES).where(
+                RUN_LOG_LINES.c.run_id == run_id,
+                *_build_columns_naming_attempt(chosen.job_id, chosen.attempt),
+            )
+            rows = list(connection.execute(_build_log_window(statement, after, limit)))
+        lines = sorted((_build_log_line(row) for row in rows), key=lambda line: line.seq)
+        logger.debug("read %d log lines of run %r", len(lines), run_id)
+        return RunLog(attempt=chosen, lines=lines)
+
     def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
         with self._engine.begin() as connection:
             if not _claim_dispatch(connection, job_id, workflow_id):
@@ -243,6 +305,104 @@ class SqliteRunStore(DurableRunStore):
         if row is None:
             raise_logged(logger, UnknownJobError(job_id))
         return _build_job(row)
+
+
+def _build_columns_naming_attempt(job_id: str, attempt: int) -> list[ColumnElement[bool]]:
+    return [RUN_LOG_LINES.c.job_id == job_id, RUN_LOG_LINES.c.attempt == attempt]
+
+
+def _serialize_log_line(run_id: str, job_id: str, attempt: int, line: LogLine) -> dict[str, Any]:
+    return {
+        "run_id": run_id,
+        "job_id": job_id,
+        "attempt": attempt,
+        "at": line.at.isoformat(),
+        "source": line.source.value,
+        "text": line.text,
+        "dropped": None,
+    }
+
+
+def _build_log_line(row: Row[Any]) -> RunLogLine:
+    return RunLogLine(
+        seq=row.seq,
+        at=datetime.fromisoformat(row.at),
+        source=LogSource(row.source),
+        text=row.text,
+    )
+
+
+def _find_latest_attempt(connection: Connection, run_id: str) -> JobAttempt | None:
+    row = connection.execute(
+        select(RUN_LOG_LINES.c.job_id, RUN_LOG_LINES.c.attempt)
+        .where(RUN_LOG_LINES.c.run_id == run_id)
+        .order_by(RUN_LOG_LINES.c.seq.desc())
+        .limit(1)
+    ).one_or_none()
+    return None if row is None else JobAttempt(job_id=row.job_id, attempt=row.attempt)
+
+
+def _build_log_window(statement: Select[Any], after: int | None, limit: int) -> Select[Any]:
+    """Without a cursor the newest lines are taken, so the caller puts them back in order."""
+    if after is None:
+        return statement.order_by(RUN_LOG_LINES.c.seq.desc()).limit(limit)
+    return statement.where(RUN_LOG_LINES.c.seq > after).order_by(RUN_LOG_LINES.c.seq).limit(limit)
+
+
+def _drop_the_lines_past_the_cap(
+    connection: Connection, run_id: str, job_id: str, attempt: int, cap: LogCap
+) -> None:
+    """Runs after the append's insert, so its reads see this transaction's write lock and
+    no other writer's lines can land between them.
+
+    The first line dropped gives its ``seq`` to the marker, which keeps it between the
+    head and the tail; a later drop takes the lines after it and adds to its count.
+    """
+    attempt_lines = _build_columns_naming_attempt(job_id, attempt)
+    kept = select(RUN_LOG_LINES.c.seq).where(*attempt_lines, RUN_LOG_LINES.c.dropped.is_(None))
+    total = connection.execute(select(func.count()).select_from(kept.subquery())).scalar_one()
+    excess = total - cap.head_lines - cap.tail_lines
+    if excess <= 0:
+        return
+    doomed = kept.order_by(RUN_LOG_LINES.c.seq).offset(cap.head_lines).limit(excess).subquery()
+    first_dropped = connection.execute(select(func.min(doomed.c.seq))).scalar_one()
+    connection.execute(RUN_LOG_LINES.delete().where(RUN_LOG_LINES.c.seq.in_(select(doomed.c.seq))))
+    marker = connection.execute(
+        select(RUN_LOG_LINES.c.seq, RUN_LOG_LINES.c.dropped).where(
+            *attempt_lines, RUN_LOG_LINES.c.dropped.is_not(None)
+        )
+    ).one_or_none()
+    if marker is None:
+        _create_drop_marker(connection, first_dropped, run_id, job_id, attempt, excess)
+        return
+    dropped = marker.dropped + excess
+    connection.execute(
+        RUN_LOG_LINES.update()
+        .where(RUN_LOG_LINES.c.seq == marker.seq)
+        .values(dropped=dropped, text=_build_drop_text(dropped))
+    )
+
+
+def _create_drop_marker(
+    connection: Connection, seq: int, run_id: str, job_id: str, attempt: int, dropped: int
+) -> None:
+    connection.execute(
+        RUN_LOG_LINES.insert().values(
+            seq=seq,
+            run_id=run_id,
+            job_id=job_id,
+            attempt=attempt,
+            at=_build_now_timestamp(),
+            source=LogSource.COMPOSER.value,
+            text=_build_drop_text(dropped),
+            dropped=dropped,
+        )
+    )
+
+
+def _build_drop_text(dropped: int) -> str:
+    noun = "line" if dropped == 1 else "lines"
+    return f"[{dropped} {noun} dropped here to keep the log within its cap]"
 
 
 def _build_now_timestamp() -> str:

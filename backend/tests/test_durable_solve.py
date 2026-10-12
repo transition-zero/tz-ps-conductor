@@ -7,16 +7,19 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import RunRequest, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     ComponentKey,
     FailureReason,
     JobStatus,
+    LogLine,
+    LogSource,
     NetworkModel,
     NetworkRef,
     RunResult,
@@ -185,6 +188,39 @@ def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_pat
     try:
         assert isinstance(runner.runs, SqliteRunStore)
         assert isinstance(runner.executor, DbosExecutor)
+    finally:
+        clear_runner()
+
+
+def test_the_run_store_keeps_the_log_cap_the_durable_section_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setenv(
+        ENV_VAR,
+        json.dumps(
+            {
+                "storage": {"root_path": str(tmp_path)},
+                "durable": {"log_head_lines": 1, "log_tail_lines": 1},
+            }
+        ),
+    )
+    clear_dependencies()
+    runner = build_runner()
+    try:
+        submission = runner.runs.submit(RunRequest())
+        lines = [
+            LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text=text)
+            for text in ("first", "second", "third", "last")
+        ]
+
+        # Act
+        runner.runs.append_log(submission.job_id, 1, lines)
+
+        # Assert
+        log = runner.runs.read_log(submission.run_id, limit=10)
+        texts = [line.text for line in log.lines]
+        assert (texts[0], texts[-1], len(texts)) == ("first", "last", 3)
     finally:
         clear_runner()
 

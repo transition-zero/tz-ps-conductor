@@ -10,17 +10,20 @@ from tz_ps_ports.errors import (
     SolveError,
     TransientSolveError,
 )
-from tz_ps_ports.executor import Executor
+from tz_ps_ports.executor import Executor, ImportExecutor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
+from tz_ps_ports.import_steps import ImportSteps
 from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
 from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
+    DEFAULT_LOG_POLL_SECONDS,
     SolveLimits,
     Solver,
     SolverDependencies,
     SolveRequest,
     SolverFactory,
+    SolverLog,
 )
 from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
@@ -36,12 +39,16 @@ __all__ = [
     "SolverFactory",
     "SolverDependencies",
     "SolveRequest",
+    "SolverLog",
+    "DEFAULT_LOG_POLL_SECONDS",
     "SolveLimits",
     "SolveSteps",
     "SolveTask",
     "SolveAttempt",
     "Published",
     "Executor",
+    "ImportExecutor",
+    "ImportSteps",
     "FileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
     "LoadFailureReason",
