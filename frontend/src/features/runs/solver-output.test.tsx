@@ -297,6 +297,26 @@ test("a new attempt replaces the lines of the one before, and is labelled", asyn
 	).toHaveAttribute("data-source", "composer");
 });
 
+test("a restart of the same attempt drops the lines read before it", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeRun(RUNNING);
+	const log = new FakeLog().serve();
+	log.write(["first try"]);
+	await renderRun();
+	await waitFor(() => expect(shownLines()).toEqual(["first try"]));
+
+	// Act
+	const restart =
+		"The attempt restarted after a recovery; the lines it wrote before were dropped.";
+	log.write([restart], "composer");
+	log.write(["second try"]);
+	await tick(2_000);
+
+	// Assert
+	await waitFor(() => expect(shownLines()).toEqual([restart, "second try"]));
+});
+
 test("the output follows new lines until scrolled up, and Jump to latest returns to them", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
