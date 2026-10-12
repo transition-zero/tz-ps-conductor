@@ -137,6 +137,18 @@ class TestTheImportLeavesItsSource:
         stored = _json_pair(tmp_path).networks.get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
 
+    def test_the_network_it_imported_names_the_import_that_created_it(self, tmp_path: Path) -> None:
+        # Arrange
+        original = _json_pair(tmp_path)
+        original.projects.create(ProjectModel(name="acme"))
+        original.networks.add(_network(), "Import iberia.nc", authoring_import_id="import-1")
+
+        # Act
+        git = _git_pair(tmp_path)
+
+        # Assert
+        assert git.networks.list_versions(KEY)[0].authoring_import_id == "import-1"
+
     def test_the_project_it_imported_is_still_readable_on_json(self, tmp_path: Path) -> None:
         _json_pair(tmp_path).projects.create(ProjectModel(name="acme", description="kept"))
 
