@@ -656,3 +656,29 @@ class TestAFamilyMember:
         assert link_type.is_output_attribute("p2") is True
         assert link_type.is_output_attribute("bus2") is False
         assert link_type.is_output_attribute("p02") is False
+
+
+class TestTheLookupFollowsTheFields:
+    def test_after_parameter_types_are_assigned(self) -> None:
+        link = _link_type()
+        assert link.find_parameter_type("bus1") is not None
+
+        link.parameter_types = (_build_parameter_type("bus0"),)
+
+        assert link.find_parameter_type("bus1") is None
+        assert link.find_parameter_type("bus0") is not None
+
+    def test_after_a_copy_updates_the_port_families(self) -> None:
+        link = _link_type()
+        assert link.find_parameter_type("efficiency2") is not None
+
+        copied = link.model_copy(update={"port_families": ()})
+
+        assert copied.find_parameter_type("efficiency2") is None
+        assert link.find_parameter_type("efficiency2") is not None
+
+    def test_a_looked_up_type_still_equals_a_fresh_one(self) -> None:
+        link = _link_type()
+        link.find_parameter_type("efficiency2")
+
+        assert link == _link_type()

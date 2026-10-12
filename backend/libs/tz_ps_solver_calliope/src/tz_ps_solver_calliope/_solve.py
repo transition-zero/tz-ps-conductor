@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import yaml
-from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
+from tz_ps_calliope.rules import list_network_problems
 from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, NetworkModel
 from tz_ps_ports import NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
@@ -61,7 +61,7 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
 
 
 def _validate_rules(model: NetworkModel) -> None:
-    problems = CalliopeFramework().list_network_problems(model)
+    problems = list_network_problems(model)
     if problems:
         detail = "; ".join(f"{problem.location}: {problem.message}" for problem in problems)
         raise SolveError(FailureReason.SOLVER_ERROR, detail=f"the network breaks a rule: {detail}")

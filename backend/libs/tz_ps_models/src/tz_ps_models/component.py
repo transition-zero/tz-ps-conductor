@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
 
 from pydantic import (
@@ -851,15 +850,32 @@ class ComponentType(NamedModel):
             None,
         )
 
-    # Cached per instance, so assigning parameter_types or port_families after the first
-    # lookup leaves these stale. Build a new ComponentType instead.
-    @cached_property
+    # Each index is kept beside the tuple it was built from and rebuilt when the field no
+    # longer holds that tuple, so neither an assignment nor model_copy(update=...), which
+    # copies __dict__, can answer from stale fields. It lives in __dict__ rather than a
+    # private attribute because pydantic's equality compares private attributes but ignores
+    # __dict__ keys that are not fields.
+    @property
     def _parameter_types_by_name(self) -> dict[str, ParameterType]:
-        return {parameter_type.name: parameter_type for parameter_type in self.parameter_types}
+        cached: tuple[tuple[ParameterType, ...], dict[str, ParameterType]] | None
+        cached = self.__dict__.get("_parameter_index")
+        if cached is None or cached[0] is not self.parameter_types:
+            by_name = {
+                parameter_type.name: parameter_type for parameter_type in self.parameter_types
+            }
+            cached = (self.parameter_types, by_name)
+            self.__dict__["_parameter_index"] = cached
+        return cached[1]
 
-    @cached_property
+    @property
     def _family_patterns(self) -> tuple[tuple[re.Pattern[str], PortFamily], ...]:
-        return tuple((re.compile(family.pattern), family) for family in self.port_families)
+        cached: tuple[tuple[PortFamily, ...], tuple[tuple[re.Pattern[str], PortFamily], ...]] | None
+        cached = self.__dict__.get("_family_index")
+        if cached is None or cached[0] is not self.port_families:
+            patterns = tuple((re.compile(family.pattern), family) for family in self.port_families)
+            cached = (self.port_families, patterns)
+            self.__dict__["_family_index"] = cached
+        return cached[1]
 
     @property
     def series_fields(self) -> frozenset[str]:

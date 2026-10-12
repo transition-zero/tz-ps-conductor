@@ -25,7 +25,7 @@ def _open_xarray_dataset(path: Path, group: str | None = None) -> xr.Dataset:
 
 
 def validate_path_is_openable(path: Path | str) -> None:
-    if is_remote(path):
+    if _is_remote(path):
         raise NetworkLoadError(
             LoadFailureReason.NOT_A_FILE,
             "a remote URL is not supported; download the file first",
@@ -35,7 +35,7 @@ def validate_path_is_openable(path: Path | str) -> None:
         raise NetworkLoadError(LoadFailureReason.NOT_A_FILE, f"{resolved} is not a file")
 
 
-def is_remote(path: Path | str) -> bool:
+def _is_remote(path: Path | str) -> bool:
     text = str(path)
     if urlparse(text).scheme.lower() in _REMOTE_SCHEMES:
         return True

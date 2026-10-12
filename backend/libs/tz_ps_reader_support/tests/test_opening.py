@@ -11,23 +11,26 @@ import os
 from pathlib import Path
 
 import pytest
-from tz_ps_ports import LoadFailureReason
+from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
 
 def test_a_relative_path_holding_a_colon_is_not_mistaken_for_a_url(tmp_path: Path) -> None:
     # urlparse reads everything before the first colon as a scheme, so a file named
     # `net:2030.nc` looked like a remote URL and was refused unread.
-    from tz_ps_reader_support import is_remote as _is_remote
+    from tz_ps_reader_support import validate_path_is_openable
 
-    assert not _is_remote("net:2030.nc")
-    assert not _is_remote(str(tmp_path / "scenario:a.nc"))
+    validate_path_is_openable("net:2030.nc")
+    validate_path_is_openable(str(tmp_path / "scenario:a.nc"))
 
 
-def test_a_real_url_is_still_recognised() -> None:
-    from tz_ps_reader_support import is_remote as _is_remote
+@pytest.mark.parametrize("url", ["https://example.com/net.nc", "s3://bucket/net.nc"])
+def test_a_real_url_is_still_recognised(url: str) -> None:
+    from tz_ps_reader_support import validate_path_is_openable
 
-    assert _is_remote("https://example.com/net.nc")
-    assert _is_remote("s3://bucket/net.nc")
+    with pytest.raises(NetworkLoadError) as raised:
+        validate_path_is_openable(url)
+
+    assert raised.value.reason is LoadFailureReason.NOT_A_FILE
 
 
 class TestWhatTheOperatingSystemRefused:

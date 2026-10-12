@@ -279,10 +279,12 @@ class TestAnythingTheReaderWouldFetch:
         assert raised.value.reason is LoadFailureReason.NOT_A_FILE
 
     def test_a_local_path_with_a_colon_is_still_not_a_url(self, tmp_path: Path) -> None:
-        from tz_ps_reader_support import is_remote as _is_remote
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
 
-        assert not _is_remote(str(tmp_path / "scenario:a.nc"))
-        assert not _is_remote("net:2030.nc")
+        with pytest.raises(NetworkLoadError) as raised:
+            load_pypsa_network(str(tmp_path / "scenario:a.nc"))
+
+        assert raised.value.reason is LoadFailureReason.FILE_NOT_FOUND
 
 
 @requires_pypsa
