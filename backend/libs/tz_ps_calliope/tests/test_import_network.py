@@ -262,6 +262,17 @@ def test_a_transmission_tech_has_no_tech_node() -> None:
     model.validate_values()
 
 
+@pytest.mark.parametrize("tech", ["@heat", "heat@high"])
+def test_a_tech_node_keeps_the_tech_and_node_of_a_name_holding_at(tech: str) -> None:
+    read = _read_model({}, active_pairs=(("north", tech),))
+
+    model = _import(read)
+
+    tech_node = _find(model, "TechNode", f"{tech}@north")
+    assert (tech_node.metadata["tech"], tech_node.metadata["node"]) == (tech, "north")
+    model.validate_values()
+
+
 def test_custom_maths_is_dumped_into_global_math_in_order() -> None:
     read = _read_model(
         {"heat_to_power_ratio": _per_tech({"ccgt": 0.8})},

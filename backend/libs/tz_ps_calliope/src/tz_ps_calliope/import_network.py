@@ -77,8 +77,8 @@ def import_read_model(
     )
     model.set_components(
         [
-            build_component(_build_body(key, held[key]))
-            for key in _list_components(read, transmission)
+            build_component(_build_body(key, held[key], references))
+            for key, references in _list_components(read, transmission)
         ]
     )
     return model
@@ -234,15 +234,19 @@ def _place_settings(read: ReadModel, held: _Held) -> None:
         held.attributes["math"] = yaml.safe_dump(dict(read.math), sort_keys=False)
 
 
-def _list_components(read: ReadModel, transmission: frozenset[str]) -> list[_Key]:
+def _list_components(
+    read: ReadModel, transmission: frozenset[str]
+) -> list[tuple[_Key, dict[str, str]]]:
+    """Each component's key with the references it holds. A TechNode's tech and node are
+    carried from the active pair, because a tech or node name may hold "@"."""
     nodes = {node for node, _ in read.active_pairs} | _list_labels(read, "nodes")
     techs = {tech for _, tech in read.active_pairs} | _list_labels(read, "techs")
     return [
-        (GLOBAL, GLOBAL_NAME),
-        *((NODE, node) for node in sorted(nodes)),
-        *((TECH, tech) for tech in sorted(techs)),
+        ((GLOBAL, GLOBAL_NAME), {}),
+        *(((NODE, node), {}) for node in sorted(nodes)),
+        *(((TECH, tech), {}) for tech in sorted(techs)),
         *(
-            (TECH_NODE, f"{tech}@{node}")
+            ((TECH_NODE, f"{tech}@{node}"), {"tech": tech, "node": node})
             for node, tech in sorted(read.active_pairs, key=lambda pair: (pair[1], pair[0]))
             if tech not in transmission
         ),
@@ -258,12 +262,14 @@ def _list_labels(read: ReadModel, dimension: str) -> set[str]:
     }
 
 
-def _build_body(key: _Key, held: _Held) -> dict[str, Any]:
+def _build_body(key: _Key, held: _Held, references: Mapping[str, str]) -> dict[str, Any]:
     component_type, name = key
-    body: dict[str, Any] = {"component_type": component_type, "name": name, **held.attributes}
-    if component_type == TECH_NODE:
-        tech, _, node = name.partition("@")
-        body |= {"tech": tech, "node": node}
+    body: dict[str, Any] = {
+        "component_type": component_type,
+        "name": name,
+        **held.attributes,
+        **references,
+    }
     if held.unmapped:
         body["unmapped"] = held.unmapped
     return body
