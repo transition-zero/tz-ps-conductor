@@ -186,7 +186,6 @@ async def _create_network_with_keyframe(connection: Any, name: str) -> tuple[int
 
 
 async def _point_north_at_the_keyframe_of(engine: AsyncEngine, owner: str) -> None:
-    await migrate(engine)
     async with engine.begin() as connection:
         north, north_snapshot = await _create_network_with_keyframe(connection, "north")
         _, south_snapshot = await _create_network_with_keyframe(connection, "south")
@@ -198,6 +197,9 @@ async def _point_north_at_the_keyframe_of(engine: AsyncEngine, owner: str) -> No
 
 
 def test_a_version_may_point_at_a_keyframe_of_its_own_network(postgresql_url: str) -> None:
+    # Arrange
+    migrate_to_head(postgresql_url)
+
     # Act
     _run_on_the_database(
         postgresql_url, lambda engine: _point_north_at_the_keyframe_of(engine, "north")
@@ -205,6 +207,9 @@ def test_a_version_may_point_at_a_keyframe_of_its_own_network(postgresql_url: st
 
 
 def test_a_version_may_not_point_at_a_keyframe_of_another_network(postgresql_url: str) -> None:
+    # Arrange
+    migrate_to_head(postgresql_url)
+
     # Act / Assert
     with pytest.raises(IntegrityError, match="fk_version_keyframe_snapshot_id_network_id"):
         _run_on_the_database(
