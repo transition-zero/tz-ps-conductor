@@ -52,7 +52,7 @@ export interface ComponentTypeSearch {
 export function readComponentTypeSearch(
 	search: Record<string, unknown>,
 ): ComponentTypeSearch {
-	return search.add === true ? { add: true } : {};
+	return search.add === true || search.add === "true" ? { add: true } : {};
 }
 
 export async function loadComponentTypeGridPage(

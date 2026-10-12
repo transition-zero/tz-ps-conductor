@@ -14,3 +14,7 @@ reviews:
   tools:
     skillspector:
       enabled: true
+    # CodeRabbit's Biome cannot load frontend/biome.json ("nested root configuration")
+    # and lints nothing. lint.yml runs Biome on every PR.
+    biome:
+      enabled: false
