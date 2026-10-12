@@ -801,6 +801,17 @@ class TestASpellingThatDiffersOnlyByCase:
         reported = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
         assert any("V_nom" in m and "v_nom" in m for m in reported), reported
 
+    def test_the_clash_is_located_at_the_column_without_reading_as_a_component(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Act
+        with caplog.at_level("WARNING"):
+            _import(self._network())
+
+        # Assert
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert [warning.location for warning in located if warning is not None] == ["Bus..V_nom"]
+
     def test_an_ordinary_undeclared_column_is_not_reported(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
