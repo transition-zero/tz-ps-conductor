@@ -1,8 +1,10 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { network } from "#/test/fixtures";
 import {
+	abortIndexedDbCommits,
 	refusedIndexedDbWrites,
 	refuseIndexedDbWrites,
 } from "#/test/indexed-db";
@@ -18,6 +20,7 @@ import {
 import {
 	arrangeSeries,
 	capturePatches,
+	LABELS,
 	openSheet,
 	serveSeries,
 	serveTypeSeries,
@@ -115,7 +118,7 @@ test("when the browser refuses to store the draft, a warning says once that a re
 
 	// Assert
 	expect(
-		await screen.findByText("This browser would not store your edits"),
+		await screen.findByText("This browser would not store your edits."),
 	).toBeInTheDocument();
 	expect(
 		screen.getAllByText(
@@ -123,6 +126,23 @@ test("when the browser refuses to store the draft, a warning says once that a re
 		),
 	).toHaveLength(1);
 	expect(screen.getByText("2 cells edited")).toBeInTheDocument();
+});
+
+test("when the browser aborts the write at commit, the warning says a reload loses the edits", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	abortIndexedDbCommits();
+	await renderPage();
+
+	// Act
+	await editCell(1, "ES1-solar", "0.5");
+	await waitFor(() => expect(refusedIndexedDbWrites()).toBe(1));
+
+	// Assert
+	expect(
+		await screen.findByText("This browser would not store your edits."),
+	).toBeInTheDocument();
 });
 
 test("Save writes one PATCH with If-Match, each edited series in full, and a title", async () => {
@@ -212,6 +232,7 @@ test("a stale save keeps the changes on the newer version and saves against it",
 		}
 		refuse = false;
 		current = "v-8";
+		serveTypeSeries({ "ES1-solar": [0.4, 0.2, 0.6] }, LABELS, "v-8");
 		return problemResponse(412, "precondition-failed", "stale");
 	});
 	await renderPage();
@@ -235,7 +256,185 @@ test("a stale save keeps the changes on the newer version and saves against it",
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(2));
 	expect(patches.map((patch) => patch.ifMatch)).toEqual(['"v-7"', '"v-8"']);
+	expect(patches[1]?.body).toEqual({
+		generators: { p_max_pu: { "ES1-solar": [0.4, 0.5, 0.6] } },
+	});
 });
+
+function serveNetworkAt(version: () => string) {
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: version(),
+					timesteps: LABELS,
+					component_counts: { generators: 2 },
+				}),
+			),
+		),
+	);
+}
+
+// Answers `GET …/series` for the generators' p_set with the values held at the
+// version `version` names.
+function servePSetAt(
+	version: () => string,
+	byVersion: Record<string, Record<string, ExtendedFloat[]>>,
+) {
+	server.use(
+		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			if (query.get("attribute") !== "p_set") {
+				return undefined;
+			}
+			const at = version();
+			return HttpResponse.json({
+				version_id: at,
+				timesteps: LABELS,
+				series: { generators: { p_set: byVersion[at] ?? {} } },
+			});
+		}),
+	);
+}
+
+test("after Keep my changes, Save rebuilds each series from the newer version's values", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	let current = "v-7";
+	serveNetworkAt(() => current);
+	servePSetAt(() => current, {
+		"v-7": { "ES1-solar": [1, 2, 3] },
+		"v-8": { "ES1-solar": [4, 5, 6] },
+	});
+	let refuse = true;
+	const patches = capturePatches(() => {
+		if (!refuse) {
+			return undefined;
+		}
+		refuse = false;
+		current = "v-8";
+		return problemResponse(412, "precondition-failed", "stale");
+	});
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: { generators: { p_set: { "ES1-solar": { 1: "9" } } } },
+	});
+	await renderPage();
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "Reload" }));
+	await userEvent.click(
+		await within(await draftBar()).findByRole("button", {
+			name: "Keep my changes",
+		}),
+	);
+	const again = await openSave();
+	await userEvent.click(
+		again.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(2));
+	expect(patches[1]).toMatchObject({
+		ifMatch: '"v-8"',
+		body: { generators: { p_set: { "ES1-solar": [4, 9, 6] } } },
+	});
+});
+
+test("a series read at a version other than the draft's base is not saved over", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	servePSetAt(() => "v-8", { "v-8": { "ES1-solar": [4, 5, 6] } });
+	const patches = capturePatches();
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: { generators: { p_set: { "ES1-solar": { 1: "9" } } } },
+	});
+	await renderPage();
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	expect(
+		await dialog.findByText("iberia-base changed since you opened it."),
+	).toBeInTheDocument();
+	expect(patches).toHaveLength(0);
+});
+
+test("a draft cell past the end of the time axis is left out of the save", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const patches = capturePatches();
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: {
+			generators: { p_max_pu: { "ES1-solar": { 1: "0.5", 5: "0.9" } } },
+		},
+	});
+	await renderPage();
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]?.body).toEqual({
+		generators: { p_max_pu: { "ES1-solar": [0.1, 0.5, 0.3] } },
+	});
+});
+
+test("a time axis longer than one window is read in windows at the first's version and saved whole", async () => {
+	// Arrange
+	const labels = Array.from({ length: 25_001 }, (_, hour) =>
+		new Date(Date.UTC(2030, 0, 1, hour)).toISOString().slice(0, 16),
+	);
+	const solar = labels.map((_, index) => index / 10);
+	const ccgt = labels.map((_, index) => index + 1);
+	arrangeSeries({ timesteps: labels });
+	const reads = serveTypeSeries(
+		{ "ES1-solar": solar, "ES1-ccgt": ccgt },
+		labels,
+	);
+	const patches = capturePatches();
+	await renderPage();
+
+	// Act
+	await editCell(1, "ES1-solar", "0.5");
+	await editCell(2, "ES1-ccgt", "7");
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(reads.slice(0, 2)).toEqual([
+		{ offset: "0", limit: "25000", version: null },
+		{ offset: "25000", limit: "25000", version: "v-7" },
+	]);
+	expect(patches[0]?.body).toEqual({
+		generators: {
+			p_max_pu: {
+				"ES1-solar": solar.map((value, index) => (index === 1 ? 0.5 : value)),
+				"ES1-ccgt": ccgt.map((value, index) => (index === 2 ? 7 : value)),
+			},
+		},
+	});
+}, 60_000);
 
 test("a draft is not stale while the network reports no version", async () => {
 	// Arrange

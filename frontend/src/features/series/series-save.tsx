@@ -226,6 +226,7 @@ export function useSeriesPatch(
 		fail,
 		reload,
 		stale,
+		setStale,
 		problems,
 		setProblems,
 		refusal,

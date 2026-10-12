@@ -108,8 +108,12 @@ export function editedSeries(
 		{ length },
 		(_, index) => held?.[index] ?? fallback,
 	);
-	for (const [index, text] of Object.entries(cells)) {
-		values[Number(index)] = readValue(text);
+	for (const [key, text] of Object.entries(cells)) {
+		const index = Number(key);
+		// A cell kept from a longer time axis has no timestep now.
+		if (Number.isInteger(index) && index >= 0 && index < length) {
+			values[index] = readValue(text);
+		}
 	}
 	return values;
 }

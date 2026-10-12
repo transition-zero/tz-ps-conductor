@@ -179,6 +179,7 @@ function SaveDraft({
 		fail,
 		reload,
 		stale,
+		setStale,
 		problems,
 		setProblems,
 		refusal,
@@ -195,6 +196,10 @@ function SaveDraft({
 				const built = await draftPatch(queryClient, network, draft);
 				if ("problems" in built) {
 					setProblems(built.problems);
+					return;
+				}
+				if ("stale" in built) {
+					setStale(true);
 					return;
 				}
 				const outcome = await save(built.patch, version);

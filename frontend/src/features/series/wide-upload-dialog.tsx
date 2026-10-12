@@ -7,10 +7,17 @@ import { componentRowsQueryOptions } from "#/features/components/rows/component-
 import { singular, typeLabel } from "#/features/components/type-label";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
+import { readProblem } from "#/features/forms/problem";
 import { formatCount, plural } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { Network } from "#/sdk/generated/model/network";
-import { Alert, AlertTitle } from "#/ui/components/alert";
+import {
+	Alert,
+	AlertAction,
+	AlertDescription,
+	AlertTitle,
+} from "#/ui/components/alert";
+import { Button } from "#/ui/components/button";
 import {
 	DialogDescription,
 	DialogHeader,
@@ -209,6 +216,27 @@ function WideUpload({
 					an empty one, keeps what it holds.
 				</DialogDescription>
 			</DialogHeader>
+			{(rows.isError || held.isError) && (
+				<Alert variant="destructive">
+					<AlertTitle>Could not read the series.</AlertTitle>
+					<AlertDescription>
+						{readProblem(rows.error ?? held.error)?.detail ??
+							"Try again later."}
+					</AlertDescription>
+					<AlertAction>
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							onClick={() =>
+								void (rows.isError ? rows.refetch() : held.refetch())
+							}
+						>
+							Retry
+						</Button>
+					</AlertAction>
+				</Alert>
+			)}
 			<SaveProblems
 				name={name}
 				stale={stale}
@@ -240,11 +268,16 @@ function WideUpload({
 										const chosen = event.target.files?.[0];
 										field.handleChange(chosen);
 										form.setFieldValue("read", undefined);
-										void chosen?.text().then((text) => {
-											if (form.getFieldValue("file") === chosen) {
-												form.setFieldValue("read", readWideCsv(text));
-											}
-										});
+										void chosen
+											?.text()
+											.then(readWideCsv, () => ({
+												problem: "Could not read the file. Choose it again.",
+											}))
+											.then((read) => {
+												if (form.getFieldValue("file") === chosen) {
+													form.setFieldValue("read", read);
+												}
+											});
 									}}
 								/>
 								<FieldMessage

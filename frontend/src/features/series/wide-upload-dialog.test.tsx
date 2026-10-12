@@ -1,3 +1,4 @@
+import { http } from "msw";
 import { expect, test } from "vitest";
 import { captureDownloads } from "#/test/download";
 import { problemResponse } from "#/test/problem";
@@ -14,6 +15,7 @@ import {
 	openSheet,
 	serveTypeSeries,
 } from "#/test/series";
+import { server } from "#/test/server";
 
 const downloads = captureDownloads();
 
@@ -366,4 +368,52 @@ test("a network changed since the series were read offers Reload, keeping the fi
 		await dialog.findByText("iberia-base changed since you opened it."),
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+});
+
+test("a series read that fails is shown with Retry, and Retry lets a file be chosen", async () => {
+	// Arrange
+	arrangeSeries();
+	let fail = true;
+	server.use(
+		http.get("*/projects/:project/networks/:name/series", () =>
+			fail
+				? problemResponse(503, "unavailable", "The warehouse is busy.")
+				: undefined,
+		),
+	);
+	const dialog = await openWideUpload();
+	expect(
+		await dialog.findByText("Could not read the series."),
+	).toBeInTheDocument();
+	expect(dialog.getByText("The warehouse is busy.")).toBeInTheDocument();
+
+	// Act
+	fail = false;
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await userEvent.click(dialog.getByRole("button", { name: "Retry" }));
+
+	// Assert
+	await waitFor(() => expect(dialog.getByLabelText("CSV file")).toBeEnabled());
+	expect(
+		dialog.queryByText("Could not read the series."),
+	).not.toBeInTheDocument();
+});
+
+test("a file the browser cannot read asks for it again", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const dialog = await openWideUpload();
+	const unreadable = new File(["x"], "wide.csv", { type: "text/csv" });
+	unreadable.text = () =>
+		Promise.reject(new DOMException("Moved", "NotReadableError"));
+	await waitFor(() => expect(dialog.getByLabelText("CSV file")).toBeEnabled());
+
+	// Act
+	await userEvent.upload(dialog.getByLabelText("CSV file"), unreadable);
+
+	// Assert
+	expect(
+		await dialog.findByText("Could not read the file. Choose it again."),
+	).toBeInTheDocument();
 });

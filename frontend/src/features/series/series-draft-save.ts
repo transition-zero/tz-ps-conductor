@@ -18,26 +18,18 @@ import {
 	type SeriesDraft,
 } from "./series-draft";
 import { attributeSeriesQueryOptions } from "./series-read";
-import type { VersionText } from "./series-save";
+import { sameValues, type VersionText } from "./series-save";
 
 export type DraftPatch =
 	| { patch: SeriesPatch; count: number }
-	| { problems: string[] };
-
-function sameValues(
-	held: readonly ExtendedFloat[] | undefined,
-	values: readonly ExtendedFloat[],
-): boolean {
-	return (
-		held !== undefined &&
-		held.length === values.length &&
-		held.every((value, index) => value === values[index])
-	);
-}
+	| { problems: string[] }
+	| { stale: true };
 
 // Each edited series in full, since the PATCH replaces a series whole: the values
 // held at the draft's base, or the component's fallback where it holds none, with
-// the draft's cells over them. A series the edits leave as held is not sent.
+// the draft's cells over them. A series the edits leave as held is not sent. The
+// held values are read afresh: a cached copy can predate the base that Keep my
+// changes moved to, and the If-Match would not catch it.
 export async function draftPatch(
 	queryClient: QueryClient,
 	{ project, name, framework }: Network,
@@ -57,12 +49,16 @@ export async function draftPatch(
 		]);
 		for (const [attribute, components] of Object.entries(attributes)) {
 			const field = description.fields.find((item) => item.name === attribute);
-			const held = await queryClient.ensureQueryData(
-				attributeSeriesQueryOptions(
+			const held = await queryClient.fetchQuery({
+				...attributeSeriesQueryOptions(
 					{ project, network: name, type, attribute },
 					rows.items.length,
 				),
-			);
+				staleTime: 0,
+			});
+			if (held.version_id !== draft.baseVersion) {
+				return { stale: true };
+			}
 			for (const [component, cells] of Object.entries(components)) {
 				const body = rows.items.find((row) => row.name === component);
 				if (body === undefined) {
@@ -81,7 +77,10 @@ export async function draftPatch(
 						`${component} ${attribute} has no value at ${plural(missing, "timestep")}.`,
 					);
 				} else if (
-					!sameValues(held.series[component], values as ExtendedFloat[])
+					!(
+						held.series[component] !== undefined &&
+						sameValues(held.series[component], values as ExtendedFloat[])
+					)
 				) {
 					const typePatch = patch[type] ?? {};
 					typePatch[attribute] = {

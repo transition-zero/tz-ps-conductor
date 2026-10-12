@@ -37,10 +37,14 @@ function run<T>(
 ): Promise<T> {
 	const next = queue.then(async () => {
 		const db = await database();
+		// A write is stored only once its transaction completes: a full disk
+		// usually shows as an abort after the request has succeeded.
 		return new Promise<T>((resolve, reject) => {
-			const request = act(db.transaction(STORE, mode).objectStore(STORE));
-			request.onsuccess = () => resolve(request.result);
-			request.onerror = () => reject(request.error);
+			const transaction = db.transaction(STORE, mode);
+			const request = act(transaction.objectStore(STORE));
+			transaction.oncomplete = () => resolve(request.result);
+			transaction.onabort = () => reject(transaction.error ?? request.error);
+			transaction.onerror = () => reject(transaction.error ?? request.error);
 		});
 	});
 	queue = next.catch(() => undefined);
@@ -98,7 +102,7 @@ function warnUnstored() {
 		return;
 	}
 	warned = true;
-	toast.warning("This browser would not store your edits", {
+	toast.warning("This browser would not store your edits.", {
 		description:
 			"They are kept in this tab only and will be lost if the page reloads. Save them soon.",
 	});
