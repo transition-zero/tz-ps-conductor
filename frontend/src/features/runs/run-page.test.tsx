@@ -11,6 +11,7 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
@@ -41,6 +42,7 @@ import {
 	within,
 } from "#/test/render";
 import { FakeLog } from "#/test/run-log";
+import { stat } from "#/test/series";
 import { server } from "#/test/server";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
@@ -82,13 +84,24 @@ const GENERATOR = componentTypeDescription("Generator", "generators", {
 		field("bus", { display_name: "Bus", value_type: "string", required: true }),
 		field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
 		field("marginal_cost", { display_name: "Marginal Cost", default: 0 }),
+		field("p_max_pu", {
+			display_name: "P Max Pu",
+			unit: "per unit",
+			default: 1,
+			series_support: "optional",
+		}),
 		field("p_nom_opt", {
 			display_name: "P Nom Opt",
 			unit: "MW",
 			is_output: true,
 		}),
 		field("p_max_out", { display_name: "P Max Out", is_output: true }),
-		field("p", { display_name: "P", unit: "MW", is_output: true }),
+		field("p", {
+			display_name: "P",
+			unit: "MW",
+			is_output: true,
+			series_support: "optional",
+		}),
 	],
 });
 const BUS = componentTypeDescription("Bus", "buses", {
@@ -193,6 +206,12 @@ function arrangeNetwork({
 		}),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-10", series: {} }),
 		getGetNetworkResultsMockHandler(VERSION_RESULTS),
+		getGetNetworkVersionMockHandler(
+			version(10, "Results of run 3f2a91c4", {
+				version_id: "v-10",
+				authoring_run_id: ID,
+			}),
+		),
 	);
 	return { networkReads, componentReads, versionReads };
 }
@@ -579,6 +598,138 @@ test("the type rail lists the solved types with their counts, opens on the first
 	expect(
 		generatorReads.map((read) => read.searchParams.get("version")),
 	).toEqual(["v-10"]);
+});
+
+describe("Solved series", () => {
+	const downloads = captureDownloads();
+
+	async function openSolvedSeries(attribute: string, component: string) {
+		const name = `Open the ${attribute} series of ${component}`;
+		await userEvent.click(
+			await within(
+				await screen.findByTestId(gridTestId.cell(component, attribute)),
+			).findByRole("button", { name }),
+		);
+		return within(await screen.findByRole("dialog"));
+	}
+
+	test("a generator's p chip opens a read-only panel with its statistics, naming the run's version, and Download CSV writes the series", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		await renderRun(`${PAGE}?type=generators`);
+
+		// Act
+		const sheet = await openSolvedSeries("p", "ES1-solar");
+		await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+		await userEvent.click(sheet.getByRole("button", { name: "Download CSV" }));
+
+		// Assert
+		expect(sheet.getByRole("heading", { name: /ES1-solar/ })).toHaveTextContent(
+			"ES1-solar · p",
+		);
+		expect(sheet.getByText("Read-only")).toBeInTheDocument();
+		expect(await sheet.findByText(/^Output of run/)).toHaveTextContent(
+			"Output of run 3f2a91c4, version 10",
+		);
+		expect(sheet.getByRole("link", { name: "3f2a91c4" })).toHaveAttribute(
+			"href",
+			`/runs/${ID}`,
+		);
+		expect(stat(sheet, "Min")).toHaveTextContent("1");
+		expect(stat(sheet, "Max")).toHaveTextContent("3");
+		expect(stat(sheet, "Mean")).toHaveTextContent("2");
+		expect(sheet.getByRole("list", { name: "Values" })).toHaveTextContent(
+			"t22",
+		);
+		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
+			"href",
+			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p?version=v-10",
+		);
+		for (const name of [
+			"Upload CSV…",
+			"Copy from…",
+			"Remove series",
+			/^Upload for all/,
+			/^Download all/,
+			"Download template",
+		]) {
+			expect(sheet.queryByRole("button", { name })).toBeNull();
+		}
+		expect(sheet.queryByRole("link", { name: "Edit in grid" })).toBeNull();
+		expect(downloads.map(({ fileName }) => fileName)).toEqual([
+			"ES1-solar-p.csv",
+		]);
+		expect(await downloads[0]?.text).toBe(
+			["timestep,p [MW]", "t1,1", "t2,2", "t3,3"].join("\r\n"),
+		);
+	});
+
+	test("an input series on a version that is no longer current opens read-only, read at that version", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		const reads: (string | null)[] = [];
+		server.use(
+			getGetNetworkMockHandler(({ request }) => {
+				const versionId = new URL(request.url).searchParams.get("version");
+				return network("Iberia 2035", "iberia-base", {
+					version_id: versionId ?? "v-11",
+					timesteps: ["t1", "t2", "t3"],
+					component_counts: { generators: 2, buses: 1 },
+				});
+			}),
+			getGetNetworkSeriesIndexMockHandler({
+				version_id: "v-10",
+				series: { generators: { p_max_pu: { "ES1-solar": 3 } } },
+			}),
+			http.get(
+				"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
+				({ request }) => {
+					reads.push(new URL(request.url).searchParams.get("version"));
+					return HttpResponse.json({
+						version_id: "v-10",
+						timesteps: ["t1", "t2", "t3"],
+						values: [0.25, 0.5, 0.75],
+					});
+				},
+			),
+		);
+		await renderRun(`${PAGE}?type=generators`);
+
+		// Act
+		const sheet = await openSolvedSeries("p_max_pu", "ES1-solar");
+
+		// Assert
+		await waitFor(() => expect(stat(sheet, "Max")).toHaveTextContent("0.75"));
+		expect(reads).toEqual(["v-10"]);
+		expect(sheet.getByText("Read-only")).toBeInTheDocument();
+		expect(sheet.queryByRole("button", { name: "Upload CSV…" })).toBeNull();
+		expect(sheet.queryByRole("button", { name: "Remove series" })).toBeNull();
+		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
+			"href",
+			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu?version=v-10",
+		);
+	});
+
+	test("the solved grid offers no + Series on an input with none", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		localStorage.setItem(
+			"composer.columns.PyPSA/generators#solved",
+			JSON.stringify(["bus", "p_max_pu", "p"]),
+		);
+
+		// Act
+		await renderRun(`${PAGE}?type=generators`);
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu"));
+
+		// Assert
+		expect(
+			screen.queryByRole("button", { name: /^Add a .* series for/ }),
+		).toBeNull();
+	});
 });
 
 describe("Download results (JSON)", () => {
