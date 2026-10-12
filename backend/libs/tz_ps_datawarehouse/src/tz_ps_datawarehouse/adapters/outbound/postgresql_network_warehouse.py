@@ -44,6 +44,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_records import (
     build_network_record,
     build_network_records_query,
     build_version_info,
+    share_project_row,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_saves import (
     Change,
@@ -122,7 +123,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         document = network.model_dump(mode="json")
         fields = replace(_build_fields(document, title, description), copied_from=copied_from)
         async with self._engine.begin() as connection:
-            project_id = await _lock_project(connection, network.project_name)
+            project_id = await share_project_row(connection, network.project_name)
             if project_id is None:
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             network_id = await _create_network(connection, project_id, network, fields.created_at)
@@ -433,19 +434,6 @@ def _select_network_id(key: NetworkKey) -> Select[Any]:
     )
 
 
-async def _lock_project(connection: AsyncConnection, project: str) -> int | None:
-    """In key-share mode: a rename or delete of the project waits for this call's
-    transaction, and this call waits for one already running and then finds the project
-    gone."""
-    statement = (
-        select(PROJECT.c.project_id)
-        .where(PROJECT.c.name == project)
-        .with_for_update(key_share=True)
-    )
-    found: int | None = (await connection.execute(statement)).scalar()
-    return found
-
-
 async def _lock_network(connection: AsyncConnection, key: NetworkKey) -> HeldNetwork:
     """For a write: two writes to one network take their version numbers in turn."""
     return await _get_locked_network(connection, key, _build_network_row_query().with_for_update())
@@ -465,7 +453,7 @@ def _build_network_row_query() -> Select[Any]:
 async def _get_locked_network(
     connection: AsyncConnection, key: NetworkKey, statement: Select[Any]
 ) -> HeldNetwork:
-    project_id = await _lock_project(connection, key.project)
+    project_id = await share_project_row(connection, key.project)
     row = None
     if project_id is not None:
         where = (NETWORK.c.project_id == project_id, NETWORK.c.name == key.name)

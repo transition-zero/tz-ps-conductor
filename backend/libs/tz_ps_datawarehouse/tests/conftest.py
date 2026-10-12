@@ -87,10 +87,8 @@ def _run_as_administrator(server: URL, statement: str) -> None:
 
 @pytest.fixture()
 def event_loop_thread() -> Iterator[EventLoopThread]:
-    started = EventLoopThread()
-    started.start()
-    yield started
-    started.stop()
+    with EventLoopThread() as started:
+        yield started
 
 
 def _sqlite_run_store(database_url: str, request: pytest.FixtureRequest) -> DurableRunStore:
