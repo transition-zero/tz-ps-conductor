@@ -1374,16 +1374,35 @@ lost.
   `FOR KEY SHARE` before it touches the network; a project delete takes it `FOR UPDATE`, and
   a rename takes it `FOR UPDATE` before it reads `renamed_at`. Without the shared lock, a
   network added during a rename lands under the new name, and one added during a delete
-  fails on the foreign key rather than with `ProjectNotFoundError`.
+  fails on the foreign key rather than with `ProjectNotFoundError`. A write then takes the
+  network row `FOR UPDATE`; a read of one version (`get_version`, `get_record`,
+  `list_versions`) takes the same project lock and the network row `FOR SHARE`. So a rename
+  waits for a read, and no write lands between a read's statements.
+- **A network is lineage rows (design sections 4 and 5).** Each attribute value is one
+  `value` row, each component one `component` row, and a removal is a row of its own,
+  because two branches can remove one row. A version's live rows are a snapshot's rows plus
+  the rows its segment added, less the rows its segment removed
+  (`_postgresql_lineage.build_live_rows_query`). Every snapshot is a keyframe, and every
+  version, the current one included, is read from its nearest keyframe; there is no current
+  snapshot (design section 4.3). The first version is its own keyframe, and nothing changes
+  a keyframe once it is written.
+- **A value row reads back as the type the document held.** An integer goes in
+  `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
+  entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a
+  non-finite number as its sentinel, so an unchanged NaN is not written again.
+- **No series is stored yet, and no version after the first.** `add` leaves every series
+  out; `update`, the handovers, the series reads and `delete_version` raise
+  `NotImplementedError`.
 - **Names sort `COLLATE "C"`,** which is the order Python sorts them in, whatever locale the
   database was created with.
 - **The tests run against a real server from the `embedded-postgres` wheel,** on Linux and
   Windows alike: one server for each pytest-xdist worker (`postgresql_server`), one
   empty database for each test (`postgresql_url`). The contract suites reach it as the
   `postgresql` param of `_both_warehouses`, through `build_warehouse`. A backend whose
-  `_Warehouses.stores_components` is False skips, through `needs_components`, every test
-  that reads a version's content back; that marks a backend still being built, not a
-  guarantee it does not keep.
+  `_Warehouses.stores_series`, `saves_versions` or `deletes_versions` is False skips,
+  through `needs_series`, `needs_saves` or `needs_version_deletes`, the tests that need it;
+  that marks a backend still being built, not a guarantee it does not keep. `records_a_rename_version` is a guarantee: only
+  git writes a "Rename project" version.
 - **A paused write in the project suite pauses SQL too.** `_the_first_write_paused` holds
   the first `INSERT`, `UPDATE` or `DELETE` once it has run, so its row locks are held, and
   waits off the event loop, which the other thread's call needs.

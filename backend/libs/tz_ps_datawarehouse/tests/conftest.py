@@ -129,19 +129,41 @@ class _Warehouses(NamedTuple):
     """False for a backend storing one version and no genealogy, which the contract
     exempts from the run-authored version guarantees."""
 
-    stores_components: bool = True
-    """False for a backend that keeps each network's record and versions but not yet its
-    components, which skips every test that reads a version back."""
+    records_a_rename_version: bool
+    """True for a backend that writes a version into each network's history when its
+    project is renamed."""
+
+    stores_series: bool = True
+    """False for a backend that does not yet store a series or take a handover, which
+    skips every test that needs one."""
+
+    deletes_versions: bool = True
+    """False for a backend that does not yet delete one version, which skips the tests of
+    ``delete_version``."""
+
+    saves_versions: bool = True
+    """False for a backend that does not yet save a version after the first, which skips
+    every test that does."""
 
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
-    return _Warehouses(networks, JsonProjectWarehouse(root, networks), keeps_every_version=False)
+    return _Warehouses(
+        networks,
+        JsonProjectWarehouse(root, networks),
+        keeps_every_version=False,
+        records_a_rename_version=False,
+    )
 
 
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJsonNetworkWarehouse(root)
-    return _Warehouses(networks, GitJsonProjectWarehouse(root, networks), keeps_every_version=True)
+    return _Warehouses(
+        networks,
+        GitJsonProjectWarehouse(root, networks),
+        keeps_every_version=True,
+        records_a_rename_version=True,
+    )
 
 
 def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Warehouses:
@@ -155,7 +177,10 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         warehouse.networks,
         warehouse.projects,
         keeps_every_version=True,
-        stores_components=False,
+        records_a_rename_version=False,
+        stores_series=False,
+        deletes_versions=False,
+        saves_versions=False,
     )
 
 
@@ -212,9 +237,26 @@ def keeps_every_version(_both_warehouses: _Warehouses) -> bool:
 
 
 @pytest.fixture()
-def needs_components(_both_warehouses: _Warehouses) -> None:
-    if not _both_warehouses.stores_components:
-        pytest.skip("this backend stores no components yet")
+def records_a_rename_version(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.records_a_rename_version
+
+
+@pytest.fixture()
+def needs_series(_both_warehouses: _Warehouses) -> None:
+    if not _both_warehouses.stores_series:
+        pytest.skip("this backend stores no series yet")
+
+
+@pytest.fixture()
+def needs_version_deletes(_both_warehouses: _Warehouses) -> None:
+    if not _both_warehouses.deletes_versions:
+        pytest.skip("this backend deletes no single version yet")
+
+
+@pytest.fixture()
+def needs_saves(_both_warehouses: _Warehouses) -> None:
+    if not _both_warehouses.saves_versions:
+        pytest.skip("this backend saves no later version yet")
 
 
 @dataclass(frozen=True)

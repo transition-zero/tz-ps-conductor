@@ -195,7 +195,7 @@ SNAPSHOT = Table(
         nullable=False,
         index=True,
     ),
-    # No foreign key: the current snapshot's number moves with every save.
+    # No foreign key: the first version's keyframe is written before its version row.
     Column("version_number", Integer, nullable=False),
     UniqueConstraint("snapshot_id", "network_id"),
 )
