@@ -1598,8 +1598,9 @@ lost.
   `Project.import_network` takes the `import_id` and passes it to
   `NetworkWarehouse.add` as `authoring_import_id`. `NetworkImports._save_network` treats
   `NetworkAlreadyExistsError` as success when the network's first version carries this
-  import's id, and re-raises otherwise. A `NON_VERSIONED` backend stores no id, so there a
-  replay still reads `network-exists`.
+  import's id, and re-raises otherwise. A `NON_VERSIONED` backend keeps the id only until the
+  network's next write, so a replay before then finds the saved network; after a later write
+  it reads `network-exists`.
 - **`import_staged_file` reports a failure, never raises it,** or the import would stay
   `running`. `Project.import_network` loads the file, sets the network's name to the
   requested one (never the name inside the file) and saves version 1, titled

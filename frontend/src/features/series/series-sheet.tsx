@@ -13,7 +13,7 @@ import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { displayValue } from "#/features/components/format-value";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
-import { readProblem } from "#/features/forms/problem";
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { formatCount, formatNumber, plural } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
@@ -460,7 +460,12 @@ function RemoveSeries({
 			});
 		} catch (error) {
 			setAsking(false);
-			toast.error(readProblem(error)?.detail ?? "Could not remove the series.");
+			const problem = readProblem(error);
+			const slug = problem === undefined ? undefined : problemSlug(problem);
+			if (slug === "precondition-failed" || slug === "version-conflict") {
+				await settle(queryClient, { project, name: network });
+			}
+			toast.error(problem?.detail ?? "Could not remove the series.");
 			return;
 		}
 		await settle(queryClient, { project, name: network });

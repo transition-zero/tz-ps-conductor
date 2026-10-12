@@ -190,7 +190,7 @@ test("an import uploads the file, shows Importing… while it runs, and lands on
 	expect(
 		await within(dialog).findByRole("button", { name: /Importing…/ }),
 	).toBeDisabled();
-	expect(sent).toHaveLength(1);
+	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.query.get("name")).toBe("example_3");
 	expect(sent[0]?.query.get("framework")).toBe("PyPSA");
 	expect(sent[0]?.fileName).toBe("example_3.nc");
@@ -215,6 +215,58 @@ test("an import uploads the file, shows Importing… while it runs, and lands on
 	expect(summary).toHaveTextContent(
 		"1 warningCarrier: A row with no name was skipped.",
 	);
+});
+
+test("a poll that fails once is tried again and the import still lands", async () => {
+	// Arrange
+	pollEveryTick();
+	let reads = 0;
+	server.use(
+		http.post("*/projects/:project/networks:import", () =>
+			HttpResponse.json(QUEUED, { status: 202 }),
+		),
+		http.get("*/imports/:id", () => {
+			reads += 1;
+			return reads === 1
+				? new HttpResponse(null, { status: 502 })
+				: HttpResponse.json(SUCCEEDED);
+		}),
+	);
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "example_3" }),
+	).toBeInTheDocument();
+});
+
+test("polls that keep failing say the import may still be running", async () => {
+	// Arrange
+	pollEveryTick();
+	server.use(
+		http.post("*/projects/:project/networks:import", () =>
+			HttpResponse.json(QUEUED, { status: 202 }),
+		),
+		http.get("*/imports/:id", () => new HttpResponse(null, { status: 502 })),
+	);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+	await tick();
+	await tick();
+
+	// Assert
+	expect(await within(dialog).findByText(/may still be running/)).toBeVisible();
 });
 
 test("the Imported summary is dismissed", async () => {

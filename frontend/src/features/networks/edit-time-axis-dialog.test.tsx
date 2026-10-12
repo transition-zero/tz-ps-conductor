@@ -409,3 +409,38 @@ test("a stale version offers to reload, and the next replace names the version r
 	).toBeInTheDocument();
 	expect(state.written.map((sent) => sent.ifMatch)).toEqual(['"v-7"', '"v-9"']);
 });
+
+test("a reload that fails says why and keeps the offer", async () => {
+	// Arrange
+	serveAxis(HOURS);
+	server.use(
+		http.put(TIMESTEPS, async () => {
+			server.use(
+				http.get("*/projects/:project/networks/:name", () =>
+					problemResponse(503, "unavailable", "The warehouse is down."),
+				),
+			);
+			return problemResponse(412, "precondition-failed", "stale");
+		}),
+	);
+	const dialog = await openEditor();
+	await within(dialog).findByText(
+		"No input series use the axis, so it can be replaced.",
+	);
+	fireEvent.change(within(dialog).getByLabelText("End (inclusive)"), {
+		target: { value: "2030-01-01T02:00" },
+	});
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Replace time axis" }),
+	);
+	await within(dialog).findByText("iberia-base changed since you opened it.");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText("The warehouse is down."),
+	).toBeInTheDocument();
+	expect(within(dialog).getByRole("button", { name: "Reload" })).toBeEnabled();
+});

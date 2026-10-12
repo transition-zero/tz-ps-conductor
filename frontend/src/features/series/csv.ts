@@ -27,16 +27,31 @@ function isBlank(cells: readonly string[]): boolean {
 	return cells.every((cell) => cell.trim() === "");
 }
 
+// Papaparse guesses `,` for a file whose every cell holds a decimal comma, such as
+// `2030-01-01T00:00;1,5`, so a file of exactly two cells a row on `;` is read as `;`.
+function isTwoColumnsOnSemicolon(text: string): boolean {
+	const { data, errors } = Papa.parse<string[]>(text, {
+		delimiter: ";",
+		skipEmptyLines: "greedy",
+	});
+	return (
+		data.length > 0 &&
+		errors.length === 0 &&
+		data.every((cells) => cells.length === 2)
+	);
+}
+
 /**
  * Detects `,`, `;`, tab or `|` from the rows that are not blank, since blank rows
  * defeat papaparse's guess. Blank rows at the end are dropped; blank rows between
  * others are kept, so a caller can refuse them by number.
  */
 export function parseCsv(text: string): CsvRead {
-	const { delimiter } = Papa.parse<string[]>(text, {
+	const guess = Papa.parse<string[]>(text, {
 		skipEmptyLines: "greedy",
 		preview: 20,
-	}).meta;
+	}).meta.delimiter;
+	const delimiter = isTwoColumnsOnSemicolon(text) ? ";" : guess;
 	const parsed = Papa.parse<string[]>(text, {
 		delimiter,
 		skipEmptyLines: false,

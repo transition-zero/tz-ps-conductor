@@ -206,8 +206,9 @@ PageOffset = Annotated[int, Query(ge=0)]
 RunFilterQuery = Annotated[str | None, Query(min_length=1)]
 RunLogAfter = Annotated[int | None, Query(ge=0)]
 RunLogLimit = Annotated[int, Query(ge=1, le=10_000)]
-# Query parameters, not body members, on a write whose body the route streams unparsed:
-# a series patch's top-level keys are url tokens, so a "title" member would read as one.
+# The query parameters every version write takes. A series patch needs them here rather
+# than in the body, which the route streams unparsed: its top-level keys are url tokens,
+# so a "title" member would read as one.
 VersionTitleQuery = Annotated[schemas.VersionTitle | None, Query()]
 VersionDescriptionQuery = Annotated[str | None, Query()]
 

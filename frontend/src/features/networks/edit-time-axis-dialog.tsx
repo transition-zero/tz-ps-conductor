@@ -173,6 +173,7 @@ function EditTimeAxis({
 	const { project, name } = network;
 	const [baseVersion, setBaseVersion] = useState(network.version_id);
 	const [stale, setStale] = useState(false);
+	const [reloadError, setReloadError] = useState<string | undefined>(undefined);
 	const [refused, setRefused] = useState<HeldSeries[] | undefined>(undefined);
 	const index = useQuery(getGetNetworkSeriesIndexQueryOptions(project, name));
 	const types = useQuery(
@@ -188,16 +189,21 @@ function EditTimeAxis({
 	const total = Math.max(inTheWay?.length ?? 0, held?.length ?? 0);
 
 	const reload = async () => {
-		const fresh = await queryClient.fetchQuery({
-			...getGetNetworkQueryOptions(project, name),
-			staleTime: 0,
-		});
-		await queryClient.invalidateQueries({
-			queryKey: getGetNetworkSeriesIndexQueryKey(project, name),
-		});
-		setRefused(undefined);
-		setStale(false);
-		setBaseVersion(fresh.version_id);
+		setReloadError(undefined);
+		try {
+			const fresh = await queryClient.fetchQuery({
+				...getGetNetworkQueryOptions(project, name),
+				staleTime: 0,
+			});
+			await queryClient.invalidateQueries({
+				queryKey: getGetNetworkSeriesIndexQueryKey(project, name),
+			});
+			setRefused(undefined);
+			setStale(false);
+			setBaseVersion(fresh.version_id);
+		} catch (error) {
+			setReloadError(readProblem(error)?.detail ?? `Could not reload ${name}.`);
+		}
 	};
 
 	const refuseForSeries = async (problem: Problem) => {
@@ -221,7 +227,7 @@ function EditTimeAxis({
 				<Alert variant="destructive">
 					<AlertTitle>{name} changed since you opened it.</AlertTitle>
 					<AlertDescription>
-						Reload it to edit the axis it holds now.
+						{reloadError ?? "Reload it to edit the axis it holds now."}
 					</AlertDescription>
 					<AlertAction>
 						<Button size="sm" variant="outline" onClick={() => void reload()}>
