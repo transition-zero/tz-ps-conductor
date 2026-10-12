@@ -10,6 +10,7 @@ dependencies = [
     "tz-ps-runner",
     "fastapi>=0.142.2",
     "uvicorn>=0.30",
+    "python-multipart>=0.0.20",
 ]
 
 [dependency-groups]

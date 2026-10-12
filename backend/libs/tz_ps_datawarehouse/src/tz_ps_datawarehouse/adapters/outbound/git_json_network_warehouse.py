@@ -9,7 +9,8 @@ via git plumbing. Every write that moves current also publishes it through
 network is readable there with no separate step; a write that does not move current -
 a run's version a person's save overtook - publishes nothing. Version metadata (title,
 description, parent) still lives only in the commit message and commit graph - the
-mirror carries none of it.
+mirror carries none of it but ``authoring_import_id``, which a replayed import reads
+under NON_VERSIONED to find the network it saved.
 
 Construction reconciles the mirror in both directions: ``_git.ensure_repo`` imports a
 record written under NON_VERSIONED, and ``_reconcile_a_missing_mirror`` below settles
@@ -180,6 +181,8 @@ class _Save:
 
     copied_from: CopiedFrom | None = None
 
+    authoring_import_id: str | None = None
+
     @property
     def status(self) -> str:
         return str(self.document[_STATUS])
@@ -267,6 +270,7 @@ def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetada
         restored_from=VersionId(metadata.restored_from) if metadata.restored_from else None,
         status=NetworkStatus(metadata.status),
         copied_from=metadata.copied_from,
+        authoring_import_id=metadata.authoring_import_id,
     )
 
 
@@ -390,6 +394,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 carried_from=_git.extract_series(
                     self._root, commit_sha, Path(scratch), self._limits
                 ),
+                authoring_import_id=self._reads.read_commit_metadata(
+                    commit_sha
+                ).authoring_import_id,
             )
         _git.record_mirror_publish(
             self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
@@ -424,7 +431,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     @classmethod
     def build_attempt_refs_prefix(cls) -> str:
-        return f"{_git.REF_ROOT}/attempts/"
+        return _git.ATTEMPT_REFS_PREFIX
 
     def _write_version(self, key: NetworkKey, save: _Save) -> _Written:
         project, name = _build_segments(key)
@@ -447,6 +454,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     carried_from=save.carried_from,
                     removed_series=save.removed_series,
                     kept_timesteps=save.kept_timesteps,
+                    authoring_import_id=save.authoring_import_id,
                 )
                 _git.record_mirror_publish(
                     self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
@@ -549,6 +557,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             copied_from=save.copied_from,
             restored_from=save.restored_from,
             identity=self._reads.read_commit_identity(),
+            authoring_import_id=save.authoring_import_id,
         )
 
     def _write_tree(self, name_segment: str, save: _Save) -> str:
@@ -588,9 +597,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         *,
         description: str = "",
         copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo:
         return self._write_after_any_pending_rename(
-            lambda: self._add_to_an_existing_project(network, title, description, copied_from)
+            lambda: self._add_to_an_existing_project(
+                network, title, description, copied_from, authoring_import_id
+            )
         )
 
     def _add_to_an_existing_project(
@@ -599,6 +611,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         title: str,
         description: str,
         copied_from: CopiedFrom | None,
+        authoring_import_id: str | None,
     ) -> VersionInfo:
         with project_lock(self._root, network.project_name):
             if self._is_a_rename_pending(network.project_name):
@@ -606,7 +619,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if not has_git_project(self._root, network.project_name):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             return self._create_the_first_version(
-                network, title=title, description=description, copied_from=copied_from
+                network,
+                title=title,
+                description=description,
+                copied_from=copied_from,
+                authoring_import_id=authoring_import_id,
             )
 
     def _create_the_first_version(
@@ -616,6 +633,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         title: str,
         description: str = "",
         copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo:
         """Create the first version of a network record.
 
@@ -637,6 +655,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 parent_sha=None,
                 current=_TipGuard(current_ref, _git.UNBORN),
                 copied_from=copied_from,
+                authoring_import_id=authoring_import_id,
             ),
         ).info
         logger.info(

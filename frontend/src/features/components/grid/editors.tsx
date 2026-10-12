@@ -72,7 +72,7 @@ function defaultLabel(field: FieldDescription): string {
 
 // Enter or a click elsewhere keeps a valid edit; Escape, or an edit that does not
 // parse when focus leaves, leaves the cell as it was.
-function TextEditor({
+export function TextEditor({
 	label,
 	initial,
 	placeholder,

@@ -65,6 +65,7 @@ tags:
   - name: components
   - name: registry
   - name: runs
+  - name: imports
 
 components:
 
@@ -125,6 +126,27 @@ components:
         412 `precondition-failed` otherwise. Leave it out to write whatever the
         current version is. A weak tag, a list of tags, `*` and a tag starting with
         `@` are refused with 422.
+    SeriesWriteTitle:
+      name: title
+      in: query
+      required: false
+      schema: {type: string, minLength: 1, pattern: '^[^\r\n]*$'}
+      description: >-
+        The saved version's title, such as how the series was made. A blank title,
+        or one with a line break, is refused with 422 `validation-failed` at
+        `query.title`, since a version keeps only its title's first line. Left
+        out, the server titles the version after the write, as `update series`,
+        `update series loads demand p_set` or `delete series loads demand p_set`.
+        It travels in the query because the body is a series change whose keys
+        are url tokens.
+    SeriesWriteDescription:
+      name: description
+      in: query
+      required: false
+      schema: {type: string}
+      description: >-
+        The saved version's description. Left out or blank, it is the request's
+        note, `request urn:uuid:<id>`.
     PageLimit:
       name: limit
       in: query
@@ -189,6 +211,12 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: Opaque id of a run, as returned by create_run.
+    ImportId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: Opaque id of an import, as returned by import_network.
   schemas:
 
     Error:
@@ -1506,6 +1534,165 @@ components:
         limit: {type: integer}
         offset: {type: integer}
 
+    RunLogLine:
+      type: object
+      required: [seq, at, source, text]
+      properties:
+        seq:
+          type: integer
+          description: >-
+            Rises with every line the run's attempts write, so it is the cursor `after`
+            takes. The cap's marker is the one line that changes: it takes the `seq` of
+            the first line it dropped and its count is updated in place, so a reader
+            already past it does not see the final count.
+        at:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [solver, pypsa, linopy, composer]
+          description: >-
+            What wrote the line. `composer` marks a line Composer wrote itself: that the
+            attempt restarted after a recovery, or how many lines the cap dropped.
+        text: {type: string}
+
+    RunLogAttempt:
+      type: object
+      description: >-
+        The attempt a log page shows. `job_id` changes when the run is dispatched again,
+        and `attempt` counts from 1 within one job.
+      required: [job_id, attempt]
+      properties:
+        job_id: {type: string}
+        attempt: {type: integer}
+
+    RunLogPage:
+      type: object
+      description: One page of the solver's output for a run's latest attempt.
+      required: [lines, next_after, complete, attempt]
+      properties:
+        lines:
+          type: array
+          items: {$ref: '#/components/schemas/RunLogLine'}
+        next_after:
+          type: [integer, 'null']
+          description: >-
+            The `after` that asks for the lines past this page: the last line's `seq`, or
+            the `after` that was sent when the page holds no line. Null while the run has
+            written no line and no `after` was sent.
+        complete:
+          type: boolean
+          description: >-
+            True once the run has ended and this page reaches its last line, so no
+            further line can arrive.
+        attempt:
+          oneOf:
+            - $ref: '#/components/schemas/RunLogAttempt'
+            - type: 'null'
+          description: >-
+            The attempt whose lines the page holds: the one that wrote the run's most
+            recent line. Null while the run has written no line. When it changes between
+            pages, the lines read before belong to an earlier attempt.
+
+    NetworkImport:
+      type: object
+      description: >-
+        An upload waiting to become version 1 of a new network, or one that has.
+      required: [id, status, project, name, framework, file_name, submitted_at, warnings]
+      properties:
+        id: {type: string}
+        status: {$ref: '#/components/schemas/ImportStatus'}
+        project:
+          type: string
+          description: The project the network goes into; `_unassigned` for none.
+        name:
+          type: string
+          description: The name the new network takes.
+        framework: {type: string}
+        file_name:
+          type: string
+          description: The name the file was uploaded under, without any directory.
+        submitted_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the import began reading the file. Null until it does.
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the import succeeded or failed. Null until it does. An import that
+            failed before it started has this and no `started_at`.
+        error:
+          type: [string, 'null']
+          description: >-
+            Why the import failed, in words; it names the file as it was uploaded. Null
+            unless `status` is `failed`.
+        failure_reason:
+          oneOf:
+            - $ref: '#/components/schemas/ImportFailureReason'
+            - type: 'null'
+          description: Why the import failed, as a category. Null unless `status` is `failed`.
+        load_failure_reason:
+          oneOf:
+            - $ref: '#/components/schemas/LoadFailureReason'
+            - type: 'null'
+          description: >-
+            Why the file could not be read, when the reader said. Null unless
+            `failure_reason` is `network-file-unreadable`, and for a file that read but
+            could not be modelled.
+        network:
+          oneOf:
+            - $ref: '#/components/schemas/Network'
+            - type: 'null'
+          description: >-
+            The network at the version the import wrote, with its component counts and
+            time axis. Null until the import succeeds, and once that version, or the
+            network, is gone or renamed.
+        warnings:
+          type: array
+          items: {$ref: '#/components/schemas/WriteWarning'}
+          description: >-
+            What the file reader could not carry into the network, such as a row with no
+            name. Each has type `network-file-warning` and a location of the component
+            type, then its name and attribute where known (`Carrier`,
+            `Generator.gen1.p_nom`). Empty until the import ends; a failed import keeps
+            those raised before it failed.
+
+    ImportStatus:
+      type: string
+      enum: [queued, running, succeeded, failed]
+
+    ImportFailureReason:
+      type: string
+      description: >-
+        Why an import failed. The names match the problem slugs a refusal at upload
+        uses: `network-exists` is a name another write took while the import waited, and
+        `network-file-unreadable` a file that is not a network the framework can read or
+        model. `dispatch-error` is an import nothing would queue; `unknown` is anything
+        else, which the server log explains.
+      enum:
+        - network-file-unreadable
+        - network-exists
+        - project-not-found
+        - invalid-network-values
+        - dispatch-error
+        - unknown
+
+    LoadFailureReason:
+      type: string
+      description: >-
+        Why the reader could not read a network file. `unreadable_content` covers both a
+        file of another format and one holding a value the reader will not decode.
+      enum:
+        - file_not_found
+        - permission_denied
+        - not_a_file
+        - unreadable_content
+        - load_failed
+
     RunResults:
       type: object
       description: |
@@ -1792,6 +1979,123 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks:import:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+    post:
+      tags: [imports]
+      operationId: import_network
+      summary: Upload a network file to import as a new network.
+      description: |
+        The file is the form's one part, named `file`; the network's name,
+        framework, title and description travel in the query. The import is
+        queued and runs as a job: poll the Location until its status is terminal.
+
+        A missing project, a name the project already holds, and a framework this
+        deployment cannot read are refused before the file is kept, and so is a
+        file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
+        by default). Each refusal keeps nothing.
+      parameters:
+        - name: name
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: >-
+            The new network's name. It must fit in a URL path segment, so `/`, `?`,
+            `#`, a control character, `.` and `..` are refused.
+        - name: framework
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: The framework whose reader reads the file, such as `pypsa`.
+        - name: title
+          in: query
+          required: false
+          schema: {type: [string, 'null']}
+          description: >-
+            The first version's title, on one line. Left out, it names the file.
+        - name: description
+          in: query
+          required: false
+          schema: {type: [string, 'null']}
+          description: >-
+            The first version's description. Left out or empty, it is the request
+            note.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '202':
+          description: Accepted. Location header points at the import resource.
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkImport'}
+        '404':
+          description: Project not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: A network of that name already exists in the project (`network-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '413':
+          description: The file is larger than the server takes (`file-too-large`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: The body is not `multipart/form-data`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            Validation error, including a form with no `file` part, or a framework
+            this deployment does not register or has no file reader for
+            (`unknown-framework`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /imports/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      tags: [imports]
+      operationId: get_import
+      summary: Get an import's status.
+      description: |
+        Poll this until `status` is `succeeded` or `failed`. A succeeded import
+        carries the network it wrote; a failed one says why. The uploaded file is
+        deleted either way.
+      responses:
+        '200':
+          description: The import.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkImport'}
+        '404':
+          description: Import not found (`import-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2276,6 +2580,8 @@ paths:
         to write or remove, is refused with 422 `malformed-series-change`.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/SeriesWriteTitle'
+        - $ref: '#/components/parameters/SeriesWriteDescription'
       requestBody:
         required: true
         content:
@@ -2314,7 +2620,8 @@ paths:
         '422':
           description: |
             The body holds a series this network cannot take, or is not a series
-            change at all, or the `If-Match` is not one strong entity-tag.
+            change at all, the `If-Match` is not one strong entity-tag, or the
+            `title` is blank or holds a line break.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2513,6 +2820,8 @@ paths:
         the previous version are dropped, as they are for any other edit.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/SeriesWriteTitle'
+        - $ref: '#/components/parameters/SeriesWriteDescription'
       requestBody:
         required: true
         content:
@@ -2554,8 +2863,9 @@ paths:
           description: |
             The series cannot be taken (`invalid-uploaded-series`), the body is not
             one series' values (`malformed-series-change`), the url token names no
-            component type the framework declares (`unknown-component-type`), or
-            the `If-Match` is not one strong entity-tag.
+            component type the framework declares (`unknown-component-type`), the
+            `If-Match` is not one strong entity-tag, or the `title` is blank or
+            holds a line break.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2579,6 +2889,8 @@ paths:
         current version does not hold answers 404 `series-not-found`.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/SeriesWriteTitle'
+        - $ref: '#/components/parameters/SeriesWriteDescription'
       responses:
         '200':
           description: The version the removal saved.
@@ -2609,8 +2921,8 @@ paths:
         '422':
           description: |
             The url token names no component type the framework declares
-            (`unknown-component-type`), or the `If-Match` is not one strong
-            entity-tag.
+            (`unknown-component-type`), the `If-Match` is not one strong
+            entity-tag, or the `title` is blank or holds a line break.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3791,6 +4103,46 @@ paths:
               schema: {$ref: '#/components/schemas/Run'}
         '404':
           description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/log:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [runs]
+      operationId: get_run_log
+      summary: Read the solver's output for a run, from a cursor.
+      description: |
+        The lines the latest attempt at the run has written, oldest first, while it runs
+        and after it ends. With `after`, the first `limit` lines past that cursor; with
+        no `after`, the last `limit` lines, so a first read shows the newest output.
+        Poll with `after` set to the page's `next_after` until `complete` is true.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0}
+          description: The `seq` of the last line already read.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 10000, default: 1000}
+          description: The most lines one page holds. Outside its bounds is a 422.
+      responses:
+        '200':
+          description: One page of the run's log.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunLogPage'}
+        '404':
+          description: Run not found (`run-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A cursor or limit outside its bounds.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
