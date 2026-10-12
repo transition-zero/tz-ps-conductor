@@ -300,6 +300,18 @@ jobs:
             echo "accepted=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # A failure here leaves the command comment with no reaction at all.
+      - name: Say the preview run failed
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          gh api -X POST "repos/$REPO/issues/$PR/comments" \
+            -f body="A preview run for this PR failed: https://github.com/$REPO/actions/runs/$RUN_ID"
+
   deploy:
     needs: [plan, authorise]
     if: >-
@@ -618,6 +630,17 @@ jobs:
             grep -q 'HTTP 404' <<< "$out" || { echo "$out" >&2; exit 1; }
           fi
 
+      - name: Say the preview run failed
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          gh api -X POST "repos/$REPO/issues/$PR/comments" \
+            -f body="A preview run for this PR failed: https://github.com/$REPO/actions/runs/$RUN_ID"
+
   teardown:
     needs: [plan, authorise]
     if: >-
@@ -776,3 +799,14 @@ jobs:
           COMMENT_ID: ${{ github.event.comment.id }}
         run: |
           gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=rocket
+
+      - name: Say the preview run failed
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          gh api -X POST "repos/$REPO/issues/$PR/comments" \
+            -f body="A preview run for this PR failed: https://github.com/$REPO/actions/runs/$RUN_ID"

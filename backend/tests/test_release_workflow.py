@@ -579,6 +579,22 @@ def test_the_authorise_job_can_react_to_a_comment_on_a_pr() -> None:
     }
 
 
+def test_a_failed_preview_job_says_so_on_the_pr() -> None:
+    jobs = _preview_jobs()
+
+    for name, job in (
+        ("authorise", jobs["authorise"]),
+        ("deploy", jobs["deploy"]),
+        ("teardown", _teardown_job(jobs)),
+    ):
+        step = job["steps"][-1]
+        assert step["name"] == "Say the preview run failed", name
+        assert _compact(step["if"]) == "${{failure()}}", name
+        assert _compact(step["env"]["GH_TOKEN"]) == "${{github.token}}", name
+        assert "issues/$PR/comments" in step["run"], name
+        assert "actions/runs/$RUN_ID" in step["run"], name
+
+
 def test_only_a_run_that_touches_the_preview_can_take_the_pending_place_in_its_queue() -> None:
     workflow = _load("preview.yml")
     jobs = workflow["jobs"]
@@ -655,7 +671,7 @@ def test_an_accepted_command_is_marked_seen_and_then_done() -> None:
     assert _index_named(deploy, rocket) == _index_named(deploy, _POST_PREVIEW) + 1
     assert _compact(_step_named(deploy, rocket)["if"]) == _OPEN
     assert "content=rocket" in _step_named(teardown, rocket)["run"]
-    assert teardown["steps"][-1]["name"] == rocket
+    assert teardown["steps"][-2]["name"] == rocket
     assert (
         _compact(_step_named(teardown, rocket)["if"]) == "${{github.event_name=='issue_comment'}}"
     )
@@ -699,7 +715,7 @@ def test_the_label_is_added_before_the_build_and_removed_if_the_deploy_fails() -
         "${{(failure()||cancelled())&&steps.label.outputs.added=='true'"
         "&&steps.push.outcome=='skipped'&&steps.state.outputs.open!='false'}}"
     )
-    assert job["steps"][-1] is cleanup
+    assert job["steps"][-2] is cleanup
     assert "-X DELETE" in cleanup["run"]
 
 
