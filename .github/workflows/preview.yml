@@ -223,8 +223,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: preview
+    # Reacting to a comment on a PR needs pull-requests: write as well as issues: write.
     permissions:
       issues: write
+      pull-requests: write
     outputs:
       accepted: ${{ steps.decide.outputs.accepted }}
     steps:

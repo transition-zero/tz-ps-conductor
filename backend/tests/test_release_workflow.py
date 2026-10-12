@@ -571,6 +571,14 @@ def test_the_app_token_is_minted_and_used_only_in_a_job_that_runs_no_pr_code() -
                 assert step.get("name") == "Look up the commenter's membership", step
 
 
+def test_the_authorise_job_can_react_to_a_comment_on_a_pr() -> None:
+    # A GITHUB_TOKEN with only issues: write gets HTTP 403 reacting to a comment on a PR.
+    assert _preview_jobs()["authorise"]["permissions"] == {
+        "issues": "write",
+        "pull-requests": "write",
+    }
+
+
 def test_only_a_run_that_touches_the_preview_can_take_the_pending_place_in_its_queue() -> None:
     workflow = _load("preview.yml")
     jobs = workflow["jobs"]
