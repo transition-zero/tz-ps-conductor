@@ -1,4 +1,4 @@
-"""The lineage tests of design section 13, against a real PostgreSQL server: what each
+"""The lineage tests of design section 12, against a real PostgreSQL server: what each
 version reads back, and the rows each save writes, counted in the database itself."""
 
 from __future__ import annotations
