@@ -33,6 +33,7 @@ from tz_ps_datawarehouse.adapters.outbound._paths import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._postgresql_records import (
     BYTE_ORDER,
     build_version_info,
+    share_project_row,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import NETWORK, PROJECT, VERSION
 from tz_ps_datawarehouse.adapters.outbound._postgresql_snapshots import (
@@ -81,7 +82,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> VersionInfo:
         save = _Save(title, description, datetime.now(UTC), copied_from)
         async with self._engine.begin() as connection:
-            project_id = await _lock_project(connection, network.project_name)
+            project_id = await share_project_row(connection, network.project_name)
             if project_id is None:
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             network_id = await _create_network(connection, project_id, network, save.created_at)
@@ -198,20 +199,8 @@ def _select_network_id(key: NetworkKey) -> Select[Any]:
     )
 
 
-async def _lock_project(connection: AsyncConnection, project: str) -> int | None:
-    """In key-share mode: a rename or delete of the project waits for this write, and this
-    write waits for one already running and then finds the project gone."""
-    statement = (
-        select(PROJECT.c.project_id)
-        .where(PROJECT.c.name == project)
-        .with_for_update(key_share=True)
-    )
-    found: int | None = (await connection.execute(statement)).scalar()
-    return found
-
-
 async def _lock_network(connection: AsyncConnection, key: NetworkKey) -> int:
-    project_id = await _lock_project(connection, key.project)
+    project_id = await share_project_row(connection, key.project)
     network_id = None
     if project_id is not None:
         network_id = await _lock_network_row(connection, project_id, key.name)
