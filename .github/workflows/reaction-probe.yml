@@ -1,0 +1,30 @@
+name: Reaction permission probe
+on:
+  pull_request:
+permissions: {}
+jobs:
+  issues-only:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --jq '.[0].id')
+          gh api -X POST "repos/$REPO/issues/comments/$id/reactions" -f content=eyes
+  issues-and-pull-requests:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --jq '.[0].id')
+          gh api -X POST "repos/$REPO/issues/comments/$id/reactions" -f content=rocket
