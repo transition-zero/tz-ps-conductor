@@ -54,7 +54,7 @@
 import type { RunLogLineSource } from './runLogLineSource.ts';
 
 export interface RunLogLine {
-  /** Rises with every line the run's attempts write and is never reused, so it is the cursor `after` takes. */
+  /** Rises with every line the run's attempts write, so it is the cursor `after` takes. The cap's marker is the one line that changes: it takes the `seq` of the first line it dropped and its count is updated in place, so a reader already past it does not see the final count. */
   seq: number;
   at: string;
   /** What wrote the line. `composer` marks a line Composer wrote itself: that the attempt restarted after a recovery, or how many lines the cap dropped. */
