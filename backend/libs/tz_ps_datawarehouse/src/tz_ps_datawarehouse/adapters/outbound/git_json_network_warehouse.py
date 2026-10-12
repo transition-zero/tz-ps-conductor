@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -443,7 +443,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         # Held across the ref transaction and the mirror write so the two move together,
         # and so a run's refs cannot land after a delete removed every ref it found.
         with self._mirror.hold(key):
-            refs = self._read_refs_of(key)
+            refs = self._read_refs_of(key, save.parent_sha)
             # A rename that stopped before its ref transaction has moved the mirror but
             # not the refs, so a save here would recreate the old mirror record.
             if self._is_a_rename_pending(key.project, refs):
@@ -471,9 +471,28 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             advanced,
         )
 
-    def _read_refs_of(self, key: NetworkKey, *also: str) -> _git.RefSnapshot:
-        """Every ref of the network, its project's rename intent, and ``also``, in one
-        read. Read again under any lock taken after it."""
+    def _read_refs_of(
+        self, key: NetworkKey, *versions: VersionId | str | None, also: Sequence[str] = ()
+    ) -> _git.RefSnapshot:
+        """The network's ``current`` ref, its project's rename intent and the named
+        versions' refs, in one read. A version the snapshot was not asked for reads as
+        absent. Read again under any lock taken after it."""
+        project, name = _build_segments(key)
+        return _git.read_refs(
+            self._root,
+            GitJsonNetworkWarehouse.build_network_current_ref(project, name),
+            _git_rename.build_intent_ref(key.project),
+            *(
+                GitJsonNetworkWarehouse.build_network_version_ref(project, name, str(version))
+                for version in versions
+                if version is not None and _COMMIT_ID.fullmatch(str(version))
+            ),
+            *also,
+        )
+
+    def _read_whole_namespace_of(self, key: NetworkKey, *also: str) -> _git.RefSnapshot:
+        """Every ref of the network, which grows with its history: for a listing or a
+        delete, which need every version."""
         project, name = _build_segments(key)
         return _git.read_refs(
             self._root,
@@ -639,7 +658,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         with project_lock(self._root, network.project_name):
             refs = self._read_refs_of(
                 network.network_key,
-                build_project_current_ref(encode_project_segment(network.project_name)),
+                also=[build_project_current_ref(encode_project_segment(network.project_name))],
             )
             if self._is_a_rename_pending(network.project_name, refs):
                 raise _PendingRenameError(network.project_name)
@@ -725,7 +744,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         parent_version_id: VersionId,
         expected_version_id: VersionId | None,
     ) -> VersionInfo:
-        refs = self._read_refs_of(write_request.key)
+        refs = self._read_refs_of(write_request.key, parent_version_id)
         guard = self._build_tip_guard(write_request.key, expected_version_id, refs)
         parent_sha = self._find_parent_sha(write_request.key, guard, parent_version_id, refs)
         written = self._write_version_and_publish(write_request, parent_sha, guard)
@@ -735,7 +754,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _write_version_appended_by_a_run(
         self, write_request: _WriteRequest, parent_version_id: VersionId, authored_by: RunAttempt
     ) -> VersionInfo:
-        refs = self._read_refs_of(write_request.key)
+        refs = self._read_refs_of(write_request.key, parent_version_id)
         if self._find_current_sha(write_request.key, refs) is None:
             raise_logged(logger, NetworkNotFoundError(write_request.key))
         already = self._find_version_this_attempt_wrote(authored_by.attempt_id)
@@ -1045,7 +1064,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _get_commit_sha(self, key: NetworkKey, version_id: VersionId | None) -> str:
-        refs = self._read_refs_of(key)
+        refs = self._read_refs_of(key, version_id)
         current_sha = self._find_current_sha(key, refs)
         if current_sha is None:
             raise_logged(logger, NetworkNotFoundError(key))
@@ -1132,7 +1151,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         run_id: str | None = None,
         parent_version_id: VersionId | None = None,
     ) -> list[VersionInfo]:
-        refs = self._read_refs_of(key)
+        refs = self._read_whole_namespace_of(key)
         if self._find_current_sha(key, refs) is None:
             raise_logged(logger, NetworkNotFoundError(key))
 
@@ -1180,7 +1199,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         # against. Under it, one of the two goes second and sees the other.
         project, name = _build_segments(key)
         with self._mirror.hold(key):
-            held = self._read_refs_of(key, GitJsonNetworkWarehouse.build_attempt_refs_prefix())
+            held = self._read_whole_namespace_of(
+                key, GitJsonNetworkWarehouse.build_attempt_refs_prefix()
+            )
             if self._is_a_rename_pending(key.project, held):
                 raise _PendingRenameError(key.project)
             current_sha = self._find_current_sha(key, held)
@@ -1226,7 +1247,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         # write down with it.
         project, name = _build_segments(key)
         with self._mirror.hold(key):
-            held = self._read_refs_of(key, GitJsonNetworkWarehouse.build_attempt_refs_prefix())
+            held = self._read_whole_namespace_of(
+                key, GitJsonNetworkWarehouse.build_attempt_refs_prefix()
+            )
             # Before any ref is acted on: a rename stopped before its ref transaction still
             # holds them under the old name, and its roll-forward expects every one.
             if self._is_a_rename_pending(key.project, held):

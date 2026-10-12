@@ -591,6 +591,54 @@ class TestASaveReadsItsRefsOncePerStep:
         assert len(read) == 2
 
 
+def _record_ref_patterns(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    patterns: list[str] = []
+    real = subprocess.run
+
+    def _recording(args: list[str], *rest: Any, **kwargs: Any) -> Any:
+        if args[:2] == ["git", "for-each-ref"]:
+            patterns.extend(arg for arg in args[2:] if not arg.startswith("--"))
+        return real(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", _recording)
+    return patterns
+
+
+class TestAReadNamesTheRefsItNeeds:
+    """A read of the current version must not list the network's version refs, whose
+    number grows with its history."""
+
+    def test_a_read_of_the_current_version(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        warehouse.update(KEY, _network(), "v2")
+        patterns = _record_ref_patterns(monkeypatch)
+
+        # Act
+        warehouse.get_version(KEY)
+
+        # Assert
+        assert patterns
+        assert not [pattern for pattern in patterns if pattern.endswith("/")]
+
+    def test_an_update_naming_its_parent(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        v1 = warehouse._create_the_first_version(_network(), title="v1")
+        warehouse.update(KEY, _network(), "v2")
+        patterns = _record_ref_patterns(monkeypatch)
+
+        # Act
+        warehouse.update(KEY, _network(), "v3", parent_version_id=v1.version_id)
+
+        # Assert
+        assert not [pattern for pattern in patterns if pattern.endswith("/")]
+        assert any(pattern.endswith(f"/versions/{v1.version_id}") for pattern in patterns)
+
+
 class TestRecords:
     def test_get_record_reports_the_current_version(
         self, warehouse: GitJsonNetworkWarehouse
