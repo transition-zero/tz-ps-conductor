@@ -75,7 +75,10 @@ def load_calliope_yaml(text: str) -> Any:
 
 def _canonical(content: Any) -> Any:
     if isinstance(content, dict):
-        return {str(key): _canonical(value) for key, value in content.items()}
+        expanded: dict[str, Any] = {}
+        for key, value in content.items():
+            _set_nested(expanded, str(key), _canonical(value))
+        return expanded
     if isinstance(content, list):
         return [_canonical(value) for value in content]
     if isinstance(content, float) and not math.isfinite(content):
@@ -83,8 +86,25 @@ def _canonical(content: Any) -> Any:
     return content
 
 
+def _set_nested(target: dict[str, Any], key: str, value: Any) -> None:
+    """Set ``key`` as Calliope's ``AttrDict.set_key`` does: a dotted key is a path into
+    nested mappings, and a mapping set where one exists is merged into it."""
+    head, dot, rest = key.partition(".")
+    if dot:
+        if not isinstance(target.get(head), dict):
+            target[head] = {}
+        _set_nested(target[head], rest, value)
+    elif isinstance(value, dict) and isinstance(target.get(head), dict):
+        for inner, inner_value in value.items():
+            _set_nested(target[head], inner, inner_value)
+    else:
+        target[head] = value
+
+
 def hash_math_content(content: Any) -> str:
     """sha256 of the content's canonical JSON, with a non-finite float as its sentinel
-    string, so the hash does not depend on the file's layout or comments."""
+    string and dotted keys expanded, so the hash does not depend on the file's layout or
+    comments, nor on whether Calliope has already expanded the keys, as it has in a
+    NetCDF file's maths."""
     canonical = json.dumps(_canonical(content), sort_keys=True, separators=(",", ":"))
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()

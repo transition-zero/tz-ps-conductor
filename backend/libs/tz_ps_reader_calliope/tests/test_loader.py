@@ -178,3 +178,17 @@ def test_a_tech_level_value_that_differs_between_nodes_is_refused_by_the_reader(
     assert refused.value.detail is not None
     for name in named:
         assert name in refused.value.detail
+
+
+def test_a_netcdf_that_applies_operate_stores_it_as_the_pinned_file(
+    rewrite_calliope_file: Any,
+) -> None:
+    # Calliope expands operate.yaml's dotted keys (`flow_cap.active: false`) before it
+    # writes the file, so the stored content differs in form from the pinned file only.
+    def apply_operate(config: dict[str, Any]) -> dict[str, Any]:
+        config["init"]["extra_math"] = ["operate"]
+        return config
+
+    path = rewrite_calliope_file("national_scale.nc", config=apply_operate)
+
+    assert load_calliope_model(path).math == {"operate": None}
