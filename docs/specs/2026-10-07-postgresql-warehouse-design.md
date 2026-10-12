@@ -159,6 +159,7 @@ erDiagram
         boolean boolean_value
         float8[] curve_x
         float8[] values "one number for each timestep"
+        text archived_in "the archive batch holding a copy of values"
         int added_in FK "version number"
     }
     VALUE_REMOVAL {
@@ -268,6 +269,7 @@ CREATE TABLE value (
   boolean_value   boolean,
   curve_x         float8[],
   values          float8[],
+  archived_in     text,                       -- section 10; null until archived
   added_in        int NOT NULL,
   FOREIGN KEY (network_id, added_in) REFERENCES version ON DELETE CASCADE
 );
@@ -511,8 +513,8 @@ The rows visited are the distinct rows that match the condition, plus one index 
 
 **How.**
 
-1. `COPY (SELECT ... FROM value WHERE is_output AND row_id = ANY(:rows)) TO 'gs://bucket/archive/<batch>.parquet'`, through pg_parquet or through DuckDB as in section 8.
-2. One transaction: lock the network row with `SELECT ... FOR UPDATE`, test the policy again for each row, then null the `values` column of each row that still qualifies and set `archived_in` to the batch name on it. A row that a read or a save made current, recent or the latest solve since step 1 keeps its numbers. The row stays, so its lineage still answers which versions hold it.
+1. `COPY (SELECT ... FROM value WHERE is_output AND value_kind = 'series' AND row_id = ANY(:rows)) TO 'gs://bucket/archive/<batch>.parquet'`, through pg_parquet or through DuckDB as in section 8. The policy picks series rows only, so a scalar output such as `p_nom_opt` never moves.
+2. One transaction: lock the network row with `SELECT ... FOR UPDATE`, test the policy again for each row of step 1, then null the `values` column of each row that still qualifies and set `archived_in` to the batch name on it. A row that a read or a save made current, recent or the latest solve since step 1 keeps its numbers. The row stays, so its lineage still answers which versions hold it.
 3. A read of one version whose rows are archived restores them with the reverse `COPY` before it answers, and sets `last_accessed_at`, so a version that is read again stays restored. The search of section 9 reads no series, so it never needs a restore.
 
 Step 1 is outside the transaction, on purpose. A failure between 1 and 2 leaves one unused object, which the next run of the job overwrites.
