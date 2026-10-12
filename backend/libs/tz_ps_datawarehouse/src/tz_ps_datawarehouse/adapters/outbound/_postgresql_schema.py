@@ -31,12 +31,11 @@ METADATA = MetaData(
 )
 
 
-def _point_at_own_snapshot(column: str, *, use_alter: bool = False) -> ForeignKeyConstraint:
+def _point_at_own_snapshot(column: str) -> ForeignKeyConstraint:
     # Checked at commit: a network delete drops a snapshot and its pointer together.
     return ForeignKeyConstraint(
         [column, "network_id"],
         ["snapshot.snapshot_id", "snapshot.network_id"],
-        use_alter=use_alter,
         deferrable=True,
         initially="DEFERRED",
     )
@@ -70,9 +69,7 @@ NETWORK = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("current_version_number", Integer, nullable=True),
     # Null only inside the transaction that adds the network.
-    Column("current_snapshot_id", BigInteger, nullable=True),
     UniqueConstraint("project_id", "name"),
-    _point_at_own_snapshot("current_snapshot_id", use_alter=True),
 )
 
 VERSION = Table(
