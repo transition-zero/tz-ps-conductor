@@ -656,9 +656,23 @@ test("a second Save before the first is answered sends nothing more", async () =
 	const dialog = await openSave();
 	const save = dialog.getByRole("button", { name: "Save version" });
 
+	// The save's last request; its toast follows. Waiting on it rather than on the
+	// find keeps the save's refresh, which outlasts one second on a slow runner, out of
+	// the find's timeout.
+	const versionsReadAfterSave = new Promise<void>((resolve) => {
+		const listener = ({ request }: { request: Request }) => {
+			if (sent.length > 0 && request.url.endsWith("/versions")) {
+				server.events.removeListener("response:mocked", listener);
+				resolve();
+			}
+		};
+		server.events.on("response:mocked", listener);
+	});
+
 	// Act
 	fireEvent.click(save);
 	fireEvent.click(save);
+	await versionsReadAfterSave;
 
 	// Assert
 	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
