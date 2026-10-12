@@ -3,17 +3,15 @@ future driver-backed backend cannot leak into a contract import."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
 
 def build_warehouse(storage: StorageConfig) -> Warehouse:
-    if storage.warehouse_kind is WarehouseKind.GIT:
-        return _build_git_warehouse(storage)
-    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
-        return _build_postgresql_warehouse(storage)
-    return _build_non_versioned_warehouse(storage)
+    return _WAREHOUSE_BUILDERS[storage.warehouse_kind](storage)
 
 
 def build_async_warehouse(storage: StorageConfig) -> AsyncWarehouse:
@@ -94,3 +92,10 @@ def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
 def _get_warehouse_url(storage: StorageConfig) -> str:
     assert storage.warehouse_url is not None
     return storage.warehouse_url
+
+
+_WAREHOUSE_BUILDERS: dict[WarehouseKind, Callable[[StorageConfig], Warehouse]] = {
+    WarehouseKind.GIT: _build_git_warehouse,
+    WarehouseKind.NON_VERSIONED: _build_non_versioned_warehouse,
+    WarehouseKind.POSTGRESQL: _build_postgresql_warehouse,
+}

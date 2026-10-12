@@ -4,14 +4,14 @@ import asyncio
 import logging
 import threading
 from collections.abc import Coroutine
-from typing import Any, TypeVar
+from typing import Any, Self, TypeVar
 
 _Answer = TypeVar("_Answer")
 
 logger = logging.getLogger(__name__)
 
 STOP_SECONDS = 10.0
-"""How long ``stop`` waits for a call that still runs on the loop."""
+"""How long the end of the ``with`` block waits for a call that still runs on the loop."""
 
 
 class EventLoopThread:
@@ -24,27 +24,11 @@ class EventLoopThread:
             target=self._loop.run_forever, name="tz-ps-warehouse-loop", daemon=True
         )
 
-    def run_until_complete(
-        self, coroutine: Coroutine[Any, Any, _Answer], timeout: float | None = None
-    ) -> _Answer:
-        """Raises TimeoutError, and cancels the call, when ``timeout`` seconds pass first."""
-        if threading.current_thread() is self._thread:
-            coroutine.close()
-            raise RuntimeError("a warehouse call from its own event loop would never finish")
-        if not self._thread.is_alive():
-            coroutine.close()
-            raise RuntimeError("a warehouse call before start() or after stop() would never finish")
-        future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
-        try:
-            return future.result(timeout)
-        except TimeoutError:
-            future.cancel()
-            raise
-
-    def start(self) -> None:
+    def __enter__(self) -> Self:
         self._thread.start()
+        return self
 
-    def stop(self) -> None:
+    def __exit__(self, *exception: object) -> None:
         """Leaves a loop that a call still blocks to end with the process, since the thread
         is a daemon, rather than wait for it."""
         if self._thread.is_alive():
@@ -55,3 +39,20 @@ class EventLoopThread:
             return
         if not self._loop.is_closed():
             self._loop.close()
+
+    def run_until_complete(
+        self, coroutine: Coroutine[Any, Any, _Answer], timeout: float | None = None
+    ) -> _Answer:
+        """Raises TimeoutError, and cancels the call, when ``timeout`` seconds pass first."""
+        if threading.current_thread() is self._thread:
+            coroutine.close()
+            raise RuntimeError("a warehouse call from its own event loop would never finish")
+        if not self._thread.is_alive():
+            coroutine.close()
+            raise RuntimeError("a warehouse call outside the loop's with block would never finish")
+        future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+        try:
+            return future.result(timeout)
+        except TimeoutError:
+            future.cancel()
+            raise

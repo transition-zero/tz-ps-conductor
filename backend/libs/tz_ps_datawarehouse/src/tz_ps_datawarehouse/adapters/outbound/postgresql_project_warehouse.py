@@ -20,6 +20,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_records import (
     find_project_id,
     is_violation,
     list_network_records,
+    lock_project_row,
     select_projects,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import (
@@ -31,13 +32,15 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
-    ReservedProjectError,
 )
-from tz_ps_datawarehouse.warehouse import AsyncProjectWarehouse, find_renamed_project
+from tz_ps_datawarehouse.warehouse import (
+    AsyncProjectWarehouse,
+    find_renamed_project,
+    validate_not_reserved,
+    validate_renameable,
+)
 
 logger = logging.getLogger(__name__)
-
-RESERVED_PROJECT = ""
 
 
 class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
@@ -45,7 +48,7 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         self._engine = engine
 
     async def create(self, project: ProjectModel) -> ProjectRecord:
-        _validate_not_reserved(project.name)
+        validate_not_reserved(logger, project.name)
         now = datetime.now(UTC)
         statement = (
             insert_or_ignore(PROJECT)
@@ -61,7 +64,7 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         return ProjectRecord(project=project, created_at=now, updated_at=now)
 
     async def update(self, project: ProjectModel) -> ProjectRecord:
-        _validate_not_reserved(project.name)
+        validate_not_reserved(logger, project.name)
         statement = (
             update(PROJECT)
             .where(PROJECT.c.name == project.name)
@@ -78,21 +81,14 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
     async def rename(
         self, old: str, new_name: str, *, description: str | None = None
     ) -> ProjectRecord:
-        if not await self.exists(old):
-            raise_logged(logger, ProjectNotFoundError(old))
-        _validate_renameable(old, new_name)
-        if old == new_name:
-            return await self._update_description(old, description)
         async with self._engine.begin() as connection:
-            record = await _move_project(connection, old, new_name, description)
+            project_id = await _lock_project(connection, old)
+            validate_renameable(logger, old, new_name)
+            if old == new_name:
+                return await _update_description(connection, project_id, description)
+            record = await _move_project(connection, project_id, old, new_name, description)
         logger.info("renamed project %r to %r", old, new_name)
         return record
-
-    async def _update_description(self, name: str, description: str | None) -> ProjectRecord:
-        current = await self.get(name)
-        if description is None or description == current.project.description:
-            return current
-        return await self.update(ProjectModel(name=name, description=description))
 
     async def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
         statement = select(PROJECT_ALIAS).where(PROJECT_ALIAS.c.renamed_at > as_of)
@@ -111,7 +107,7 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         return build_project_record(row)
 
     async def delete(self, name: str, *, cascade: bool = False) -> None:
-        _validate_not_reserved(name)
+        validate_not_reserved(logger, name)
         async with self._engine.begin() as connection:
             project_id = await _lock_project(connection, name)
             if cascade:
@@ -139,20 +135,8 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         return [build_project_record(row) for row in rows]
 
 
-def _validate_not_reserved(name: str) -> None:
-    if name == RESERVED_PROJECT:
-        raise_logged(logger, ReservedProjectError(name))
-
-
-def _validate_renameable(old: str, new_name: str) -> None:
-    for name in (old, new_name):
-        _validate_not_reserved(name)
-    ProjectModel(name=new_name)
-
-
 async def _lock_project(connection: AsyncConnection, name: str) -> int:
-    statement = select(PROJECT.c.project_id).where(PROJECT.c.name == name).with_for_update()
-    project_id: int | None = (await connection.execute(statement)).scalar()
+    project_id = await lock_project_row(connection, name)
     if project_id is None:
         raise_logged(logger, ProjectNotFoundError(name))
     return project_id
@@ -167,12 +151,24 @@ async def _validate_holds_no_networks(
         raise_logged(logger, ProjectHasNetworksError(name, count))
 
 
-async def _move_project(
-    connection: AsyncConnection, old: str, new_name: str, description: str | None
+async def _update_description(
+    connection: AsyncConnection, project_id: int, description: str | None
 ) -> ProjectRecord:
-    """``renamed_at`` is taken once the project's row is locked, so a network write that
-    locks that row first has finished before it."""
-    project_id = await _lock_project(connection, old)
+    statement = select_projects().where(PROJECT.c.project_id == project_id)
+    current = (await connection.execute(statement)).one()
+    if description is None or description == current.description:
+        return build_project_record(current)
+    changed = {"description": description, "updated_at": datetime.now(UTC)}
+    record = build_project_record(await _update_project(connection, project_id, changed))
+    logger.info("updated project %r", record.project.name)
+    return record
+
+
+async def _move_project(
+    connection: AsyncConnection, project_id: int, old: str, new_name: str, description: str | None
+) -> ProjectRecord:
+    """Call with the project's row locked: ``renamed_at`` is taken after the lock, so a
+    network write that locks that row first has finished before it."""
     renamed_at = datetime.now(UTC)
     moved = {"name": new_name, "updated_at": renamed_at}
     if description is not None:
