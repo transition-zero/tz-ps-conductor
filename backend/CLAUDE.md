@@ -1682,6 +1682,9 @@ DuckDB binds that solver alone.
   so a misspelt option never solves with the default. Calliope's set is
   `tz_ps_solver_calliope.parameters.ACCEPTED_PARAMETERS`; PyPSA applies the rule when it
   takes params (#39). The run route takes no params, so only `Network.solve` passes any.
+  `solver_options` is closed the same way, by an allow list of option names
+  (`ACCEPTED_SOLVER_OPTIONS`), because several HiGHS options write files on the solving
+  host; PyPSA must apply the same list when #39 lets params reach its solver.
 - **A solved frame may hold NaN, and the output handover keeps its row.** DuckDB reads a
   pandas NaN as NULL and a plain `UNPIVOT` drops a NULL, so a timestep would go missing
   and the warehouse would refuse the series. `_output_handover` unpivots with `INCLUDE

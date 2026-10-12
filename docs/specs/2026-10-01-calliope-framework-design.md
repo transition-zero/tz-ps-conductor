@@ -658,7 +658,7 @@ four ways:
 | Where | Keys | Why |
 | --- | --- | --- |
 | Declared attributes on `Global` | `mode`, `ensure_feasibility`, `objective`, and `math`, which replaces Calliope's `extra_math` and `math_paths` ("Custom maths") | Each changes what is solved, so it is versioned with the network and survives an edit |
-| Run `params` | `backend`, `solver`, `solver_io`, `solver_options`, `zero_threshold`, `shadow_prices`, `postprocessing_active` | How to solve, or what to report, not what is solved |
+| Run `params` | `backend`, `solver`, `solver_io`, `solver_options`, `zero_threshold`, `shadow_prices`, `postprocessing_active` | How to solve, or what to report, not what is solved. `solver_options` names only options on an allow list of HiGHS options, because several HiGHS options write files on the solving host |
 | Applied at import, then dropped | `name` (becomes the network name), `subset`, `retain_inactive`, `broadcast_input_data`, `date_format`, `datetime_format`, `distance_unit`, `pre_validate_math_strings`, `calliope_version` (checked against the pin) | The inputs already hold their effect. `distance_unit`, for example, has already turned coordinates into the stored `distance` values |
 | Refused or ignored | `resample`, `time_cluster`, and a `mode` other than `base`, are refused at import. `operate` and `spores` settings wait for those modes. `save_logs` is ignored, because it names a path on the host | |
 

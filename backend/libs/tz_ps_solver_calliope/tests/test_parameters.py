@@ -34,3 +34,35 @@ def test_backend_goes_to_the_build_and_every_other_key_to_the_solve() -> None:
 
     assert parameters.backend == "pyomo"
     assert parameters.solve == {"solver": "glpk", "solver_options": {"threads": 1}}
+
+
+@pytest.mark.parametrize("option", ["log_file", "solution_file", "write_model_file"])
+def test_a_solver_option_off_the_allow_list_is_refused_naming_it(option: str) -> None:
+    from tz_ps_solver_calliope.parameters import validate_run_parameters
+
+    with pytest.raises(SolveError) as raised:
+        validate_run_parameters({"solver_options": {"threads": 1, option: "/tmp/out"}})
+
+    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert f"'{option}'" in str(raised.value)
+    assert "time_limit" in str(raised.value)
+
+
+def test_solver_options_that_are_not_a_mapping_are_refused() -> None:
+    from tz_ps_solver_calliope.parameters import validate_run_parameters
+
+    with pytest.raises(SolveError) as raised:
+        validate_run_parameters({"solver_options": ["log_file"]})
+
+    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert "solver_options" in str(raised.value)
+
+
+def test_every_allowed_solver_option_is_a_highs_option() -> None:
+    highspy = pytest.importorskip("highspy")
+    from tz_ps_solver_calliope.parameters import ACCEPTED_SOLVER_OPTIONS
+
+    options = highspy.Highs()
+    for name in ACCEPTED_SOLVER_OPTIONS:
+        status, _ = options.getOptionValue(name)
+        assert status == highspy.HighsStatus.kOk, name

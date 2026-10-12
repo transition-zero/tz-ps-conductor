@@ -50,3 +50,9 @@ Feature: Solving a Calliope network with HiGHS
     When a run is submitted for the Calliope network with params {"solver_option": {}} and polled to completion
     Then the Calliope run fails with failure reason "solver_error"
     And the run's error names "solver_option"
+
+  Scenario: A HiGHS option that writes a file fails a Calliope run, naming it
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    When a run is submitted for the Calliope network with params {"solver_options": {"log_file": "highs.log"}} and polled to completion
+    Then the Calliope run fails with failure reason "solver_error"
+    And the run's error names "log_file"
