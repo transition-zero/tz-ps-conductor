@@ -7,7 +7,7 @@ from functools import partial
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine, migrate
+from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine, migrate_to_head
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import STOP_SECONDS, EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql_network_warehouse import (
     PostgresqlNetworkWarehouse,
@@ -26,26 +26,19 @@ logger = logging.getLogger(__name__)
 
 def build_postgresql_warehouse(url: str) -> Warehouse:
     """Every call runs on one event loop thread of its own, which ``stop`` ends."""
+    migrate_to_head(url)
+    engine = build_engine(url)
     loop_thread = EventLoopThread()
     loop_thread.start()
-    engine = build_engine(url)
-    stop = partial(_stop_on_the_loop_thread, engine, loop_thread)
-    try:
-        loop_thread.run_until_complete(migrate(engine))
-    except BaseException:
-        stop()
-        raise
     return Warehouse(
         networks=SyncNetworkWarehouse(PostgresqlNetworkWarehouse(engine), loop_thread),
         projects=SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread),
-        stop=stop,
+        stop=partial(_stop_on_the_loop_thread, engine, loop_thread),
     )
 
 
 def build_async_postgresql_warehouse(url: str) -> AsyncWarehouse:
-    """The connections open on the caller's event loop at the first call, so the
-    migration runs on a loop of its own first."""
-    build_postgresql_warehouse(url).stop()
+    migrate_to_head(url)
     engine = build_engine(url)
     return AsyncWarehouse(
         networks=PostgresqlNetworkWarehouse(engine),

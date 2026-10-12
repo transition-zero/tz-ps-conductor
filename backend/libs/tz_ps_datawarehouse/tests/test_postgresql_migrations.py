@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
     MIGRATION_LOCK_KEY,
     build_engine,
-    migrate,
+    migrate_to_head,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import METADATA
 
@@ -38,10 +38,6 @@ def _run_on_the_database(url: str, work: Any) -> Any:
     return asyncio.run(run())
 
 
-async def _migrate(engine: AsyncEngine) -> None:
-    await migrate(engine)
-
-
 async def _read_table_names(engine: AsyncEngine) -> set[str]:
     async with engine.connect() as connection:
         names: list[str] = await connection.run_sync(lambda sync: inspect(sync).get_table_names())
@@ -60,7 +56,7 @@ def test_migrate_takes_a_fresh_database_from_no_tables_to_every_spine_table(
     before = _list_tables(postgresql_url)
 
     # Act
-    _run_on_the_database(postgresql_url, _migrate)
+    migrate_to_head(postgresql_url)
 
     # Assert
     assert before == set()
@@ -72,7 +68,6 @@ def _compare_with_the_schema(connection: Connection) -> list[Any]:
 
 
 async def _read_the_difference(engine: AsyncEngine) -> list[Any]:
-    await migrate(engine)
     async with engine.connect() as connection:
         difference: list[Any] = await connection.run_sync(_compare_with_the_schema)
     return difference
@@ -80,6 +75,9 @@ async def _read_the_difference(engine: AsyncEngine) -> list[Any]:
 
 def test_migrating_to_head_leaves_nothing_for_autogenerate_to_do(postgresql_url: str) -> None:
     """A column added to _postgresql_schema.py without a revision fails here."""
+    # Arrange
+    migrate_to_head(postgresql_url)
+
     # Act
     difference = _run_on_the_database(postgresql_url, _read_the_difference)
 
@@ -95,10 +93,10 @@ async def _count_version_rows(engine: AsyncEngine) -> int:
 
 def test_migrating_twice_is_a_no_op(postgresql_url: str) -> None:
     # Arrange
-    _run_on_the_database(postgresql_url, _migrate)
+    migrate_to_head(postgresql_url)
 
     # Act
-    _run_on_the_database(postgresql_url, _migrate)
+    migrate_to_head(postgresql_url)
 
     # Assert
     assert _list_tables(postgresql_url) == SPINE_TABLES | {ALEMBIC_VERSION}
@@ -106,20 +104,19 @@ def test_migrating_twice_is_a_no_op(postgresql_url: str) -> None:
 
 
 async def _migrate_while_the_lock_is_held(url: str) -> bool:
-    holder, migrating = build_engine(url), build_engine(url)
+    holder = build_engine(url)
     try:
         async with holder.begin() as connection:
             await connection.execute(
                 text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
             )
-            migration = asyncio.create_task(migrate(migrating))
+            migration = asyncio.create_task(asyncio.to_thread(migrate_to_head, url))
             await asyncio.sleep(_BLOCKED_SECONDS)
             has_waited = not migration.done()
         await migration
         return has_waited
     finally:
         await holder.dispose()
-        await migrating.dispose()
 
 
 def test_a_migration_waits_while_another_process_migrates(postgresql_url: str) -> None:
