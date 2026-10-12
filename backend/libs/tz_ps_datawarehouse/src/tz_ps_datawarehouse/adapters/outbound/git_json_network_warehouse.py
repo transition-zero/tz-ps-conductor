@@ -431,7 +431,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     @classmethod
     def build_attempt_refs_prefix(cls) -> str:
-        return f"{_git.REF_ROOT}/attempts/"
+        return _git.ATTEMPT_REFS_PREFIX
 
     def _write_version(self, key: NetworkKey, save: _Save) -> _Written:
         project, name = _build_segments(key)

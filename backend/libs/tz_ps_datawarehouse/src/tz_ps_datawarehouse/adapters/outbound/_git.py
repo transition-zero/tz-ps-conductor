@@ -75,6 +75,7 @@ from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitN
 logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
+ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -1136,7 +1137,11 @@ def _migrate_network_file(
 
     A change to a record git already holds is not discarded and does not silently
     win over git's version either: it is committed as a new version off git's
-    current tip, the newest edit standing as `update()` would leave it.
+    current tip, the newest edit standing as `update()` would leave it. A record
+    naming an import other than the one git's first commit names was deleted and
+    imported again under NON_VERSIONED: it starts a new history, and the old
+    network's version refs go as a delete would remove them, so a replay of that
+    import finds its own version first.
 
     Held under the record's own lock for the whole of this, the same lock
     `_json_mirror` holds across a live write's ref move and mirror publish: without
@@ -1177,8 +1182,16 @@ def _migrate_network_file(
             return False
 
         stored = StoredNetwork.load(path, DuckdbLimits.build_default(root))
-        if current_sha is not None and _is_network_at_git_tip(
-            root, name, current_sha, stored.network
+        import_id = payload.get(AUTHORING_IMPORT_KEY)
+        replaced = (
+            _list_refs_a_recreated_network_replaces(root, project, name)
+            if current_sha is not None and _is_recreated(root, current_sha, import_id)
+            else None
+        )
+        if (
+            current_sha is not None
+            and replaced is None
+            and _is_network_at_git_tip(root, name, current_sha, stored.network)
         ):
             # record_mirror_publish is its own ref transaction, separate from the
             # write that just landed - if only that one failed, the content
@@ -1192,7 +1205,7 @@ def _migrate_network_file(
             )
             return False
 
-        if current_sha is None:
+        if current_sha is None or replaced is not None:
             commit_sha = _commit_network(
                 root,
                 name,
@@ -1201,7 +1214,7 @@ def _migrate_network_file(
                 title="",
                 version_number=_MIGRATED_VERSION_NUMBER,
                 author_date=stored.created_at,
-                authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
+                authoring_import_id=import_id,
             )
             logger.info("imported network %r (project %r)", key.name, key.project)
         else:
@@ -1226,10 +1239,31 @@ def _migrate_network_file(
             [
                 RefUpdate(version_ref, commit_sha, UNBORN),
                 RefUpdate(current_ref, commit_sha, current_sha or UNBORN),
+                *(replaced or []),
             ],
         )
         record_mirror_publish(root, mirror_ref, mtime_ns, commit_sha)
         return True
+
+
+def _is_recreated(root: Path, current_sha: str, import_id: str | None) -> bool:
+    """A record with no import id is never found re-created: nothing tells it apart
+    from an edit."""
+    if import_id is None:
+        return False
+    first = read_commit_metadata(root, _read_root_commit(root, current_sha))
+    return first.authoring_import_id != import_id
+
+
+def _list_refs_a_recreated_network_replaces(
+    root: Path, project_segment: str, name_segment: str
+) -> list[RefUpdate]:
+    """The deletes `GitJsonNetworkWarehouse.delete` makes, bar ``current`` and the
+    mirror marker, which the new history's own updates replace."""
+    versions = list_refs(root, f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/")
+    shas = {sha for _, sha in versions}
+    attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
+    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts]]
 
 
 def _is_network_at_git_tip(
