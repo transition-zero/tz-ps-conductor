@@ -116,10 +116,34 @@ type PanelProps = Omit<SeriesSheetProps, "target" | "onOpenChange"> & {
 };
 
 function SeriesPanel(props: PanelProps) {
-	const { network, target } = props;
+	const { network, target, held } = props;
 	const current = useQuery(
 		getGetNetworkQueryOptions(network.project, network.name),
 	);
+	if (!target.field.is_output && current.data === undefined) {
+		return (
+			<>
+				<PanelHeader
+					network={network}
+					field={target.field}
+					component={target.component}
+					held={held !== undefined}
+				/>
+				<div className="p-4">
+					{current.isError ? (
+						<Alert variant="destructive">
+							<AlertTitle>Could not read the network.</AlertTitle>
+							<AlertDescription>
+								{readProblem(current.error)?.detail ?? "Try again later."}
+							</AlertDescription>
+						</Alert>
+					) : (
+						<Skeleton className="h-16 w-full" />
+					)}
+				</div>
+			</>
+		);
+	}
 	return isReadOnly(
 		target.field,
 		network.version_id,

@@ -712,6 +712,80 @@ describe("Solved series", () => {
 		);
 	});
 
+	describe("an input series on the version that is current", () => {
+		function arrangeCurrentRead(
+			current: () => Response | Promise<Response>,
+			versioned: Network,
+		) {
+			arrangeNetwork();
+			arrangeRun(SUCCEEDED);
+			server.use(
+				http.get("*/projects/:project/networks/:name", ({ request }) =>
+					new URL(request.url).searchParams.has("version")
+						? HttpResponse.json(versioned)
+						: current(),
+				),
+				getGetNetworkSeriesIndexMockHandler({
+					version_id: "v-10",
+					series: { generators: { p_max_pu: { "ES1-solar": 3 } } },
+				}),
+				http.get(
+					"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
+					() =>
+						HttpResponse.json({
+							version_id: "v-10",
+							timesteps: ["t1", "t2", "t3"],
+							values: [0.25, 0.5, 0.75],
+						}),
+				),
+			);
+		}
+		const AT_V10 = network("Iberia 2035", "iberia-base", {
+			version_id: "v-10",
+			timesteps: ["t1", "t2", "t3"],
+			component_counts: { generators: 2, buses: 1 },
+		});
+
+		test("is not offered as read-only while the current version is read", async () => {
+			// Arrange
+			arrangeCurrentRead(async () => {
+				await delay(300);
+				return HttpResponse.json(AT_V10);
+			}, AT_V10);
+			await renderRun(`${PAGE}?type=generators`);
+
+			// Act
+			const sheet = await openSolvedSeries("p_max_pu", "ES1-solar");
+
+			// Assert
+			expect(sheet.queryByText("Read-only")).toBeNull();
+			expect(sheet.queryByRole("link", { name: "Open in grid" })).toBeNull();
+			expect(
+				await sheet.findByRole("link", { name: "Edit in grid" }),
+			).toBeInTheDocument();
+			expect(sheet.queryByText("Read-only")).toBeNull();
+		});
+
+		test("says the current version could not be read, rather than opening read-only", async () => {
+			// Arrange
+			arrangeCurrentRead(
+				() => problemResponse(500, "internal-error", "The store is down."),
+				AT_V10,
+			);
+			await renderRun(`${PAGE}?type=generators`);
+
+			// Act
+			const sheet = await openSolvedSeries("p_max_pu", "ES1-solar");
+
+			// Assert
+			expect(
+				await sheet.findByText("Could not read the network."),
+			).toBeInTheDocument();
+			expect(sheet.queryByText("Read-only")).toBeNull();
+			expect(sheet.queryByRole("link", { name: "Open in grid" })).toBeNull();
+		});
+	});
+
 	test("the solved grid offers no + Series on an input with none", async () => {
 		// Arrange
 		arrangeNetwork();
