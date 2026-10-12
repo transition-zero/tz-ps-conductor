@@ -45,7 +45,7 @@ configureGridForTests();
 
 beforeAll(async () => {
 	await registerGridModules();
-	server.listen({ onUnhandledRequest: "error" });
+	server.listen({ onUnhandledFrame: "error" });
 });
 
 afterEach(() => {
