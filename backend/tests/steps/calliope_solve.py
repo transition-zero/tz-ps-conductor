@@ -208,7 +208,8 @@ def _(calliope_solve_context: CalliopeSolveContext, named: str) -> None:
 @then("its objective equals a direct Calliope 0.7.0 HiGHS solve of the same file to 1e-6 relative")
 def _(calliope_solve_context: CalliopeSolveContext) -> None:
     expected = _solve_directly(calliope_solve_context.fixture)
-    assert calliope_solve_context.run["objective"] == pytest.approx(expected, rel=1e-6)
+    objective = calliope_solve_context.run["objective"]
+    assert objective == pytest.approx(expected, rel=1e-6), (objective, expected)
 
 
 @then(
