@@ -434,6 +434,9 @@ test("a time axis longer than one window is read in windows at the first's versi
 			},
 		},
 	});
+	expect(
+		await screen.findByText("Saved 2 series to iberia-base."),
+	).toBeInTheDocument();
 }, 60_000);
 
 test("a draft is not stale while the network reports no version", async () => {
