@@ -27,8 +27,7 @@ Every write is one transaction. SQL can search across networks and across versio
 | Inputs and outputs | One table. An output is a parameter like any other, marked `is_output`. |
 | Snapshots | One mechanism for reads. A snapshot, called a keyframe, lists the live rows of one version and never changes. A save writes one every N changes. There is no current snapshot; section 4.3 says why. |
 | Search | One search, across networks and across versions: which versions hold a value. Parity with the searches tz-core serves is not a goal of this epic. |
-| Series rows | Arrays in PostgreSQL. Parquet in the object store through pg_lake is recorded in section 11 as a possible later move. |
-| Archive | By last access, not by age. |
+| Series rows | Arrays in PostgreSQL. Parquet in the object store through pg_lake is recorded in section 10 as a possible later move. |
 | Driver | asyncpg, through SQLAlchemy's async engine. The warehouse ports gain an async form; the sync form stays, as a wrapper. |
 | Run store | Moves to the same PostgreSQL database, in one Alembic environment with the warehouse. The git and JSON warehouses keep their SQLite run store. |
 | CI | An embedded PostgreSQL package on every runner, Linux and Windows alike. |
@@ -121,7 +120,7 @@ erDiagram
         text title
         text description
         timestamptz created_at
-        timestamptz last_accessed_at "set by a content read, at most once a day"
+        timestamptz last_accessed_at
         text authoring_run_id "null for a person's save"
         text authoring_attempt_id UK
         text status
@@ -155,7 +154,6 @@ erDiagram
         boolean boolean_value
         float8[] curve_x
         float8[] values "one number for each timestep"
-        text archived_in "the archive batch holding a copy of values"
         int added_in FK "version number"
     }
     VALUE_REMOVAL {
@@ -264,7 +262,6 @@ CREATE TABLE value (
   boolean_value   boolean,
   curve_x         float8[],
   values          float8[],
-  archived_in     text,                       -- section 10; null until archived
   added_in        int NOT NULL,
   FOREIGN KEY (network_id, added_in) REFERENCES version ON DELETE CASCADE
 );
@@ -316,9 +313,9 @@ Every snapshot is a keyframe. `version.keyframe_snapshot_id` names the nearest k
 
 `version` points at a snapshot, and `snapshot` points at `network`, so the pointer gets its foreign key after `snapshot` exists. The key pairs the snapshot with the network, so a version cannot name a missing snapshot or a snapshot of another network. PostgreSQL checks it at commit, because a network delete, and `delete_version` of a version that owns a keyframe, remove a snapshot and the row that points at it in one transaction.
 
-`snapshot.version_number` names the version a keyframe is exact for. It has no foreign key to `version`, because the first version's keyframe is written before the version row that points at it. The immutability of a keyframe is a rule of the code, pinned by the tests of section 13, and not a constraint the schema can state.
+`snapshot.version_number` names the version a keyframe is exact for. It has no foreign key to `version`, because the first version's keyframe is written before the version row that points at it. The immutability of a keyframe is a rule of the code, pinned by the tests of section 12, and not a constraint the schema can state.
 
-The first version of a network gets a keyframe. A later version gets one when `changes_since_keyframe` plus the changes of its own save reach N, whether or not the version becomes current. N is a config value, 50 by default, and section 13 has the test that tunes it. Removals of outputs count as changes, so a run of solves reaches a keyframe as a run of edits does. A snapshot of 10,000 components with 20 attributes each is about 210,000 small rows.
+The first version of a network gets a keyframe. A later version gets one when `changes_since_keyframe` plus the changes of its own save reach N, whether or not the version becomes current. N is a config value, 50 by default, and section 12 has the test that tunes it. Removals of outputs count as changes, so a run of solves reaches a keyframe as a run of edits does. A snapshot of 10,000 components with 20 attributes each is about 210,000 small rows.
 
 A snapshot lists row ids and not a flag on the value rows, because an `UPDATE` of a value row makes a new copy of a row that can carry a 70 KB array, and a flag would flip on every save.
 
@@ -328,7 +325,7 @@ A snapshot lists row ids and not a flag on the value rows, because an `UPDATE` o
 - It duplicated the newest keyframe on a solved network. A save of a solved network changes thousands of rows, so nearly every such save reaches N and writes a keyframe, and the current snapshot was then a second copy of the same 200,000 row ids.
 - It decided which versions could get a keyframe. A keyframe was copied from the current snapshot, so a run's save that lost the race to an edit got none.
 
-The cost is that a read of the current version now applies up to N changes past its keyframe, where it applied none. A read visits about 200,000 rows and builds the model in Python, so N more rows is small; the read tests of section 13 hold it to that.
+The cost is that a read of the current version now applies up to N changes past its keyframe, where it applied none. A read visits about 200,000 rows and builds the model in Python, so N more rows is small; the read tests of section 12 hold it to that.
 
 One alternative was considered and rejected: a keyframe for every version that becomes current, with a periodic job that deletes the keyframes no longer needed. That writes a full copy of the live row ids on every save, a one-attribute edit included, deletes most of them again later, and needs a second scheduled job with its own locking.
 
@@ -382,8 +379,6 @@ WHERE x.network_id = :network
 The same query, on `component` and `snapshot_component`, gives the live components. For a version that owns its keyframe the segment is empty, so the two conditions on it match nothing, and the rows visited are the live rows and nothing else. For any other version, the current one included, the rows visited are the keyframe's live rows plus at most N changes. Nothing walks up the history: the segment is a constant array, and PostgreSQL tests `= ANY` against a hash set. `is_output` plays no part in the read; a caller that wants inputs only adds `AND NOT x.is_output`.
 
 `get_version` reads the components and values this way and rebuilds the document that `NetworkModel` parses. That rebuild must produce the same document the model serialises, and the contract suite's save-then-load tests hold it to that. `get_record`, `list_versions` and `list_records` read `version` and `network` only.
-
-`get_version` and `write_handover` also set `last_accessed_at` to the current time when the stored value is more than a day old. That is at most one small `UPDATE` a day for each version that is read, and it is what the archive policy of section 10 reads. A metadata read is not an access.
 
 ## 6. Writing
 
@@ -495,29 +490,7 @@ WHERE x.attribute = 'p_nom' AND x.component_type = 'Generator' AND x.number_valu
 
 The rows visited are the distinct rows that match the condition, plus one index lookup for each version in the answer. The time to answer does not grow with the number of versions that exist. A backend that copied every value for each version would test the condition once for each copy, so there the rows visited would be versions times values. The same query with `attribute = 'p_nom_opt'` searches an output scalar; an output row is a value row.
 
-## 10. Archive
-
-**Why.** Output rows are the bulk of the database. At the sizes of section 14, 100 solved versions of one network hold 56 GB of outputs and a few hundred MB of everything else. PostgreSQL storage costs more than object storage, and every backup, vacuum and restore pays for the size. Old results are rarely read, but a version keeps them. The requirement: series can move to cheaper storage and back, with no change to the version that owns them.
-
-**When.** A policy, not a request. An output row moves when every version that holds it is not current, has not been read for the configured period, which `last_accessed_at` records, and is not the most recent successful solve of its network, because a results read searches for that one. The section 9 search answers which versions hold a row. A scheduled job applies the policy.
-
-**How.**
-
-1. `COPY (SELECT ... FROM value WHERE is_output AND value_kind = 'series' AND row_id = ANY(:rows)) TO 'gs://bucket/archive/<batch>.parquet'`, through pg_parquet or through DuckDB as in section 8. The policy picks series rows only, so a scalar output such as `p_nom_opt` never moves.
-2. One transaction: lock the network row with `SELECT ... FOR UPDATE`, test the policy again for each row of step 1, then null the `values` column of each row that still qualifies and set `archived_in` to the batch name on it. A row that a read or a save made current, recent or the latest solve since step 1 keeps its numbers. The row stays, so its lineage still answers which versions hold it.
-3. A read of one version whose rows are archived restores them with the reverse `COPY` before it answers, and sets `last_accessed_at`, so a version that is read again stays restored. The search of section 9 reads no series, so it never needs a restore.
-
-Step 1 is outside the transaction, on purpose. A failure between 1 and 2 leaves one unused object, which the next run of the job overwrites.
-
-**What works on an archived row, and what does not.** An archived row keeps every column except `values`. No query reads the archive object itself; the only way back is the restore in step 3.
-
-| Query | On archived rows |
-|---|---|
-| Which versions hold the row: the lineage query of section 9 | Works. The lineage columns are untouched. |
-| A condition on a scalar, such as `p_nom_opt > 500` | Works. A scalar is never archived; only a series loses its numbers. |
-| `get_version` and `write_handover` | Restore the rows first, then answer. |
-
-## 11. Series rows: arrays in PostgreSQL now, parquet as a possible later move
+## 10. Series rows: arrays in PostgreSQL now, parquet as a possible later move
 
 A series row is a value row with `value_kind = 'series'`: its `values` column holds one number for each timestep, 8,760 numbers for an hourly year, about 70 KB. Every other value row holds a scalar, a constant or a curve, and is about 100 bytes. The series rows are therefore almost all of the bytes, and they are the only rows that the handovers read in bulk. Where the series rows live is the one storage choice with a real alternative. The decision is option A below, arrays in PostgreSQL. Option B, parquet in the object store through pg_lake, is recorded here as a possible later move, not a planned one: the design allows it, and pg_lake does not look mature yet. The choice applies to input series and output series alike, because the deciding fact is the size of the row, not who wrote it.
 
@@ -526,42 +499,39 @@ The two options:
 - **Option A, arrays in PostgreSQL.** Section 4.2 as written: one `value` table, with every series in a `float8[]` column.
 - **Option B, parquet in the object store through pg_lake.** The series rows move to a second physical table with the same columns, `USING iceberg WITH (partition_by = 'network_id, added_in')`. Its data is parquet files in the bucket, one set for each version that added series; PostgreSQL holds the catalog. The scalar, constant and curve rows stay in the heap table. A view over both presents the one logical `value` table of section 4.2.
 
-Under both options, sections 4 to 10 hold as written. Only the physical home of the series rows changes.
+Under both options, sections 4 to 9 hold as written. Only the physical home of the series rows changes.
 
-Input and output series differ in volume, not in treatment. An input series is shared across versions through lineage, so a network's input series are stored once until someone changes them: 140 MB at the sizes of section 14, once. An output series is written by every solve: 560 MB for each solved version. Option B moves both, and the saving is almost all outputs.
+Input and output series differ in volume, not in treatment. An input series is shared across versions through lineage, so a network's input series are stored once until someone changes them: 140 MB at the sizes of section 13, once. An output series is written by every solve: 560 MB for each solved version. Option B moves both, and the saving is almost all outputs.
 
 | | Option A, arrays in PostgreSQL | Option B, parquet through pg_lake |
 |---|---|---|
 | What it needs | Nothing beyond PostgreSQL. | A self-managed PostgreSQL built with the pg_lake extensions, the `pgduck_server` sidecar process, and an S3-compatible store in every environment, including each developer's machine and CI. Cloud SQL cannot run it. |
-| A run's save, and a person's series write | DuckDB reads the handover parquet and inserts array rows: 8,000 rows and 560 MB for a solve, at the sizes of section 14. | One `INSERT ... SELECT` from the handover object, file to file, inside PostgreSQL. |
+| A run's save, and a person's series write | DuckDB reads the handover parquet and inserts array rows: 8,000 rows and 560 MB for a solve, at the sizes of section 13. | One `INSERT ... SELECT` from the handover object, file to file, inside PostgreSQL. |
 | `write_handover` | DuckDB reads the arrays over the wire and writes the parquet. | One `COPY ... TO`, file to file. |
 | A read of the series of many versions at once | Slow. 50 versions of 1,000 hourly series unnest 438 million numbers. | Fast. DuckDB reads only the columns and the version partitions it needs. |
 | Storage | 560 MB for each solved version as raw floats; PostgreSQL compresses floats poorly. | Parquet compresses smooth series about three to five times. |
-| Archive | Section 10: a job exports and nulls. A read of an archived series restores it first. | A bucket lifecycle rule moves old files to a colder storage class at the same path. No job, no catalog change. Every query still works on the moved files, slower and with the storage class's retrieval fee. |
 | ACID | One table, one transaction, foreign keys throughout. | One transaction, as pg_lake documents: the Iceberg metadata and the catalog commit together, and an abort leaves the new files unreferenced. No foreign key from an Iceberg table, so the code removes a version's series rows in the same transaction as the version. |
 | Risk | None new. | pg_lake has been open source since November 2025, from Crunchy Data's older product. Two processes to operate. The hosting decision in #458 must allow a self-managed PostgreSQL. |
 
 Option A is the decision. It needs nothing beyond PostgreSQL, and the hosting decision in #458 is still open, so nothing yet justifies a custom PostgreSQL in every environment.
 
-Option B stays recorded as a possible later move, not a planned one. pg_lake has been open source only since November 2025 and does not look mature yet. It buys cheaper storage, file-to-file handovers, a free archive, and fast reads of the series of many versions at once. It costs the operation of the pg_lake extensions and the `pgduck_server` sidecar everywhere, and a hosting choice that allows them. The move changes this section only: the series rows go to the second physical table, the view keeps the logical `value` table, and sections 4 to 10 hold as written. Two events would reopen the choice: a search that reads the series of many versions at once becomes a requirement, or the volume of output series makes PostgreSQL storage the main running cost.
+Option B stays recorded as a possible later move, not a planned one. pg_lake has been open source only since November 2025 and does not look mature yet. It buys cheaper storage, file-to-file handovers, and fast reads of the series of many versions at once. It costs the operation of the pg_lake extensions and the `pgduck_server` sidecar everywhere, and a hosting choice that allows them. The move changes this section only: the series rows go to the second physical table, the view keeps the logical `value` table, and sections 4 to 9 hold as written. Two events would reopen the choice: a search that reads the series of many versions at once becomes a requirement, or the volume of output series makes PostgreSQL storage the main running cost.
 
-## 12. Configuration, dependencies, migrations
+## 11. Configuration, dependencies, migrations
 
 - `WarehouseKind.POSTGRESQL`, and `StorageConfig.warehouse_url` for the `postgresql+asyncpg://` URL. The part after the plus sign names the driver.
 - The contract's `VersionId` for this backend is the version number as text: `"7"`. It is unique within a network, which is all `get_version` and the run store need, because both key a version by its network as well.
 - New dependency: `asyncpg`, the PostgreSQL driver for Python that section 3 defines. SQLAlchemy needs a driver for each engine; Python's standard library has one for SQLite and none for PostgreSQL. SQLAlchemy and Alembic are already in the `sqlite` extra. A new extra, `postgresql`, holds all three. DuckDB's `postgres` extension downloads on first `INSTALL`, so the release image must bundle it.
-- One Alembic environment serves the warehouse and the run store, because both live in this database once part 8 of section 15 moves the run store. Only migrations create and change the schema.
-- The run store moves to the same PostgreSQL database, in part 8 of section 15. For the git and JSON warehouses it stays on SQLite, and `build_run_store` chooses by the warehouse kind.
+- One Alembic environment serves the warehouse and the run store, because both live in this database once part 7 of section 14 moves the run store. Only migrations create and change the schema.
+- The run store moves to the same PostgreSQL database, in part 7 of section 14. For the git and JSON warehouses it stays on SQLite, and `build_run_store` chooses by the warehouse kind.
 
-## 13. Tests
+## 12. Tests
 
-**Contract.** The suites run against PostgreSQL through the `_both_warehouses` fixture, with `keeps_every_version=True`, through the sync wrappers of the async ports. CI runs an embedded PostgreSQL package on every runner, Linux and Windows alike; part 2 of section 15 chooses the package. One async smoke test for each backend calls the async form directly. The suites include `test_warehouse_series_change.py` and `test_warehouse_timesteps_change.py`, so a slice is refused, cut and renumbered as the other adapters do it.
+**Contract.** The suites run against PostgreSQL through the `_both_warehouses` fixture, with `keeps_every_version=True`, through the sync wrappers of the async ports. CI runs an embedded PostgreSQL package on every runner, Linux and Windows alike; part 2 of section 14 chooses the package. One async smoke test for each backend calls the async form directly. The suites include `test_warehouse_series_change.py` and `test_warehouse_timesteps_change.py`, so a slice is refused, cut and renumbered as the other adapters do it.
 
 **Lineage.** A read on each branch after a removal on one branch. The same row removed on two branches. A keyframe boundary: the version before, the keyframe, and the version after read the same live set. `delete_version` of a version that owns a keyframe. The search of section 9 across branches. A save that changes one attribute of an unsolved network writes exactly three rows. An unedited copy of a solved version writes one version row and nothing else, and reads back with the results. A solve writes one removal row for each of the parent's outputs. Two networks with the same version numbers never see each other's rows.
 
 **Snapshots.** Every keyframe equals the lineage read from the root of the version it is exact for, after every kind of save, and still does after a thousand later saves. The first version gets a keyframe. A save whose count reaches N writes one, a run's save that lost the race included. A read of the current version equals its lineage read from the root.
-
-**Archive.** A content read sets `last_accessed_at` at most once a day, and a metadata read never does. The policy picks only rows whose every holding version is past the period. A read of an archived version restores and answers.
 
 **Concurrency.** `test_concurrent_writes.py` runs as is, against real concurrent transactions. Two new tests: a run's save and a person's save that race on the same parent; and two saves that race for the next version number.
 
@@ -578,7 +548,7 @@ Option B stays recorded as a possible later move, not a planned one. pg_lake has
 
 They run in a separate job that is not part of the draft guard, because each takes minutes.
 
-## 14. Sizes
+## 13. Sizes
 
 The numbers in this document rest on these estimates, not yet confirmed against a real network: 10,000 components with about 20 explicit attributes each, 2,000 input series and 8,000 output series of 8,760 values, and hundreds of versions for each network. The ratio of input to output series follows the PyPSA registry, where 59 input attributes and 81 output attributes can carry a series, and a solve fills most output series of every component.
 
@@ -592,7 +562,7 @@ The numbers in this document rest on these estimates, not yet confirmed against 
 | A read of any version, the current one included | About 200,000 keyframe rows plus at most N changes |
 | 100 solved versions | 56 GB of outputs as arrays; inputs shared, a few hundred MB |
 
-## 15. Build order, for the epic
+## 14. Build order, for the epic
 
 1. Async forms of the warehouse ports and the run store port, with the sync forms as wrappers, and async wrappers over the git, JSON and SQLite adapters.
 2. The spine, config, migrations, the driver, the embedded PostgreSQL for tests, and `ProjectWarehouse` on PostgreSQL through the contract suite.
@@ -600,5 +570,4 @@ The numbers in this document rest on these estimates, not yet confirmed against 
 4. Value rows for series, the handover crossings, a run's save, `write_handover`, `SeriesChange` and `TimestepsChange`.
 5. Keyframes, `delete_version` and the performance tests.
 6. The search of section 9, behind a port.
-7. The archive job.
-8. The run store on PostgreSQL, in the same database and the same Alembic environment.
+7. The run store on PostgreSQL, in the same database and the same Alembic environment.
