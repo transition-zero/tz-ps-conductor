@@ -132,6 +132,51 @@ test("a field that takes no series offers no way into the sheet", async () => {
 	).not.toBeInTheDocument();
 });
 
+test("a component the draft creates or deletes offers no way into the sheet", async () => {
+	// Arrange
+	arrangeSeries();
+	localStorage.setItem(
+		"composer.draft.Iberia 2035/iberia-base",
+		JSON.stringify({
+			baseVersion: "v-7",
+			entries: [
+				{
+					op: "create",
+					type: "generators",
+					name: "ES1-new",
+					body: { bus: "ES1" },
+				},
+				{
+					op: "delete",
+					type: "generators",
+					name: "ES1-ccgt",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		}),
+	);
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.cell("ES1-solar", "p_set"));
+	expect(
+		within(screen.getByTestId(gridTestId.cell("ES1-solar", "p_set"))).getByRole(
+			"button",
+			{ name: "Add a p_set series for ES1-solar" },
+		),
+	).toBeInTheDocument();
+	for (const row of ["ES1-new", "ES1-ccgt"]) {
+		expect(
+			within(
+				await screen.findByTestId(gridTestId.cell(row, "p_set")),
+			).queryByRole("button", { name: /series/ }),
+		).not.toBeInTheDocument();
+	}
+});
+
 test("Download CSV saves the series under a header naming the attribute and its unit", async () => {
 	// Arrange
 	arrangeSeries();
@@ -229,7 +274,7 @@ test("Remove series asks first, then sends DELETE with If-Match and refreshes th
 
 test("a refused removal says why and keeps the sheet open", async () => {
 	// Arrange
-	arrangeSeries();
+	const reads = arrangeSeries();
 	serveSeries([0.5, 0.6, 0.7], LABELS);
 	server.use(
 		http.delete(
@@ -244,6 +289,7 @@ test("a refused removal says why and keeps the sheet open", async () => {
 	);
 	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
 	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+	const indexReads = reads.index;
 
 	// Act
 	await userEvent.click(sheet.getByRole("button", { name: "Remove series" }));
@@ -257,5 +303,6 @@ test("a refused removal says why and keeps the sheet open", async () => {
 	expect(
 		await screen.findByText("The network changed since version v-7."),
 	).toBeInTheDocument();
+	await waitFor(() => expect(reads.index).toBeGreaterThan(indexReads));
 	expect(screen.getByRole("dialog")).toBeInTheDocument();
 });

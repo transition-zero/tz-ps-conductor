@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { displayValue } from "#/features/components/format-value";
-import { readProblem } from "#/features/forms/problem";
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { saveFile } from "#/features/runs/save-file";
 import { formatCount, formatNumber, plural } from "#/lib/format-number";
@@ -413,7 +413,12 @@ function RemoveSeries({
 			});
 		} catch (error) {
 			setAsking(false);
-			toast.error(readProblem(error)?.detail ?? "Could not remove the series.");
+			const problem = readProblem(error);
+			const slug = problem === undefined ? undefined : problemSlug(problem);
+			if (slug === "precondition-failed" || slug === "version-conflict") {
+				await settle(queryClient, { project, name: network });
+			}
+			toast.error(problem?.detail ?? "Could not remove the series.");
 			return;
 		}
 		await settle(queryClient, { project, name: network });
