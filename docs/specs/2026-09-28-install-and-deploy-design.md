@@ -329,7 +329,12 @@ GitHub App that holds only Members: read, looks up the commenter's membership of
 `software-team`, and reacts to the comment with eyes when accepted or thumbs-down when
 refused, naming the reason in the run's summary: not a member, not an active member, PR
 closed, or PR from a fork. `deploy` and `teardown` hold the Google credentials and add a
-rocket reaction when they finish. A PR from a fork is never deployed.
+rocket reaction when they finish. A deploy that finds its PR closed after adding the label
+builds nothing and removes the preview as `teardown` does. It then adds a confused
+reaction in place of the rocket, and posts one plain comment: "The preview was not
+deployed: this PR closed before the deploy started, so its preview has been removed."
+This covers a waiting teardown that a later deploy replaced, because GitHub keeps one
+waiting job per queue. A PR from a fork is never deployed.
 
 The `preview` label is a status the workflow sets: a preview is up or being deployed.
 `deploy` adds it before it builds and reads the PR's state again afterwards, so a PR

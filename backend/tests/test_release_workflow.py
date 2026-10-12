@@ -257,6 +257,7 @@ _PLAN_SCRIPT = Path(__file__).parents[1] / _PREVIEW_PLAN
 _CODEOWNERS = Path(__file__).parents[2] / ".github" / "CODEOWNERS"
 _TEAM = "@transition-zero/software-team"
 _STICKY_COMMENT = "marocchino/sticky-pull-request-comment"
+_POST_PREVIEW = "Post the preview on the PR"
 _PREVIEW_VARIABLES = {
     "GCP_PROJECT_ID",
     "GCP_REGION",
@@ -264,6 +265,8 @@ _PREVIEW_VARIABLES = {
     "GCP_SERVICE_ACCOUNT",
     "PREVIEW_ACCESS_DOMAIN",
 }
+_OPEN = "${{steps.state.outputs.open=='true'}}"
+_CLOSED = "${{steps.state.outputs.open=='false'}}"
 _PR_NUMBER = "${{github.event.issue.number||github.event.pull_request.number}}"
 _REPOSITORY = "transition-zero/tz-ps-composer"
 _POSIX_ONLY = pytest.mark.skipif(
@@ -286,7 +289,7 @@ def _deploy_job(jobs: dict[str, Any]) -> dict[str, Any]:
 
 
 def _teardown_job(jobs: dict[str, Any]) -> dict[str, Any]:
-    job: dict[str, Any] = jobs[_job_running(jobs, "gcloud run services delete")]
+    job: dict[str, Any] = jobs["teardown"]
     return job
 
 
@@ -571,10 +574,7 @@ def test_the_app_token_is_minted_and_used_only_in_a_job_that_runs_no_pr_code() -
 def test_only_a_run_that_touches_the_preview_can_take_the_pending_place_in_its_queue() -> None:
     workflow = _load("preview.yml")
     jobs = workflow["jobs"]
-    acting = {
-        _job_running(jobs, "gcloud run deploy"),
-        _job_running(jobs, "gcloud run services delete"),
-    }
+    acting = {"deploy", "teardown"}
 
     assert "concurrency" not in workflow
     for name in jobs.keys() - acting:
@@ -644,8 +644,8 @@ def test_an_accepted_command_is_marked_seen_and_then_done() -> None:
     rocket = "Mark the command done"
 
     assert "content=rocket" in _step_named(deploy, rocket)["run"]
-    assert _index_named(deploy, rocket) == _step_index(deploy, _STICKY_COMMENT) + 1
-    assert "if" not in _step_named(deploy, rocket)
+    assert _index_named(deploy, rocket) == _index_named(deploy, _POST_PREVIEW) + 1
+    assert _compact(_step_named(deploy, rocket)["if"]) == _OPEN
     assert "content=rocket" in _step_named(teardown, rocket)["run"]
     assert teardown["steps"][-1]["name"] == rocket
     assert (
@@ -681,7 +681,7 @@ def test_the_label_step_adds_the_label_only_when_the_pr_lacks_it(
 def test_the_label_is_added_before_the_build_and_removed_if_the_deploy_fails() -> None:
     job = _deploy_job(_preview_jobs())
     label = _index_named(job, "Add the preview label")
-    state = _index_named(job, "Stop if the PR has closed")
+    state = _index_named(job, "Read the PR state again")
     cleanup = _step_named(job, "Remove the label this deploy added")
 
     assert label < state < _step_index(job, "docker build")
@@ -689,7 +689,7 @@ def test_the_label_is_added_before_the_build_and_removed_if_the_deploy_fails() -
     assert _step_named(job, "Push the image")["id"] == "push"
     assert _compact(cleanup["if"]) == (
         "${{(failure()||cancelled())&&steps.label.outputs.added=='true'"
-        "&&steps.push.outcome=='skipped'}}"
+        "&&steps.push.outcome=='skipped'&&steps.state.outputs.open!='false'}}"
     )
     assert job["steps"][-1] is cleanup
     assert "-X DELETE" in cleanup["run"]
@@ -697,7 +697,7 @@ def test_the_label_is_added_before_the_build_and_removed_if_the_deploy_fails() -
 
 def test_the_comment_names_the_url_and_the_sha_the_preview_was_built_from() -> None:
     jobs = _preview_jobs()
-    message = _compact(_steps_using(_deploy_job(jobs), _STICKY_COMMENT)[0]["with"]["message"])
+    message = _compact(_step_named(_deploy_job(jobs), _POST_PREVIEW)["with"]["message"])
 
     assert "${{steps.deploy.outputs.url}}" in message
     assert "${{needs.plan.outputs.sha_tag}}" in message
@@ -705,7 +705,11 @@ def test_the_comment_names_the_url_and_the_sha_the_preview_was_built_from() -> N
 
 def test_one_sticky_comment_is_posted_on_deploy_and_deleted_on_teardown() -> None:
     jobs = _preview_jobs()
-    deploy = _steps_using(_deploy_job(jobs), _STICKY_COMMENT)
+    deploy = [
+        step
+        for step in _steps_using(_deploy_job(jobs), _STICKY_COMMENT)
+        if step["name"] == _POST_PREVIEW
+    ]
     teardown = _steps_using(_teardown_job(jobs), _STICKY_COMMENT)
 
     assert len(deploy) == 1
@@ -722,7 +726,7 @@ def test_the_deploy_builds_the_head_read_when_the_command_was_authorised() -> No
     plan = jobs[_preview_plan_job(jobs)]
     env = plan["steps"][_step_index(plan, _PREVIEW_PLAN)]["env"]
     reading = _step_named(plan, "Read the PR")
-    state = _step_named(_deploy_job(jobs), "Stop if the PR has closed")
+    state = _step_named(_deploy_job(jobs), "Read the PR state again")
 
     assert _compact(env["SHA"]) == "${{steps.pr.outputs.sha||github.event.pull_request.head.sha}}"
     assert "head.sha" in reading["run"]
@@ -815,21 +819,25 @@ def test_a_command_deploys_an_open_pr_draft_or_not() -> None:
 
 
 @_POSIX_ONLY
-@pytest.mark.parametrize(("state", "succeeds"), [("open", True), ("closed", False)])
+@pytest.mark.parametrize(("state", "open_"), [("open", "true"), ("closed", "false")])
 def test_a_deploy_that_starts_after_its_pr_closed_deploys_nothing(
-    tmp_path: Path, state: str, succeeds: bool
+    tmp_path: Path, state: str, open_: str
 ) -> None:
     job = _deploy_job(_preview_jobs())
-    step = _step_named(job, "Stop if the PR has closed")
+    step = _step_named(job, "Read the PR state again")
     env = {"GH_TOKEN": "t", "REPO": _REPOSITORY, "PR": "354", "FAKE_STATE": state}
 
     ran = _run_step(step, tmp_path, env=env, gh='echo "$FAKE_STATE"')
 
-    assert (ran.completed.returncode == 0) is succeeds
-    assert _index_named(job, "Add the preview label") < _index_named(
-        job, "Stop if the PR has closed"
-    )
-    assert _index_named(job, "Stop if the PR has closed") < _step_index(job, "actions/checkout")
+    assert ran.completed.returncode == 0, ran.completed.stderr
+    assert ran.outputs == {"open": open_}
+    assert step["id"] == "state"
+    assert _index_named(job, "Add the preview label") < _index_named(job, "Read the PR state again")
+    for name in ["Build the image", "Push the image", "Deploy the service"]:
+        assert _compact(_step_named(job, name).get("if", "")) == _OPEN, name
+    checkout = job["steps"][_step_index(job, "actions/checkout")]
+    assert _compact(checkout["if"]) == _OPEN
+    assert _index_named(job, "Read the PR state again") < _step_index(job, "actions/checkout")
 
 
 @pytest.mark.parametrize("action", ["deploy", "teardown"])
@@ -1011,8 +1019,7 @@ _CHECKED_OUTPUTS = list(_TAMPERED_OUTPUTS)
 def _output_check_steps() -> dict[str, dict[str, Any]]:
     jobs = _preview_jobs()
     steps: dict[str, dict[str, Any]] = {}
-    for command in ["gcloud run deploy", "gcloud run services delete"]:
-        name = _job_running(jobs, command)
+    for name in ["deploy", "teardown"]:
         named = [step for step in jobs[name]["steps"] if step.get("name") == _OUTPUT_CHECK]
         assert len(named) == 1, f"expected one step named {_OUTPUT_CHECK!r} in {name}"
         steps[name] = named[0]
@@ -1155,10 +1162,9 @@ def test_the_output_check_and_the_plan_agree_on_what_is_a_command(comment: str) 
         assert (completed.returncode == 0) is (planned == action), (comment, job)
 
 
-@pytest.mark.parametrize("command", ["gcloud run deploy", "gcloud run services delete"])
-def test_google_credentials_come_only_from_workload_identity_federation(command: str) -> None:
-    jobs = _preview_jobs()
-    job = jobs[_job_running(jobs, command)]
+@pytest.mark.parametrize("name", ["deploy", "teardown"])
+def test_google_credentials_come_only_from_workload_identity_federation(name: str) -> None:
+    job = _preview_jobs()[name]
     auth = _steps_using(job, "google-github-actions/auth")
 
     assert job["permissions"]["id-token"] == "write"
@@ -1255,13 +1261,13 @@ def test_only_iap_may_invoke_the_service_and_only_the_access_domain_may_pass_iap
         == f"${{{{needs.{plan}.outputs.iap_service_agent}}}}"
     )
     assert _compact(accessor_env["ACCESS_MEMBER"]) == f"${{{{needs.{plan}.outputs.access_member}}}}"
-    assert accessing < _step_index(job, _STICKY_COMMENT)
+    assert accessing < _index_named(job, _POST_PREVIEW)
 
 
 def test_the_comment_says_to_sign_in_with_the_access_domain_and_when_data_is_lost() -> None:
     jobs = _preview_jobs()
     job = jobs[_job_running(jobs, "gcloud run deploy")]
-    message = _steps_using(job, _STICKY_COMMENT)[0]["with"]["message"]
+    message = _step_named(job, _POST_PREVIEW)["with"]["message"]
 
     assert "Sign in with your" in message
     assert "${{ vars.PREVIEW_ACCESS_DOMAIN }}" in message
@@ -1270,8 +1276,7 @@ def test_the_comment_says_to_sign_in_with_the_access_domain_and_when_data_is_los
 
 
 def test_a_teardown_deletes_the_service_and_every_image_of_the_pr() -> None:
-    jobs = _preview_jobs()
-    job = jobs[_job_running(jobs, "gcloud run services delete")]
+    job = _teardown_job(_preview_jobs())
 
     assert 'gcloud run services delete "$SERVICE"' in _run_line(job, "gcloud run services delete")
     assert 'gcloud artifacts packages delete "$PACKAGE"' in _run_line(
@@ -1285,8 +1290,7 @@ def test_a_teardown_deletes_the_service_and_every_image_of_the_pr() -> None:
 def test_a_teardown_skips_only_what_is_not_found_and_fails_on_any_other_error(
     delete: str,
 ) -> None:
-    jobs = _preview_jobs()
-    job = jobs[_job_running(jobs, "gcloud run services delete")]
+    job = _teardown_job(_preview_jobs())
 
     step = next(step for step in job["steps"] if delete in step.get("run", ""))
 
@@ -1354,3 +1358,74 @@ def test_codeowners_owns_itself() -> None:
 
     assert owners
     assert owners[-1] == [_TEAM]
+
+
+_TEARDOWN_STEPS = [
+    "Delete the service",
+    "Delete the PR's images",
+    "Delete the preview comment",
+    "Remove the preview label",
+]
+_CLOSED_COMMENT = (
+    "The preview was not deployed: this PR closed before the deploy started, "
+    "so its preview has been removed."
+)
+
+
+def test_a_deploy_that_finds_its_pr_closed_tears_the_preview_down() -> None:
+    jobs = _preview_jobs()
+    deploy, teardown = _deploy_job(jobs), _teardown_job(jobs)
+    credentials = _index_named(deploy, "Set up gcloud")
+
+    for name in _TEARDOWN_STEPS:
+        closed = {key: value for key, value in _step_named(deploy, name).items() if key != "if"}
+        assert closed == _step_named(teardown, name), name
+        assert _compact(_step_named(deploy, name)["if"]) == _CLOSED, name
+        assert _index_named(deploy, name) > credentials
+    for name in ["Authenticate to Google Cloud", "Set up gcloud"]:
+        assert "if" not in _step_named(deploy, name)
+    assert _index_named(deploy, "Delete the service") < _index_named(
+        deploy, "Delete the PR's images"
+    )
+    assert _index_named(deploy, "Delete the PR's images") < _index_named(
+        deploy, "Delete the preview comment"
+    )
+    assert _index_named(deploy, "Delete the preview comment") < _index_named(
+        deploy, "Remove the preview label"
+    )
+    assert _compact(_steps_using(deploy, "actions/checkout")[0]["if"]) == _OPEN
+    assert _compact(_step_named(deploy, "Build the image")["if"]) == _OPEN
+
+
+@_POSIX_ONLY
+def test_a_deploy_that_finds_its_pr_closed_marks_the_command_confused_and_says_why(
+    tmp_path: Path,
+) -> None:
+    job = _deploy_job(_preview_jobs())
+    confused = _step_named(job, "Mark the command confused")
+    saying = _step_named(job, "Say the preview was not deployed")
+    env = {"GH_TOKEN": "t", "REPO": _REPOSITORY, "COMMENT_ID": "9", "PR": "354"}
+
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    reacted = _run_step(confused, tmp_path / "a", env=env)
+    said = _run_step(saying, tmp_path / "b", env=env)
+
+    assert reacted.calls == [
+        "api -X POST repos/transition-zero/tz-ps-composer/issues/comments/9/reactions "
+        "-f content=confused"
+    ]
+    assert said.calls == [
+        "api -X POST repos/transition-zero/tz-ps-composer/issues/354/comments "
+        f"-f body={_CLOSED_COMMENT}"
+    ]
+    assert "closed before the deploy" in said.summary
+    for step in [confused, saying]:
+        assert _compact(step["if"]) == _CLOSED
+    assert _index_named(job, "Remove the preview label") < _index_named(job, confused["name"])
+    assert _index_named(job, confused["name"]) < _index_named(job, saying["name"])
+    closed_runs = "".join(
+        str(step.get("run", "")) for step in job["steps"] if _compact(step.get("if", "")) == _CLOSED
+    )
+    assert "content=rocket" not in closed_runs
+    assert _compact(_step_named(job, "Mark the command done")["if"]) == _OPEN

@@ -15,6 +15,11 @@ name: Preview
 # deployed. A deploy adds it before it builds, and a close tears down only a PR that
 # carries it. Removing it by hand leaves the preview up until `/preview stop`.
 #
+# The command comment gets an eyes reaction when accepted, a rocket when the deploy or
+# teardown finishes, and a thumbs-down when refused. A deploy that finds its PR closed
+# builds nothing and removes the preview, as a teardown does. It adds a confused reaction,
+# not a rocket, and one PR comment saying why, so the result does not look like a failure.
+#
 # Who may deploy: an `issue_comment` or `pull_request_target` run uses the copy of this
 # file on `main`, so a PR cannot change the steps that hold Google credentials, and the
 # Workload Identity provider below admits only this file on `main`. The `authorise` job
@@ -395,25 +400,29 @@ jobs:
             echo "added=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Stop if the PR has closed
+      - name: Read the PR state again
+        id: state
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.issue.number }}
         run: |
           state=$(gh api "repos/$REPO/pulls/$PR" --jq .state)
-          if [ "$state" != "open" ]; then
-            echo "PR $PR is $state, so nothing is deployed." >&2
-            exit 1
+          if [ "$state" = "open" ]; then
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "open=false" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.state.outputs.open == 'true' }}
         with:
           ref: ${{ needs.plan.outputs.sha_tag }}
           persist-credentials: false
 
       # Built before authenticating, so no credentials file sits in the build context.
       - name: Build the image
+        if: ${{ steps.state.outputs.open == 'true' }}
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           IMAGE: ${{ needs.plan.outputs.image }}
@@ -434,6 +443,7 @@ jobs:
 
       - name: Push the image
         id: push
+        if: ${{ steps.state.outputs.open == 'true' }}
         env:
           IMAGE: ${{ needs.plan.outputs.image }}
           REGION: ${{ vars.GCP_REGION }}
@@ -443,6 +453,7 @@ jobs:
 
       - name: Deploy the service
         id: deploy
+        if: ${{ steps.state.outputs.open == 'true' }}
         env:
           SERVICE: ${{ needs.plan.outputs.service }}
           IMAGE: ${{ needs.plan.outputs.image }}
@@ -460,6 +471,7 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Let IAP invoke the service
+        if: ${{ steps.state.outputs.open == 'true' }}
         env:
           SERVICE: ${{ needs.plan.outputs.service }}
           IAP_SERVICE_AGENT: ${{ needs.plan.outputs.iap_service_agent }}
@@ -471,6 +483,7 @@ jobs:
             --role roles/run.invoker --quiet
 
       - name: Let the access domain through IAP
+        if: ${{ steps.state.outputs.open == 'true' }}
         env:
           SERVICE: ${{ needs.plan.outputs.service }}
           ACCESS_MEMBER: ${{ needs.plan.outputs.access_member }}
@@ -482,6 +495,7 @@ jobs:
             --resource-type cloud-run --service "$SERVICE" --quiet
 
       - name: Post the preview on the PR
+        if: ${{ steps.state.outputs.open == 'true' }}
         uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
         with:
           header: preview
@@ -496,6 +510,7 @@ jobs:
             The sample project is seeded each time the instance starts. Nothing is kept: the instance shuts down after up to 15 minutes without requests, which loses its data and ends any solve still running.
 
       - name: Mark the command done
+        if: ${{ steps.state.outputs.open == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -503,10 +518,95 @@ jobs:
         run: |
           gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=rocket
 
+      # The PR closed before this deploy built. A close that found the label queued a
+      # teardown behind this job, but GitHub keeps one waiting job per queue, so a later
+      # deploy can replace it. These four steps match the teardown job's, so whichever
+      # job runs leaves nothing behind.
+      - name: Delete the service
+        if: ${{ steps.state.outputs.open == 'false' }}
+        env:
+          SERVICE: ${{ needs.plan.outputs.service }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+        run: |
+          if out=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" \
+            --format 'value(metadata.name)' 2>&1); then
+            gcloud run services delete "$SERVICE" --project "$PROJECT" --region "$REGION" --quiet
+          elif grep -qiE 'NOT_FOUND|cannot find|not found' <<< "$out"; then
+            echo "No service $SERVICE to delete."
+          else
+            echo "$out" >&2
+            exit 1
+          fi
+
+      - name: Delete the PR's images
+        if: ${{ steps.state.outputs.open == 'false' }}
+        env:
+          PACKAGE: ${{ needs.plan.outputs.package }}
+          REPOSITORY: ${{ needs.plan.outputs.repository }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+        run: |
+          if out=$(gcloud artifacts packages describe "$PACKAGE" --project "$PROJECT" \
+            --location "$REGION" --repository "$REPOSITORY" 2>&1); then
+            gcloud artifacts packages delete "$PACKAGE" --project "$PROJECT" \
+              --location "$REGION" --repository "$REPOSITORY" --quiet
+          elif grep -qiE 'NOT_FOUND|cannot find|not found' <<< "$out"; then
+            echo "No images of $PACKAGE to delete."
+          else
+            echo "$out" >&2
+            exit 1
+          fi
+
+      - name: Delete the preview comment
+        if: ${{ steps.state.outputs.open == 'false' }}
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
+        with:
+          header: preview
+          number: ${{ github.event.issue.number || github.event.pull_request.number }}
+          delete: true
+
+      - name: Remove the preview label
+        if: ${{ steps.state.outputs.open == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          if ! out=$(gh api -X DELETE "repos/$REPO/issues/$PR/labels/preview" 2>&1); then
+            grep -q 'HTTP 404' <<< "$out" || { echo "$out" >&2; exit 1; }
+          fi
+
+      # The command gets confused, not a rocket, so it does not look like a failed run.
+      - name: Mark the command confused
+        if: ${{ steps.state.outputs.open == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=confused
+
+      - name: Say the preview was not deployed
+        if: ${{ steps.state.outputs.open == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          message="The preview was not deployed: this PR closed before the deploy started, so its preview has been removed."
+          gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$message"
+          {
+            echo "### Preview not deployed"
+            echo
+            echo "PR $PR closed before the deploy built, so its preview was removed."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # Once the image push has begun, something may exist in Google Cloud, so the label
-      # stays and a close or `/preview stop` removes it.
+      # stays and a close or `/preview stop` removes it. A failed removal on a closed PR
+      # leaves it on too.
       - name: Remove the label this deploy added
-        if: ${{ (failure() || cancelled()) && steps.label.outputs.added == 'true' && steps.push.outcome == 'skipped' }}
+        if: ${{ (failure() || cancelled()) && steps.label.outputs.added == 'true' && steps.push.outcome == 'skipped' && steps.state.outputs.open != 'false' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
