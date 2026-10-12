@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.pool import NullPool
 
 _MIGRATIONS = "_postgresql_migrations"
 
@@ -18,12 +21,22 @@ def build_engine(url: str) -> AsyncEngine:
     return create_async_engine(url)
 
 
-async def migrate(engine: AsyncEngine) -> None:
-    async with engine.begin() as connection:
-        await connection.execute(
-            text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
-        )
-        await connection.run_sync(_upgrade_to_head)
+def migrate_to_head(url: str) -> None:
+    """A worker thread runs it on a loop of its own, so a caller on a running loop can call it."""
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        worker.submit(lambda: asyncio.run(_migrate(url))).result()
+
+
+async def _migrate(url: str) -> None:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
+            )
+            await connection.run_sync(_upgrade_to_head)
+    finally:
+        await engine.dispose()
 
 
 def build_migration_config() -> Config:

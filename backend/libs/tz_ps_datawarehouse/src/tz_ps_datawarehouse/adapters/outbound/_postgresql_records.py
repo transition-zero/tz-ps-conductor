@@ -61,9 +61,23 @@ def select_projects() -> Select[Any]:
 
 
 async def find_project_id(connection: AsyncConnection, name: str) -> int | None:
-    statement = select(PROJECT.c.project_id).where(PROJECT.c.name == name)
-    found: int | None = (await connection.execute(statement)).scalar()
-    return found
+    return (await connection.execute(_select_project_id(name))).scalar()
+
+
+async def share_project_row(connection: AsyncConnection, name: str) -> int | None:
+    """In key-share mode: a rename or delete of the project waits for this write, and this
+    write waits for one already running and then finds the project gone."""
+    # read=True: key_share alone renders FOR NO KEY UPDATE, which serialises every network.
+    statement = _select_project_id(name).with_for_update(read=True, key_share=True)
+    return (await connection.execute(statement)).scalar()
+
+
+async def lock_project_row(connection: AsyncConnection, name: str) -> int | None:
+    return (await connection.execute(_select_project_id(name).with_for_update())).scalar()
+
+
+def _select_project_id(name: str) -> Select[int]:
+    return select(PROJECT.c.project_id).where(PROJECT.c.name == name)
 
 
 async def list_network_records(
