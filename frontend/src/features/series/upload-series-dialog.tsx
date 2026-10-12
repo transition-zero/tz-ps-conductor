@@ -9,6 +9,7 @@ import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
+import { Button } from "#/ui/components/button";
 import {
 	DialogDescription,
 	DialogHeader,
@@ -16,8 +17,13 @@ import {
 } from "#/ui/components/dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
+import { Label } from "#/ui/components/label";
+import { RadioGroup, RadioGroupItem } from "#/ui/components/radio-group";
+import { ColumnPicker, type FileText, wideFile } from "./column-picker";
 import {
+	previewCsv,
 	readSeriesCsv,
+	type SeriesColumns,
 	type SeriesCsvRead,
 	type SeriesHeaderRead,
 	type ValueColumn,
@@ -75,13 +81,46 @@ export function UploadSeriesDialog({
 	);
 }
 
+type ColumnRole = "labels" | "values";
+
 interface UploadValues {
 	file: File | undefined;
+	/** Set only for a file of more than two columns, which offers a column picker. */
+	wide: FileText | undefined;
+	labelsColumn: number | undefined;
+	valuesColumn: number | undefined;
+	assign: ColumnRole;
 	read: SeriesCsvRead | undefined;
 	fill: FillMethod;
 	constant: string;
 	ignoreOffAxis: boolean;
 	version: VersionText;
+}
+
+const DEFAULT_COLUMNS: SeriesColumns = { labels: 0, values: 1 };
+
+function readColumns(
+	text: string,
+	labels: number | undefined,
+	values: number | undefined,
+): SeriesCsvRead {
+	return values === undefined
+		? { problem: "Choose the values column: click its header." }
+		: readSeriesCsv(text, { labels, values });
+}
+
+function columnRoles(
+	labels: number | undefined,
+	values: number | undefined,
+): Map<number, string> {
+	const roles = new Map<number, string>();
+	if (labels !== undefined) {
+		roles.set(labels, "Labels");
+	}
+	if (values !== undefined) {
+		roles.set(values, "Values");
+	}
+	return roles;
 }
 
 function planReady(plan: UploadPlan | undefined): ExtendedFloat[] | undefined {
@@ -117,6 +156,10 @@ function UploadSeries({
 
 	const defaultValues: UploadValues = {
 		file: undefined,
+		wide: undefined,
+		labelsColumn: DEFAULT_COLUMNS.labels,
+		valuesColumn: DEFAULT_COLUMNS.values,
+		assign: "values",
 		read: undefined,
 		fill: "refuse",
 		constant: "0",
@@ -156,7 +199,27 @@ function UploadSeries({
 	});
 
 	const values = useStore(form.store, (state) => state.values);
-	const { read, file, fill, constant, ignoreOffAxis } = values;
+	const {
+		read,
+		file,
+		fill,
+		constant,
+		ignoreOffAxis,
+		wide: wideRead,
+		labelsColumn,
+		valuesColumn,
+		assign,
+	} = values;
+
+	const pickColumns = (
+		text: string,
+		labels: number | undefined,
+		values: number | undefined,
+	) => {
+		form.setFieldValue("labelsColumn", labels);
+		form.setFieldValue("valuesColumn", values);
+		form.setFieldValue("read", readColumns(text, labels, values));
+	};
 	const plan = useMemo(
 		() =>
 			read === undefined || "problem" in read
@@ -230,11 +293,24 @@ function UploadSeries({
 									onChange={(event) => {
 										const chosen = event.target.files?.[0];
 										field.handleChange(chosen);
+										form.setFieldValue("wide", undefined);
+										form.setFieldValue("assign", "values");
+										form.setFieldValue("labelsColumn", DEFAULT_COLUMNS.labels);
+										form.setFieldValue("valuesColumn", DEFAULT_COLUMNS.values);
 										form.setFieldValue("read", undefined);
 										void chosen?.text().then((text) => {
-											if (form.getFieldValue("file") === chosen) {
-												form.setFieldValue("read", readSeriesCsv(text));
+											if (form.getFieldValue("file") !== chosen) {
+												return;
 											}
+											const wide = wideFile(text, previewCsv(text), 2);
+											form.setFieldValue("wide", wide);
+											form.setFieldValue(
+												"read",
+												readSeriesCsv(
+													text,
+													wide === undefined ? undefined : DEFAULT_COLUMNS,
+												),
+											);
 										});
 									}}
 								/>
@@ -245,6 +321,64 @@ function UploadSeries({
 							</Field>
 						)}
 					</form.Field>
+					{wideRead !== undefined && (
+						<ColumnPicker
+							preview={wideRead.preview}
+							roles={columnRoles(labelsColumn, valuesColumn)}
+							onPick={(column) =>
+								assign === "labels"
+									? pickColumns(
+											wideRead.text,
+											column,
+											valuesColumn === column ? undefined : valuesColumn,
+										)
+									: pickColumns(
+											wideRead.text,
+											labelsColumn === column ? undefined : labelsColumn,
+											column,
+										)
+							}
+						>
+							<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+								<RadioGroup
+									aria-label="Column role"
+									value={assign}
+									onValueChange={(next) =>
+										form.setFieldValue(
+											"assign",
+											next === "labels" ? "labels" : "values",
+										)
+									}
+									className="flex gap-4"
+								>
+									{(["labels", "values"] as const).map((role) => (
+										<Label
+											key={role}
+											htmlFor={`upload-series-assign-${role}`}
+											className="font-normal"
+										>
+											<RadioGroupItem
+												id={`upload-series-assign-${role}`}
+												value={role}
+											/>
+											{role === "labels" ? "Labels" : "Values"}
+										</Label>
+									))}
+								</RadioGroup>
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									disabled={labelsColumn === undefined}
+									onClick={() =>
+										pickColumns(wideRead.text, undefined, valuesColumn)
+									}
+								>
+									No labels
+								</Button>
+							</div>
+						</ColumnPicker>
+					)}
 					{plan !== undefined && "columns" in plan && plan.columns === 1 && (
 						<UploadPreview
 							column={plan.column}

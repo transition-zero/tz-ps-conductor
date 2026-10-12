@@ -2,7 +2,12 @@ import { CheckCircleIcon } from "@phosphor-icons/react";
 import { withFieldGroup } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
 import { shownError } from "#/features/forms/refusal";
-import { type LabelsRead, readLabels } from "#/features/series/csv";
+import {
+	ColumnPicker,
+	type FileText,
+	wideFile,
+} from "#/features/series/column-picker";
+import { type LabelsRead, previewCsv, readLabels } from "#/features/series/csv";
 import { formatCount, plural } from "#/lib/format-number";
 import {
 	Field,
@@ -38,11 +43,21 @@ export type AxisMode = "none" | "define" | "csv";
 export interface TimeAxisValues extends AxisSpan {
 	mode: AxisMode;
 	file: File | undefined;
+	/** Set only for a file of more than one column, which offers a column picker. */
+	wide: FileText | undefined;
+	column: number;
 	labels: LabelsRead | undefined;
 }
 
 export function defaultTimeAxis(mode: AxisMode): TimeAxisValues {
-	return { mode, ...defaultSpan(), file: undefined, labels: undefined };
+	return {
+		mode,
+		...defaultSpan(),
+		file: undefined,
+		wide: undefined,
+		column: 0,
+		labels: undefined,
+	};
 }
 
 /** The labels to send, or undefined for no time axis. */
@@ -384,11 +399,25 @@ export const TimeAxisFields = withFieldGroup({
 																onEdit();
 																const file = event.target.files?.[0];
 																fileField.handleChange(file);
+																group.setFieldValue("wide", undefined);
+																group.setFieldValue("column", 0);
 																labelsField.handleChange(undefined);
 																void file?.text().then((text) => {
-																	if (group.getFieldValue("file") === file) {
-																		labelsField.handleChange(readLabels(text));
+																	if (group.getFieldValue("file") !== file) {
+																		return;
 																	}
+																	const wide = wideFile(
+																		text,
+																		previewCsv(text),
+																		1,
+																	);
+																	group.setFieldValue("wide", wide);
+																	labelsField.handleChange(
+																		readLabels(
+																			text,
+																			wide === undefined ? undefined : 0,
+																		),
+																	);
 																});
 															}}
 															aria-invalid={message !== undefined}
@@ -398,6 +427,27 @@ export const TimeAxisFields = withFieldGroup({
 															description={`A one-column CSV, one label per row, in axis order. Up to ${formatCount(MAX_TIMESTEPS)} rows.`}
 														/>
 													</Field>
+													<group.Subscribe
+														selector={(state) =>
+															[state.values.wide, state.values.column] as const
+														}
+													>
+														{([wide, column]) =>
+															wide !== undefined && (
+																<ColumnPicker
+																	preview={wide.preview}
+																	roles={new Map([[column, "Timestep"]])}
+																	onPick={(next) => {
+																		onEdit();
+																		group.setFieldValue("column", next);
+																		labelsField.handleChange(
+																			readLabels(wide.text, next),
+																		);
+																	}}
+																/>
+															)
+														}
+													</group.Subscribe>
 													{message === undefined &&
 														read !== undefined &&
 														"labels" in read && (
