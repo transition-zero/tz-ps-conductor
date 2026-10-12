@@ -1066,17 +1066,18 @@ repeated here.
     `Threaded…` class, which runs each call whole in one worker thread, so the per-record
     locks hold.
   - **A `Sync…` class is the sync form of an async adapter.** It runs every call on one
-    `EventLoopThread`, a loop in a daemon thread that lives as long as its owner, because a
-    driver's connection pool binds to the loop that opened it. Never run a call with
-    `asyncio.run`: that makes a loop for each call and fails inside a running loop.
+    `EventLoopThread`, a loop in a daemon thread that runs for one `with` block, because a
+    driver's connection pool binds to the loop that opened it. It has no `start` or `stop`.
+    Never run a call with `asyncio.run`: that makes a loop for each call and fails inside a
+    running loop.
     `run_until_complete` keeps asyncio's own name. A call from the loop's own thread
     raises `RuntimeError`, because it would wait forever.
   - **The PostgreSQL warehouse is the one async adapter.** `build_warehouse` wraps it in
-    the `Sync…` classes on one `EventLoopThread` of its own, and its `Warehouse.stop`
-    disposes of the engine on that loop before it stops the loop.
-    `build_async_warehouse` answers it unwrapped, with its own engine, whose connections
-    open on the caller's loop. `EventLoopThread.stop` waits `STOP_SECONDS` for a call
-    still on the loop, then leaves the daemon thread to end with the process.
+    the `Sync…` classes on one `EventLoopThread` of its own, held open on an `ExitStack`,
+    and its `Warehouse.stop` closes that stack: it disposes of the engine on that loop, then
+    ends the loop's block. `build_async_warehouse` answers it unwrapped, with its own engine,
+    whose connections open on the caller's loop. The end of the block waits `STOP_SECONDS`
+    for a call still on the loop, then leaves the daemon thread to end with the process.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
