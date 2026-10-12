@@ -67,6 +67,16 @@ required check pending forever.
   release or nightly refuses to start off `main`; a dry run may start from any branch.
   `deploy-pages.yml` deploys nothing while the repository variable `PAGES_API_BASE_URL`
   is unset.
+- **`preview.yml` runs only on a new PR comment (`issue_comment`) or a closed PR
+  (`pull_request_target`),** both from `main`'s copy of the file. A member of
+  `software-team` deploys any open PR with `/preview` and removes it with `/preview stop`;
+  closing or merging removes it while the PR carries the `preview` label, which the
+  workflow sets. No `pull_request` event starts it, so no job carries the draft guard.
+  Only `preview.yml` on `main` can get the deployer's Google credentials, and
+  `.github/CODEOWNERS` gives it and `preview_plan.py` to `@transition-zero/software-team`.
+  It reaches Google Cloud only once the four `GCP_*` repository variables and
+  `PREVIEW_ACCESS_DOMAIN` are set, and a preview is always private, behind IAP. The
+  workflow's header holds the one-off setup.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
   backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would

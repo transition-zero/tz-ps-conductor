@@ -26,15 +26,14 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
+import { DownloadResults } from "./download-results";
 import { formatMoment, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
-import {
-	DownloadResults,
-	prefetchRunResults,
-	RunResults,
-	solvedFrom,
-} from "./run-results";
-import { RUN_POLL_MS, RunPill } from "./run-status";
+import { PreviewedRunPill } from "./run-log-preview";
+import { RunResults } from "./run-results";
+import { RUN_POLL_MS } from "./run-status";
+import { solvedFrom } from "./solved";
+import { prefetchRunResults } from "./solved-components";
 
 type RunTab = "log" | "results";
 
@@ -112,7 +111,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 						</span>
 					</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
-						<RunPill run={run} />
+						<PreviewedRunPill run={run} />
 						{run.network != null && (
 							<>
 								<span aria-hidden>·</span>
@@ -122,7 +121,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 										project: run.network.project,
 										name: run.network.name,
 									}}
-									className="text-primary hover:underline dark:text-foreground"
+									className="text-link"
 								>
 									{projectLabel(run.network.project)} / {run.network.name}
 								</Link>

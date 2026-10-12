@@ -65,13 +65,17 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     holds_a_partition,
 )
-from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
+from tz_ps_datawarehouse.adapters.outbound.stored_network import (
+    AUTHORING_IMPORT_KEY,
+    StoredNetwork,
+)
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
 
 logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
+ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -84,6 +88,9 @@ that fail the same way in the same second are still two versions rather than one
 
 _RESTORED_FROM_TRAILER = "Restored-From"
 """Absent on a version no restore wrote."""
+
+_AUTHORING_IMPORT_TRAILER = "Authoring-Import"
+"""On the first commit of a network a file import created, and absent on every other."""
 
 _STATUS_TRAILER = "Status"
 
@@ -171,6 +178,7 @@ def commit_tree(
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
     identity: CommitIdentity | None = None,
+    authoring_import_id: str | None = None,
 ) -> str:
     return _commit_tree(
         root,
@@ -185,6 +193,7 @@ def commit_tree(
         copied_from=copied_from,
         restored_from=restored_from,
         identity=identity,
+        authoring_import_id=authoring_import_id,
     )
 
 
@@ -461,6 +470,7 @@ def _build_message(
     authoring_attempt_id: str | None = None,
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
+    authoring_import_id: str | None = None,
 ) -> str:
     parts = [title]
     if description:
@@ -477,6 +487,8 @@ def _build_message(
         parts.append(f"{_COPIED_FROM_VERSION_TRAILER}: {copied_from.version_id}")
     if restored_from is not None:
         parts.append(f"{_RESTORED_FROM_TRAILER}: {restored_from}")
+    if authoring_import_id is not None:
+        parts.append(f"{_AUTHORING_IMPORT_TRAILER}: {authoring_import_id}")
     parts.append(f"{_STATUS_TRAILER}: {status}")
     parts.append(f"{_WRITTEN_AT_TRAILER}: {written_at.isoformat()}")
     parts.append(f"{_VERSION_NUMBER_TRAILER}: {version_number}")
@@ -497,6 +509,7 @@ def _commit_tree(
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
     identity: CommitIdentity | None = None,
+    authoring_import_id: str | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
@@ -515,6 +528,7 @@ def _commit_tree(
         authoring_attempt_id,
         copied_from,
         restored_from,
+        authoring_import_id,
     )
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
@@ -552,6 +566,7 @@ class CommitMetadata:
     authoring_attempt_id: str | None
     copied_from: CopiedFrom | None = None
     restored_from: str | None = None
+    authoring_import_id: str | None = None
 
 
 def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
@@ -578,6 +593,7 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
         authoring_attempt_id=parsed.authoring_attempt_id,
         copied_from=parsed.copied_from,
         restored_from=parsed.restored_from,
+        authoring_import_id=parsed.authoring_import_id,
     )
 
 
@@ -592,6 +608,7 @@ class _ParsedMessage:
     authoring_attempt_id: str | None = None
     copied_from: CopiedFrom | None = None
     restored_from: str | None = None
+    authoring_import_id: str | None = None
 
 
 def _parse_message(message: str) -> _ParsedMessage:
@@ -604,6 +621,7 @@ def _parse_message(message: str) -> _ParsedMessage:
     written_at = _parse_written_at(trailers.get(_WRITTEN_AT_TRAILER))
     copied_from = _parse_copied_from(trailers)
     restored_from = trailers.get(_RESTORED_FROM_TRAILER)
+    authoring_import_id = trailers.get(_AUTHORING_IMPORT_TRAILER)
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
@@ -617,6 +635,7 @@ def _parse_message(message: str) -> _ParsedMessage:
             attempt_id,
             copied_from,
             restored_from,
+            authoring_import_id,
         )
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
@@ -631,6 +650,7 @@ def _parse_message(message: str) -> _ParsedMessage:
         attempt_id,
         copied_from,
         restored_from,
+        authoring_import_id,
     )
 
 
@@ -678,6 +698,7 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
         _AUTHORING_RUN_TRAILER,
         _AUTHORING_ATTEMPT_TRAILER,
         _RESTORED_FROM_TRAILER,
+        _AUTHORING_IMPORT_TRAILER,
         _STATUS_TRAILER,
         _WRITTEN_AT_TRAILER,
         _COPIED_FROM_PROJECT_TRAILER,
@@ -1148,7 +1169,11 @@ def _migrate_network_file(
 
     A change to a record git already holds is not discarded and does not silently
     win over git's version either: it is committed as a new version off git's
-    current tip, the newest edit standing as `update()` would leave it.
+    current tip, the newest edit standing as `update()` would leave it. A record
+    naming an import other than the one git's first commit names was deleted and
+    imported again under NON_VERSIONED: it starts a new history, and the old
+    network's version refs go as a delete would remove them, so a replay of that
+    import finds its own version first.
 
     Held under the record's own lock for the whole of this, the same lock
     `_json_mirror` holds across a live write's ref move and mirror publish: without
@@ -1189,8 +1214,16 @@ def _migrate_network_file(
             return False
 
         stored = StoredNetwork.load(path, DuckdbLimits.build_default(root))
-        if current_sha is not None and _is_network_at_git_tip(
-            root, name, current_sha, stored.network
+        import_id = payload.get(AUTHORING_IMPORT_KEY)
+        replaced = (
+            _list_refs_a_recreated_network_replaces(root, project, name)
+            if current_sha is not None and _is_recreated(root, current_sha, import_id)
+            else None
+        )
+        if (
+            current_sha is not None
+            and replaced is None
+            and _is_network_at_git_tip(root, name, current_sha, stored.network)
         ):
             # record_mirror_publish is its own ref transaction, separate from the
             # write that just landed - if only that one failed, the content
@@ -1204,7 +1237,7 @@ def _migrate_network_file(
             )
             return False
 
-        if current_sha is None:
+        if current_sha is None or replaced is not None:
             commit_sha = _commit_network(
                 root,
                 name,
@@ -1213,6 +1246,7 @@ def _migrate_network_file(
                 title="",
                 version_number=_MIGRATED_VERSION_NUMBER,
                 author_date=stored.created_at,
+                authoring_import_id=import_id,
             )
             logger.info("imported network %r (project %r)", key.name, key.project)
         else:
@@ -1237,10 +1271,31 @@ def _migrate_network_file(
             [
                 RefUpdate(version_ref, commit_sha, UNBORN),
                 RefUpdate(current_ref, commit_sha, current_sha or UNBORN),
+                *(replaced or []),
             ],
         )
         record_mirror_publish(root, mirror_ref, mtime_ns, commit_sha)
         return True
+
+
+def _is_recreated(root: Path, current_sha: str, import_id: str | None) -> bool:
+    """A record with no import id is never found re-created: nothing tells it apart
+    from an edit."""
+    if import_id is None:
+        return False
+    first = read_commit_metadata(root, _read_root_commit(root, current_sha))
+    return first.authoring_import_id != import_id
+
+
+def _list_refs_a_recreated_network_replaces(
+    root: Path, project_segment: str, name_segment: str
+) -> list[RefUpdate]:
+    """The deletes `GitJsonNetworkWarehouse.delete` makes, bar ``current`` and the
+    mirror marker, which the new history's own updates replace."""
+    versions = list_refs(root, f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/")
+    shas = {sha for _, sha in versions}
+    attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
+    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts]]
 
 
 def _is_network_at_git_tip(
@@ -1266,6 +1321,7 @@ def _commit_network(
     title: str,
     version_number: int,
     author_date: datetime | None = None,
+    authoring_import_id: str | None = None,
 ) -> str:
     """A fresh import (``parent_sha=None``) carries fixed, empty title/description:
     the pre-migration JSON file stores neither, so there is nothing to recover. A
@@ -1286,6 +1342,7 @@ def _commit_network(
         version_number,
         author_date=author_date,
         status=network.status.value,
+        authoring_import_id=authoring_import_id,
     )
 
 

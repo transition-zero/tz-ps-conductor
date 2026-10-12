@@ -76,6 +76,7 @@ import type {
 
 import type {
   CompareNetworkVersionsParams,
+  DeleteNetworkSeriesItemParams,
   Error,
   GetNetworkParams,
   GetNetworkResultsParams,
@@ -99,7 +100,9 @@ import type {
   SeriesPatch,
   SeriesValues,
   TimestepsSlice,
-  VersionRestore
+  UpdateNetworkSeriesParams,
+  VersionRestore,
+  WriteNetworkSeriesItemParams
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -1234,12 +1237,20 @@ export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof ge
 
 
 export const getUpdateNetworkSeriesUrl = (project: string,
-    name: string,) => {
+    name: string,
+    params?: UpdateNetworkSeriesParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series`
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series`
 }
 
 /**
@@ -1276,7 +1287,8 @@ export const getUpdateNetworkSeriesUrl = (project: string,
  */
 export const updateNetworkSeries = async (project: string,
     name: string,
-    seriesPatch: SeriesPatch, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+    seriesPatch: SeriesPatch,
+    params?: UpdateNetworkSeriesParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -1292,7 +1304,7 @@ export const updateNetworkSeries = async (project: string,
     }
     return headers;
   };
-return customFetch<NetworkVersion>(getUpdateNetworkSeriesUrl(project,name),
+return customFetch<NetworkVersion>(getUpdateNetworkSeriesUrl(project,name,params),
   {
     ...options,
     method: 'PATCH',
@@ -1322,9 +1334,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateNetworkSeries>>, UpdateNetworkSeriesMutationVariables> = (props) => {
-          const {project,name,data} = props ?? {};
+          const {project,name,data,params} = props ?? {};
 
-          return  updateNetworkSeries(project,name,data,requestOptions)
+          return  updateNetworkSeries(project,name,data,params,requestOptions)
         }
 
 
@@ -1337,7 +1349,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateNetworkSeriesMutationResult = NonNullable<Awaited<ReturnType<typeof updateNetworkSeries>>>
     export type UpdateNetworkSeriesMutationBody = SeriesPatch
     export type UpdateNetworkSeriesMutationError = ErrorType<Error>
-    export type UpdateNetworkSeriesMutationVariables = {project: string;name: string;data: SeriesPatch}
+    export type UpdateNetworkSeriesMutationVariables = {project: string;name: string;data: SeriesPatch;params?: UpdateNetworkSeriesParams}
 
     /**
  * @summary Change the per-timestep series of a network.
@@ -1793,12 +1805,20 @@ export const getWriteNetworkSeriesItemUrl = (project: string,
     name: string,
     type: string,
     attribute: string,
-    componentName: string,) => {
+    componentName: string,
+    params?: WriteNetworkSeriesItemParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series/${encodeURIComponent(String(type))}/${encodeURIComponent(String(attribute))}/${encodeURIComponent(String(componentName))}`
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series/${encodeURIComponent(String(type))}/${encodeURIComponent(String(attribute))}/${encodeURIComponent(String(componentName))}?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series/${encodeURIComponent(String(type))}/${encodeURIComponent(String(attribute))}/${encodeURIComponent(String(componentName))}`
 }
 
 /**
@@ -1821,7 +1841,8 @@ export const writeNetworkSeriesItem = async (project: string,
     type: string,
     attribute: string,
     componentName: string,
-    seriesValues: SeriesValues, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+    seriesValues: SeriesValues,
+    params?: WriteNetworkSeriesItemParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -1837,7 +1858,7 @@ export const writeNetworkSeriesItem = async (project: string,
     }
     return headers;
   };
-return customFetch<NetworkVersion>(getWriteNetworkSeriesItemUrl(project,name,type,attribute,componentName),
+return customFetch<NetworkVersion>(getWriteNetworkSeriesItemUrl(project,name,type,attribute,componentName,params),
   {
     ...options,
     method: 'PUT',
@@ -1867,9 +1888,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof writeNetworkSeriesItem>>, WriteNetworkSeriesItemMutationVariables> = (props) => {
-          const {project,name,type,attribute,componentName,data} = props ?? {};
+          const {project,name,type,attribute,componentName,data,params} = props ?? {};
 
-          return  writeNetworkSeriesItem(project,name,type,attribute,componentName,data,requestOptions)
+          return  writeNetworkSeriesItem(project,name,type,attribute,componentName,data,params,requestOptions)
         }
 
 
@@ -1882,7 +1903,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WriteNetworkSeriesItemMutationResult = NonNullable<Awaited<ReturnType<typeof writeNetworkSeriesItem>>>
     export type WriteNetworkSeriesItemMutationBody = SeriesValues
     export type WriteNetworkSeriesItemMutationError = ErrorType<Error>
-    export type WriteNetworkSeriesItemMutationVariables = {project: string;name: string;type: string;attribute: string;componentName: string;data: SeriesValues}
+    export type WriteNetworkSeriesItemMutationVariables = {project: string;name: string;type: string;attribute: string;componentName: string;data: SeriesValues;params?: WriteNetworkSeriesItemParams}
 
     /**
  * @summary Replace one series of a network.
@@ -1901,12 +1922,20 @@ export const useWriteNetworkSeriesItem = <TError = ErrorType<Error>,
     name: string,
     type: string,
     attribute: string,
-    componentName: string,) => {
+    componentName: string,
+    params?: DeleteNetworkSeriesItemParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series/${encodeURIComponent(String(type))}/${encodeURIComponent(String(attribute))}/${encodeURIComponent(String(componentName))}`
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series/${encodeURIComponent(String(type))}/${encodeURIComponent(String(attribute))}/${encodeURIComponent(String(componentName))}?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series/${encodeURIComponent(String(type))}/${encodeURIComponent(String(attribute))}/${encodeURIComponent(String(componentName))}`
 }
 
 /**
@@ -1919,9 +1948,10 @@ export const deleteNetworkSeriesItem = async (project: string,
     name: string,
     type: string,
     attribute: string,
-    componentName: string, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+    componentName: string,
+    params?: DeleteNetworkSeriesItemParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
 
-  return customFetch<NetworkVersion>(getDeleteNetworkSeriesItemUrl(project,name,type,attribute,componentName),
+  return customFetch<NetworkVersion>(getDeleteNetworkSeriesItemUrl(project,name,type,attribute,componentName,params),
   {
     ...options,
     method: 'DELETE'
@@ -1951,9 +1981,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteNetworkSeriesItem>>, DeleteNetworkSeriesItemMutationVariables> = (props) => {
-          const {project,name,type,attribute,componentName} = props ?? {};
+          const {project,name,type,attribute,componentName,params} = props ?? {};
 
-          return  deleteNetworkSeriesItem(project,name,type,attribute,componentName,requestOptions)
+          return  deleteNetworkSeriesItem(project,name,type,attribute,componentName,params,requestOptions)
         }
 
 
@@ -1966,7 +1996,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteNetworkSeriesItemMutationResult = NonNullable<Awaited<ReturnType<typeof deleteNetworkSeriesItem>>>
 
     export type DeleteNetworkSeriesItemMutationError = ErrorType<Error>
-    export type DeleteNetworkSeriesItemMutationVariables = {project: string;name: string;type: string;attribute: string;componentName: string}
+    export type DeleteNetworkSeriesItemMutationVariables = {project: string;name: string;type: string;attribute: string;componentName: string;params?: DeleteNetworkSeriesItemParams}
 
     /**
  * @summary Remove one series from a network.

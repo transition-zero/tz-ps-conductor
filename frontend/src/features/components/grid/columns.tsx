@@ -3,6 +3,7 @@ import {
 	CaretDownIcon,
 	CopyIcon,
 	PencilSimpleIcon,
+	PlusIcon,
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
@@ -25,16 +26,22 @@ import {
 import type { DraftRow } from "../draft/draft";
 import { refusalAt, useComponentsEditor } from "../editor-context";
 import { displayValue } from "../format-value";
+import type { ReferenceTarget } from "../reference-command";
 import {
 	type EditContext,
 	nameEditor,
-	type ReferenceTarget,
 	referenceEditor,
 	valueEditor,
 } from "./editors";
-import { isNumeric, isSet, type TypeSeries } from "./grid-fields";
+import {
+	isNumeric,
+	isSeriesCapable,
+	isSet,
+	type TypeSeries,
+} from "./grid-fields";
 
-// What a read-only grid needs: links and series chips, no editing.
+// What a read-only grid needs: links and series chips, no editing. With `openSeries`
+// a chip opens its series, and a saved row's empty series-capable cell offers one.
 export interface ViewContext {
 	project: string;
 	network: string;
@@ -42,6 +49,7 @@ export interface ViewContext {
 	// component_type -> url token
 	tokens: ReadonlyMap<string, string>;
 	series: TypeSeries;
+	openSeries?: (field: FieldDescription, row: DraftRow) => void;
 }
 
 export interface GridContext extends ViewContext, EditContext {
@@ -56,6 +64,14 @@ export interface GridContext extends ViewContext, EditContext {
 const CHANGED = "bg-warning/25";
 
 const OUTPUT = "bg-primary/5";
+
+// AG Grid's theme styles rows outside Tailwind's layers, so a row's look is set on
+// its cells, and with `!` where the theme sets the same property.
+export const DRAFT_ROW_CLASSES = {
+	"[&_.ag-cell]:bg-success/10": (row: DraftRow) => row.status === "created",
+	"[&_.ag-cell]:bg-destructive/10 [&_.ag-cell]:text-muted-foreground! [&_.ag-cell]:line-through":
+		(row: DraftRow) => row.status === "deleted",
+};
 
 const isEditing = (
 	context: ViewContext | GridContext,
@@ -92,11 +108,9 @@ function targetToken(
 	reference: FieldReference | null,
 	tokens: ReadonlyMap<string, string>,
 ): string | undefined {
-	if (reference?.kind !== "component") {
-		return undefined;
-	}
-	const [only, ...others] = reference.component_types;
-	return only === undefined || others.length > 0 ? undefined : tokens.get(only);
+	return reference?.component_types.length === 1
+		? referenceTargets(reference, tokens)[0]?.token
+		: undefined;
 }
 
 function Revertible({
@@ -104,17 +118,17 @@ function Revertible({
 	field,
 	label,
 	numeric,
-	context,
+	onRevert,
 	children,
 }: {
 	row: DraftRow;
 	field: string;
 	label: string;
 	numeric: boolean;
-	context: ViewContext | GridContext;
+	onRevert: (() => void) | undefined;
 	children: ReactNode;
 }) {
-	if (!isEditing(context) || !row.changed.includes(field)) {
+	if (onRevert === undefined || !row.changed.includes(field)) {
 		return children;
 	}
 	return (
@@ -130,7 +144,7 @@ function Revertible({
 				title={`Revert ${label}`}
 				onClick={(event) => {
 					event.stopPropagation();
-					context.revert(row, field);
+					onRevert();
 				}}
 				className={cn(
 					"text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/cell:opacity-100",
@@ -173,6 +187,31 @@ function Refusal({
 	);
 }
 
+function refusalCell(
+	context: ViewContext | GridContext,
+	row: DraftRow,
+	field: string,
+	label: string,
+	numeric: boolean,
+	children: ReactNode,
+) {
+	return (
+		<Refusal type={context.type} row={row} field={field}>
+			<Revertible
+				row={row}
+				field={field}
+				label={label}
+				numeric={numeric}
+				onRevert={
+					isEditing(context) ? () => context.revert(row, field) : undefined
+				}
+			>
+				{children}
+			</Revertible>
+		</Refusal>
+	);
+}
+
 function fieldCell(
 	field: FieldDescription,
 	context: ViewContext | GridContext,
@@ -188,19 +227,41 @@ function fieldCell(
 		if (row === undefined) {
 			return null;
 		}
-		const value = (
-			<Refusal type={context.type} row={row} field={field.name}>
-				<Revertible
-					row={row}
-					field={field.name}
-					label={field.display_name}
-					numeric={isNumeric(field)}
-					context={context}
-				>
-					<FieldValue row={row} />
-				</Revertible>
-			</Refusal>
+		const value = refusalCell(
+			context,
+			row,
+			field.name,
+			field.display_name,
+			isNumeric(field),
+			<FieldValue row={row} />,
 		);
+		const { openSeries } = context;
+		if (
+			openSeries !== undefined &&
+			isSeriesCapable(field) &&
+			row.status !== "created" &&
+			row.status !== "deleted" &&
+			timestepsOf(field, row.key, context.series) === undefined
+		) {
+			return (
+				<span className="group/series flex w-full items-center gap-2">
+					<span className="min-w-0 flex-1">{value}</span>
+					<button
+						type="button"
+						aria-label={`Add a ${field.name} series for ${row.key}`}
+						title="Give this a series"
+						onClick={(event) => {
+							event.stopPropagation();
+							openSeries(field, row);
+						}}
+						className="flex shrink-0 items-center gap-0.5 rounded-sm text-muted-foreground text-xs opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/series:opacity-100"
+					>
+						<PlusIcon className="size-3" />
+						Series
+					</button>
+				</span>
+			);
+		}
 		if (!pickable || !editable(row)) {
 			return value;
 		}
@@ -227,8 +288,26 @@ function fieldCell(
 		const data = row.body;
 		const timesteps = timestepsOf(field, row.key, context.series);
 		if (timesteps !== undefined) {
-			return (
+			const { openSeries } = context;
+			return openSeries === undefined ? (
 				<Badge variant="outline" className="font-mono">
+					{seriesChip(timesteps)}
+				</Badge>
+			) : (
+				<Badge
+					variant="outline"
+					className="cursor-pointer font-mono hover:bg-muted"
+					render={
+						<button
+							type="button"
+							aria-label={`Open the ${field.name} series of ${row.key}`}
+							onClick={(event) => {
+								event.stopPropagation();
+								openSeries(field, row);
+							}}
+						/>
+					}
+				>
 					{seriesChip(timesteps)}
 				</Badge>
 			);
@@ -286,19 +365,9 @@ function nameColumn(
 		headerName: "Name",
 		valueGetter: ({ data }) => data?.body.name,
 		cellRenderer: ({ data: row }: DataGridCellProps<DraftRow>) =>
-			row === undefined ? null : (
-				<Refusal type={context.type} row={row} field="name">
-					<Revertible
-						row={row}
-						field="name"
-						label="Name"
-						numeric={false}
-						context={context}
-					>
-						{row.body.name}
-					</Revertible>
-				</Refusal>
-			),
+			row === undefined
+				? null
+				: refusalCell(context, row, "name", "Name", false, row.body.name),
 		pinned: "left",
 		filter: "text",
 		cellClass: (row) =>
@@ -353,7 +422,7 @@ function editableIn(
 }
 
 // About 7px a character at the header's 12px, plus the cell padding and the filter
-// button; a series chip needs 160.
+// button; a series chip, or a value beside "+ Series", needs 160.
 function columnWidth(
 	field: FieldDescription,
 	subtitle: string | undefined,
@@ -361,7 +430,40 @@ function columnWidth(
 ): number {
 	const longest = Math.max(field.display_name.length, subtitle?.length ?? 0);
 	const header = Math.min(longest * 7 + 60, 240);
-	return Math.max(header, series[field.name] === undefined ? 110 : 160);
+	return Math.max(
+		header,
+		series[field.name] === undefined && !isSeriesCapable(field) ? 110 : 160,
+	);
+}
+
+function RowAction({
+	label,
+	tip,
+	onClick,
+	children,
+}: {
+	label: string;
+	tip: string;
+	onClick: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={label}
+						onClick={onClick}
+					/>
+				}
+			>
+				{children}
+			</TooltipTrigger>
+			<TooltipContent>{tip}</TooltipContent>
+		</Tooltip>
+	);
 }
 
 function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
@@ -392,53 +494,29 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 			}
 			return (
 				<>
-					<Tooltip>
-						<TooltipTrigger
-							render={
-								<Button
-									variant="ghost"
-									size="icon-xs"
-									aria-label={`Edit ${row.key}`}
-									onClick={() => context.editRow(row)}
-								/>
-							}
-						>
-							<PencilSimpleIcon />
-						</TooltipTrigger>
-						<TooltipContent>Edit this component</TooltipContent>
-					</Tooltip>
+					<RowAction
+						label={`Edit ${row.key}`}
+						tip="Edit this component"
+						onClick={() => context.editRow(row)}
+					>
+						<PencilSimpleIcon />
+					</RowAction>
 					{row.status === "updated" && (
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<Button
-										variant="ghost"
-										size="icon-xs"
-										aria-label={`Reset ${row.key}`}
-										onClick={() => context.reset(row)}
-									/>
-								}
-							>
-								<ArrowCounterClockwiseIcon />
-							</TooltipTrigger>
-							<TooltipContent>Undo every change to this row</TooltipContent>
-						</Tooltip>
-					)}
-					<Tooltip>
-						<TooltipTrigger
-							render={
-								<Button
-									variant="ghost"
-									size="icon-xs"
-									aria-label={`Duplicate ${row.key}`}
-									onClick={() => context.duplicate(row)}
-								/>
-							}
+						<RowAction
+							label={`Reset ${row.key}`}
+							tip="Undo every change to this row"
+							onClick={() => context.reset(row)}
 						>
-							<CopyIcon />
-						</TooltipTrigger>
-						<TooltipContent>Duplicate this component</TooltipContent>
-					</Tooltip>
+							<ArrowCounterClockwiseIcon />
+						</RowAction>
+					)}
+					<RowAction
+						label={`Duplicate ${row.key}`}
+						tip="Duplicate this component"
+						onClick={() => context.duplicate(row)}
+					>
+						<CopyIcon />
+					</RowAction>
 					<Button
 						variant="ghost"
 						size="icon-xs"

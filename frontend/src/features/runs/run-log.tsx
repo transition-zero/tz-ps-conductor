@@ -1,10 +1,9 @@
-import { CopyIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
 import type { Run } from "#/sdk/generated/model/run";
-import { Button } from "#/ui/components/button";
+import { PageSection } from "#/ui/components/page-header";
 import { StatusDot, type Tone } from "#/ui/components/status";
+import { CopyButton } from "./copy-button";
 import {
 	failureWords,
 	formatClock,
@@ -12,6 +11,7 @@ import {
 	formatMoment,
 } from "./run-format";
 import { Elapsed } from "./run-status";
+import { SolverOutput } from "./solver-output";
 
 type StepState = "done" | "current" | "pending" | "failed";
 
@@ -150,12 +150,13 @@ function sentence(text: string): string {
 function Failure({ run }: { run: Run }) {
 	const error = run.error;
 	return (
-		<section className="flex flex-col gap-2">
-			<h2 className="font-medium">
-				{run.failure_reason == null
+		<PageSection
+			title={
+				run.failure_reason == null
 					? "The run failed"
-					: sentence(failureWords(run.failure_reason))}
-			</h2>
+					: sentence(failureWords(run.failure_reason))
+			}
+		>
 			{error != null && error !== "" && (
 				<div className="relative">
 					<pre
@@ -164,23 +165,14 @@ function Failure({ run }: { run: Run }) {
 					>
 						{error}
 					</pre>
-					<Button
-						variant="secondary"
-						size="xs"
+					<CopyButton
+						text={error}
+						failure="Could not copy the error."
 						className="absolute top-2 right-2"
-						onClick={() =>
-							navigator.clipboard.writeText(error).then(
-								() => toast.success("Copied."),
-								() => toast.error("Could not copy the error."),
-							)
-						}
-					>
-						<CopyIcon data-icon="inline-start" />
-						Copy
-					</Button>
+					/>
 				</div>
 			)}
-		</section>
+		</PageSection>
 	);
 }
 
@@ -189,10 +181,7 @@ export function RunLog({ run }: { run: Run }) {
 		<div className="flex max-w-4xl flex-col gap-4">
 			<Timeline run={run} />
 			{run.status === "failed" && <Failure run={run} />}
-			<p className="rounded-lg border border-dashed px-3 py-2 text-muted-foreground text-xs italic">
-				Solver output isn't captured yet. This is where the solver's log will
-				appear.
-			</p>
+			<SolverOutput run={run} />
 		</div>
 	);
 }

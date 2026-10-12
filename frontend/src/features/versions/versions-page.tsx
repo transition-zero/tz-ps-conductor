@@ -23,6 +23,7 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { compareLink } from "./compare-sections";
 import { buildHistory, type HistoryRow } from "./history";
 import { HistoryGutter } from "./history-gutter";
 import { RestoreVersionDialog } from "./restore-dialog";
@@ -67,11 +68,7 @@ export function VersionsPage({
 	const current = history.rows.find((row) => row.current);
 
 	const compare = (from: string, to: string) =>
-		void navigate({
-			to: "/projects/$project/networks/$name/versions/compare",
-			params: { project, name },
-			search: { from, to },
-		});
+		void navigate(compareLink(project, name, { from, to }));
 	const compareSelected = () => {
 		const [newer, older] = history.rows
 			.filter((row) => selected.includes(row.version.version_id))
@@ -96,7 +93,7 @@ export function VersionsPage({
 						<Link
 							to="/projects/$project/networks/$name"
 							params={{ project, name }}
-							className="text-primary hover:underline dark:text-foreground"
+							className="text-link"
 						>
 							{name}
 						</Link>
@@ -203,17 +200,22 @@ function VersionRow({
 						<span className="truncate">{version.title}</span>
 						{row.current && <Badge variant="secondary">current</Badge>}
 					</span>
-					{runId != null && (
+					{(runId != null || row.overtaken) && (
 						<span className="truncate text-muted-foreground text-xs">
-							<Link
-								to="/runs/$id"
-								params={{ id: runId }}
-								className="hover:underline"
-							>
-								run {shortId(runId)}
-							</Link>
-							{row.parentNumber !== undefined && ` · from v${row.parentNumber}`}
-							{row.overtaken && " · overtaken"}
+							{runId != null && (
+								<>
+									<Link
+										to="/runs/$id"
+										params={{ id: runId }}
+										className="hover:underline"
+									>
+										run {shortId(runId)}
+									</Link>
+									{row.parentNumber !== undefined &&
+										` · from v${row.parentNumber}`}
+								</>
+							)}
+							{row.overtaken && `${runId != null ? " · " : ""}overtaken`}
 						</span>
 					)}
 					{row.restoredFrom !== undefined && (

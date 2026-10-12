@@ -11,6 +11,7 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { storeDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
 	componentPage,
@@ -255,20 +256,17 @@ test("a network that has not run has a play button, which asks before running", 
 test("a network with unsaved changes asks to save them before running", async () => {
 	// Arrange
 	arrange();
-	localStorage.setItem(
-		"composer.draft.Iberia 2035/iberia-base",
-		JSON.stringify({
-			baseVersion: "iberia-base-v1",
-			entries: [
-				{
-					op: "update",
-					type: "generators",
-					name: "ES1-ccgt",
-					patch: { p_nom: 1 },
-					before: { p_nom: 3300 },
-				},
-			],
-		}),
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 1 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
 	);
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
@@ -289,20 +287,17 @@ test("a network with unsaved changes asks to save them before running", async ()
 test("a solved network with unsaved changes offers Save and run in its row", async () => {
 	// Arrange
 	arrange({ shown: { ...IBERIA, status: "succeeded" } });
-	localStorage.setItem(
-		"composer.draft.Iberia 2035/iberia-base",
-		JSON.stringify({
-			baseVersion: "iberia-base-v1",
-			entries: [
-				{
-					op: "update",
-					type: "generators",
-					name: "ES1-ccgt",
-					patch: { p_nom: 1 },
-					before: { p_nom: 3300 },
-				},
-			],
-		}),
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 1 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
 	);
 
 	// Act

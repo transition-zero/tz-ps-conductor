@@ -42,6 +42,63 @@ Feature: Reading, replacing and deleting one series
     Then the API answers 200
     And the network holds exactly one version after "again", the one the body reports
 
+  Scenario Outline: A <method> saves the title and description it is given
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series item "loads/p_set/demand" is put as [30.0, 20.0]
+    And the series item "loads/p_set/demand" is <method> with "title=Upload%20p_set&description=Forward%20fill%2C%202%20values%20filled"
+    Then the API answers 200
+    When the version the body reports is remembered as "written"
+    And version "written" of network "baseline" of "acme" is read
+    Then the version body is titled "Upload p_set"
+    And the version body is described as "Forward fill, 2 values filled"
+
+    Examples:
+      | method            |
+      | put as [5.0, 5.0] |
+      | deleted           |
+
+  Scenario Outline: A <method> left untitled keeps the server's title and request note: "<query>"
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series item "loads/p_set/demand" is put as [30.0, 20.0]
+    And the series item "loads/p_set/demand" is <method> with "<query>"
+    Then the API answers 200
+    When the version the body reports is remembered as "written"
+    And version "written" of network "baseline" of "acme" is read
+    Then the version body is titled "<title>"
+    And the version body is described by its request note
+
+    Examples:
+      | method            | query                        | title                            |
+      | put as [5.0, 5.0] |                              | update series loads demand p_set |
+      | put as [5.0, 5.0] | description=                 | update series loads demand p_set |
+      | put as [5.0, 5.0] | title=Upload&description=%20 | Upload                           |
+      | deleted           |                              | delete series loads demand p_set |
+      | deleted           | description=%20%20           | delete series loads demand p_set |
+
+  # A version keeps the first line of its title, so one with a line break is refused, as
+  # the batch refuses it.
+  Scenario Outline: A <method> with a blank title or one with a line break is refused: "<query>"
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series item "loads/p_set/demand" is put as [30.0, 20.0]
+    And the network's current version is remembered
+    And the series item "loads/p_set/demand" is <method> with "<query>"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "query.title"
+    And the network is still at the version that was remembered
+
+    Examples:
+      | method            | query                  |
+      | put as [5.0, 5.0] | title=                 |
+      | put as [5.0, 5.0] | title=%20%20           |
+      | put as [5.0, 5.0] | title=line%20one%0Atwo |
+      | put as [5.0, 5.0] | title=line%20one%0Dtwo |
+      | deleted           | title=%20              |
+      | deleted           | title=line%20one%0A    |
+
   Scenario: A put replaces the series another write left
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps

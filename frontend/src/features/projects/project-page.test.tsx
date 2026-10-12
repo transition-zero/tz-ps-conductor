@@ -359,6 +359,28 @@ test("the reserved name is refused before it is sent", async () => {
 	expect(sent).toBe(false);
 });
 
+test("a name of .. is refused before it is sent, with its own full stop", async () => {
+	// Arrange
+	projectWith("Iberia 2035", []);
+	let sent = false;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			sent = true;
+			return project("Iberia 2035");
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await rename("Iberia 2035", "..");
+
+	// Assert
+	expect(
+		await screen.findByText("A name cannot be . or ..."),
+	).toBeInTheDocument();
+	expect(sent).toBe(false);
+});
+
 test("the title holds the new name, disabled, while the rename is in flight", async () => {
 	// Arrange
 	projectWith("Iberia 2035", []);

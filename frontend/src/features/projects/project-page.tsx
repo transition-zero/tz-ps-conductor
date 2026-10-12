@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { nameInUse, projectNameProblem } from "#/features/forms/names";
+import { nameRefusal, projectNameProblem } from "#/features/forms/names";
 import { toastProblem } from "#/features/forms/problem";
 import { NetworksGrid } from "#/features/networks/networks-grid";
 import { NewNetworkButton } from "#/features/networks/new-network-dialog";
@@ -34,7 +34,7 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { ProjectActions } from "./project-actions";
-import { FIRST_PROJECTS_PAGE, laterProjectPageParams } from "./project-pages";
+import { allProjectNames, FIRST_PROJECTS_PAGE } from "./project-pages";
 import { removeQueriesUnder } from "./remove-queries-under";
 import { isReservedProject, projectLabel } from "./reserved-project";
 
@@ -67,14 +67,9 @@ export function ProjectPage({ project }: { project: string }) {
 		getListNetworksSuspenseQueryOptions(project),
 	);
 	const first = useQuery(getListProjectsQueryOptions(FIRST_PROJECTS_PAGE));
-	const later = useQueries({
-		queries: laterProjectPageParams(first.data?.total ?? 0).map((params) =>
-			getListProjectsQueryOptions(params),
-		),
-	});
-	const otherNames = [first, ...later]
-		.flatMap(({ data }) => data?.items.map((listed) => listed.name) ?? [])
-		.filter((name) => name !== project);
+	const otherNames = useQueries(allProjectNames(first.data)).filter(
+		(name) => name !== project,
+	);
 	const updateProject = useUpdateProject();
 	const reserved = isReservedProject(project);
 
@@ -100,12 +95,11 @@ export function ProjectPage({ project }: { project: string }) {
 			return;
 		}
 		const problem = projectNameProblem(name);
-		const held = nameInUse(name, otherNames);
-		if (problem !== undefined || held !== undefined) {
-			const message =
-				problem === undefined
-					? `A project named ${held} already exists.`
-					: `${problem}.`;
+		const message =
+			problem === undefined
+				? nameRefusal(name, otherNames, "project")
+				: `${problem}.`;
+		if (message !== undefined) {
 			toast.error(message);
 			throw new Error(message);
 		}

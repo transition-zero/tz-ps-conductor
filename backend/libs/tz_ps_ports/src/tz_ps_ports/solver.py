@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
+
+from tz_ps_models import LogLine
 
 from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
@@ -25,6 +27,9 @@ class SolveLimits:
     spill_directory: Path
 
 
+DEFAULT_LOG_POLL_SECONDS = 1.0
+
+
 @dataclass(frozen=True)
 class SolverDependencies:
     object_store: ObjectStore
@@ -38,6 +43,25 @@ class SolverDependencies:
     enforce a number against it. A local solver takes ``None`` to mean no limit, and
     then uses what the machine has.
     """
+
+    log_poll_seconds: float = DEFAULT_LOG_POLL_SECONDS
+    """How often a solver that collects its output passes the new lines to
+    ``SolveRequest.log``."""
+
+
+class SolverLog(Protocol):
+    def write(self, lines: Sequence[LogLine]) -> None:
+        """Keep ``lines`` after every line this solve wrote before.
+
+        An implementer must accept a call from any thread and must not raise: a solve
+        does not fail because its output could not be kept.
+        """
+        ...
+
+
+class _DiscardedLog:
+    def write(self, lines: Sequence[LogLine]) -> None:
+        pass
 
 
 @dataclass(frozen=True)
@@ -55,6 +79,10 @@ class SolveRequest:
     """Where this solve writes its work. The runner makes both keys, so a solver derives
     none and never calls ``as_record``. A retried attempt is given the handover its
     predecessor was given, which is what makes the write repeatable."""
+
+    log: SolverLog = _DiscardedLog()
+    """Where the solver writes its output while it solves, for this attempt alone. A
+    solver may ignore it."""
 
 
 class Solver(Protocol):

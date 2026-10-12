@@ -42,6 +42,7 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
+import { ImportedSummary } from "./imported-summary";
 import {
 	announceLanding,
 	LatestRunPill,
@@ -251,6 +252,7 @@ export function NetworkPage({
 						/>
 					</PageHeaderActions>
 				</PageHeader>
+				<ImportedSummary network={network} />
 				<NetworkComponents network={network} />
 				<NetworkTimeAxis network={network} />
 			</PageBody>

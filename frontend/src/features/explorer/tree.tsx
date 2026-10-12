@@ -1,0 +1,74 @@
+import { CaretRightIcon } from "@phosphor-icons/react";
+import { cn } from "cn";
+import {
+	type ComponentProps,
+	type Dispatch,
+	type ReactNode,
+	type SetStateAction,
+	useEffect,
+	useState,
+} from "react";
+import { formatCount } from "#/lib/format-number";
+
+// A node is current while `current` is true or a string; a different string, such as
+// the next page beneath it, opens it again after the reader closed it.
+export function useOpenWhen(
+	current: boolean | string | undefined,
+): [boolean, Dispatch<SetStateAction<boolean>>] {
+	const isCurrent = current !== false && current !== undefined;
+	const [open, setOpen] = useState(isCurrent);
+	useEffect(() => {
+		if (current !== false && current !== undefined) {
+			setOpen(true);
+		}
+	}, [current]);
+	return [open, setOpen];
+}
+
+export function TreeToggle({
+	open,
+	onOpenChange,
+	label,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	label: string;
+}) {
+	return (
+		<button
+			type="button"
+			aria-expanded={open}
+			aria-label={`${open ? "Collapse" : "Expand"} ${label}`}
+			onClick={() => onOpenChange(!open)}
+			className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent"
+		>
+			<CaretRightIcon
+				className={cn("size-3 transition-transform", open && "rotate-90")}
+			/>
+		</button>
+	);
+}
+
+export function TreeCount({
+	count,
+	one,
+	many = `${one}s`,
+	className,
+	...props
+}: ComponentProps<"span"> & { count: number; one: string; many?: string }) {
+	return (
+		<span
+			className={cn("text-muted-foreground text-xs tabular-nums", className)}
+			{...props}
+		>
+			{formatCount(count)}
+			<span className="sr-only"> {count === 1 ? one : many}</span>
+		</span>
+	);
+}
+
+export function TreeMessage({ children }: { children: ReactNode }) {
+	return (
+		<li className="px-2 py-1 text-muted-foreground text-xs">{children}</li>
+	);
+}

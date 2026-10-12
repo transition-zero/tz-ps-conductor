@@ -9,6 +9,7 @@ from typing import Any, NamedTuple
 import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
+    LogCap,
     NetworkWarehouse,
     ProjectWarehouse,
 )
@@ -30,6 +31,13 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 def run_store(request: pytest.FixtureRequest, database_url: str) -> DurableRunStore:
     """A new backend joins the contract suite by joining `params`."""
     store: DurableRunStore = request.param(database_url)
+    return store
+
+
+@pytest.fixture(params=[SqliteRunStore])
+def capped_run_store(request: pytest.FixtureRequest, database_url: str) -> DurableRunStore:
+    """Keeps two lines at the head of an attempt and three at the tail."""
+    store: DurableRunStore = request.param(database_url, log_cap=LogCap(head_lines=2, tail_lines=3))
     return store
 
 

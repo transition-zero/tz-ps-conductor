@@ -11,6 +11,7 @@ import {
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
 	component,
@@ -36,10 +37,10 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
+import { FakeLog } from "#/test/run-log";
 import { server } from "#/test/server";
 
 const PAGE = "/projects/Iberia%202035/networks/iberia-base";
-const DRAFT_KEY = "composer.draft.Iberia 2035/iberia-base";
 const IBERIA = network("Iberia 2035", "iberia-base", { version_id: "v-8" });
 
 const QUEUED = run("r-1", { submitted_at: "2026-10-07T09:00:00Z" });
@@ -318,21 +319,15 @@ test("Save and run… saves the draft, then posts the run of the new version", a
 			});
 		}),
 	);
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({
-			baseVersion: "v-8",
-			entries: [
-				{
-					op: "update",
-					type: "generators",
-					name: "ES1-ccgt",
-					patch: { p_nom: 3600 },
-					before: { p_nom: 3300 },
-				},
-			],
-		}),
-	);
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 3600 },
+			before: { p_nom: 3300 },
+		},
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save and run…" }),
@@ -348,7 +343,7 @@ test("Save and run… saves the draft, then posts the run of the new version", a
 	expect(await pill()).toHaveTextContent("Queued");
 	expect(log).toEqual(["batch", "run"]);
 	expect(posted[0]?.idempotencyKey).toMatch(/.+/);
-	expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+	expect(storedDraft()).toBeNull();
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
@@ -403,10 +398,7 @@ test.each([
 			return answer;
 		}),
 	);
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-8", entries: [EDIT] }),
-	);
+	storeDraft([EDIT]);
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save and run…" }),
@@ -421,7 +413,7 @@ test.each([
 	// Assert
 	expect(await screen.findByText(shown)).toBeInTheDocument();
 	expect(log).toEqual(["batch"]);
-	expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+	expect(storedDraft()).not.toBeNull();
 });
 
 test("a draft discarded from its dialogs does not reopen them when the next draft arrives", async () => {
@@ -429,10 +421,7 @@ test("a draft discarded from its dialogs does not reopen them when the next draf
 	arrangeNetwork();
 	arrangeGenerators();
 	arrangeRuns([]);
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({ baseVersion: "v-7", entries: [EDIT] }),
-	);
+	storeDraft([EDIT], { baseVersion: "v-7" });
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save and run…" }),
@@ -494,21 +483,15 @@ test("Save only saves the draft without running it", async () => {
 			});
 		}),
 	);
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({
-			baseVersion: "v-8",
-			entries: [
-				{
-					op: "update",
-					type: "generators",
-					name: "ES1-ccgt",
-					patch: { p_nom: 3600 },
-					before: { p_nom: 3300 },
-				},
-			],
-		}),
-	);
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 3600 },
+			before: { p_nom: 3300 },
+		},
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Save and run…" }),
@@ -689,20 +672,17 @@ test("unsaved changes to a solved version say it changed since the run, and offe
 	arrangeNetwork();
 	server.use(getGetNetworkMockHandler(SOLVED));
 	arrangeRuns([SUCCEEDED]);
-	localStorage.setItem(
-		DRAFT_KEY,
-		JSON.stringify({
-			baseVersion: "v-10",
-			entries: [
-				{
-					op: "update",
-					type: "generators",
-					name: "ES1-ccgt",
-					patch: { p_nom: 1 },
-					before: { p_nom: 3300 },
-				},
-			],
-		}),
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 1 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "v-10" },
 	);
 
 	// Act
@@ -769,4 +749,124 @@ test("a run left in flight on the network page keeps polling from the tree until
 			tree().queryByRole("img", { name: "Status: running" }),
 		).not.toBeInTheDocument(),
 	);
+});
+
+function preview() {
+	return screen.queryByRole("log", { name: "Latest solver output" });
+}
+
+function previewLines() {
+	return Array.from(
+		preview()?.querySelectorAll("li") ?? [],
+		(line) => line.textContent,
+	);
+}
+
+test("hovering over a running run's pill previews its last lines, and they follow the solver", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeNetwork();
+	arrangeRuns([RUNNING]);
+	const log = new FakeLog().serve();
+	log.numbered(1, 30);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.hover(await pill());
+	await tick(1_000);
+
+	// Assert
+	await waitFor(() => expect(previewLines()).toHaveLength(20));
+	expect(previewLines()[0]).toBe("line 11");
+	expect(previewLines().at(-1)).toBe("line 30");
+	expect(preview()).toHaveAttribute("aria-live", "off");
+	log.numbered(31, 32);
+	await tick(2_000);
+	await waitFor(() => expect(previewLines().at(-1)).toBe("line 32"));
+	expect(previewLines()[0]).toBe("line 13");
+});
+
+test("focusing a running run's pill opens the preview, and says when the solver has written nothing", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeNetwork();
+	arrangeRuns([QUEUED]);
+	new FakeLog().serve();
+	await renderWithRouter({ initialLocation: PAGE });
+	const link = await pill();
+
+	// Act
+	await act(() => link.focus());
+	await tick(1_000);
+
+	// Assert
+	await waitFor(() => expect(preview()).toBeInTheDocument());
+	expect(preview()).toHaveTextContent("Waiting for the solver to start.");
+	expect(link).toHaveFocus();
+	expect(link).toHaveAccessibleName("Queued");
+});
+
+test("the preview reads the log only while it is open", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeNetwork();
+	arrangeRuns([RUNNING]);
+	const log = new FakeLog().serve();
+	log.numbered(1, 3);
+	await renderWithRouter({ initialLocation: PAGE });
+	const link = await pill();
+	await tick(10_000);
+	expect(log.reads).toHaveLength(0);
+
+	// Act
+	await userEvent.hover(link);
+	await tick(1_000);
+	await waitFor(() => expect(previewLines()).toHaveLength(3));
+	await tick(4_000);
+	const open = log.reads.length;
+	await userEvent.unhover(link);
+	await tick(1_000);
+	await waitFor(() => expect(preview()).not.toBeInTheDocument());
+	const closed = log.reads.length;
+	await tick(10_000);
+
+	// Assert
+	expect(open).toBeGreaterThan(1);
+	expect(log.reads).toHaveLength(closed);
+});
+
+test("a finished run's pill shows no preview", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeNetwork({ landed: () => true });
+	arrangeRuns([SUCCEEDED]);
+	const log = new FakeLog().serve();
+	await renderWithRouter({ initialLocation: PAGE });
+	const link = await pill();
+
+	// Act
+	await userEvent.hover(link);
+	await act(() => link.focus());
+	await tick(2_000);
+
+	// Assert
+	expect(preview()).not.toBeInTheDocument();
+	expect(log.reads).toHaveLength(0);
+});
+
+test("clicking a running run's pill opens the run", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([RUNNING]);
+	server.use(getGetRunMockHandler(RUNNING));
+	new FakeLog().serve();
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(await pill());
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Run r-1" }),
+	).toBeInTheDocument();
 });

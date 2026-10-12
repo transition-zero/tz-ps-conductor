@@ -1,0 +1,327 @@
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
+import {
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { network, networkPage } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import { screen, userEvent, waitFor, within } from "#/test/render";
+import {
+	arrangeSeries,
+	LABELS,
+	openSheet,
+	serveSeries,
+	stat,
+} from "#/test/series";
+import { server } from "#/test/server";
+
+const PROJECT = "Iberia 2035";
+const BASE = network(PROJECT, "iberia-base", {
+	version_id: "v-7",
+	timesteps: LABELS,
+});
+const HIGH_RE = network(PROJECT, "iberia-high-re", { timesteps: LABELS });
+const ONE_STEP = network(PROJECT, "iberia-one-step", {
+	timesteps: ["2030-01-01T00:00"],
+});
+const LATER = network(PROJECT, "iberia-2040", {
+	timesteps: ["2040-01-01T00:00", "2040-01-01T01:00", "2040-01-01T02:00"],
+});
+const REORDERED = network(PROJECT, "iberia-reordered", {
+	timesteps: ["2030-01-01T00:00", "2030-01-01T02:00", "2030-01-01T01:00"],
+});
+
+function arrange(series: Record<string, NetworkSeriesIndexSeries>) {
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	server.use(
+		getListNetworksMockHandler(
+			networkPage([HIGH_RE, LATER, BASE, ONE_STEP, REORDERED]),
+		),
+		getGetNetworkSeriesIndexMockHandler(({ params }) => ({
+			version_id: `${String(params.name)}-v1`,
+			series: series[String(params.name)] ?? {},
+		})),
+	);
+}
+
+function serveSource(
+	name: string,
+	attribute: string,
+	component: string,
+	values: ExtendedFloat[],
+	version = `${name}-v3`,
+) {
+	server.use(
+		http.get(
+			`*/projects/:project/networks/${name}/series/generators/${attribute}/${component}`,
+			() =>
+				HttpResponse.json({ version_id: version, timesteps: LABELS, values }),
+		),
+	);
+}
+
+interface Write {
+	component: string;
+	ifMatch: string | null;
+	title: string | null;
+	description: string | null;
+	body: unknown;
+}
+
+function captureWrites(answer?: () => Response | undefined) {
+	const writes: Write[] = [];
+	server.use(
+		http.put(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/:component",
+			async ({ request, params }) => {
+				const query = new URL(request.url).searchParams;
+				writes.push({
+					component: String(params.component),
+					ifMatch: request.headers.get("If-Match"),
+					title: query.get("title"),
+					description: query.get("description"),
+					body: await request.json(),
+				});
+				return (
+					answer?.() ??
+					HttpResponse.json({
+						version_id: "v-10",
+						version_number: 10,
+						title: query.get("title") ?? "update series",
+						created_at: "2026-10-11T09:00:00Z",
+						parent_version_id: "v-7",
+						authoring_run_id: null,
+						restored_from: null,
+						copied_from: null,
+					})
+				);
+			},
+		),
+	);
+	return writes;
+}
+
+async function openCopy() {
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+	await userEvent.click(sheet.getByRole("button", { name: "Copy from…" }));
+	return within(
+		await screen.findByRole("dialog", { name: "Copy from another series" }),
+	);
+}
+
+async function choose(
+	dialog: ReturnType<typeof within>,
+	field: string,
+	option: string,
+) {
+	await userEvent.click(dialog.getByLabelText(field));
+	await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+const save = (dialog: ReturnType<typeof within>) =>
+	dialog.getByRole("button", { name: "Save as a new version" });
+
+test("only networks with the same labels in the same order can be picked; the rest say why", async () => {
+	// Arrange
+	arrange({ "iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } } });
+	const dialog = await openCopy();
+
+	// Act
+	await userEvent.click(dialog.getByLabelText("Network"));
+
+	// Assert
+	const options = await screen.findAllByRole("option");
+	expect(options.map((option) => option.textContent)).toEqual([
+		"iberia-base (this network)",
+		"iberia-high-re",
+		"iberia-2040Same length, labels start 2040-01-01T00:00",
+		"iberia-one-step1 timestep, not 3",
+		"iberia-reorderedSame length, label 2 is 2030-01-01T02:00",
+	]);
+	expect(
+		options.map((option) => option.getAttribute("aria-disabled") === "true"),
+	).toEqual([false, false, true, true, true]);
+});
+
+test("a series from another network is previewed and saved as one version with If-Match, a title and the source named", async () => {
+	// Arrange
+	arrange({
+		"iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } },
+		"iberia-high-re": { generators: { p_max_pu: { "ES1-wind": 3 } } },
+	});
+	serveSource(
+		"iberia-high-re",
+		"p_max_pu",
+		"ES1-wind",
+		[0.1, 0.2, 0.3],
+		"a1b2c3d4e5f6",
+	);
+	const writes = captureWrites();
+	const dialog = await openCopy();
+
+	// Act
+	await choose(dialog, "Network", "iberia-high-re");
+	await waitFor(() => expect(stat(dialog, "Mean")).toHaveTextContent("0.2"));
+	expect(dialog.queryByText(/no conversion/)).not.toBeInTheDocument();
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]).toEqual({
+		component: "ES1-solar",
+		ifMatch: '"v-7"',
+		title: "Copy p_max_pu of ES1-wind into p_max_pu of ES1-solar",
+		description:
+			"Copied from p_max_pu of ES1-wind in iberia-high-re, version a1b2c3d4.",
+		body: { values: [0.1, 0.2, 0.3] },
+	});
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Copy from another series" }),
+		).not.toBeInTheDocument(),
+	);
+});
+
+test("the target is not offered as its own source, and a source in another unit warns but can be saved", async () => {
+	// Arrange
+	arrange({
+		"iberia-base": {
+			generators: {
+				p_max_pu: { "ES1-solar": 3 },
+				p_set: { "ES1-ccgt": 3 },
+			},
+		},
+	});
+	serveSource("iberia-base", "p_set", "ES1-ccgt", [300, 310, 320]);
+	const dialog = await openCopy();
+
+	// Act
+	await userEvent.click(dialog.getByLabelText("Component"));
+
+	// Assert
+	const options = await screen.findAllByRole("option");
+	expect(options.map((option) => option.textContent)).toEqual(["ES1-ccgt"]);
+	await userEvent.keyboard("{Escape}");
+	expect(await dialog.findByText("MW into per unit")).toBeInTheDocument();
+	expect(
+		dialog.getByText(
+			"p_set of ES1-ccgt is in MW; p_max_pu is in per unit. The values are copied as they are, with no conversion.",
+		),
+	).toBeInTheDocument();
+	await waitFor(() => expect(save(dialog)).toBeEnabled());
+});
+
+test("a network holding no other series says so and leaves Save off", async () => {
+	// Arrange
+	arrange({ "iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } } });
+
+	// Act
+	const dialog = await openCopy();
+
+	// Assert
+	expect(
+		await dialog.findByText("iberia-base holds no other series to copy."),
+	).toBeInTheDocument();
+	expect(save(dialog)).toBeDisabled();
+});
+
+test("a source holding the series already saves nothing", async () => {
+	// Arrange
+	arrange({
+		"iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } },
+		"iberia-high-re": { generators: { p_max_pu: { "ES1-wind": 3 } } },
+	});
+	serveSource("iberia-high-re", "p_max_pu", "ES1-wind", [0.5, 0.6, 0.7]);
+	const writes = captureWrites();
+	const dialog = await openCopy();
+	await choose(dialog, "Network", "iberia-high-re");
+	await waitFor(() => expect(stat(dialog, "Mean")).toHaveTextContent("0.6"));
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Nothing to save: p_max_pu of ES1-solar holds these values already.",
+		),
+	).toBeInTheDocument();
+	expect(writes).toEqual([]);
+});
+
+test("a 412 offers to reload, and a save after it sends the version read then", async () => {
+	// Arrange
+	arrange({
+		"iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } },
+		"iberia-high-re": { generators: { p_max_pu: { "ES1-wind": 3 } } },
+	});
+	serveSource("iberia-high-re", "p_max_pu", "ES1-wind", [0.1, 0.2, 0.3]);
+	let refuse = true;
+	const writes = captureWrites(() =>
+		refuse
+			? problemResponse(
+					412,
+					"precondition-failed",
+					"The network changed since version v-7.",
+				)
+			: undefined,
+	);
+	const dialog = await openCopy();
+	await choose(dialog, "Network", "iberia-high-re");
+	await waitFor(() => expect(stat(dialog, "Mean")).toHaveTextContent("0.2"));
+
+	// Act
+	await userEvent.click(save(dialog));
+	expect(
+		await dialog.findByText("iberia-base changed since you opened it."),
+	).toBeInTheDocument();
+	refuse = false;
+	serveSeries([0.5, 0.6, 0.8], LABELS, "v-8");
+	await userEvent.click(dialog.getByRole("button", { name: "Reload" }));
+	await waitFor(() =>
+		expect(
+			dialog.queryByText("iberia-base changed since you opened it."),
+		).not.toBeInTheDocument(),
+	);
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(2));
+	expect(writes.map(({ ifMatch }) => ifMatch)).toEqual(['"v-7"', '"v-8"']);
+});
+
+test("reopened with its source already read, the dialog still writes the title", async () => {
+	// Arrange
+	arrange({
+		"iberia-base": {
+			generators: { p_max_pu: { "ES1-solar": 3 }, p_set: { "ES1-ccgt": 3 } },
+		},
+	});
+	serveSource("iberia-base", "p_set", "ES1-ccgt", [300, 310, 320]);
+	let dialog = await openCopy();
+	await waitFor(() => expect(stat(dialog, "Mean")).toHaveTextContent("310"));
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Copy from another series" }),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Copy from…" }));
+	dialog = within(
+		await screen.findByRole("dialog", { name: "Copy from another series" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Version title")).toHaveValue(
+			"Copy p_set of ES1-ccgt into p_max_pu of ES1-solar",
+		),
+	);
+});

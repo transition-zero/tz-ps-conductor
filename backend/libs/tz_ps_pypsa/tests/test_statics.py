@@ -7,7 +7,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from tz_ps_models import ComponentKey, Framework, NetworkModel
+from tz_ps_models import ComponentKey, Framework, NetworkFileWarning, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus
 from tz_ps_pypsa.statics import build_type_names_to_keep
@@ -553,11 +553,15 @@ class TestRowsWithNoName:
     """
 
     @staticmethod
-    def _carrier_network(rows: dict[str, dict[str, Any]]) -> SimpleNamespace:
+    def _carrier_network(
+        rows: dict[str, dict[str, Any]],
+        undeclared: dict[str, dict[str, Any]] | None = None,
+    ) -> SimpleNamespace:
         carriers = _mock_components(
             "Carrier",
             defaults={"co2_emissions": 0.0, "nice_name": ""},
             rows=rows,
+            undeclared=undeclared,
         )
         return SimpleNamespace(name="n", components=[carriers], snapshots=None)
 
@@ -593,6 +597,20 @@ class TestRowsWithNoName:
         assert any("Carrier" in message for message in warnings)
         assert any("co2_emissions" in message for message in warnings)
 
+    def test_a_value_only_in_an_undeclared_column_is_warned_about(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Arrange
+        network = self._carrier_network({"": {}, "coal": {}}, undeclared={"x-coord": {"": 4.0}})
+
+        # Act
+        with caplog.at_level("WARNING"):
+            _import(network)
+
+        # Assert
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert any("'x-coord'" in message for message in warnings)
+
 
 class TestTheGenericFallback:
     """A component the registry cannot validate is stored as a generic one rather than
@@ -622,6 +640,17 @@ class TestTheGenericFallback:
 
         warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
         assert any("Bus" in message and "z1" in message for message in warnings)
+
+    def test_falling_back_is_located_at_the_component(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Act
+        with caplog.at_level("WARNING"):
+            _import(self._network_with_a_bad_row())
+
+        # Assert
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert [warning.location for warning in located if warning is not None] == ["Bus.z1"]
 
     def test_a_component_the_registry_validates_is_not_warned_about(
         self, caplog: pytest.LogCaptureFixture
@@ -771,6 +800,17 @@ class TestASpellingThatDiffersOnlyByCase:
 
         reported = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
         assert any("V_nom" in m and "v_nom" in m for m in reported), reported
+
+    def test_the_clash_is_located_at_the_column_without_reading_as_a_component(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Act
+        with caplog.at_level("WARNING"):
+            _import(self._network())
+
+        # Assert
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert [warning.location for warning in located if warning is not None] == ["Bus..V_nom"]
 
     def test_an_ordinary_undeclared_column_is_not_reported(
         self, caplog: pytest.LogCaptureFixture

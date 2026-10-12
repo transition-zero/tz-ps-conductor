@@ -1,7 +1,7 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useId, useMemo } from "react";
+import { useMemo } from "react";
 import { typeMaps } from "#/features/components/type-label";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
@@ -18,17 +18,15 @@ import {
 } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import {
+	PageBody,
 	PageHeader,
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
+	PageSection,
 } from "#/ui/components/page-header";
-import {
-	FieldReferenceText,
-	referenceText,
-	TypeLink,
-	type TypeTokens,
-} from "./type-link";
+import { referencesColumn, WRAPPED } from "./columns";
+import { TypeLink, type TypeTokens } from "./type-link";
 
 export async function loadComponentTypePage(
 	queryClient: QueryClient,
@@ -71,11 +69,9 @@ export function ComponentTypePage({
 	);
 	const fieldColumns = useMemo(() => fieldColumnsFor(tokens), [tokens]);
 	const familyColumns = useMemo(() => familyColumnsFor(tokens), [tokens]);
-	const familiesHeading = useId();
-	const fieldsHeading = useId();
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-6 overflow-auto p-5">
+		<PageBody className="gap-6">
 			<PageHeader>
 				<PageHeaderHeading>
 					<PageHeaderTitle>{described.component_type}</PageHeaderTitle>
@@ -83,7 +79,7 @@ export function ComponentTypePage({
 						<Link
 							to="/frameworks/$framework"
 							params={{ framework }}
-							className="text-primary hover:underline dark:text-foreground"
+							className="text-link"
 						>
 							{framework}
 						</Link>
@@ -96,25 +92,18 @@ export function ComponentTypePage({
 			</PageHeader>
 
 			{described.port_families.length > 0 && (
-				<section
-					aria-labelledby={familiesHeading}
-					className="flex flex-col gap-2"
-				>
-					<h2 id={familiesHeading} className="font-medium">
-						Port families
-					</h2>
+				<PageSection title="Port families">
 					<DataGrid
 						columns={familyColumns}
 						rows={described.port_families}
 						rowId={familyId}
 						fitRows
 					/>
-				</section>
+				</PageSection>
 			)}
 
 			{described.referenced_by.length > 0 && (
-				<section className="flex flex-col gap-2">
-					<h2 className="font-medium">Referenced by</h2>
+				<PageSection title="Referenced by">
 					<ul
 						aria-label="Referenced by"
 						className="flex flex-wrap gap-x-4 gap-y-1 text-sm"
@@ -133,15 +122,9 @@ export function ComponentTypePage({
 							</li>
 						))}
 					</ul>
-				</section>
+				</PageSection>
 			)}
-			<section
-				aria-labelledby={fieldsHeading}
-				className="flex min-h-96 flex-1 flex-col gap-2"
-			>
-				<h2 id={fieldsHeading} className="font-medium">
-					Fields
-				</h2>
+			<PageSection title="Fields" className="min-h-96 flex-1">
 				<DataGrid
 					columns={fieldColumns}
 					rows={described.fields}
@@ -150,14 +133,10 @@ export function ComponentTypePage({
 					exportFileName={`${framework}-${described.url_token}-fields.csv`}
 					empty={<p className="text-muted-foreground text-sm">No fields.</p>}
 				/>
-			</section>
-		</div>
+			</PageSection>
+		</PageBody>
 	);
 }
-
-// ag-grid sets each cell's line height to the row height; a wrapped line needs its
-// own, and every cell takes the same padding so the row's first lines align.
-const WRAPPED = "py-2 leading-5!";
 
 const fieldId = (field: FieldDescription) => field.name;
 const familyId = (family: PortFamily) => family.name;
@@ -238,20 +217,9 @@ function fieldColumnsFor(
 			minWidth: 170,
 		},
 		{
-			colId: "references",
-			headerName: "References",
-			valueGetter: ({ data }) =>
-				data?.references == null ? null : referenceText(data.references),
-			cellRenderer: ({ data }: DataGridCellProps<FieldDescription>) =>
-				data?.references == null ? (
-					"—"
-				) : (
-					<FieldReferenceText reference={data.references} tokens={tokens} />
-				),
+			...referencesColumn<FieldDescription>(tokens),
 			autoHeight: true,
 			cellClass: WRAPPED,
-			sortable: false,
-			flex: 1,
 			minWidth: 170,
 		},
 	];
@@ -282,20 +250,7 @@ function familyColumnsFor(tokens: TypeTokens): DataGridColumn<PortFamily>[] {
 			),
 			width: 120,
 		},
-		{
-			colId: "references",
-			headerName: "References",
-			valueGetter: ({ data }) =>
-				data?.references == null ? null : referenceText(data.references),
-			cellRenderer: ({ data }: DataGridCellProps<PortFamily>) =>
-				data?.references == null ? (
-					"—"
-				) : (
-					<FieldReferenceText reference={data.references} tokens={tokens} />
-				),
-			sortable: false,
-			flex: 1,
-		},
+		referencesColumn<PortFamily>(tokens),
 	];
 }
 

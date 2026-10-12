@@ -352,6 +352,72 @@ test("two versions with the same content say so", async () => {
 	}
 });
 
+test("a type with two components added shows a row for each", async () => {
+	// Arrange
+	serve(() => ({
+		...NOTHING,
+		components: {
+			generators: {
+				added: [
+					{ name: "gen-a", body: { bus: "ES1" } },
+					{ name: "gen-b", body: { bus: "ES3" } },
+				],
+				removed: [],
+				changed: [],
+			},
+		},
+		summary: { added: 2, removed: 0, changed: 0 },
+	}));
+
+	// Act
+	await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
+
+	// Assert
+	await screen.findByRole("list", { name: "Summary" });
+	const generators = section("Generator");
+	expect(rowOf(generators, "gen-a")).toHaveTextContent("addedgen-abus ES1");
+	expect(rowOf(generators, "gen-b")).toHaveTextContent("addedgen-bbus ES3");
+});
+
+test("two versions differing only in a changed series show that series", async () => {
+	// Arrange
+	serve(() => ({
+		...NOTHING,
+		series: {
+			added: [],
+			removed: [],
+			changed: [
+				{
+					type: "loads",
+					component: "ES1",
+					attribute: "p_set",
+					from_length: 8760,
+					to_length: 17520,
+				},
+			],
+		},
+	}));
+
+	// Act
+	await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
+
+	// Assert
+	const series = await screen.findByRole("region", { name: "Input series" });
+	expect(within(series).getByRole("heading", { level: 2 })).toHaveTextContent(
+		"Input series · 1 changed",
+	);
+	expect(rowOf(series, "Load ES1 p_set")).toHaveTextContent(
+		"changedLoad ES1 p_set8,760 → 17,520 values",
+	);
+	expect(
+		screen.queryByText("These versions hold the same content."),
+	).toBeNull();
+});
+
 test("an unknown version says so and leads back to the versions", async () => {
 	// Arrange
 	serve(() =>
@@ -387,25 +453,33 @@ test("a compare with no versions chosen asks for two, not a missing one", async 
 	expect(screen.queryByText("Version not found")).toBeNull();
 });
 
-test("an all-digit version id typed into the address is read as an id", async () => {
-	// Arrange
-	const digits = version(2, "Solar profiles refreshed", {
-		version_id: "20261005",
-	});
-	const asked = serve(() => ({ ...COMPARISON, from: digits }), [V4, digits]);
+const NANOSECONDS = "1696754321123456789";
 
-	// Act
-	const { router } = await renderWithRouter({
-		initialLocation: `${COMPARE_PAGE}?from=20261005&to=${V4.version_id}`,
-	});
+test.each([
+	["bare", NANOSECONDS],
+	["quoted", JSON.stringify(NANOSECONDS)],
+])(
+	"a 19-digit version id typed %s into the address is compared exactly",
+	async (_form, typed) => {
+		// Arrange
+		const digits = version(2, "Solar profiles refreshed", {
+			version_id: NANOSECONDS,
+		});
+		const asked = serve(() => ({ ...COMPARISON, from: digits }), [V4, digits]);
 
-	// Assert
-	expect(
-		await screen.findByRole("article", { name: "From" }),
-	).toHaveTextContent("From v2");
-	expect(router.state.matches.at(-1)?.search).toEqual({
-		from: "20261005",
-		to: V4.version_id,
-	});
-	expect(asked).toEqual([{ from: "20261005", to: V4.version_id }]);
-});
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: `${COMPARE_PAGE}?from=${encodeURIComponent(typed)}&to=${V4.version_id}`,
+		});
+
+		// Assert
+		expect(
+			await screen.findByRole("article", { name: "From" }),
+		).toHaveTextContent("From v2");
+		expect(router.state.matches.at(-1)?.search).toEqual({
+			from: NANOSECONDS,
+			to: V4.version_id,
+		});
+		expect(asked).toEqual([{ from: NANOSECONDS, to: V4.version_id }]);
+	},
+);

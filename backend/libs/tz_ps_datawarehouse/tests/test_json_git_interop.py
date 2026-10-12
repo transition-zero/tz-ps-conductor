@@ -137,6 +137,51 @@ class TestTheImportLeavesItsSource:
         stored = _json_pair(tmp_path).networks.get_version(KEY).network
         assert [component.name for component in stored.components] == ["b1"]
 
+    def test_the_network_it_imported_names_the_import_that_created_it(self, tmp_path: Path) -> None:
+        # Arrange
+        original = _json_pair(tmp_path)
+        original.projects.create(ProjectModel(name="acme"))
+        original.networks.add(_network(), "Import iberia.nc", authoring_import_id="import-1")
+
+        # Act
+        git = _git_pair(tmp_path)
+
+        # Assert
+        assert git.networks.list_versions(KEY)[0].authoring_import_id == "import-1"
+
+    @pytest.mark.parametrize(
+        ("earlier", "earlier_import_id"),
+        [(_network(), "import-1"), (_network(components=(_bus("b1"),)), None)],
+        ids=["same-content", "other-content"],
+    )
+    def test_a_network_recreated_on_json_starts_a_new_history(
+        self, tmp_path: Path, earlier: NetworkModel, earlier_import_id: str | None
+    ) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.networks.add(earlier, "v1", authoring_import_id=earlier_import_id)
+        git.networks.update(KEY, earlier, "v2")
+        json = _json_pair(tmp_path)
+        json.networks.delete(KEY)
+        json.networks.add(_network(), "Import iberia.nc", authoring_import_id="import-2")
+
+        # Act
+        recreated = _git_pair(tmp_path)
+
+        # Assert
+        refs = _git.read_network_refs(tmp_path)[
+            encode_project_segment(KEY.project), encode_segment(KEY.name)
+        ]
+        assert refs.current is not None
+        current = _git.read_commit_metadata(tmp_path, refs.current)
+        assert current.parent_sha is None
+        assert current.authoring_import_id == "import-2"
+        assert [sha for _, sha in refs.versions] == [refs.current]
+        assert [version.version_id for version in recreated.networks.list_versions(KEY)] == [
+            refs.current
+        ]
+
     def test_the_project_it_imported_is_still_readable_on_json(self, tmp_path: Path) -> None:
         _json_pair(tmp_path).projects.create(ProjectModel(name="acme", description="kept"))
 
@@ -310,6 +355,18 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git.networks.update(KEY, _network(components=(_bus("b1"),)), "v2")
 
         assert JsonNetworkWarehouse(tmp_path).get_record(KEY).created_at == created_at
+
+    def test_the_json_record_names_the_import_that_created_it(self, tmp_path: Path) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+
+        # Act
+        git.networks.add(_network(), "Import iberia.nc", authoring_import_id="import-1")
+
+        # Assert
+        json_networks = JsonNetworkWarehouse(tmp_path)
+        assert json_networks.list_versions(KEY)[0].authoring_import_id == "import-1"
 
     def test_a_rejected_ref_write_writes_no_json_record(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -620,6 +677,20 @@ class TestAMirrorRecordThatWentMissing:
         _git_pair(tmp_path)
 
         assert JsonNetworkWarehouse(tmp_path).get_record(KEY).created_at == created_at
+
+    def test_the_backfilled_record_names_the_import_that_created_it(self, tmp_path: Path) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.networks.add(_network(), "Import iberia.nc", authoring_import_id="import-1")
+        _strip_the_mirror(tmp_path, KEY)
+
+        # Act
+        _git_pair(tmp_path)
+
+        # Assert
+        json_networks = JsonNetworkWarehouse(tmp_path)
+        assert json_networks.list_versions(KEY)[0].authoring_import_id == "import-1"
 
     def test_a_project_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
