@@ -164,12 +164,18 @@ def _has_no_name(component_name: Any) -> bool:
     return str(component_name).strip() == ""
 
 
-def _log_unnamed_row(row: Any, component_type: str, defaults: dict[str, Any]) -> None:
+def _log_unnamed_row(
+    row: Any,
+    component_type: str,
+    defaults: dict[str, Any],
+    populated_undeclared: list[str],
+) -> None:
     """Say what skipping an unnamed row cost, and only raise your voice if it cost
     something. Such a row usually holds nothing but defaults, so warning every time
     would train the reader to ignore the one that does hold a value."""
     carried = sorted(
-        field for field, default in defaults.items() if _is_non_default(row, field, default)
+        [field for field, default in defaults.items() if _is_non_default(row, field, default)]
+        + populated_undeclared
     )
     if not carried:
         logger.info("skipped a %s row with no name; it held no values of its own", component_type)
@@ -289,13 +295,17 @@ def _import_statics(
     """
     undeclared = _build_undeclared_columns(statics, declared)
     _log_case_clashes(undeclared, declared, component_type)
-    for component in statics.itertuples(index=True):
+    for position, component in enumerate(statics.itertuples(index=True)):
         component_name = component[0]
         ## Drop rows build_type_names_to_keep did not select.
         if names_to_keep is not None and component_name not in names_to_keep:
             continue
         if _has_no_name(component_name):
-            _log_unnamed_row(component, component_type, defaults)
+            # By position: an unnamed row's index label is not a safe lookup key.
+            populated_undeclared = [
+                column for column in undeclared if not _is_missing(statics.iloc[position][column])
+            ]
+            _log_unnamed_row(component, component_type, defaults, populated_undeclared)
             continue
         metadata = {
             field: _as_python_scalar(getattr(component, field))
