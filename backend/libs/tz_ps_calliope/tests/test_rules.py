@@ -53,3 +53,66 @@ def test_a_generic_component_holding_any_kind_raises_nothing() -> None:
         "Global.global.math",
         "Tech.t.link_from",
     ]
+
+
+def _add_custom(network: Network, body: dict[str, object]) -> None:
+    network.add_component(CalliopeFramework().build_component(body))
+
+
+def test_a_custom_input_held_at_two_levels_is_reported() -> None:
+    network = Network("model", "calliope")
+    _add_custom(
+        network, {"component_type": "Global", "name": "global", "unmapped": {"custom_cap": 100.0}}
+    )
+    _add_custom(
+        network,
+        {
+            "component_type": "Tech",
+            "name": "ccgt",
+            "base_tech": "supply",
+            "unmapped": {"custom_cap": 50.0},
+        },
+    )
+
+    assert _locate(network) == ["Tech.ccgt.custom_cap"]
+
+
+def test_a_custom_input_naming_two_dimension_sets_for_one_tech_is_reported() -> None:
+    network = Network("model", "calliope")
+    network.add_component("Node", "north")
+    _add_custom(
+        network,
+        {
+            "component_type": "Tech",
+            "name": "ccgt",
+            "base_tech": "supply",
+            "unmapped": {"custom_cap[carriers=power]": 50.0},
+        },
+    )
+    _add_custom(
+        network,
+        {
+            "component_type": "TechNode",
+            "name": "ccgt@north",
+            "tech": "ccgt",
+            "node": "north",
+            "unmapped": {"custom_cap": 40.0},
+        },
+    )
+
+    assert _locate(network) == ["TechNode.ccgt@north.custom_cap"]
+
+
+def test_a_custom_tech_input_naming_nodes_is_reported() -> None:
+    network = Network("model", "calliope")
+    _add_custom(
+        network,
+        {
+            "component_type": "Tech",
+            "name": "ccgt",
+            "base_tech": "supply",
+            "unmapped": {"custom_cap[nodes=north]": 50.0},
+        },
+    )
+
+    assert _locate(network) == ["Tech.ccgt.custom_cap[nodes=north]"]

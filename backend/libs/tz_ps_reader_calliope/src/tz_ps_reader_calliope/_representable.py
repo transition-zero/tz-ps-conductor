@@ -12,7 +12,8 @@ from typing import Any, Final
 import xarray as xr
 from tz_ps_calliope import ReadModel
 from tz_ps_calliope.attribute_names import AttributeNameError, validate_label
-from tz_ps_calliope.import_network import FREE_TEXT, list_tech_level_conflicts
+from tz_ps_calliope.component_types import FREE_TEXT
+from tz_ps_calliope.import_network import list_tech_level_conflicts
 from tz_ps_calliope.registry import EntryKind, load_registry, read_registry_version
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 

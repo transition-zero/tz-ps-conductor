@@ -17,8 +17,8 @@ import pandas as pd
 from tz_ps_models import ComponentModel, NetworkModel
 
 from tz_ps_calliope.attribute_names import parse_attribute_name
-from tz_ps_calliope.component_types import GLOBAL, NODE, TECH, TECH_NODE
-from tz_ps_calliope.import_network import FREE_TEXT, SETTINGS
+from tz_ps_calliope.component_types import FREE_TEXT, GLOBAL, NODE, TECH, TECH_NODE
+from tz_ps_calliope.import_network import SETTINGS
 from tz_ps_calliope.maths import build_math_export
 from tz_ps_calliope.registry import read_registry_version
 from tz_ps_calliope.rules import GLOBAL_NAME

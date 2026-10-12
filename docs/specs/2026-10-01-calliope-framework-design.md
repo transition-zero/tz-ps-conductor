@@ -846,6 +846,10 @@ batch then moves to `operations[n].name`.
   `Node` and on a `TechNode`, is refused, naming the family and one component at each
   level.
 
+R7, R9 and R10 read a custom maths input in `unmapped` as they read a built-in one,
+because the export writes both to the same data tables. Free text (`name`, `color`) is
+not an input and is left out.
+
 **Not built: R8's effective-maths merge** (cut under decision 20). The effective maths
 is what Calliope builds: `base` (or its replacement), then the mode's maths, then each
 entry `Global.math` applies, in order, each merged over the last key by key, with later

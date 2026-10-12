@@ -20,13 +20,17 @@ from tz_ps_models.values import MetadataValue, normalise_extended_float
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.attribute_names import build_attribute_name
-from tz_ps_calliope.component_types import GLOBAL, NODE, TECH, TECH_NODE, TECH_ONLY_INPUTS
+from tz_ps_calliope.component_types import (
+    FREE_TEXT,
+    GLOBAL,
+    NODE,
+    TECH,
+    TECH_NODE,
+    TECH_ONLY_INPUTS,
+)
 from tz_ps_calliope.read_model import ReadModel, list_dimensions
 from tz_ps_calliope.rules import GLOBAL_NAME, TRANSMISSION
 
-# Free text Calliope carries for a tech but its maths never reads; `name` would also
-# collide with the component's own name.
-FREE_TEXT: Final = frozenset({"name", "color"})
 SETTINGS: Final = ("mode", "ensure_feasibility", "objective")
 
 _COMPONENT_DIMENSIONS: Final = frozenset({"nodes", "techs"})

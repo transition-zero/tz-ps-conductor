@@ -32,6 +32,9 @@ TECH_ONLY_INPUTS: Final = frozenset(
     {"base_tech", "carrier_in", "carrier_out", "carrier_export", "link_from", "link_to"}
 )
 NODE_ONLY_INPUTS: Final = frozenset({"latitude", "longitude"})
+# Free text Calliope carries for a tech but its maths never reads; `name` would also
+# collide with the component's own name.
+FREE_TEXT: Final = frozenset({"name", "color"})
 # Calliope works these out from the model itself, so a value written here would be ignored.
 DERIVED_INPUTS: Final = frozenset(
     {"active", "cluster_first_timestep", "lookup_cluster_last_timestep"}

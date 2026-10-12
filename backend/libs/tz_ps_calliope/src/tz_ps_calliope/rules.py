@@ -20,7 +20,7 @@ from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.errors import Inconsistency
 
 from tz_ps_calliope.attribute_names import AttributeName, AttributeNameError, parse_attribute_name
-from tz_ps_calliope.component_types import GLOBAL, NODE, TECH, TECH_NODE
+from tz_ps_calliope.component_types import FREE_TEXT, GLOBAL, NODE, TECH, TECH_NODE
 from tz_ps_calliope.math_yaml import load_calliope_yaml
 from tz_ps_calliope.registry import load_registry
 
@@ -59,11 +59,16 @@ def _group_by_type(model: NetworkModel) -> _Components:
 
 
 def _list_inputs(model: NetworkModel, component: ComponentModel) -> list[tuple[str, AttributeName]]:
-    """Every input the component holds, as a constant or a series, parsed. A name that
-    does not parse is R3's to refuse at write, so it is left out here."""
+    """Every input the component holds, as a constant or a series, parsed, custom inputs in
+    ``unmapped`` included. A name that does not parse is R3's to refuse at write, so it is
+    left out here."""
     declared = model.find_component_type(component.component_type)
     held = dict.fromkeys(
-        [*component.metadata, *(parameter.attribute for parameter in component.parameters)]
+        [
+            *component.metadata,
+            *(parameter.attribute for parameter in component.parameters),
+            *(key for key in component.unmapped if key not in FREE_TEXT),
+        ]
     )
     inputs: list[tuple[str, AttributeName]] = []
     for attribute in held:
