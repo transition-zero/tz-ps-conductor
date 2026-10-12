@@ -43,8 +43,9 @@ class DurableRunnerDependencies:
 
 def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
     """Starting also fails whatever jobs the previous process left with no workflow to
-    run them, which is what a bump of the pinned application version leaves behind, and
-    submits again the imports it stopped before enqueueing."""
+    run them, which is what a bump of the pinned application version leaves behind,
+    submits again the imports it stopped before enqueueing, and fails those whose workflow
+    ended without an outcome."""
     handover = HandoverSpace(dependencies.object_store)
     runner = Runner(
         run_store=dependencies.runs,
@@ -67,7 +68,7 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
         )
     )
     mark_stranded_jobs_failed(dependencies.runs, runner)
-    submit_stranded_imports(dependencies.import_store)
+    submit_stranded_imports(dependencies.import_store, dependencies.imports)
     discard_orphan_handovers(handover, dependencies.runs)
     return runner
 

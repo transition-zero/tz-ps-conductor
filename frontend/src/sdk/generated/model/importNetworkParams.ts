@@ -69,7 +69,7 @@ framework: string;
  */
 title?: string | null;
 /**
- * The first version's description. Left out or blank, it is the request note.
+ * The first version's description. Left out or empty, it is the request note.
  * @nullable
  */
 description?: string | null;
