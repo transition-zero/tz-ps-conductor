@@ -580,3 +580,15 @@ test.each([
 	// Assert
 	expect(read).toEqual({ problem });
 });
+
+test("a comma file whose text cells hold semicolons is read as comma-delimited", () => {
+	// Arrange
+	const text =
+		"2030-01-01T00:00,a;b,0.5,1.25\n2030-01-01T01:00,c;d,0.25,2\n2030-01-01T02:00,e;f,0.75,3\n";
+
+	// Act
+	const read = parseCsv(text);
+
+	// Assert
+	expect(read).toMatchObject({ delimiter: "," });
+});

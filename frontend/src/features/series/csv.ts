@@ -17,6 +17,8 @@ export type LabelsRead =
 
 const DATE_LIKE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?/;
 
+const DECIMAL_COMMA_VALUE = /^-?\d+,\d+$/;
+
 const TIMESTEP_HEADER = /^timesteps?$/i;
 
 export function isDateLike(value: string): boolean {
@@ -29,7 +31,8 @@ function isBlank(cells: readonly string[]): boolean {
 
 // Papaparse guesses `,` for a file whose every cell holds a decimal comma, such as
 // `2030-01-01T00:00;1,5;2,5`, so a file whose every row splits into the same number
-// of cells, two or more, on `;` is read as `;`.
+// of cells, two or more, on `;` and whose cells hold a decimal comma is read as `;`.
+// Semicolons inside the text cells of a comma file are not evidence.
 function isEvenOnSemicolon(text: string): boolean {
 	const { data, errors } = Papa.parse<string[]>(text, {
 		delimiter: ";",
@@ -38,6 +41,9 @@ function isEvenOnSemicolon(text: string): boolean {
 	const count = data[0]?.length ?? 0;
 	return (
 		count >= 2 &&
+		data.some((cells) =>
+			cells.some((cell) => DECIMAL_COMMA_VALUE.test(cell.trim())),
+		) &&
 		errors.length === 0 &&
 		data.every((cells) => cells.length === count)
 	);
