@@ -1,4 +1,4 @@
-"""Alembic's entry point, run by `_postgresql_engine.migrate` and by
+"""Alembic's entry point, run by `_postgresql_engine.migrate_to_head` and by
 `alembic -n postgresql -x url=postgresql+asyncpg://... revision --autogenerate`."""
 
 from __future__ import annotations
