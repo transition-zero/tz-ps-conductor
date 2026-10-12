@@ -40,10 +40,11 @@ def _as_failure_reason(condition: str) -> FailureReason:
     return FailureReason.SOLVER_ERROR
 
 
-def _clear_highs_log_file(linopy_model: linopy.Model) -> None:
+def _clear_highs_log_file(linopy_model: linopy.Model | None) -> None:
     """HiGHS holds ``log_fn`` open for the life of its instance, which linopy keeps. An
-    empty ``log_file`` closes it, so the file can be deleted on Windows."""
-    highs = linopy_model.solver_model
+    empty ``log_file`` closes it, so the file can be deleted on Windows. pypsa has no
+    model when ``optimize`` raised before building one."""
+    highs = linopy_model.solver_model if linopy_model is not None else None
     if highs is not None:
         highs.setOptionValue("log_file", "")
 
@@ -110,10 +111,12 @@ class PyPSASolver(Solver):
         """
         # TODO(#39): let params select the solver and pass its options; defaults to HiGHS.
         started = time.monotonic()
-        status, condition = pypsa_network.optimize(
-            include_objective_constant=False, log_fn=str(log_file)
-        )
-        _clear_highs_log_file(pypsa_network.model)
+        try:
+            status, condition = pypsa_network.optimize(
+                include_objective_constant=False, log_fn=str(log_file)
+            )
+        finally:
+            _clear_highs_log_file(pypsa_network.model)
         if status != _OPTIMAL_STATUS:
             raise SolveError(
                 _as_failure_reason(condition), detail=f"pypsa solve {status}: {condition}"

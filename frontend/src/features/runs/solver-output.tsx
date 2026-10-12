@@ -195,10 +195,10 @@ export function SolverOutput({ run }: { run: Run }) {
 		setPinned(true);
 	};
 
-	const empty = isInFlight(run)
-		? "Waiting for the solver to start."
-		: isError
-			? "Could not read the solver's output."
+	const empty = isError
+		? "Could not read the solver's output."
+		: isInFlight(run)
+			? "Waiting for the solver to start."
 			: data === undefined
 				? "Reading the solver's output…"
 				: "The solver wrote no output.";
@@ -230,6 +230,11 @@ export function SolverOutput({ run }: { run: Run }) {
 			{hidden && (
 				<p className="text-muted-foreground text-xs">
 					Earlier lines are hidden. Download the log to read all of it.
+				</p>
+			)}
+			{isError && shown.length > 0 && (
+				<p className="text-destructive text-xs">
+					Could not refresh the solver's output.
 				</p>
 			)}
 			<div className="relative">
