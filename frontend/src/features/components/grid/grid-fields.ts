@@ -1,6 +1,7 @@
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import { portMemberNumber } from "../port-member";
 
 // attribute -> component name -> number of timesteps
 export type TypeSeries = Readonly<
@@ -20,33 +21,15 @@ export function isSet(row: ComponentBody, key: string): boolean {
 	return value !== undefined && value !== null;
 }
 
-const isPortNumber = (suffix: string) => /^\d+$/.test(suffix);
-
-// A member's suffix is what follows the family name: PyPSA's port number (`2` in
-// `bus2`) or Calliope's dimensions (`[costs=monetary]`).
-function memberSuffix(familyName: string, key: string): string {
-	return key.startsWith(familyName) ? key.slice(familyName.length) : key;
-}
-
 function memberField(
 	base: FieldDescription,
 	key: string,
-	suffix: string,
+	port: number,
 ): FieldDescription {
-	const display =
-		isPortNumber(suffix) && /\d+$/.test(base.display_name)
-			? base.display_name.replace(/\d+$/, suffix)
-			: `${base.display_name} ${suffix}`;
+	const display = /\d+$/.test(base.display_name)
+		? base.display_name.replace(/\d+$/, String(port))
+		: `${base.display_name} ${port}`;
 	return { ...base, name: key, display_name: display, required: false };
-}
-
-// Port numbers in number order, so `bus10` follows `bus3`; anything else in
-// code-point order of the name, as the API lists components.
-function compareSuffixes(a: string, b: string): number {
-	if (isPortNumber(a) && isPortNumber(b)) {
-		return Number(a) - Number(b);
-	}
-	return a < b ? -1 : a > b ? 1 : 0;
 }
 
 // An output named for an input with `_opt` (`p_nom_opt`) is that input's optimised
@@ -78,34 +61,29 @@ function besideItsInput(
 }
 
 // The input fields a row may carry, in declared order, each port-family member a
-// row or `series` holds (a name the family's published `pattern` matches) placed
-// after its family's base, and with `outputs` the output fields and output family
-// members too, except that an `_opt` output follows its input.
+// row sets placed after its family's base, and with `outputs` the output fields too,
+// except that an `_opt` output follows its input.
 export function gridFields(
 	description: ComponentTypeDescription,
 	rows: readonly ComponentBody[],
-	{
-		outputs = false,
-		series = NO_SERIES,
-	}: { outputs?: boolean; series?: TypeSeries } = {},
+	{ outputs = false }: { outputs?: boolean } = {},
 ): FieldDescription[] {
-	const keys = new Set([
-		...rows.flatMap((row) => Object.keys(row)),
-		...Object.keys(series),
-	]);
+	const keys = new Set(rows.flatMap((row) => Object.keys(row)));
 	const membersByBase = new Map<string, FieldDescription[]>();
 	for (const family of description.port_families) {
 		const base = description.fields.find((field) => field.name === family.base);
-		if ((!family.input && !outputs) || base === undefined) {
+		if (!family.input || base === undefined) {
 			continue;
 		}
-		const pattern = new RegExp(family.pattern);
 		const members = [...keys]
-			.filter((key) => pattern.test(key))
-			.map((key) => ({ key, suffix: memberSuffix(family.name, key) }))
-			.sort((a, b) => compareSuffixes(a.suffix, b.suffix))
-			.map(({ key, suffix }) => ({
-				...memberField(base, key, suffix),
+			.map((key) => ({ key, port: portMemberNumber(family.name, key) }))
+			.filter(
+				(member): member is { key: string; port: number } =>
+					member.port !== undefined,
+			)
+			.sort((a, b) => a.port - b.port)
+			.map(({ key, port }) => ({
+				...memberField(base, key, port),
 				references: family.references,
 			}));
 		membersByBase.set(family.base, members);
