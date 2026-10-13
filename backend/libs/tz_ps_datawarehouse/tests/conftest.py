@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -13,6 +13,7 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
@@ -22,15 +23,45 @@ from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
 from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
+    SyncDurableRunStore,
+    SyncNetworkWarehouse,
+    SyncProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
+    ThreadedDurableRunStore,
+    ThreadedNetworkWarehouse,
+    ThreadedProjectWarehouse,
+)
 from tz_ps_models import NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 
-@pytest.fixture(params=[SqliteRunStore])
+@pytest.fixture()
+def event_loop_thread() -> Iterator[EventLoopThread]:
+    with EventLoopThread() as started:
+        yield started
+
+
+def _sqlite_run_store(database_url: str, request: pytest.FixtureRequest) -> DurableRunStore:
+    return SqliteRunStore(database_url)
+
+
+def _sqlite_run_store_through_the_async_form(
+    database_url: str, request: pytest.FixtureRequest
+) -> DurableRunStore:
+    threaded = ThreadedDurableRunStore(SqliteRunStore(database_url))
+    return SyncDurableRunStore(threaded, request.getfixturevalue("event_loop_thread"))
+
+
+@pytest.fixture(
+    params=[_sqlite_run_store, _sqlite_run_store_through_the_async_form],
+    ids=["sqlite", "sqlite-through-async"],
+)
 def run_store(request: pytest.FixtureRequest, database_url: str) -> DurableRunStore:
     """A new backend joins the contract suite by joining `params`."""
-    store: DurableRunStore = request.param(database_url)
+    store: DurableRunStore = request.param(database_url, request)
     return store
 
 
@@ -67,11 +98,38 @@ def _git_warehouses(root: Path) -> _Warehouses:
     return _Warehouses(networks, GitJsonProjectWarehouse(root, networks), keeps_every_version=True)
 
 
-@pytest.fixture(params=[_json_warehouses, _git_warehouses], ids=["json", "git"])
+def _through_the_async_form(
+    build_backend: Callable[[Path], _Warehouses],
+) -> Callable[[Path, pytest.FixtureRequest], _Warehouses]:
+    def build(root: Path, request: pytest.FixtureRequest) -> _Warehouses:
+        built = build_backend(root)
+        loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
+        networks = SyncNetworkWarehouse(ThreadedNetworkWarehouse(built.networks), loop_thread)
+        projects = SyncProjectWarehouse(ThreadedProjectWarehouse(built.projects), loop_thread)
+        return built._replace(networks=networks, projects=projects)
+
+    return build
+
+
+def _directly(
+    build_backend: Callable[[Path], _Warehouses],
+) -> Callable[[Path, pytest.FixtureRequest], _Warehouses]:
+    return lambda root, request: build_backend(root)
+
+
+@pytest.fixture(
+    params=[
+        _directly(_json_warehouses),
+        _directly(_git_warehouses),
+        _through_the_async_form(_json_warehouses),
+        _through_the_async_form(_git_warehouses),
+    ],
+    ids=["json", "git", "json-through-async", "git-through-async"],
+)
 def _both_warehouses(request: pytest.FixtureRequest, tmp_path: Path) -> _Warehouses:
     """A new backend joins the contract suite by joining `params`, as a callable
     taking the root it may write under."""
-    built: _Warehouses = request.param(tmp_path)
+    built: _Warehouses = request.param(tmp_path, request)
     return built
 
 
