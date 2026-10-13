@@ -493,14 +493,16 @@ export function SeriesGridPage({
 					<Skeleton className="h-64 w-full" />
 				) : (
 					<>
-						<CellProblems
-							cells={problems}
-							labels={labelList}
-							elsewhere={elsewhere}
-							onGoTo={({ component, index }) =>
-								setGoTo({ rowId: String(index), colId: component })
-							}
-						/>
+						{!readOnly && (
+							<CellProblems
+								cells={problems}
+								labels={labelList}
+								elsewhere={elsewhere}
+								onGoTo={({ component, index }) =>
+									setGoTo({ rowId: String(index), colId: component })
+								}
+							/>
+						)}
 						<DataGrid
 							columns={columns}
 							rows={rows}

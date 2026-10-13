@@ -909,6 +909,63 @@ test("a paste into an output's grid does nothing, and leaves no series draft beh
 	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
 });
 
+test("a read-only grid does not raise the draft's bad cells, whichever read-only case it is", async () => {
+	// Arrange
+	arrangeSolvedVersion();
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-11",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 1: "abc" } } } },
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p?version=v-10",
+	});
+	await cell(0, "ES1-solar");
+
+	// Assert
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(screen.queryByText(/are not numbers|is not a number/)).toBeNull();
+});
+
+test("an older version of an input series is read-only, pinned to that version", async () => {
+	// Arrange
+	const reads = arrangeSolvedVersion();
+	server.use(
+		getGetNetworkResultsMockHandler(() => {
+			throw new Error("an input is not read from the results");
+		}),
+	);
+	const series = serveTypeSeries(
+		{ "ES1-solar": [0.1, 0.2, 0.3] },
+		LABELS,
+		"v-10",
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu?version=v-10",
+	});
+	await screen.findByRole("heading", { level: 1, name: /p_max_pu/ });
+
+	// Assert
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.2");
+	expect(screen.getByText("Read-only")).toBeInTheDocument();
+	for (const name of ["Fill down…", "Set range…", "Undo", /^Upload for all/]) {
+		expect(screen.queryByRole("button", { name })).toBeNull();
+	}
+	expect(screen.queryByText(/pastes from the focused cell/)).toBeNull();
+	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
+	expect(new Set(reads.components)).toEqual(new Set(["v-10"]));
+	expect(new Set(series.map((read) => read.version))).toEqual(
+		new Set(["v-10"]),
+	);
+	await userEvent.dblClick(await cell(1, "ES1-solar"));
+	expect(screen.queryByRole("textbox", { name: /^ES1-solar at/ })).toBeNull();
+});
+
 test("Download all on an output's grid writes every generator's output at that version", async () => {
 	// Arrange
 	arrangeSolvedVersion();
