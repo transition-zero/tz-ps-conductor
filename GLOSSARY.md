@@ -81,7 +81,7 @@ A reference that must name a component in the network, or a save refuses the net
 _Avoid_: Hard reference, mandatory link
 
 **Advisory reference**:
-A reference that can name no component, which the framework only warns about.
+A reference that can name a component that the network does not have. A save keeps the network and gives a warning.
 _Avoid_: Soft reference, optional link
 
 **Unresolved reference**:
