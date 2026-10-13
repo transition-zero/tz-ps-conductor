@@ -57,7 +57,7 @@ def compare(before: Registry, after: Registry) -> tuple[list[str], list[str]]:
             blocking.append(f"DTYPE     {old.kind} {name}: {old.dtype} -> {new.dtype}")
         if old.kind is EntryKind.PARAMETER and old.resample_method and not new.resample_method:
             blocking.append(f"RESAMPLE  parameter {name} lost its resample_method")
-        elif old.series and not new.series:
+        elif old.kind is EntryKind.PARAMETER and old.series and not new.series:
             blocking.append(f"SERIES    parameter {name} no longer accepts a series")
     return blocking, reported
 

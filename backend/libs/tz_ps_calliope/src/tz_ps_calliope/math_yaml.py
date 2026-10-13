@@ -2,6 +2,7 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Hashable
 from typing import Any
 
 import yaml
@@ -45,8 +46,29 @@ _REPLACED_TAGS = {tag for tag, _, _ in _YAML_1_2_RESOLVERS}
 _INT_BASES = {"0b": 2, "0o": 8, "0x": 16}
 
 
-class _CalliopeLoader(yaml.SafeLoader):
+class MathContentError(ValueError):
     pass
+
+
+class _CalliopeLoader(yaml.SafeLoader):
+    # ruamel.yaml, which Calliope reads with, refuses a repeated key where PyYAML keeps
+    # the last value. A merge key is skipped: ruamel lets an explicit key override it.
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen: set[Any] = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue
+            key = self.construct_object(key_node, deep=True)
+            if isinstance(key, Hashable):
+                if key in seen:
+                    raise yaml.constructor.ConstructorError(
+                        "while constructing a mapping",
+                        node.start_mark,
+                        f"found duplicate key {key!r}",
+                        key_node.start_mark,
+                    )
+                seen.add(key)
+        return super().construct_mapping(node, deep=deep)
 
 
 _CalliopeLoader.yaml_implicit_resolvers = {
@@ -91,7 +113,12 @@ def _set_nested(target: dict[str, Any], key: str, value: Any) -> None:
     nested mappings, and a mapping set where one exists is merged into it."""
     head, dot, rest = key.partition(".")
     if dot:
-        if not isinstance(target.get(head), dict):
+        held = target.get(head)
+        if held is not None and not isinstance(held, dict):
+            raise MathContentError(
+                f"cannot set {key!r}: {head!r} holds a value that is not a mapping"
+            )
+        if held is None:
             target[head] = {}
         _set_nested(target[head], rest, value)
     elif isinstance(value, dict) and isinstance(target.get(head), dict):
