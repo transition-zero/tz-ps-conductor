@@ -93,11 +93,11 @@ A component that holds a reference to another component.
 _Avoid_: Child, user
 
 **Port**:
-One numbered connection of a component to a bus, for example `bus2` of a Link.
+One numbered connection of a component to a bus. A Link always has ports 0 and 1, and a person can add more ports: 2, 3 and so on.
 _Avoid_: Terminal, connection point
 
 **Port family**:
-One attribute that a multi-port component type has again for each extra port, with the port number at the end of the name. For example, the `bus` family of a Link gives `bus2` and `bus3`, and each one acts like `bus1`.
+An attribute that a component has once for each port, with the port number at the end of its name. For example, a Link with three ports has the `bus` family `bus0`, `bus1` and `bus2`.
 _Avoid_: Expansion, suffix group
 
 ### Time
