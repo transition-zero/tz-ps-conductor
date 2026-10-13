@@ -29,7 +29,13 @@ function memberField(
 	const display = /\d+$/.test(base.display_name)
 		? base.display_name.replace(/\d+$/, String(port))
 		: `${base.display_name} ${port}`;
-	return { ...base, name: key, display_name: display, required: false };
+	return {
+		...base,
+		name: key,
+		display_name: display,
+		required: false,
+		default_rank: null,
+	};
 }
 
 // An output named for an input with `_opt` (`p_nom_opt`) is that input's optimised

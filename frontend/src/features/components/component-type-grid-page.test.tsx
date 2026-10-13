@@ -932,6 +932,30 @@ test("a port-family member a row sets gets a column of its own", async () => {
 	);
 });
 
+test("a port-family member takes no rank from its base, so one a row leaves empty has no column", async () => {
+	// Arrange
+	arrange({
+		description: {
+			...LINK,
+			fields: LINK.fields.map((described, index) => ({
+				...described,
+				default_rank: index + 1,
+			})),
+		},
+		rows: [component("Link", "chp", { bus0: "gas", bus1: "ES1", bus2: null })],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid("links");
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("bus1"));
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("bus2")),
+	).not.toBeInTheDocument();
+});
+
 test("port-family members follow their base in port order", async () => {
 	// Arrange
 	arrange({

@@ -378,7 +378,8 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
 - **A component grid opens on the fields the framework ranks.** `gridFields` puts the
   ranked inputs, then the ranked outputs, in `default_rank` order, then the rest as
   declared. `defaultColumns` shows the ranked fields, the required ones, any a row sets,
-  and PyPSA's unit-commitment fields once a row is `committable: true`. The add sheet's
+  any the solved grid holds a series for, and PyPSA's unit-commitment fields once a row
+  is `committable: true`. A port-family member takes no rank from its base. The add sheet's
   Common fields are the ranked fields and the columns shown.
 
 ## Copy
