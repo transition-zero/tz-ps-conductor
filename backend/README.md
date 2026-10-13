@@ -297,9 +297,9 @@ Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
 checkpoints) and `jobs.sqlite` (the run, job and import records), an `imports` directory
 holding each uploaded file until its import ends, and the object store at `objects`. A
-`POSTGRESQL` warehouse keeps the runs and jobs in its own database instead, beside the
-networks, and DBOS's checkpoints in the `dbos` schema; its import records stay in
-`jobs.sqlite`. The object store holds an attempt's input and output until the attempt is recorded,
+`POSTGRESQL` warehouse keeps the run, job and import records in its own database instead,
+beside the networks, and DBOS's checkpoints in the `dbos` schema. The object store holds
+an attempt's input and output until the attempt is recorded,
 and a series upload until it is stored. Results are not kept there: a solve writes them
 as a version of the network it read, in the warehouse.
 

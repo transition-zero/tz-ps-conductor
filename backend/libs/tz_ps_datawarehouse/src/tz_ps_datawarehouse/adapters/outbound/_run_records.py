@@ -87,7 +87,7 @@ def build_job(row: Row[Any]) -> Job:
 
 def build_log_line(row: Row[Any]) -> RunLogLine:
     return RunLogLine(
-        seq=row.seq, at=_parse_time(row.at), source=LogSource(row.source), text=row.text
+        seq=row.seq, at=parse_time(row.at), source=LogSource(row.source), text=row.text
     )
 
 
@@ -127,17 +127,17 @@ def _build_attempt(
         run_id=row.run_id,
         status=JobStatus(row.status),
         outcome=_build_outcome(row),
-        started_at=_parse_timestamp(started_at),
-        finished_at=_parse_timestamp(finished_at),
+        started_at=parse_timestamp(started_at),
+        finished_at=parse_timestamp(finished_at),
         workflow_id=row.workflow_id,
     )
 
 
-def _parse_timestamp(stored: datetime | str | None) -> datetime | None:
-    return None if stored is None else _parse_time(stored)
+def parse_timestamp(stored: datetime | str | None) -> datetime | None:
+    return None if stored is None else parse_time(stored)
 
 
-def _parse_time(stored: datetime | str) -> datetime:
+def parse_time(stored: datetime | str) -> datetime:
     """SQLite stores a time as text, and PostgreSQL answers a ``datetime``."""
     return datetime.fromisoformat(stored) if isinstance(stored, str) else stored
 

@@ -1489,9 +1489,10 @@ lost.
 
 - **Only the revisions in `adapters/outbound/postgresql/_migrations` create or change the
   schema,** an Alembic environment of its own beside the SQLite run store's. It holds the
-  warehouse's tables and the PostgreSQL run store's `runs` and `jobs` (revision 0006),
-  `run_log_lines` (revision 0007) and `run_log_restarts` (revision 0008), under one
-  `alembic_version`. Every factory of either migrates to head before it answers, under one transaction-level advisory lock
+  warehouse's tables, the PostgreSQL run store's `runs` and `jobs` (revision 0006),
+  `run_log_lines` (revision 0007) and `run_log_restarts` (revision 0008), and the import
+  store's `imports` (revision 0009), under one `alembic_version`. Every factory of either
+  migrates to head before it answers, under one transaction-level advisory lock
   (`MIGRATION_LOCK_KEY`), so processes that start together apply each revision once. Change
   `postgresql/_schema.py` and add a revision together; `test_postgresql_migrations.py`
   fails if they disagree. Author one from `backend/` with
@@ -1668,13 +1669,15 @@ lost.
     marker is written with the `seq` of the first line it drops. `append_log` and
     `restart_log` lock the job row `FOR UPDATE`, so two writes to one attempt run one after
     the other; SQLite's single writer gives that with no lock.
-- **An import's record is the `imports` table in `jobs.sqlite`, behind its own
-  `ImportStore` port** in `tz_ps_datawarehouse`, with
-  `SqliteImportStore` built by `build_import_store(storage)` and reached through
-  `get_import_store()`. It is not a run: a run solves a stored version, and an import has
-  none until it ends. Revisions 0006 (the table), 0007 (dispatch, times and outcome) and
-  0008 (`warnings`, JSON text) are its migrations, and 0006 revises the solver log's
-  0005. Its writes are guarded as the run store's are: `record_dispatch` claims with
+- **An import's record is the `imports` table, behind its own `ImportStore` port** in
+  `tz_ps_datawarehouse`, built by `build_import_store(storage)` and reached through
+  `get_import_store()`. The warehouse kind chooses the database, as it does for the run
+  store: `PostgresqlImportStore` in a `POSTGRESQL` warehouse's database, and
+  `SqliteImportStore` in `jobs.sqlite` for every other kind. Both read their statements
+  from `_import_statements.ImportStatements` and build their models in `_import_records`. It is not a run: a run solves a stored version, and an import has
+  none until it ends. On SQLite, revisions 0006 (the table), 0007 (dispatch, times and
+  outcome) and 0008 (`warnings`, JSON text) are its migrations, and 0006 revises the solver
+  log's 0005; on PostgreSQL it is revision 0009, and `warnings` is JSON text there too. Its writes are guarded as the run store's are: `record_dispatch` claims with
   `workflow_id IS NULL`,
   `mark_running` keeps the first `started_at` and never reopens a finished import, and
   `record_outcome` never replaces an outcome.

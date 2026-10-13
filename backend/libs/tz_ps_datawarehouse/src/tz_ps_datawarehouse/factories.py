@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
-from tz_ps_datawarehouse.import_store import ImportStore
+from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
@@ -47,9 +47,20 @@ def build_run_store(storage: StorageConfig, log_cap: LogCap | None = None) -> Du
 
 
 def build_import_store(storage: StorageConfig) -> ImportStore:
+    """A ``POSTGRESQL`` warehouse keeps its imports in its own database, as it keeps its runs."""
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_postgresql_import_store(storage)
     from tz_ps_datawarehouse.adapters.outbound.sqlite.import_store import SqliteImportStore
 
     return SqliteImportStore(storage.jobs_url)
+
+
+def build_async_import_store(storage: StorageConfig) -> AsyncImportStore:
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_async_postgresql_import_store(storage)
+    from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedImportStore
+
+    return ThreadedImportStore(build_import_store(storage))
 
 
 def build_async_run_store(
@@ -79,6 +90,22 @@ def _build_async_postgresql_run_store(
     )
 
     return build_async_postgresql_run_store(_get_warehouse_url(storage), log_cap)
+
+
+def _build_postgresql_import_store(storage: StorageConfig) -> ImportStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import (
+        build_postgresql_import_store,
+    )
+
+    return build_postgresql_import_store(_get_warehouse_url(storage))
+
+
+def _build_async_postgresql_import_store(storage: StorageConfig) -> AsyncImportStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import (
+        build_async_postgresql_import_store,
+    )
+
+    return build_async_postgresql_import_store(_get_warehouse_url(storage))
 
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
