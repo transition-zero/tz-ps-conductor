@@ -180,7 +180,7 @@ components:
         The plural path segment for a component type, e.g. `links`, as the
         `url_token` of GET /frameworks/{framework}/component-types names it
         for the network's framework. A token that framework does not define
-        is rejected with 422.
+        is 404 (`component-type-not-found`).
     FrameworkName:
       name: framework
       in: path
@@ -2777,17 +2777,16 @@ paths:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
         '404':
           description: |
-            Project, network, version, component or series not found
-            (`project-not-found`, `network-not-found`, `version-not-found`,
-            `component-not-found`, `series-not-found`).
+            Project, network, version, component type, component or series not
+            found (`project-not-found`, `network-not-found`, `version-not-found`,
+            `component-type-not-found`, `component-not-found`,
+            `series-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The url token names no component type the framework declares
-            (`unknown-component-type`), or `offset` or `limit` is out of range
-            (`validation-failed`).
+            `offset` or `limit` is out of range (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2837,8 +2836,9 @@ paths:
               schema: {$ref: '#/components/schemas/NetworkVersion'}
         '404':
           description: |
-            Project, network or component not found (`project-not-found`,
-            `network-not-found`, `component-not-found`).
+            Project, network, component type or component not found
+            (`project-not-found`, `network-not-found`,
+            `component-type-not-found`, `component-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2862,10 +2862,8 @@ paths:
         '422':
           description: |
             The series cannot be taken (`invalid-uploaded-series`), the body is not
-            one series' values (`malformed-series-change`), the url token names no
-            component type the framework declares (`unknown-component-type`), the
-            `If-Match` is not one strong entity-tag, or the `title` is blank or
-            holds a line break.
+            one series' values (`malformed-series-change`), the `If-Match` is not
+            one strong entity-tag, or the `title` is blank or holds a line break.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2901,8 +2899,9 @@ paths:
               schema: {$ref: '#/components/schemas/NetworkVersion'}
         '404':
           description: |
-            Project, network, component or series not found (`project-not-found`,
-            `network-not-found`, `component-not-found`, `series-not-found`).
+            Project, network, component type, component or series not found
+            (`project-not-found`, `network-not-found`, `component-type-not-found`,
+            `component-not-found`, `series-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2920,9 +2919,8 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The url token names no component type the framework declares
-            (`unknown-component-type`), the `If-Match` is not one strong
-            entity-tag, or the `title` is blank or holds a line break.
+            The `If-Match` is not one strong entity-tag, or the `title` is blank or
+            holds a line break.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3485,15 +3483,16 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ComponentPage'}
         '404':
-          description: Project or network not found.
+          description: |
+            Project or network not found, or the `{type}` segment is not a
+            component type of the network's framework (`component-type-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The `{type}` segment is not a component type of the network's
-            framework, or that framework is not registered in this
-            deployment, or a paging query is outside its bounds.
+            The network's framework is not registered in this deployment, or a
+            paging query is outside its bounds.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3538,7 +3537,9 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ComponentWrite'}
         '404':
-          description: Project or network not found.
+          description: |
+            Project or network not found, or the `{type}` segment is not a
+            component type of the network's framework (`component-type-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3610,16 +3611,15 @@ paths:
               schema: {$ref: '#/components/schemas/VersionedComponent'}
         '404':
           description: >-
-            Project, network or component not found (`project-not-found`,
-            `network-not-found`, `component-not-found`).
+            Project, network, component or component type not found
+            (`project-not-found`, `network-not-found`, `component-not-found`,
+            `component-type-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The `{type}` segment is not a component type of the network's
-            framework, or that framework is not registered in this
-            deployment.
+            The network's framework is not registered in this deployment.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3674,8 +3674,9 @@ paths:
               schema: {$ref: '#/components/schemas/ComponentWrite'}
         '404':
           description: >-
-            Project, network or component not found (`project-not-found`,
-            `network-not-found`, `component-not-found`).
+            Project, network, component or component type not found
+            (`project-not-found`, `network-not-found`, `component-not-found`,
+            `component-type-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3713,8 +3714,7 @@ paths:
             a series is named, or `name` is `null`
             (`invalid-component-attributes`, with one `errors` entry per
             attribute). A rename to `.` or `..`, which no path can address
-            (`component-name-reserved`). The `{type}` segment is not a
-            component type of the network's framework. A well-formed body
+            (`component-name-reserved`). A well-formed body
             whose values the framework cannot build a model from, or that
             leaves the network with a required reference that names no
             component, is refused as `/problems/invalid-network-values`.
@@ -3763,8 +3763,9 @@ paths:
               schema: {$ref: '#/components/schemas/ComponentWrite'}
         '404':
           description: >-
-            Project, network or component not found (`project-not-found`,
-            `network-not-found`, `component-not-found`). A component that is
+            Project, network, component or component type not found
+            (`project-not-found`, `network-not-found`, `component-not-found`,
+            `component-type-not-found`). A component that is
             already gone is not found, not a delete that did nothing.
           content:
             application/problem+json:
@@ -3791,8 +3792,7 @@ paths:
           description: |
             The `If-Match` is not one strong entity-tag, or `cascade` is not a
             boolean (`validation-failed`).
-            The `{type}` segment is not a component type of the network's
-            framework, or that framework is not registered in this deployment.
+            The network's framework is not registered in this deployment.
             The network already holds a required reference, elsewhere, that
             names no component (`/problems/invalid-network-values`).
           content:

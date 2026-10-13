@@ -756,17 +756,18 @@ def get_network_series_item(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> Response:
-    read = projects.get(project).read_series_item(
-        name,
-        SeriesItem(component_type, attribute, component_name),
-        version_id=version,
-        offset=offset,
-        limit=limit,
-        staging_id=get_correlation_id(request),
-    )
-    body = read.iterate_item_json()
-    # Taken here, as get_network_series does, so a failing query answers its problem.
-    first_chunk = next(body)
+    with _name_a_missing_path_type():
+        read = projects.get(project).read_series_item(
+            name,
+            SeriesItem(component_type, attribute, component_name),
+            version_id=version,
+            offset=offset,
+            limit=limit,
+            staging_id=get_correlation_id(request),
+        )
+        body = read.iterate_item_json()
+        # Taken here, as get_network_series does, so a failing query answers its problem.
+        first_chunk = next(body)
     return StreamingResponse(
         itertools.chain((first_chunk,), body),
         media_type=JSON_MEDIA_TYPE,
@@ -810,18 +811,19 @@ async def write_network_series_item(
     _validate_media_type(request)
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
     item = SeriesItem(component_type, attribute, component_name)
-    info = await asyncio.to_thread(
-        _write_the_version,
-        projects,
-        project,
-        name,
-        body,
-        request,
-        if_match,
-        title or f"update series {_describe_series_item(item)}",
-        _build_version_description(description, request),
-        item,
-    )
+    with _name_a_missing_path_type():
+        info = await asyncio.to_thread(
+            _write_the_version,
+            projects,
+            project,
+            name,
+            body,
+            request,
+            if_match,
+            title or f"update series {_describe_series_item(item)}",
+            _build_version_description(description, request),
+            item,
+        )
     _set_etag(response, info.version_id)
     return _build_version_resource(info)
 
@@ -851,7 +853,7 @@ def delete_network_series_item(
     description: VersionDescriptionQuery = None,
 ) -> schemas.NetworkVersion:
     item = SeriesItem(component_type, attribute, component_name)
-    with _validate_if_match(if_match):
+    with _name_a_missing_path_type(), _validate_if_match(if_match):
         info = projects.get(project).delete_series_item(
             name,
             item,
@@ -1245,7 +1247,7 @@ def create_component(
     _validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    declared = spellings.get_component_type_by_url_token(component_type)
+    declared = _get_path_component_type(spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
     with _validate_numeric_attributes(network, declared, body.name, body.attributes):
         component = _add_component_from_body(network, declared.name, body.name, body.attributes)
@@ -1294,7 +1296,7 @@ def get_component(
 ) -> schemas.VersionedComponent:
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    declared = spellings.get_component_type_by_url_token(component_type)
+    declared = _get_path_component_type(spellings, component_type)
     component = _get_component(network, declared, component_name)
     version_id = _get_version_id(network)
     _set_etag(response, version_id)
@@ -1334,7 +1336,7 @@ def update_component(
     _validate_no_series(patch.attributes, f"{component_type} {component_name!r}")
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    declared = spellings.get_component_type_by_url_token(component_type)
+    declared = _get_path_component_type(spellings, component_type)
     if "component_type" in patch.model_fields_set:
         _validate_component_type_matches(declared, patch.component_type)
     held = _get_component(network, declared, component_name)
@@ -1388,7 +1390,7 @@ def delete_component(
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     held = _get_component(
-        network, spellings.get_component_type_by_url_token(component_type), component_name
+        network, _get_path_component_type(spellings, component_type), component_name
     )
     _refuse_a_stale_if_match(network, if_match)
     if cascade:
@@ -1731,7 +1733,7 @@ def list_components(
     components = [
         component
         for component in network.list_components(
-            spellings.get_component_type_by_url_token(component_type).name
+            _get_path_component_type(spellings, component_type).name
         )
         if _fold_name(component.name).startswith(prefix)
     ]
@@ -1861,9 +1863,18 @@ def _get_installed_framework(name: str) -> Framework:
 
 
 def _get_declared_component_type(framework: Framework, url_token: str) -> ComponentType:
-    spellings = ComponentTypeSpellings(framework.component_types)
-    try:
+    return _get_path_component_type(ComponentTypeSpellings(framework.component_types), url_token)
+
+
+def _get_path_component_type(spellings: ComponentTypeSpellings, url_token: str) -> ComponentType:
+    with _name_a_missing_path_type():
         return spellings.get_component_type_by_url_token(url_token)
+
+
+@contextmanager
+def _name_a_missing_path_type() -> Iterator[None]:
+    try:
+        yield
     except UnknownComponentTypeError as error:
         raise ComponentTypeNotFoundError(str(error)) from error
 
