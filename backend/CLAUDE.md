@@ -1136,6 +1136,9 @@ repeated here.
     ends the loop's block. `build_async_warehouse` answers it unwrapped, with its own engine,
     whose connections open on the caller's loop. The end of the block waits `STOP_SECONDS`
     for a call that blocks the loop, then leaves the daemon thread to end with the process.
+    It also cancels each call that still waits, so its caller gets `CancelledError`, and a
+    later call raises `RuntimeError`. **Do not remove the cancel:** Python does not end the
+    process while a non-daemon caller thread, such as an AnyIO worker, still waits.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.

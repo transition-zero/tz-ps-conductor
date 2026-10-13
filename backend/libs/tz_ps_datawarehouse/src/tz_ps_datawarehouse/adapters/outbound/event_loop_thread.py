@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import logging
 import threading
 from collections.abc import Coroutine
@@ -21,6 +22,9 @@ class EventLoopThread:
     def __init__(self) -> None:
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._run, name="tz-ps-warehouse-loop", daemon=True)
+        self._lock = threading.Lock()
+        self._waiting: set[concurrent.futures.Future[Any]] = set()
+        self._is_abandoned = False
 
     def __enter__(self) -> Self:
         self._thread.start()
@@ -28,12 +32,14 @@ class EventLoopThread:
 
     def __exit__(self, *exception: object) -> None:
         """Leaves a loop that a call still blocks to end with the process, since the thread
-        is a daemon, rather than wait for it."""
+        is a daemon, and cancels each caller that waits for it, since a caller thread need not
+        be a daemon."""
         if self._thread.is_alive():
             self._loop.call_soon_threadsafe(self._loop.stop)
             self._thread.join(timeout=STOP_SECONDS)
         if self._thread.is_alive():
             logger.warning("the warehouse event loop is still busy, so it ends with the process")
+            self._cancel_waiting_calls()
             return
         if not self._loop.is_closed():
             self._loop.close()
@@ -50,15 +56,38 @@ class EventLoopThread:
         if threading.current_thread() is self._thread:
             coroutine.close()
             raise RuntimeError("a warehouse call from its own event loop would never finish")
-        if not self._thread.is_alive():
-            coroutine.close()
-            raise RuntimeError("a warehouse call outside the loop's with block would never finish")
-        future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+        future = self._submit(coroutine)
         try:
             return future.result(timeout)
         except TimeoutError:
             future.cancel()
             raise
+
+    def _submit(
+        self, coroutine: Coroutine[Any, Any, _Answer]
+    ) -> concurrent.futures.Future[_Answer]:
+        with self._lock:
+            if self._is_abandoned or not self._thread.is_alive():
+                coroutine.close()
+                raise RuntimeError(
+                    "a warehouse call outside the loop's with block would never finish"
+                )
+            future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+            self._waiting.add(future)
+        future.add_done_callback(self._discard_waiting_call)
+        return future
+
+    def _discard_waiting_call(self, future: concurrent.futures.Future[Any]) -> None:
+        with self._lock:
+            self._waiting.discard(future)
+
+    def _cancel_waiting_calls(self) -> None:
+        with self._lock:
+            self._is_abandoned = True
+            waiting, self._waiting = self._waiting, set()
+        # Outside the lock: cancel runs _discard_waiting_call, which takes it.
+        for future in waiting:
+            future.cancel()
 
 
 async def _cancel_running_calls() -> None:
