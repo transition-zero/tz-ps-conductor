@@ -909,6 +909,30 @@ test("a bracketed member a row sets gets a column of its own", async () => {
 	).not.toBeInTheDocument();
 });
 
+test("a bracketed member only a series holds is offered in the column chooser", async () => {
+	// Arrange
+	arrange({
+		description: BRACKETED,
+		rows: [component("Link", "ccgt", { cost_flow_cap: 5 })],
+		series: { links: { "cost_flow_cap[costs=monetary]": { ccgt: 8760 } } },
+	});
+	await renderComponentGrid("links");
+	await screen.findByTestId(gridTestId.headerCell("cost_flow_cap"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+
+	// Assert
+	await screen.findByRole("menuitemcheckbox", {
+		name: "Cost of flow capacity.",
+	});
+	expect(
+		screen.getByRole("menuitemcheckbox", {
+			name: "Cost of flow capacity. [costs=monetary]",
+		}),
+	).toBeVisible();
+});
+
 test("bracketed members follow their base in name order", async () => {
 	// Arrange
 	arrange({
