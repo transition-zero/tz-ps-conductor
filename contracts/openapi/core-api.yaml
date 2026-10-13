@@ -870,9 +870,9 @@ components:
           Each value is a number. Two keys naming the same number are
           refused, and the order the keys are written in does not matter.
         * **Port families.** A type with `port_families` also takes, for
-          each family whose `input` is true, members named the family's
-          `name` followed by a port number of 2 or more with no leading
-          zero, the whole name matching `^<name>(?:[2-9]|[1-9]\d+)(?![\s\S])`: `bus2`,
+          each family whose `input` is true, members: names the family's
+          `pattern` matches in full. PyPSA's members are the family's `name`
+          followed by a port number of 2 or more, such as `bus2` and
           `efficiency3`. A member takes what the family's `base` field takes.
         * **`unmapped`** is read-only. An import fills it and a request body
           that names it is refused with 422.
@@ -1209,9 +1209,9 @@ components:
         port_families:
           type: array
           description: >-
-            The families of fields the type grows one numbered member of per
-            port beyond the base, e.g. `bus2` on a Link. Empty for a type with
-            fixed ports.
+            The families of fields the type grows members of beyond those it
+            declares, e.g. `bus2` on a PyPSA Link. Empty for a type with no
+            such fields.
           items: {$ref: '#/components/schemas/PortFamily'}
         referenced_by:
           type: array
@@ -1267,11 +1267,19 @@ components:
 
     PortFamily:
       type: object
-      required: [name, base, input, references]
+      required: [name, base, input, pattern, references]
       properties:
         name:
           type: string
           description: The prefix each member carries, e.g. `bus`.
+        pattern:
+          type: string
+          description: >-
+            A regular expression a member's whole name matches, e.g.
+            `^bus(?:[2-9]|[1-9]\d+)(?![\s\S])` for Link's `bus2`, `bus3` and on.
+            It reads the same in Python `re` and ECMAScript and is anchored at
+            both ends. A name it does not match is not a member. A name it
+            matches can still be refused on write by the framework's own rules.
         base:
           type: string
           description: >-

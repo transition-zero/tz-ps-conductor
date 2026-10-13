@@ -11,6 +11,7 @@ import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import type { NetworkPage } from "#/sdk/generated/model/networkPage";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
+import type { PortFamily } from "#/sdk/generated/model/portFamily";
 import type { Project } from "#/sdk/generated/model/project";
 import type { ProjectPage } from "#/sdk/generated/model/projectPage";
 import type { Run } from "#/sdk/generated/model/run";
@@ -128,6 +129,23 @@ export function fieldReference(
 		component_type: null,
 		strength: "required",
 		also_catalogue: false,
+		...overrides,
+	};
+}
+
+// A PyPSA family by default: members are the name and a port number of 2 or more.
+export function portFamily(
+	name: string,
+	base: string,
+	overrides: Partial<PortFamily> = {},
+): PortFamily {
+	const literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	return {
+		name,
+		base,
+		input: true,
+		pattern: `^${literal}(?:[2-9]|[1-9]\\d+)(?![\\s\\S])`,
+		references: null,
 		...overrides,
 	};
 }

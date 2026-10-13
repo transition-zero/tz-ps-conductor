@@ -10,12 +10,22 @@ from tz_ps_models.component import (
     ComponentKey,
     ComponentModel,
     ComponentType,
+    PortFamily,
     get_component_type_name,
 )
 from tz_ps_models.errors import UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import NetworkModel
-from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind, ValueType
+from tz_ps_models.parameter import (
+    FieldReference,
+    Parameter,
+    ParameterType,
+    ReferenceKind,
+    ReferenceStrength,
+    SeriesSupport,
+    ValueKind,
+    ValueType,
+)
 
 
 def _build_parameter_type(
@@ -584,3 +594,91 @@ class TestDropOutputs:
 
         assert component.model_extra == {"p_max_pu": 0.5}
         assert component.find_parameter("marginal_cost") is not None
+
+
+_BUS_REFERENCE = FieldReference(
+    kind=ReferenceKind.COMPONENT, component_types=("Bus",), strength=ReferenceStrength.REQUIRED
+)
+
+
+def _numbered_family(name: str, base: str, *, input: bool) -> PortFamily:
+    return PortFamily(
+        name=name,
+        base=base,
+        input=input,
+        pattern=rf"^{name}(?:[2-9]|[1-9]\d+)(?![\s\S])",
+        references=_BUS_REFERENCE if name == "bus" else None,
+    )
+
+
+def _link_type() -> ComponentType:
+    return ComponentType(
+        name="Link",
+        framework_name="pypsa",
+        url_token="links",
+        parameter_types=(
+            _build_parameter_type("bus1").model_copy(update={"references": _BUS_REFERENCE}),
+            _build_parameter_type("efficiency", series_support=SeriesSupport.OPTIONAL),
+            _build_parameter_type("p1", series_support=SeriesSupport.REQUIRED, output_field=True),
+        ),
+        port_families=(
+            _numbered_family("bus", "bus1", input=True),
+            _numbered_family("efficiency", "efficiency", input=True),
+            _numbered_family("p", "p1", input=False),
+        ),
+    )
+
+
+@pytest.mark.parametrize("name", ["efficiency1", "efficiency02", "efficiency2\n", "xefficiency2"])
+def test_a_name_the_pattern_does_not_fully_match_answers_no_family(name: str) -> None:
+    assert _link_type().find_parameter_type(name) is None
+
+
+class TestAFamilyMember:
+    @pytest.mark.parametrize("name", ["efficiency2", "efficiency10"])
+    def test_answers_its_family_base(self, name: str) -> None:
+        found = _link_type().find_parameter_type(name)
+
+        assert found is not None and found.name == "efficiency"
+
+    def test_a_declared_name_answers_itself(self) -> None:
+        found = _link_type().find_parameter_type("bus1")
+
+        assert found is not None and found.name == "bus1"
+
+    def test_answers_its_family_reference(self) -> None:
+        assert _link_type().find_reference("bus2") == _BUS_REFERENCE
+        assert _link_type().find_reference("efficiency2") is None
+
+    def test_of_an_output_family_is_an_output(self) -> None:
+        link_type = _link_type()
+
+        assert link_type.is_output_attribute("p2") is True
+        assert link_type.is_output_attribute("bus2") is False
+        assert link_type.is_output_attribute("p02") is False
+
+
+class TestTheLookupFollowsTheFields:
+    def test_after_parameter_types_are_assigned(self) -> None:
+        link = _link_type()
+        assert link.find_parameter_type("bus1") is not None
+
+        link.parameter_types = (_build_parameter_type("bus0"),)
+
+        assert link.find_parameter_type("bus1") is None
+        assert link.find_parameter_type("bus0") is not None
+
+    def test_after_a_copy_updates_the_port_families(self) -> None:
+        link = _link_type()
+        assert link.find_parameter_type("efficiency2") is not None
+
+        copied = link.model_copy(update={"port_families": ()})
+
+        assert copied.find_parameter_type("efficiency2") is None
+        assert link.find_parameter_type("efficiency2") is not None
+
+    def test_a_looked_up_type_still_equals_a_fresh_one(self) -> None:
+        link = _link_type()
+        link.find_parameter_type("efficiency2")
+
+        assert link == _link_type()

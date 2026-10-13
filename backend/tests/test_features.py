@@ -17,6 +17,7 @@ from tests.steps.component_referrers import *  # noqa: F401, F403
 from tests.steps.component_updates import *  # noqa: F401, F403
 from tests.steps.component_write_requirements import *  # noqa: F401, F403
 from tests.steps.framework_description import *  # noqa: F401, F403
+from tests.steps.framework_hook import *  # noqa: F401, F403
 from tests.steps.framework_vocabulary import *  # noqa: F401, F403
 from tests.steps.multi_port_components import *  # noqa: F401, F403
 from tests.steps.netcdf_file_import import *  # noqa: F401, F403

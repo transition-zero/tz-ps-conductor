@@ -467,7 +467,7 @@ class Process(ComponentModel):
         ) -> None: ...
 
     _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile(
-        "^(?P<family>cyclic_delay|delay|rate|bus)(?:[2-9]|[1-9]\\d+)$"
+        "^(?P<family>cyclic_delay|delay|rate|bus)(?:[2-9]|[1-9]\\d+)(?![\\s\\S])"
     )
     _PORT_BASE: ClassVar[dict[str, str]] = {
         "bus": "bus1",

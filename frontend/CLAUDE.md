@@ -441,7 +441,8 @@ under jsdom, which fails every `renderWithRouter` test.
   or `total` from a faker body: they are random, so `_unassigned` never appears in
   them and a listing's `total` is unrelated to its items.
 - `fieldReference(componentType, overrides?)` in `fixtures.ts` builds a required
-  component reference.
+  component reference, and `portFamily(name, base, overrides?)` an input port family
+  whose `pattern` matches PyPSA's numbered members.
 - `storeDraft` and `storedDraft` in `src/test/draft.ts` write and read a draft under
   the store's key (Iberia 2035 / iberia-base, `v-8`, by default).
 - `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
