@@ -41,7 +41,8 @@ import {
 } from "./grid-fields";
 
 // What a read-only grid needs: links and series chips, no editing. With `openSeries`
-// a chip opens its series, and a saved row's empty series-capable cell offers one.
+// a chip opens its series, and in an editing grid a saved row's empty
+// series-capable cell offers one.
 export interface ViewContext {
 	project: string;
 	network: string;
@@ -238,6 +239,7 @@ function fieldCell(
 		const { openSeries } = context;
 		if (
 			openSeries !== undefined &&
+			isEditing(context) &&
 			isSeriesCapable(field) &&
 			row.status !== "created" &&
 			row.status !== "deleted" &&

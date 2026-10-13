@@ -28,6 +28,7 @@ import {
 } from "#/lib/data-grid";
 import { formatCount, plural } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { getGetNetworkSuspenseQueryOptions } from "#/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeSuspenseQueryOptions,
@@ -67,7 +68,8 @@ import {
 	RangeDialog,
 	type RangeRequest,
 } from "./series-grid-tools";
-import { attributeSeriesQueryOptions } from "./series-read";
+import { attributeSeriesQueryOptions, versionParams } from "./series-read";
+import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
 import {
 	DownloadAllButton,
 	UploadAllButton,
@@ -75,17 +77,38 @@ import {
 	wideTemplate,
 } from "./wide-series-actions";
 
+// Without `version`, the network's current version.
+export interface SeriesGridSearch {
+	version?: string;
+}
+
+export function readSeriesGridSearch(
+	search: Record<string, unknown>,
+): SeriesGridSearch {
+	return typeof search.version === "string" ? { version: search.version } : {};
+}
+
 export async function loadSeriesGridPage(
 	queryClient: QueryClient,
 	project: string,
 	network: string,
 	type: string,
 	attribute: string,
+	version?: string,
 ): Promise<void> {
 	try {
-		const { framework } = await queryClient.ensureQueryData(
-			getGetNetworkSuspenseQueryOptions(project, network),
-		);
+		const [{ framework }] = await Promise.all([
+			queryClient.ensureQueryData(
+				getGetNetworkSuspenseQueryOptions(
+					project,
+					network,
+					versionParams(version),
+				),
+			),
+			queryClient.ensureQueryData(
+				getGetNetworkSuspenseQueryOptions(project, network),
+			),
+		]);
 		const types = await queryClient.ensureQueryData(
 			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 		);
@@ -97,17 +120,21 @@ export async function loadSeriesGridPage(
 				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
 			),
 			queryClient.ensureQueryData(
-				componentRowsQueryOptions(project, network, type),
+				componentRowsQueryOptions(project, network, type, version),
 			),
 		]);
 		const field = description.fields.find((item) => item.name === attribute);
-		if (field === undefined || !isSeriesCapable(field)) {
+		if (
+			field === undefined ||
+			!(isSeriesCapable(field) || isOutputSeries(field))
+		) {
 			throw notFound();
 		}
 		void queryClient.prefetchQuery(
 			attributeSeriesQueryOptions(
-				{ project, network, type, attribute },
+				{ project, network, type, attribute, version },
 				rows.items.length,
+				field.is_output,
 			),
 		);
 	} catch (error) {
@@ -192,6 +219,9 @@ function ValueCell({ data, colDef }: DataGridCellProps<TimestepRow>) {
 
 const rowId = (row: TimestepRow) => String(row.index);
 
+const isOutputSeries = (field: FieldDescription) =>
+	field.is_output && field.series_support !== "none";
+
 const NO_EDITS: Record<string, SeriesCells> = {};
 
 export function SeriesGridPage({
@@ -199,13 +229,18 @@ export function SeriesGridPage({
 	network,
 	type,
 	attribute,
+	version,
 }: {
 	project: string;
 	network: string;
 	type: string;
 	attribute: string;
+	version?: string;
 }) {
 	const { data: networkRead } = useSuspenseQuery(
+		getGetNetworkSuspenseQueryOptions(project, network, versionParams(version)),
+	);
+	const { data: current } = useSuspenseQuery(
 		getGetNetworkSuspenseQueryOptions(project, network),
 	);
 	const { framework } = networkRead;
@@ -216,18 +251,23 @@ export function SeriesGridPage({
 		getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 	);
 	const { data: saved } = useSuspenseQuery(
-		componentRowsQueryOptions(project, network, type),
+		componentRowsQueryOptions(project, network, type, version),
 	);
 	const field = description.fields.find((item) => item.name === attribute);
+	const readOnly =
+		field === undefined ||
+		isReadOnly(field, networkRead.version_id, current.version_id);
 	const series = useQuery(
 		attributeSeriesQueryOptions(
-			{ project, network, type, attribute },
+			{ project, network, type, attribute, version },
 			saved.items.length,
+			field?.is_output,
 		),
 	);
 	const loaded = useSeriesDraft(project, network);
 	const draft = loaded?.draft;
-	const edits = draft?.changes[type]?.[attribute] ?? NO_EDITS;
+	const edits =
+		(readOnly ? undefined : draft?.changes[type]?.[attribute]) ?? NO_EDITS;
 	const typeNames = useMemo(() => typeMaps(types.items).names, [types]);
 
 	const held = series.data;
@@ -238,7 +278,9 @@ export function SeriesGridPage({
 				: saved.items.map((body) => ({
 						component: body.name,
 						held: held?.series[body.name],
-						fallback: fallbackOf(field, body[attribute]),
+						fallback: field.is_output
+							? undefined
+							: fallbackOf(field, body[attribute]),
 					})),
 		[field, saved, held, attribute],
 	);
@@ -320,14 +362,14 @@ export function SeriesGridPage({
 					numeric: true,
 					sortable: false,
 					width: 180,
-					editable: true,
-					editor: editor(component),
+					editable: !readOnly,
+					...(readOnly ? {} : { editor: editor(component) }),
 					cellClass: (row) =>
 						cn(row && CELL_CLASSES[row.cells[component]?.state ?? "empty"]),
 				}),
 			),
 		];
-	}, [sources, field, apply]);
+	}, [sources, field, apply, readOnly]);
 
 	const names = useMemo(
 		() => sources.map(({ component }) => component),
@@ -379,7 +421,7 @@ export function SeriesGridPage({
 
 	return (
 		<>
-			{draft !== undefined && (
+			{draft !== undefined && !readOnly && (
 				<SeriesDraftBar
 					network={networkRead}
 					draft={draft}
@@ -425,6 +467,18 @@ export function SeriesGridPage({
 									.filter(Boolean)
 									.join(" · ")}
 							</span>
+							{readOnly && (
+								<>
+									<ReadOnlyBadge />
+									{networkRead.version_id != null && (
+										<ShownVersion
+											project={project}
+											network={network}
+											versionId={networkRead.version_id}
+										/>
+									)}
+								</>
+							)}
 						</PageHeaderSubtitle>
 					</PageHeaderHeading>
 				</PageHeader>
@@ -435,97 +489,110 @@ export function SeriesGridPage({
 							{readProblem(series.error)?.detail ?? "Try again later."}
 						</AlertDescription>
 					</Alert>
-				) : held === undefined || loaded === undefined ? (
+				) : held === undefined || (!readOnly && loaded === undefined) ? (
 					<Skeleton className="h-64 w-full" />
 				) : (
 					<>
-						<CellProblems
-							cells={problems}
-							labels={labelList}
-							elsewhere={elsewhere}
-							onGoTo={({ component, index }) =>
-								setGoTo({ rowId: String(index), colId: component })
-							}
-						/>
+						{!readOnly && (
+							<CellProblems
+								cells={problems}
+								labels={labelList}
+								elsewhere={elsewhere}
+								onGoTo={({ component, index }) =>
+									setGoTo({ rowId: String(index), colId: component })
+								}
+							/>
+						)}
 						<DataGrid
 							columns={columns}
 							rows={rows}
 							rowId={rowId}
 							focusCell={goTo}
 							onCellFocused={setFocused}
-							onPaste={paste}
+							onPaste={readOnly ? undefined : paste}
 							actions={
 								<>
-									<span className="text-muted-foreground text-xs">
-										Ctrl+V pastes from the focused cell
-									</span>
-									<Button
-										variant="outline"
-										size="sm"
-										disabled={focusedComponent === undefined}
-										onClick={() =>
-											focusedComponent &&
-											setRange({
-												mode: "fill",
-												component: focusedComponent.component,
-												from: focusedComponent.index,
-												value:
-													rows[focusedComponent.index]?.cells[
-														focusedComponent.component
-													]?.text ?? "",
-											})
-										}
-									>
-										Fill down…
-									</Button>
-									<Button
-										variant="outline"
-										size="sm"
-										disabled={names.length === 0}
-										onClick={() =>
-											setRange({
-												mode: "set",
-												component:
-													focusedComponent?.component ?? names[0] ?? "",
-												from: focusedComponent?.index ?? 0,
-												value: "",
-											})
-										}
-									>
-										Set range…
-									</Button>
-									<Button
-										variant="outline"
-										size="sm"
-										disabled={history.length === 0}
-										onClick={() => {
-											writeSeriesDraft(project, network, history.at(-1));
-											setHistory((past) => past.slice(0, -1));
-										}}
-									>
-										<ArrowCounterClockwiseIcon data-icon="inline-start" />
-										Undo
-									</Button>
+									{!readOnly && (
+										<>
+											<span className="text-muted-foreground text-xs">
+												Ctrl+V pastes from the focused cell
+											</span>
+											<Button
+												variant="outline"
+												size="sm"
+												disabled={focusedComponent === undefined}
+												onClick={() =>
+													focusedComponent &&
+													setRange({
+														mode: "fill",
+														component: focusedComponent.component,
+														from: focusedComponent.index,
+														value:
+															rows[focusedComponent.index]?.cells[
+																focusedComponent.component
+															]?.text ?? "",
+													})
+												}
+											>
+												Fill down…
+											</Button>
+											<Button
+												variant="outline"
+												size="sm"
+												disabled={names.length === 0}
+												onClick={() =>
+													setRange({
+														mode: "set",
+														component:
+															focusedComponent?.component ?? names[0] ?? "",
+														from: focusedComponent?.index ?? 0,
+														value: "",
+													})
+												}
+											>
+												Set range…
+											</Button>
+											<Button
+												variant="outline"
+												size="sm"
+												disabled={history.length === 0}
+												onClick={() => {
+													writeSeriesDraft(project, network, history.at(-1));
+													setHistory((past) => past.slice(0, -1));
+												}}
+											>
+												<ArrowCounterClockwiseIcon data-icon="inline-start" />
+												Undo
+											</Button>
+										</>
+									)}
 									{field !== undefined && (
 										<>
-											<Separator orientation="vertical" className="h-5" />
-											<WideTemplateButton
-												template={wideTemplate(type, field, names)}
-												labels={networkRead.timesteps ?? []}
-											/>
+											{!readOnly && (
+												<>
+													<Separator orientation="vertical" className="h-5" />
+													<WideTemplateButton
+														template={wideTemplate(type, field, names)}
+														labels={networkRead.timesteps ?? []}
+													/>
+												</>
+											)}
 											<DownloadAllButton
 												network={networkRead}
 												type={type}
 												field={field}
 												components={names}
+												version={version}
 											/>
-											<UploadAllButton
-												network={networkRead}
-												type={type}
-												componentType={description.component_type}
-												field={field}
-												components={names}
-											/>
+											{!readOnly && (
+												<UploadAllButton
+													network={networkRead}
+													type={type}
+													componentType={description.component_type}
+													field={field}
+													components={names}
+												/>
+											)}
 										</>
 									)}
 								</>
