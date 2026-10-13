@@ -11,7 +11,7 @@ import {
 } from "#/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { storedDraft } from "#/test/draft";
+import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -176,6 +176,48 @@ test("Space on a focused bool cell flips it", async () => {
 	expect(storedDraft().entries[0].patch).toEqual({ committable: false });
 });
 
+test("Space with the checkbox itself focused flips it once", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await userEvent.click(await cell("ccgt", "committable"));
+	box("Committable of ccgt").focus();
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	await waitFor(() => expect(box("Committable of ccgt")).not.toBeChecked());
+	expect(storedDraft().entries[0].patch).toEqual({ committable: false });
+});
+
+test("a deleted row's bool cell is disabled, and Space there selects the row", async () => {
+	// Arrange
+	arrange();
+	storeDraft([
+		{
+			op: "delete",
+			type: "generators",
+			name: "ccgt",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	await renderComponentGrid();
+	await userEvent.click(await cell("ccgt", "committable"));
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	expect(box("Committable of ccgt")).toHaveAttribute("aria-disabled", "true");
+	expect(
+		await screen.findByRole("checkbox", {
+			name: /toggle row selection \(checked\)/,
+		}),
+	).toBeInTheDocument();
+});
+
 test("a flipped bool cell's Revert takes it out of the draft", async () => {
 	// Arrange
 	arrange();
@@ -310,6 +352,81 @@ test("a click in the add sheet sets the bool explicitly, and reset clears it aga
 			type: "generators",
 			name: "wind",
 			body: { committable: false },
+		},
+	]);
+});
+
+test("a required bool has no reset, in the grid or the sheet", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/:type", () =>
+			HttpResponse.json({
+				...GENERATORS,
+				fields: GENERATORS.fields.map((each) =>
+					each.name === "committable" ? { ...each, required: true } : each,
+				),
+			}),
+		),
+	);
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openAdd();
+	await userEvent.click(
+		sheet.getByRole("checkbox", { name: "Committable, default" }),
+	);
+
+	// Assert
+	expect(
+		within(await cell("ccgt", "committable")).queryByRole("button", {
+			name: /^Reset/,
+		}),
+	).toBeNull();
+	expect(sheet.getByRole("checkbox", { name: "Committable" })).toBeChecked();
+	expect(
+		sheet.queryByRole("button", { name: /^Reset Committable/ }),
+	).toBeNull();
+});
+
+async function openEdit(row: string) {
+	await userEvent.click(
+		within(await cell(row, "actions")).getByRole("button", {
+			name: `Edit ${row}`,
+		}),
+	);
+	return within(await screen.findByRole("dialog", { name: `Edit ${row}` }));
+}
+
+test("the edit sheet's checkbox applies a flip, and a flip back writes nothing", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	let sheet = await openEdit("ccgt");
+	await userEvent.click(sheet.getByRole("checkbox", { name: "Committable" }));
+	await userEvent.click(sheet.getByRole("checkbox", { name: "Committable" }));
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft()).toBeNull();
+
+	// Act
+	sheet = await openEdit("ccgt");
+	await userEvent.click(sheet.getByRole("checkbox", { name: "Committable" }));
+	await userEvent.click(sheet.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "ccgt",
+			patch: { committable: false },
+			before: { committable: true },
 		},
 	]);
 });

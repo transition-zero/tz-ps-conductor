@@ -174,7 +174,7 @@ export function SheetField({
 					name={field.display_name}
 					value={text === "" ? null : text === "true"}
 					fallback={field.default}
-					resettable
+					resettable={field.required !== true}
 					onChange={(value) => onText(value === null ? "" : String(value))}
 				/>
 			) : (

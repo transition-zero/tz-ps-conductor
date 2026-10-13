@@ -418,7 +418,6 @@ export function referenceTargets(
 	});
 }
 
-// A bool cell is its own checkbox, so it opens no editor; Space flips it.
 function isBool(field: FieldDescription): boolean {
 	return field.value_type === "bool" && field.references === null;
 }
@@ -433,12 +432,14 @@ function editing(field: FieldDescription, context: GridContext) {
 		// unset changes no value, and the grid would keep the cell as it was.
 		equals: () => false,
 		onSpace: (row: DraftRow) => {
-			if (editable(row)) {
-				const value = isSet(row.body, field.name)
-					? row.body[field.name]
-					: field.default;
-				context.edit(row, field.name, value !== true);
+			if (!editable(row)) {
+				return false;
 			}
+			const value = isSet(row.body, field.name)
+				? row.body[field.name]
+				: field.default;
+			context.edit(row, field.name, value !== true);
+			return true;
 		},
 	};
 }

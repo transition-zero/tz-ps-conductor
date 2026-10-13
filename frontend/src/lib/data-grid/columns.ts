@@ -44,8 +44,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	headerSubtitle?: string;
 	editable?: boolean | ((row: TRow) => boolean);
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
-	// Space on the focused cell, with no editor open.
-	onSpace?: (row: TRow) => void;
+	// Answers whether it took the key; if not, the grid handles Space as usual.
+	onSpace?: (row: TRow) => boolean;
 };
 
 const FILTERS: Record<DataGridFilter, Record<GridEditionName, string>> = {
@@ -101,17 +101,21 @@ export function toColDef<TRow>(
 						if (editing) {
 							return editor !== undefined && event.key === "Enter";
 						}
+						// A control inside the cell, such as a focused checkbox, takes its own Space.
+						const onCell =
+							event.target instanceof HTMLElement &&
+							event.target.classList.contains("ag-cell");
 						if (
 							onSpace === undefined ||
 							event.key !== " " ||
-							data === undefined
+							event.type !== "keydown" ||
+							data === undefined ||
+							!onCell ||
+							!onSpace(data)
 						) {
 							return false;
 						}
-						if (event.type === "keydown") {
-							event.preventDefault();
-							onSpace(data);
-						}
+						event.preventDefault();
 						return true;
 					},
 				}),
