@@ -60,7 +60,7 @@
     "@faker-js/faker": "^10.6.0",
     "@tanstack/devtools-vite": "latest",
     "@tanstack/react-query-devtools": "^5.104.1",
-    "@tanstack/router-cli": "^1.167.40",
+    "@tanstack/router-cli": "^1.167.41",
     "@tanstack/router-plugin": "latest",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^7.0.1",
@@ -73,11 +73,11 @@
     "@vitejs/plugin-react": "^6.1.2",
     "@vitest/coverage-v8": "^5.0.3",
     "jsdom": "^30.1.2",
-    "msw": "^3.0.2",
-    "orval": "^8.40.0",
+    "msw": "^3.0.3",
+    "orval": "^8.41.0",
     "oxc-parser": "0.153.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.3",
+    "vite": "^8.3.4",
     "vitest": "^5.0.3"
   }
 }
