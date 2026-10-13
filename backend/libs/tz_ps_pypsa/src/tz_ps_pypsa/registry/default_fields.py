@@ -1,9 +1,4 @@
-"""The fields a client shows by default for each component type, in rank order.
-
-The registry says nothing about which fields a modeller usually sets, so this is a
-hand-kept overlay on it. Inputs and outputs are ranked apart, because a client shows
-the outputs only for a solved network. A field named nowhere here has no rank.
-"""
+"""Hand-kept, because the registry does not say which fields a modeller usually sets."""
 
 from typing import Final
 

@@ -105,8 +105,6 @@ class Attribute:
 
 
 def find_default_rank(stem: str, attribute: Attribute) -> int | None:
-    """Where a client shows the field among its type's default inputs, or its default
-    outputs, counting from 1."""
     ranked = (DEFAULT_INPUTS if attribute.is_input else DEFAULT_OUTPUTS).get(stem, ())
     return ranked.index(attribute.name) + 1 if attribute.name in ranked else None
 

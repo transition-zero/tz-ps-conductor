@@ -107,7 +107,6 @@ Feature: Describing the installed frameworks over HTTP
     And the type has no port families
     And the type is referenced by no field
 
-  # Inputs and outputs are ranked apart: a grid shows the outputs only once it is solved.
   Scenario Outline: A component type ranks the fields a grid shows by default
     Given a running API against an empty warehouse
     When component type "<url_token>" of framework "pypsa" is read
