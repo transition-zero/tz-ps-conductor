@@ -38,12 +38,11 @@ def has_json_project(root: Path, name: str) -> bool:
         return found
 
 
-def has_git_project(root: Path, name: str) -> bool:
+def has_git_project(refs: _git.RefSnapshot, name: str) -> bool:
+    """``refs`` must hold ``build_project_current_ref`` of ``name``."""
     if name == "":
         return True
-    return (
-        _git.find_ref_sha(root, build_project_current_ref(encode_project_segment(name))) is not None
-    )
+    return refs.find(build_project_current_ref(encode_project_segment(name))) is not None
 
 
 @contextmanager

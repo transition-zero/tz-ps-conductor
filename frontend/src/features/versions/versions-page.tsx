@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useState } from "react";
 import { NetworkStatus } from "#/features/networks/network-status";
+import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { plural } from "#/lib/format-number";
@@ -122,6 +123,8 @@ export function VersionsPage({
 				{history.rows.map((row) => (
 					<VersionRow
 						key={row.version.version_id}
+						project={project}
+						name={name}
 						row={row}
 						laneCount={history.laneCount}
 						checked={selected.includes(row.version.version_id)}
@@ -158,6 +161,8 @@ export function VersionsPage({
 }
 
 function VersionRow({
+	project,
+	name,
 	row,
 	laneCount,
 	checked,
@@ -165,6 +170,8 @@ function VersionRow({
 	onCompareWithCurrent,
 	onRestore,
 }: {
+	project: string;
+	name: string;
 	row: HistoryRow;
 	laneCount: number;
 	checked: boolean;
@@ -228,12 +235,20 @@ function VersionRow({
 				<span className="w-36 shrink-0 text-muted-foreground text-xs tabular-nums">
 					{formatMoment(version.created_at)}
 				</span>
-				<span className="flex w-64 shrink-0 justify-end gap-2">
+				<span className="flex w-96 shrink-0 justify-end gap-2">
 					{onCompareWithCurrent !== undefined && (
 						<Button variant="outline" size="sm" onClick={onCompareWithCurrent}>
 							Compare with current
 						</Button>
 					)}
+					<SaveAsNetworkButton
+						project={project}
+						name={name}
+						versionId={version.version_id}
+						size="sm"
+					>
+						Save as new network…
+					</SaveAsNetworkButton>
 					{onRestore !== undefined && (
 						<Button variant="outline" size="sm" onClick={onRestore}>
 							Restore…
