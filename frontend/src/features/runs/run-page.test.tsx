@@ -8,6 +8,7 @@ import type { NetworkResults } from "#/sdk/generated/model/networkResults";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunResults } from "#/sdk/generated/model/runResults";
 import {
+	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -40,6 +41,7 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
+import { FakeLog } from "#/test/run-log";
 import { server } from "#/test/server";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
@@ -284,7 +286,7 @@ test("a run whose network names no version reads no versions", async () => {
 	expect(versionReads).toEqual([]);
 });
 
-test("a queued run opens on its Log, with Results disabled, the queue step current, and where solver output will go", async () => {
+test("a queued run opens on its Log, with Results disabled, the queue step current, and the solver output waiting for it to start", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -302,7 +304,9 @@ test("a queued run opens on its Log, with Results disabled, the queue step curre
 		"Finished",
 	]);
 	expect(
-		screen.getByText(/Solver output isn't captured yet\./),
+		within(screen.getByRole("log", { name: "Solver output" })).getByText(
+			"Waiting for the solver to start.",
+		),
 	).toBeInTheDocument();
 });
 
@@ -649,4 +653,120 @@ describe("Download results (JSON)", () => {
 		).toBeInTheDocument();
 		expect(downloads).toEqual([]);
 	});
+});
+
+function statusPill(name: RegExp) {
+	return header().getByText(name);
+}
+
+function preview() {
+	return screen.queryByRole("log", { name: "Latest solver output" });
+}
+
+test("a running run's status pill previews the log on hover and on keyboard focus", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeNetwork();
+	arrangeRun(RUNNING);
+	new FakeLog().serve().write(["Running HiGHS 1.11.0"]);
+	await renderRun();
+	const pill = statusPill(/^Running · /);
+
+	// Act
+	await userEvent.hover(pill);
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+	// Assert
+	await waitFor(() =>
+		expect(preview()).toHaveTextContent("Running HiGHS 1.11.0"),
+	);
+	await userEvent.unhover(pill);
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await waitFor(() => expect(preview()).not.toBeInTheDocument());
+
+	for (let i = 0; i < 50 && document.activeElement !== pill; i++) {
+		await userEvent.tab();
+	}
+	expect(pill).toHaveFocus();
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await waitFor(() =>
+		expect(preview()).toHaveTextContent("Running HiGHS 1.11.0"),
+	);
+});
+
+test("a finished run's status pill shows no preview and takes no focus", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeNetwork();
+	arrangeRun(FAILED);
+	await renderRun();
+	const pill = statusPill(/^Failed · /);
+
+	// Act
+	await userEvent.hover(pill);
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+	// Assert
+	expect(preview()).not.toBeInTheDocument();
+	expect(pill.closest("[tabindex]")).toBeNull();
+});
+
+test("a succeeded run offers save as new network from its output version, not the current one", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler(({ request }) =>
+			network("Iberia 2035", "iberia-base", {
+				version_id: new URL(request.url).searchParams.get("version") ?? "v-12",
+			}),
+		),
+	);
+	const sent: { version_id?: string } = {};
+	server.use(
+		getCopyNetworkMockHandler(async ({ request }) => {
+			const body = (await request.json()) as {
+				name: string;
+				project: string;
+				version_id?: string;
+			};
+			sent.version_id = body.version_id;
+			return network(body.project, body.name);
+		}),
+	);
+	arrangeRun(SUCCEEDED);
+	await renderRun();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Save as new network…" }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save as new network",
+	});
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
+			"v10 Results of run 3f2a91c4",
+		),
+	);
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 2"),
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await waitFor(() => expect(sent.version_id).toBe("v-10"));
+});
+
+test("a run that has not succeeded offers no save as new network", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(FAILED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(
+		screen.queryByRole("button", { name: "Save as new network…" }),
+	).toBeNull();
 });

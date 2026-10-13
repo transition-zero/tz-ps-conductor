@@ -9,6 +9,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { problemSlug, readProblem } from "#/features/forms/problem";
+import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { shortId } from "#/lib/short-id";
@@ -55,13 +56,8 @@ export interface CompareSearch {
 	to: string;
 }
 
-// The router parses each search value as JSON, so an all-digit id typed into the
-// address arrives as a number.
 function readId(value: unknown): string {
-	if (typeof value === "string") {
-		return value;
-	}
-	return typeof value === "number" ? String(value) : "";
+	return typeof value === "string" ? value : "";
 }
 
 export function readCompareSearch(
@@ -210,6 +206,16 @@ function Comparison({
 						<ArrowsLeftRightIcon data-icon="inline-start" />
 						Swap
 					</Button>
+					{[from, ...(isCurrent(to) ? [] : [to])].map((version) => (
+						<SaveAsNetworkButton
+							key={version.version_id}
+							project={project}
+							name={name}
+							versionId={version.version_id}
+						>
+							Save v{version.version_number} as new network…
+						</SaveAsNetworkButton>
+					))}
 					{!isCurrent(from) && (
 						<Button variant="outline" onClick={() => setRestoring(true)}>
 							Restore v{from.version_number}…

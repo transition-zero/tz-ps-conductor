@@ -4,7 +4,9 @@ import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTy
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { NetworkVersionComparison } from "#/sdk/generated/model/networkVersionComparison";
 import {
+	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
+	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
@@ -14,6 +16,7 @@ import {
 	componentTypeSummaryPage,
 	field,
 	network,
+	networkPage,
 	version,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -453,25 +456,101 @@ test("a compare with no versions chosen asks for two, not a missing one", async 
 	expect(screen.queryByText("Version not found")).toBeNull();
 });
 
-test("an all-digit version id typed into the address is read as an id", async () => {
-	// Arrange
-	const digits = version(2, "Solar profiles refreshed", {
-		version_id: "20261005",
+const NANOSECONDS = "1696754321123456789";
+
+test.each([
+	["bare", NANOSECONDS],
+	["quoted", JSON.stringify(NANOSECONDS)],
+])(
+	"a 19-digit version id typed %s into the address is compared exactly",
+	async (_form, typed) => {
+		// Arrange
+		const digits = version(2, "Solar profiles refreshed", {
+			version_id: NANOSECONDS,
+		});
+		const asked = serve(() => ({ ...COMPARISON, from: digits }), [V4, digits]);
+
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: `${COMPARE_PAGE}?from=${encodeURIComponent(typed)}&to=${V4.version_id}`,
+		});
+
+		// Assert
+		expect(
+			await screen.findByRole("article", { name: "From" }),
+		).toHaveTextContent("From v2");
+		expect(router.state.matches.at(-1)?.search).toEqual({
+			from: NANOSECONDS,
+			to: V4.version_id,
+		});
+		expect(asked).toEqual([{ from: NANOSECONDS, to: V4.version_id }]);
+	},
+);
+
+async function openSaveAs(button: string) {
+	const sent: { version_id?: string } = {};
+	server.use(
+		getListNetworksMockHandler(
+			networkPage([network("Iberia 2035", "iberia-base")]),
+		),
+		getCopyNetworkMockHandler(async ({ request }) => {
+			const body = (await request.json()) as {
+				name: string;
+				project: string;
+				version_id?: string;
+			};
+			sent.version_id = body.version_id;
+			return network(body.project, body.name);
+		}),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: button }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save as new network",
 	});
-	const asked = serve(() => ({ ...COMPARISON, from: digits }), [V4, digits]);
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 2"),
+	);
+	return { dialog, sent };
+}
+
+test("save as new network beside restore copies the version compared from", async () => {
+	// Arrange
+	serve(() => COMPARISON);
+	await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
 
 	// Act
-	const { router } = await renderWithRouter({
-		initialLocation: `${COMPARE_PAGE}?from=20261005&to=${V4.version_id}`,
-	});
+	const { dialog, sent } = await openSaveAs("Save v2 as new network…");
 
 	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
+			"v2 Solar profiles refreshed",
+		),
+	);
 	expect(
-		await screen.findByRole("article", { name: "From" }),
-	).toHaveTextContent("From v2");
-	expect(router.state.matches.at(-1)?.search).toEqual({
-		from: "20261005",
-		to: V4.version_id,
+		screen.queryByRole("button", { name: "Save v4 as new network…" }),
+	).toBeNull();
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await waitFor(() => expect(sent.version_id).toBe(V2.version_id));
+});
+
+test("save as new network also copies the version compared to when it is not the current one", async () => {
+	// Arrange
+	serve(() => swapped(COMPARISON));
+	await renderWithRouter({
+		initialLocation: compareAt(V4.version_id, V2.version_id),
 	});
-	expect(asked).toEqual([{ from: "20261005", to: V4.version_id }]);
+
+	expect(
+		await screen.findByRole("button", { name: "Save v4 as new network…" }),
+	).toBeVisible();
+
+	// Act
+	const { sent, dialog } = await openSaveAs("Save v2 as new network…");
+
+	// Assert
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await waitFor(() => expect(sent.version_id).toBe(V2.version_id));
 });

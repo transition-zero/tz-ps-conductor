@@ -1,0 +1,56 @@
+"""The solver's output, kept per attempt at a job."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from typing import NamedTuple
+
+from pydantic import BaseModel, ConfigDict
+
+
+class LogSource(StrEnum):
+    SOLVER = "solver"
+    PYPSA = "pypsa"
+    LINOPY = "linopy"
+    # A line the run store writes itself: a restart, or the lines the cap dropped.
+    COMPOSER = "composer"
+
+
+class JobAttempt(NamedTuple):
+    """``attempt`` counts from 1 within one job: a transient retry is the next attempt at
+    the same job, and a recovered step repeats the attempt it was on."""
+
+    job_id: str
+    attempt: int
+
+
+class LogLine(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    at: datetime
+    source: LogSource
+    text: str
+
+
+class RunLogLine(BaseModel):
+    """``seq`` rises with every line written to the store, so it is a cursor across a
+    run's attempts and across a restart. The cap's marker is the one line that changes:
+    it takes the ``seq`` of the first line it dropped and its count is updated in place,
+    so a reader already past it does not see the final count."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    seq: int
+    at: datetime
+    source: LogSource
+    text: str
+
+
+class RunLog(BaseModel):
+    """``attempt`` is None when the run has written no line yet."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    attempt: JobAttempt | None
+    lines: list[RunLogLine]

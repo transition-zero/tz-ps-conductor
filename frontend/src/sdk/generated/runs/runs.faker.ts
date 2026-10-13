@@ -60,6 +60,8 @@ import {
 } from '../model';
 import type {
   Run,
+  RunLogAttempt,
+  RunLogPage,
   RunNetwork,
   RunPage,
   RunResults
@@ -77,6 +79,10 @@ export const getListRunsResponseMock = (overrideResponse: Partial<Extract<RunPag
 export const getGetRunResponseRunNetworkMock = (overrideResponse: Partial<RunNetwork> = {}): RunNetwork => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}, ...overrideResponse});
 
 export const getGetRunResponseMock = (overrideResponse: Partial<Extract<Run, object>> = {}): Run => ({id: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['queued','running','succeeded','failed','cancelled'] as const), error: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), failure_reason: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(FailureReason)),null,]), submitted_at: faker.date.past().toISOString().slice(0, 19) + 'Z', started_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), finished_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), objective: faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]), solve_seconds: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), network: faker.helpers.arrayElement([{...getGetRunResponseRunNetworkMock()},null,]), output_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
+
+export const getGetRunLogResponseRunLogAttemptMock = (overrideResponse: Partial<RunLogAttempt> = {}): RunLogAttempt => ({...{job_id: faker.string.alpha({length: {min: 10, max: 20}}), attempt: faker.number.int()}, ...overrideResponse});
+
+export const getGetRunLogResponseMock = (overrideResponse: Partial<Extract<RunLogPage, object>> = {}): RunLogPage => ({lines: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({seq: faker.number.int(), at: faker.date.past().toISOString().slice(0, 19) + 'Z', source: faker.helpers.arrayElement(['solver','pypsa','linopy','composer'] as const), text: faker.string.alpha({length: {min: 10, max: 20}})})), next_after: faker.helpers.arrayElement([faker.number.int(), null]), complete: faker.datatype.boolean(), attempt: faker.helpers.arrayElement([{...getGetRunLogResponseRunLogAttemptMock()},null,]), ...overrideResponse})
 
 export const getGetRunResultsResponseMock = (overrideResponse: Partial<Extract<RunResults, object>> = {}): RunResults => ({run_id: faker.string.alpha({length: {min: 10, max: 20}}), objective: faker.number.float({fractionDigits: 2}), snapshots: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), outputs: {
         [faker.string.alphanumeric(5)]: {

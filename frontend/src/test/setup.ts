@@ -2,8 +2,10 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
+import { forgetLoadedSeriesDrafts } from "#/features/series/series-draft-store";
 import { registerGridModules } from "#/lib/data-grid";
 import { configureGridForTests } from "#/lib/data-grid/testing";
+import { clearIndexedDb, installIndexedDb } from "./indexed-db";
 import { server } from "./server";
 
 // jsdom lacks these. The sidebar and next-themes read matchMedia, the resizable
@@ -30,6 +32,14 @@ Element.prototype.getAnimations ??= () => [];
 // jsdom defines scrollTo but only to report it is not implemented; the router
 // calls it on every navigation.
 window.scrollTo = () => {};
+// Node's fetch cannot send jsdom's FormData, so a multipart upload never reached
+// MSW. Node's own, taken from a Response since jsdom shadows the global, sends a
+// File from `node:buffer`; jsdom's FormData would turn that into "[object File]".
+globalThis.FormData = (
+	await new Response("", {
+		headers: { "content-type": "application/x-www-form-urlencoded" },
+	}).formData()
+).constructor as typeof FormData;
 // jsdom measures every element as zero, so every pointer lands on the shell's resize
 // handle, which preventDefaults the pointerdown a Base UI menu opens on. Moving the
 // handles' boxes away from the origin keeps pointers off them.
@@ -42,10 +52,11 @@ Element.prototype.getBoundingClientRect = function () {
 };
 
 configureGridForTests();
+installIndexedDb();
 
 beforeAll(async () => {
 	await registerGridModules();
-	server.listen({ onUnhandledRequest: "error" });
+	server.listen({ onUnhandledFrame: "error" });
 });
 
 afterEach(() => {
@@ -54,6 +65,8 @@ afterEach(() => {
 	cleanup();
 	server.resetHandlers();
 	localStorage.clear();
+	clearIndexedDb();
+	forgetLoadedSeriesDrafts();
 	document.documentElement.className = "";
 });
 

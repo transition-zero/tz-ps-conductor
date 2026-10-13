@@ -21,3 +21,4 @@ assert_eq "" "$(risk "$(jq -n --arg b "$(rated '🟠 High' "$head")" '[{user:{lo
 two=$(jq -n --arg cr "$cr" --arg a "$(rated '🟠 High' "$older")" --arg b "$(rated '🔵 Low' "$head")" '[{user:{login:$cr},body:$b,updated_at:"2026-10-05T11:00:00Z"},{user:{login:$cr},body:$a,updated_at:"2026-10-05T09:00:00Z"}]')
 assert_eq "add merge-risk:low" "$(risk "$two" '[]')" "merge-risk: the latest-edited rating wins"
 assert_eq "" "$(risk "$(walkthrough "$(rated '🔵 Low' "$head" | sed 's/\*\*Merge Risk:\*\* _🔵 Low_/**Merge Risk:** Low/')")" '[]')" "merge-risk: an unrecognised rating line changes nothing"
+assert_eq "add merge-risk:high" "$(risk "$(walkthrough "$(rated '🟠 High' "$head" | sed 's/_🟠 High_/**🟠 High**/')")" '[]')" "merge-risk: a rating in bold names its label"

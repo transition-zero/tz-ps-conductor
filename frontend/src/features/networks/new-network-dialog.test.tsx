@@ -443,26 +443,46 @@ test("a network name already in the project in any case is refused before it is 
 	expect(posted).toBe(false);
 });
 
-async function fillTimeAxis(
+async function chooseAxis(
+	dialog: HTMLElement,
+	mode: "None" | "Define" | "Upload CSV",
+) {
+	await userEvent.click(within(dialog).getByRole("tab", { name: mode }));
+}
+
+async function defineAxis(
 	dialog: HTMLElement,
 	{
 		start,
-		count,
-		frequency,
-	}: { start: string; count: string; frequency?: string },
+		end,
+		step,
+		hours,
+	}: { start: string; end: string; step?: string; hours?: string },
 ) {
-	fireEvent.change(within(dialog).getByLabelText("First timestep"), {
+	await chooseAxis(dialog, "Define");
+	fireEvent.change(within(dialog).getByLabelText("Start"), {
 		target: { value: start },
 	});
-	const countField = within(dialog).getByLabelText("Count");
-	await userEvent.clear(countField);
-	await userEvent.type(countField, count);
-	if (frequency !== undefined) {
-		await userEvent.click(within(dialog).getByLabelText("Frequency"));
-		await userEvent.click(
-			await screen.findByRole("option", { name: frequency }),
-		);
+	fireEvent.change(within(dialog).getByLabelText("End (inclusive)"), {
+		target: { value: end },
+	});
+	if (step !== undefined) {
+		await userEvent.click(within(dialog).getByLabelText("Step"));
+		await userEvent.click(await screen.findByRole("option", { name: step }));
 	}
+	if (hours !== undefined) {
+		const field = within(dialog).getByLabelText("Hours per step");
+		await userEvent.clear(field);
+		await userEvent.type(field, hours);
+	}
+}
+
+async function uploadLabels(dialog: HTMLElement, text: string) {
+	await chooseAxis(dialog, "Upload CSV");
+	await userEvent.upload(
+		within(dialog).getByLabelText("Timestep labels"),
+		new File([text], "axis.csv", { type: "text/csv" }),
+	);
 }
 
 function createScratch() {
@@ -478,24 +498,31 @@ function createScratch() {
 	return sent;
 }
 
-test("hourly timesteps are generated from the first one, across a year's end, and sent", async () => {
+async function create(dialog: HTMLElement) {
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+}
+
+test("hourly timesteps run from the start to the end inclusive, across a year's end, and are sent", async () => {
 	// Arrange
 	const sent = createScratch();
 	const dialog = await openDialog();
 	await typeName(dialog, "scratch");
 
 	// Act
-	await fillTimeAxis(dialog, { start: "2030-12-31T22:00", count: "3" });
+	await defineAxis(dialog, {
+		start: "2030-12-31T22:00",
+		end: "2031-01-01T00:00",
+	});
 
 	// Assert
-	expect(
-		within(dialog).getByText("Hourly, the last at 2031-01-01T00:00."),
-	).toBeInTheDocument();
+	expect(within(dialog).getByRole("status")).toHaveTextContent(
+		"3 timesteps hourly, 2030-12-31T22:00 to 2031-01-01T00:00",
+	);
 
 	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create network" }),
-	);
+	await create(dialog);
 
 	// Assert
 	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
@@ -506,17 +533,18 @@ test("hourly timesteps are generated from the first one, across a year's end, an
 	});
 });
 
-test("a first timestep before the year 100 keeps its year", async () => {
+test("a start before the year 100 keeps its year", async () => {
 	// Arrange
 	const sent = createScratch();
 	const dialog = await openDialog();
 	await typeName(dialog, "scratch");
 
 	// Act
-	await fillTimeAxis(dialog, { start: "0099-01-01T00:00", count: "2" });
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create network" }),
-	);
+	await defineAxis(dialog, {
+		start: "0099-01-01T00:00",
+		end: "0099-01-01T01:00",
+	});
+	await create(dialog);
 
 	// Assert
 	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
@@ -527,21 +555,19 @@ test("a first timestep before the year 100 keeps its year", async () => {
 	});
 });
 
-test("daily timesteps step a day at a time, across a month's end", async () => {
+test("a daily step moves a day at a time, across a month's end", async () => {
 	// Arrange
 	const sent = createScratch();
 	const dialog = await openDialog();
 	await typeName(dialog, "scratch");
 
 	// Act
-	await fillTimeAxis(dialog, {
+	await defineAxis(dialog, {
 		start: "2030-02-27T00:00",
-		count: "3",
-		frequency: "Daily",
+		end: "2030-03-01T00:00",
+		step: "1 day",
 	});
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create network" }),
-	);
+	await create(dialog);
 
 	// Assert
 	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
@@ -552,47 +578,172 @@ test("daily timesteps step a day at a time, across a month's end", async () => {
 	});
 });
 
+test("a 15-minute step makes four timesteps an hour", async () => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await defineAxis(dialog, {
+		start: "2030-01-01T00:00",
+		end: "2030-01-01T01:00",
+		step: "15 minutes",
+	});
+	await create(dialog);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent.body).toEqual({
+		name: "scratch",
+		framework: "PyPSA",
+		timesteps: [
+			"2030-01-01T00:00",
+			"2030-01-01T00:15",
+			"2030-01-01T00:30",
+			"2030-01-01T00:45",
+			"2030-01-01T01:00",
+		],
+	});
+});
+
 test.each([
-	["0", "Enter a whole number of at least 1, or leave it empty."],
-	["1.5", "Enter a whole number of at least 1, or leave it empty."],
-	["100001", "At most 100,000 timesteps."],
-])("a count of %s is refused before it is sent", async (count, message) => {
+	["spring", "2030-03-31"],
+	["autumn", "2030-10-27"],
+])(
+	"hourly labels do not shift across the %s clock change in the browser's zone",
+	async (_, day) => {
+		// Arrange
+		const zone = process.env.TZ;
+		process.env.TZ = "Europe/London";
+		try {
+			const sent = createScratch();
+			const dialog = await openDialog();
+			await typeName(dialog, "scratch");
+
+			// Act
+			await defineAxis(dialog, { start: `${day}T00:00`, end: `${day}T03:00` });
+			await create(dialog);
+
+			// Assert
+			expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+			expect(sent.body).toEqual({
+				name: "scratch",
+				framework: "PyPSA",
+				timesteps: [
+					`${day}T00:00`,
+					`${day}T01:00`,
+					`${day}T02:00`,
+					`${day}T03:00`,
+				],
+			});
+		} finally {
+			process.env.TZ = zone;
+		}
+	},
+);
+
+test("an end off the step stops at the last step that fits, and says so", async () => {
 	// Arrange
 	const sent = createScratch();
 	const dialog = await openDialog();
 	await typeName(dialog, "scratch");
 
 	// Act
-	await fillTimeAxis(dialog, { start: "2030-01-01T00:00", count });
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create network" }),
-	);
+	await defineAxis(dialog, {
+		start: "2030-01-01T00:00",
+		end: "2030-01-01T08:00",
+		step: "N hours",
+		hours: "3",
+	});
 
 	// Assert
-	expect(await within(dialog).findByText(message)).toBeInTheDocument();
-	expect(sent.body).toBeUndefined();
-});
-
-test("a count with no first timestep is refused before it is sent", async () => {
-	// Arrange
-	const sent = createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-
-	// Act
-	await fillTimeAxis(dialog, { start: "", count: "24" });
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create network" }),
+	expect(within(dialog).getByRole("status")).toHaveTextContent(
+		"3 timesteps every 3 hours, 2030-01-01T00:00 to 2030-01-01T06:00",
 	);
-
-	// Assert
 	expect(
-		await within(dialog).findByText("Enter the first timestep."),
+		within(dialog).getByText(
+			"The end, 2030-01-01T08:00, is not on a step, so the last timestep is 2030-01-01T06:00.",
+		),
 	).toBeInTheDocument();
-	expect(sent.body).toBeUndefined();
+
+	// Act
+	await create(dialog);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent.body).toEqual({
+		name: "scratch",
+		framework: "PyPSA",
+		timesteps: ["2030-01-01T00:00", "2030-01-01T03:00", "2030-01-01T06:00"],
+	});
 });
 
-test("a refused time axis is shown on the count field", async () => {
+test.each([
+	[
+		"more timesteps than the limit",
+		{
+			start: "2030-01-01T00:00",
+			end: "2033-01-01T00:00",
+			step: "15 minutes",
+		},
+		"At most 100,000 timesteps; this makes 105,217.",
+	],
+	[
+		"an end before the start",
+		{ start: "2030-01-02T00:00", end: "2030-01-01T00:00" },
+		"The end is before the start.",
+	],
+	["no start", { start: "", end: "2030-01-01T00:00" }, "Enter the start."],
+	["no end", { start: "2030-01-01T00:00", end: "" }, "Enter the end."],
+	[
+		"no whole number of hours per step",
+		{
+			start: "2030-01-01T00:00",
+			end: "2030-01-02T00:00",
+			step: "N hours",
+			hours: "1.5",
+		},
+		"Enter a whole number of hours of at least 1.",
+	],
+])(
+	"a time axis with %s is refused before it is sent",
+	async (_, axis, message) => {
+		// Arrange
+		const sent = createScratch();
+		const dialog = await openDialog();
+		await typeName(dialog, "scratch");
+
+		// Act
+		await defineAxis(dialog, axis);
+		await create(dialog);
+
+		// Assert
+		expect(await within(dialog).findByText(message)).toBeInTheDocument();
+		expect(sent.body).toBeUndefined();
+	},
+);
+
+test("None sends no time axis, even after one was defined", async () => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+	await defineAxis(dialog, {
+		start: "2030-01-02T00:00",
+		end: "2030-01-01T00:00",
+	});
+
+	// Act
+	await chooseAxis(dialog, "None");
+	await create(dialog);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent.body).toEqual({ name: "scratch", framework: "PyPSA" });
+});
+
+test("a refused time axis is shown on the end field", async () => {
 	// Arrange
 	server.use(
 		getListNetworksMockHandler(networkPage([])),
@@ -608,17 +759,116 @@ test("a refused time axis is shown on the count field", async () => {
 	await typeName(dialog, "scratch");
 
 	// Act
-	await fillTimeAxis(dialog, { start: "2030-01-01T00:00", count: "2" });
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create network" }),
-	);
+	await defineAxis(dialog, {
+		start: "2030-01-01T00:00",
+		end: "2030-01-01T01:00",
+	});
+	await create(dialog);
 
 	// Assert
 	expect(
 		await within(dialog).findByText("timesteps must be distinct"),
 	).toBeInTheDocument();
-	expect(within(dialog).getByLabelText("Count")).toHaveAttribute(
+	expect(within(dialog).getByLabelText("End (inclusive)")).toHaveAttribute(
 		"aria-invalid",
 		"true",
 	);
+});
+
+test("a CSV of labels is previewed and sent as the time axis", async () => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await uploadLabels(
+		dialog,
+		"timestep\nwinter peak\nwinter night\nspring day\nsummer peak\nautumn day\n",
+	);
+
+	// Assert
+	expect(await within(dialog).findByRole("status")).toHaveTextContent(
+		"5 timesteps · header “timestep” skipped · no repeats",
+	);
+	expect(within(dialog).getByRole("list", { name: "First" })).toHaveTextContent(
+		"1winter peak2winter night3spring day",
+	);
+	expect(within(dialog).getByRole("list", { name: "Last" })).toHaveTextContent(
+		"3spring day4summer peak5autumn day",
+	);
+
+	// Act
+	await create(dialog);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent.body).toEqual({
+		name: "scratch",
+		framework: "PyPSA",
+		timesteps: [
+			"winter peak",
+			"winter night",
+			"spring day",
+			"summer peak",
+			"autumn day",
+		],
+	});
+});
+
+test.each([
+	[
+		"a repeated label",
+		"timestep\n2030-01-01T00:00\n2030-01-01T01:00\n2030-01-01T00:00\n",
+		"Row 4 repeats 2030-01-01T00:00 from row 2.",
+	],
+	[
+		"an empty label",
+		"timestep\n2030-01-01T00:00\n\n2030-01-01T02:00\n",
+		"Row 3 has no label.",
+	],
+	[
+		"more labels than the limit",
+		`timestep\n${Array.from({ length: 100_001 }, (_, i) => `t${i}`).join("\n")}`,
+		"At most 100,000 timesteps; the file has 100,001.",
+	],
+])("a CSV with %s is refused before it is sent", async (_, text, message) => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await uploadLabels(dialog, text);
+
+	// Assert
+	expect(await within(dialog).findByText(message)).toBeInTheDocument();
+
+	// Act
+	await create(dialog);
+
+	// Assert
+	expect(within(dialog).getByText(message)).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Timestep labels")).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+	expect(sent.body).toBeUndefined();
+});
+
+test("Upload CSV with no file chosen is refused before it is sent", async () => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await chooseAxis(dialog, "Upload CSV");
+	await create(dialog);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Choose a CSV file of timestep labels."),
+	).toBeInTheDocument();
+	expect(sent.body).toBeUndefined();
 });
