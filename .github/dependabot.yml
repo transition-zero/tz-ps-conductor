@@ -16,6 +16,12 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      # Bumped by hand: each framework's component registry is generated from
+      # its exact pinned version, so a new version needs the registry
+      # regenerated too.
+      - dependency-name: "pypsa"
+      - dependency-name: "calliope"
     groups:
       # Group dev tooling into a single PR to cut review noise.
       dev-dependencies:
