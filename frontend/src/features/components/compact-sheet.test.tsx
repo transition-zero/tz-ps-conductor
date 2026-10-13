@@ -174,3 +174,36 @@ test("a refusal shows in the field it belongs to", async () => {
 	const message = await sheet.findByText("Bus is required.");
 	expect(bus.closest("[data-slot=field]")).toContainElement(message);
 });
+
+test("a reference field's help stays shown while its picker is open", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.click(sheet.getByRole("combobox", { name: "Bus" }));
+	await screen.findByRole("option", { name: "ES1" });
+
+	// Assert
+	expect(sheet.getByText("The bus the generator feeds.")).not.toHaveClass(
+		"sr-only",
+	);
+});
+
+test("spaces around the name still warn in the compact sheet", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const name = sheet.getByRole("textbox", { name: "Name" });
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, " ES2 ");
+
+	// Assert
+	expect(
+		sheet.getByText("The spaces at the start and end will be removed."),
+	).toBeVisible();
+});

@@ -32,9 +32,10 @@ import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular } from "../type-label";
 import { useDraft } from "../use-draft";
 
-// One row: the label (and its hint) beside the input, stacked when the sheet is
-// narrow. A field's help shows while focus is inside the row and is otherwise left to
-// screen readers, through the input's aria-describedby.
+// A field's help shows while focus is inside the row and is otherwise left to screen
+// readers, through the input's aria-describedby. It floats over the rows below and
+// lets clicks through: in the flow, its collapse on blur would move the next row
+// between mousedown and mouseup, and a click on a checkbox there would be lost.
 function SheetRow({
 	label,
 	htmlFor,
@@ -67,24 +68,28 @@ function SheetRow({
 			}}
 		>
 			<div className="flex min-w-0 flex-col @sm:min-h-7 @sm:justify-center">
-				<FieldLabel htmlFor={htmlFor} className="leading-tight">
+				<FieldLabel htmlFor={htmlFor} className="break-words leading-tight">
 					{label}
 				</FieldLabel>
 				{hint !== undefined && (
 					<span className="text-muted-foreground text-xs">{hint}</span>
 				)}
 			</div>
-			<div className="flex min-w-0 flex-col gap-1">
+			<div className="relative flex min-w-0 flex-col gap-1">
 				{children(described)}
+				{message}
 				{described !== undefined && (
 					<p
 						id={described}
-						className={focused ? "text-muted-foreground text-xs" : "sr-only"}
+						className={
+							focused
+								? "pointer-events-none absolute inset-x-0 top-full z-10 mt-1 rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md"
+								: "sr-only"
+						}
 					>
 						{help}
 					</p>
 				)}
-				{message}
 			</div>
 		</Field>
 	);
@@ -238,6 +243,7 @@ export function SheetField({
 							placeholder={defaultPlaceholder(field)}
 							aria-invalid={invalid}
 							aria-describedby={describedBy}
+							className="h-full"
 							onChange={(event) => onText(event.target.value)}
 						/>
 						{field.unit !== null && (
