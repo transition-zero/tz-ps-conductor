@@ -64,11 +64,13 @@ export function DownloadAllButton({
 	type,
 	field,
 	components,
+	version,
 }: {
 	network: Network;
 	type: string;
 	field: FieldDescription;
 	components: readonly string[] | undefined;
+	version?: string;
 }) {
 	const queryClient = useQueryClient();
 	const downloadAll = async (names: readonly string[]) => {
@@ -80,8 +82,10 @@ export function DownloadAllButton({
 						network: network.name,
 						type,
 						attribute: field.name,
+						version,
 					},
 					names.length,
+					field.is_output,
 				),
 			);
 			saveCsv(

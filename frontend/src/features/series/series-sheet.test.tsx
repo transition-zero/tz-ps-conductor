@@ -70,6 +70,36 @@ test("the series chip opens a sheet with the series' statistics, read in windows
 	]);
 });
 
+test("an input series on the current version opens the editable panel, read at the latest version and not marked read-only", async () => {
+	// Arrange
+	arrangeSeries();
+	const reads = serveSeries([0.5, 0.6, 0.7], LABELS);
+
+	// Act
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+
+	// Assert
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+	expect(reads.map(({ version }) => version)).toEqual([null]);
+	expect(sheet.queryByText("Read-only")).toBeNull();
+	for (const name of [
+		"Upload CSV…",
+		"Copy from…",
+		"Remove series",
+		"Download CSV",
+		"Download template",
+		"Upload for all generators…",
+		"Download all generators",
+	]) {
+		expect(sheet.getByRole("button", { name })).toBeEnabled();
+	}
+	expect(sheet.getByRole("link", { name: "Edit in grid" })).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu",
+	);
+	expect(sheet.queryByRole("link", { name: "Open in grid" })).toBeNull();
+});
+
 test("an optional field with no series opens the sheet from + Series, saying none is held and what it falls back to", async () => {
 	// Arrange
 	arrangeSeries();

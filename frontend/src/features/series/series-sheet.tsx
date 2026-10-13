@@ -7,7 +7,11 @@ import {
 	TrashIcon,
 	UploadSimpleIcon,
 } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type UseQueryResult,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
@@ -19,7 +23,11 @@ import { formatCount, formatNumber, plural } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { Network } from "#/sdk/generated/model/network";
-import { useDeleteNetworkSeriesItem } from "#/sdk/generated/networks/networks";
+import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
+import {
+	getGetNetworkQueryOptions,
+	useDeleteNetworkSeriesItem,
+} from "#/sdk/generated/networks/networks";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
 	AlertDialog,
@@ -54,6 +62,7 @@ import { seriesHeader, writeSeriesCsv, writeWideCsv } from "./csv";
 import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";
 import { ifMatch, settle } from "./series-write";
+import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
 import { UploadSeriesDialog } from "./upload-series-dialog";
 import {
 	DownloadAllButton,
@@ -101,17 +110,244 @@ export function SeriesSheet({
 	);
 }
 
-function SeriesPanel({
+type PanelProps = Omit<SeriesSheetProps, "target" | "onOpenChange"> & {
+	target: SeriesTarget;
+	onClose: () => void;
+};
+
+function SeriesPanel(props: PanelProps) {
+	const { network, target, held } = props;
+	const current = useQuery(
+		getGetNetworkQueryOptions(network.project, network.name),
+	);
+	if (!target.field.is_output && current.data === undefined) {
+		return (
+			<>
+				<PanelHeader
+					network={network}
+					field={target.field}
+					component={target.component}
+					held={held !== undefined}
+				/>
+				<div className="p-4">
+					{current.isError ? (
+						<Alert variant="destructive">
+							<AlertTitle>Could not read the network.</AlertTitle>
+							<AlertDescription>
+								{readProblem(current.error)?.detail ?? "Try again later."}
+							</AlertDescription>
+						</Alert>
+					) : (
+						<Skeleton className="h-16 w-full" />
+					)}
+				</div>
+			</>
+		);
+	}
+	return isReadOnly(
+		target.field,
+		network.version_id,
+		current.data?.version_id,
+	) ? (
+		<ReadOnlyPanel {...props} />
+	) : (
+		<EditablePanel {...props} />
+	);
+}
+
+function PanelHeader({
+	network,
+	field,
+	component,
+	held,
+	readOnly = false,
+}: {
+	network: Network;
+	field: FieldDescription;
+	component: string;
+	held: boolean;
+	readOnly?: boolean;
+}) {
+	return (
+		<SheetHeader className="border-b">
+			<div className="flex items-center gap-2 pr-8">
+				<SheetTitle className="font-normal">
+					<Mono>{component}</Mono>
+					{" · "}
+					<Mono>{field.name}</Mono>
+				</SheetTitle>
+				{held && <Badge variant="outline">series</Badge>}
+				{readOnly && <ReadOnlyBadge />}
+			</div>
+			<SheetDescription>
+				{[
+					field.description,
+					field.unit === null ? undefined : `Unit: ${field.unit}.`,
+					`One value per timestep of ${network.name}.`,
+				]
+					.filter(Boolean)
+					.join(" ")}
+			</SheetDescription>
+			{readOnly && network.version_id != null && (
+				<p className="text-muted-foreground text-sm">
+					<ShownVersion
+						project={network.project}
+						network={network.name}
+						versionId={network.version_id}
+					/>
+				</p>
+			)}
+		</SheetHeader>
+	);
+}
+
+function ReadOnlyPanel({
+	network,
+	type,
+	target: { field, component },
+	held,
+}: PanelProps) {
+	const version = network.version_id ?? undefined;
+	const series = useQuery({
+		...seriesQueryOptions(
+			{
+				project: network.project,
+				network: network.name,
+				type,
+				attribute: field.name,
+				component,
+				version,
+			},
+			field.is_output,
+		),
+		enabled: held !== undefined,
+	});
+	return (
+		<>
+			<PanelHeader
+				network={network}
+				field={field}
+				component={component}
+				held={held !== undefined}
+				readOnly
+			/>
+			<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+				<SeriesValues held={held} component={component} series={series} />
+				<Section title="Download">
+					<div className="flex flex-wrap gap-2">
+						{held !== undefined && (
+							<DownloadSeriesButton
+								component={component}
+								field={field}
+								series={series.data}
+							/>
+						)}
+						{version !== undefined && field.series_support !== "none" && (
+							<Link
+								to="/projects/$project/networks/$name/components/$type/series/$attribute"
+								params={{
+									project: network.project,
+									name: network.name,
+									type,
+									attribute: field.name,
+								}}
+								search={{ version }}
+								className={buttonVariants({ variant: "outline", size: "sm" })}
+							>
+								<TableIcon data-icon="inline-start" />
+								Open in grid
+							</Link>
+						)}
+					</div>
+				</Section>
+			</div>
+		</>
+	);
+}
+
+function SeriesValues({
+	held,
+	component,
+	series,
+}: {
+	held: number | undefined;
+	component: string;
+	series: UseQueryResult<NetworkSeriesItem>;
+}) {
+	if (held === undefined) {
+		return (
+			<p className="text-sm">
+				<span className="font-medium">No series held.</span>{" "}
+				<span className="text-muted-foreground">
+					{component} uses one value for every timestep.
+				</span>
+			</p>
+		);
+	}
+	if (series.isError) {
+		return (
+			<Alert variant="destructive">
+				<AlertTitle>Could not read the series.</AlertTitle>
+				<AlertDescription>
+					{readProblem(series.error)?.detail ?? "Try again later."}
+				</AlertDescription>
+			</Alert>
+		);
+	}
+	if (series.data === undefined) {
+		return <Skeleton className="h-16 w-full" />;
+	}
+	return (
+		<>
+			<Statistics values={series.data.values} />
+			<ValuesPreview
+				labels={series.data.timesteps}
+				values={series.data.values}
+			/>
+		</>
+	);
+}
+
+function DownloadSeriesButton({
+	component,
+	field,
+	series,
+}: {
+	component: string;
+	field: FieldDescription;
+	series: NetworkSeriesItem | undefined;
+}) {
+	return (
+		<Button
+			variant="outline"
+			size="sm"
+			disabled={series === undefined}
+			onClick={() =>
+				series &&
+				saveCsv(
+					`${component}-${field.name}.csv`,
+					writeSeriesCsv(
+						seriesHeader(field.name, field.unit),
+						series.timesteps,
+						series.values,
+					),
+				)
+			}
+		>
+			<DownloadSimpleIcon data-icon="inline-start" />
+			Download CSV
+		</Button>
+	);
+}
+
+function EditablePanel({
 	network,
 	type,
 	componentType,
 	target: { field, component, value },
 	held,
 	onClose,
-}: Omit<SeriesSheetProps, "target" | "onOpenChange"> & {
-	target: SeriesTarget;
-	onClose: () => void;
-}) {
+}: PanelProps) {
 	const address: SeriesAddress = {
 		project: network.project,
 		network: network.name,
@@ -136,51 +372,14 @@ function SeriesPanel({
 	const components = rows.data?.items.map((row) => row.name);
 	return (
 		<>
-			<SheetHeader className="border-b">
-				<div className="flex items-center gap-2 pr-8">
-					<SheetTitle className="font-normal">
-						<Mono>{component}</Mono>
-						{" · "}
-						<Mono>{field.name}</Mono>
-					</SheetTitle>
-					{held !== undefined && <Badge variant="outline">series</Badge>}
-				</div>
-				<SheetDescription>
-					{[
-						field.description,
-						field.unit === null ? undefined : `Unit: ${field.unit}.`,
-						`One value per timestep of ${network.name}.`,
-					]
-						.filter(Boolean)
-						.join(" ")}
-				</SheetDescription>
-			</SheetHeader>
+			<PanelHeader
+				network={network}
+				field={field}
+				component={component}
+				held={held !== undefined}
+			/>
 			<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-				{held === undefined ? (
-					<p className="text-sm">
-						<span className="font-medium">No series held.</span>{" "}
-						<span className="text-muted-foreground">
-							{component} uses one value for every timestep.
-						</span>
-					</p>
-				) : series.isError ? (
-					<Alert variant="destructive">
-						<AlertTitle>Could not read the series.</AlertTitle>
-						<AlertDescription>
-							{readProblem(series.error)?.detail ?? "Try again later."}
-						</AlertDescription>
-					</Alert>
-				) : series.data === undefined ? (
-					<Skeleton className="h-16 w-full" />
-				) : (
-					<>
-						<Statistics values={series.data.values} />
-						<ValuesPreview
-							labels={series.data.timesteps}
-							values={series.data.values}
-						/>
-					</>
-				)}
+				<SeriesValues held={held} component={component} series={series} />
 				<Section title="Change">
 					<div className="flex flex-wrap gap-2">
 						<Button
@@ -247,25 +446,11 @@ function SeriesPanel({
 				<Section title="Download">
 					<div className="flex flex-wrap gap-2">
 						{held !== undefined && (
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={series.data === undefined}
-								onClick={() =>
-									series.data &&
-									saveCsv(
-										`${component}-${field.name}.csv`,
-										writeSeriesCsv(
-											header,
-											series.data.timesteps,
-											series.data.values,
-										),
-									)
-								}
-							>
-								<DownloadSimpleIcon data-icon="inline-start" />
-								Download CSV
-							</Button>
+							<DownloadSeriesButton
+								component={component}
+								field={field}
+								series={series.data}
+							/>
 						)}
 						<DownloadAllButton
 							network={network}

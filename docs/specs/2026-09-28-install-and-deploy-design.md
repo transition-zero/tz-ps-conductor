@@ -334,7 +334,9 @@ builds nothing and removes the preview as `teardown` does. It then adds a confus
 reaction in place of the rocket, and posts one plain comment: "The preview was not
 deployed: this PR closed before the deploy started, so its preview has been removed."
 This covers a waiting teardown that a later deploy replaced, because GitHub keeps one
-waiting job per queue. A PR from a fork is never deployed.
+waiting job per queue. If `authorise`, `deploy` or `teardown` fails, its last step posts a
+PR comment linking to the run, because a failure in `authorise` leaves the command comment
+with no reaction at all. A PR from a fork is never deployed.
 
 The `preview` label is a status the workflow sets: a preview is up or being deployed.
 `deploy` adds it before it builds and reads the PR's state again afterwards, so a PR

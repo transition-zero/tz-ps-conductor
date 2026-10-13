@@ -307,7 +307,7 @@ finding.
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |
 | A write's `If-Match`, and refreshing every read under the network after it | `ifMatch(version)`, `settle(queryClient, network)` | `features/series/series-write` |
-| A whole series, read in windows at one version, and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
+| A whole series, read in windows at one version (the latest, or a pinned `version`), and its statistics; with `output`, a solve's output series from that version's results | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
 | A series CSV or its template, and reading a CSV back once into a `CsvTable` (rows, delimiter, column count) whose labels column is read | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
 | A column of values from a CSV, each with its file row, and its `name [unit]` header | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
 | An uploaded series file: one column of values, or timestep and value pairs, read from the columns given, by default the first one or two | `readSeriesCsv`, `defaultSeriesColumns` | `features/series/csv` |
@@ -320,8 +320,9 @@ finding.
 | One attribute across a type as a CSV: `timestep` then a column per component headed `name [unit]`, read back and planned against the held series (one match, one fill, no-op columns left out) | `writeWideCsv`, `readWideCsv`, `planWideUpload`, `WideUploadDialog` | `features/series/csv`, `wide-upload`, `wide-upload-dialog` |
 | The wide template, Download all and Upload for all buttons, shared by the series sheet and the grid page | `WideTemplateButton`, `wideTemplate`, `DownloadAllButton`, `UploadAllButton`, `saveCsv` | `features/series/wide-series-actions` |
 | Whether another network's axis is the same, and the series a network offers to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
-| A series' side sheet, opened from a grid cell | `SeriesSheet` | `features/series/series-sheet` |
-| One attribute's series across a type, read in windows at one version | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |
+| A series' side sheet, opened from a grid cell; read-only for an output or a version that is not current | `SeriesSheet` | `features/series/series-sheet` |
+| Whether a series is shown read-only, its badge, and the version it shows ("Output of run <id>, version <n>") | `isReadOnly`, `ReadOnlyBadge`, `ShownVersion` | `features/series/shown-version` |
+| One attribute's series across a type, read in windows at one version (or pinned, or an output from results, as `seriesQueryOptions`) | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |
 | A network's series draft, held in IndexedDB | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft` | `features/series/series-draft-store` |
 | A spreadsheet paste as cell edits, a Fill down or Set range dialog, the list of cells that are not numbers | `pastedEdits`, `RangeDialog`, `CellProblems` | `features/series/series-grid-tools` |
 | The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
