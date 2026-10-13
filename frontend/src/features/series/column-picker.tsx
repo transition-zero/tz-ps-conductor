@@ -1,37 +1,30 @@
 import { cn } from "cn";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { Badge } from "#/ui/components/badge";
-import type { CsvPreview } from "./csv";
+import type { CsvTable } from "./csv";
 
-export interface FileText {
-	text: string;
-	preview: CsvPreview;
-}
-
-/** The file's text and preview when it has more than `needed` columns. */
-export function wideFile(
-	text: string,
-	preview: CsvPreview | { problem: string },
-	needed: number,
-): FileText | undefined {
-	return "problem" in preview || preview.columns <= needed
-		? undefined
-		: { text, preview };
-}
+const PREVIEW_ROWS = 8;
 
 export function ColumnPicker({
-	preview: { columns, rows },
+	table: { columns, rows },
 	roles,
 	onPick,
 	children,
 }: {
-	preview: CsvPreview;
+	table: CsvTable;
 	/** Column index -> the role it is read as. */
 	roles: ReadonlyMap<number, string>;
 	onPick: (column: number) => void;
 	children?: ReactNode;
 }) {
 	const indexes = Array.from({ length: columns }, (_, index) => index);
+	const preview = useMemo(
+		() =>
+			rows
+				.filter(({ cells }) => cells.some((cell) => cell.trim() !== ""))
+				.slice(0, PREVIEW_ROWS),
+		[rows],
+	);
 	return (
 		<div className="flex min-w-0 flex-col gap-2">
 			<p className="text-muted-foreground text-xs">
@@ -73,8 +66,7 @@ export function ColumnPicker({
 						</tr>
 					</thead>
 					<tbody className="font-mono">
-						{rows.map((cells, row) => (
-							// biome-ignore lint/suspicious/noArrayIndexKey: preview rows have no identity of their own
+						{preview.map(({ row, cells }) => (
 							<tr key={row} className="border-b last:border-b-0">
 								{indexes.map((index) => (
 									<td

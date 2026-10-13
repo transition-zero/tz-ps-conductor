@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import {
+	defaultSeriesColumns,
 	parseCsv,
 	readLabels,
 	readSeriesCsv,
@@ -10,9 +11,21 @@ import {
 	readWideCsv,
 } from "./csv";
 
+function labelsOf(text: string) {
+	const table = parseCsv(text);
+	return "problem" in table ? table : readLabels(table, 0);
+}
+
+function seriesOf(text: string) {
+	const table = parseCsv(text);
+	return "problem" in table
+		? table
+		: readSeriesCsv(table, defaultSeriesColumns(table));
+}
+
 test("a one-column file is read a label a row, its timestep header skipped in any case", () => {
 	// Act
-	const read = readLabels("TimeStep\nwinter peak\nsummer night\n");
+	const read = labelsOf("TimeStep\nwinter peak\nsummer night\n");
 
 	// Assert
 	expect(read).toEqual({
@@ -23,7 +36,7 @@ test("a one-column file is read a label a row, its timestep header skipped in an
 
 test("a first row that is not a date above rows that are is a header", () => {
 	// Act
-	const read = readLabels("snapshot\n2030-01-01 00:00:00\n2030-01-01 01:00:00");
+	const read = labelsOf("snapshot\n2030-01-01 00:00:00\n2030-01-01 01:00:00");
 
 	// Assert
 	expect(read).toEqual({
@@ -34,7 +47,7 @@ test("a first row that is not a date above rows that are is a header", () => {
 
 test("labels that are not dates are kept from the first row when it is not timestep", () => {
 	// Act
-	const read = readLabels("winter peak\nsummer night\nspring day");
+	const read = labelsOf("winter peak\nsummer night\nspring day");
 
 	// Assert
 	expect(read).toEqual({
@@ -45,7 +58,7 @@ test("labels that are not dates are kept from the first row when it is not times
 
 test("a byte order mark, CRLF line ends and spaces around a label are dropped", () => {
 	// Act
-	const read = readLabels(
+	const read = labelsOf(
 		"﻿timestep\r\n 2030-01-01T00:00 \r\n2030-01-01T01:00\r\n",
 	);
 
@@ -58,7 +71,7 @@ test("a byte order mark, CRLF line ends and spaces around a label are dropped", 
 
 test("a quoted label keeps its comma", () => {
 	// Act
-	const read = readLabels('"week 1, Monday"\n"week 1, Tuesday"');
+	const read = labelsOf('"week 1, Monday"\n"week 1, Tuesday"');
 
 	// Assert
 	expect(read).toEqual({
@@ -69,7 +82,7 @@ test("a quoted label keeps its comma", () => {
 
 test("a repeated label is refused, naming both rows", () => {
 	// Act
-	const read = readLabels(
+	const read = labelsOf(
 		"timestep\n2030-01-01T00:00\n2030-01-01T01:00\n2030-01-01T00:00",
 	);
 
@@ -81,25 +94,15 @@ test("a repeated label is refused, naming both rows", () => {
 
 test("an empty label is refused, naming its row", () => {
 	// Act
-	const read = readLabels("timestep\n2030-01-01T00:00\n\n2030-01-01T02:00\n");
+	const read = labelsOf("timestep\n2030-01-01T00:00\n\n2030-01-01T02:00\n");
 
 	// Assert
 	expect(read).toEqual({ problem: "Row 3 has no label." });
 });
 
-test("a row of two columns is refused", () => {
-	// Act
-	const read = readLabels("timestep\n2030-01-01T00:00,1\n");
-
-	// Assert
-	expect(read).toEqual({
-		problem: "Row 2 has 2 columns; the file must have one.",
-	});
-});
-
 test("an empty cell after the label, as a spreadsheet can save, is not a second column", () => {
 	// Act
-	const read = readLabels("timestep,\nwinter peak,\nsummer night,\n");
+	const read = labelsOf("timestep,\nwinter peak,\nsummer night,\n");
 
 	// Assert
 	expect(read).toEqual({
@@ -113,7 +116,7 @@ test.each([
 	["a header alone", "timestep\n"],
 ])("%s is refused", (_, text) => {
 	// Act
-	const read = readLabels(text);
+	const read = labelsOf(text);
 
 	// Assert
 	expect(read).toEqual({ problem: "The file holds no labels." });
@@ -130,12 +133,13 @@ test("rows are numbered as in the file and the delimiter is detected", () => {
 			{ row: 2, cells: ["2030-01-01T00:00", "0.5"] },
 		],
 		delimiter: ";",
+		columns: 2,
 	});
 });
 
 test("an unterminated quote is refused, naming its row", () => {
 	// Act
-	const read = readLabels('timestep\n2030-01-01T00:00\n"2030-01-01T01:00\n');
+	const read = labelsOf('timestep\n2030-01-01T00:00\n"2030-01-01T01:00\n');
 
 	// Assert
 	expect(read).toEqual({ problem: "Row 3: Quoted field unterminated." });
@@ -256,7 +260,7 @@ test("a column's values keep their file rows, under a header that is not a numbe
 
 test("a first row that is a number is a value, not a header", () => {
 	// Act
-	const column = readSeriesCsv("0.5\n0.25\n");
+	const column = seriesOf("0.5\n0.25\n");
 
 	// Assert
 	expect(column).toEqual({
@@ -269,7 +273,7 @@ test("a first row that is a number is a value, not a header", () => {
 
 test("blank and non-numeric cells are refused by row, the first five named and the rest counted", () => {
 	// Act
-	const column = readSeriesCsv(
+	const column = seriesOf(
 		["p_max_pu", "0.1", "x", "", "0.2", "n/a", "-", "?", "0.3", "y", "z"].join(
 			"\n",
 		),
@@ -286,7 +290,7 @@ test.each([
 	["three rows", "0.1\nx\ny\n0.2\nz", "Rows 2, 3 and 5 hold no number."],
 ])("%s holding no number are named", (_, text, problem) => {
 	// Act
-	const column = readSeriesCsv(text);
+	const column = seriesOf(text);
 
 	// Assert
 	expect(column).toEqual({ problem });
@@ -297,7 +301,7 @@ test.each([
 	["a header alone", "p_max_pu\n"],
 ])("%s holds no values", (_, text) => {
 	// Act
-	const column = readSeriesCsv(text);
+	const column = seriesOf(text);
 
 	// Assert
 	expect(column).toEqual({ problem: "The file holds no values." });
@@ -305,7 +309,7 @@ test.each([
 
 test("a one-column file delimited by semicolons reads decimal commas", () => {
 	// Act
-	const column = readSeriesCsv("p_max_pu;\n0,5;\n0,25;\n");
+	const column = seriesOf("p_max_pu;\n0,5;\n0,25;\n");
 
 	// Assert
 	expect(column).toEqual({
@@ -318,7 +322,7 @@ test("a one-column file delimited by semicolons reads decimal commas", () => {
 
 test("a two-column file delimited by semicolons reads decimal commas", () => {
 	// Act
-	const read = readSeriesCsv(
+	const read = seriesOf(
 		"timestep;p_max_pu\n2030-01-01T00:00;0,5\n2030-01-01T01:00;0,25\n",
 	);
 
@@ -336,7 +340,7 @@ test("a two-column file delimited by semicolons reads decimal commas", () => {
 
 test("a headerless two-column file delimited by semicolons whose every value has a decimal comma is read on semicolons", () => {
 	// Act
-	const read = readSeriesCsv(
+	const read = seriesOf(
 		"2030-01-01T00:00;1,5\n2030-01-01T01:00;2,5\n2030-01-01T02:00;3,5\n",
 	);
 
@@ -355,7 +359,7 @@ test("a headerless two-column file delimited by semicolons whose every value has
 
 test("a decimal comma quoted in a file delimited by commas is refused", () => {
 	// Act
-	const column = readSeriesCsv('p_max_pu\n"0,5"\n"0,25"\n');
+	const column = seriesOf('p_max_pu\n"0,5"\n"0,25"\n');
 
 	// Assert
 	expect(column).toEqual({ problem: "Rows 2 and 3 hold no number." });
@@ -363,7 +367,7 @@ test("a decimal comma quoted in a file delimited by commas is refused", () => {
 
 test("an empty cell after the value, as a spreadsheet can save, is not a second column", () => {
 	// Act
-	const column = readSeriesCsv("p_max_pu,\n0.1,\n0.2,\n");
+	const column = seriesOf("p_max_pu,\n0.1,\n0.2,\n");
 
 	// Assert
 	expect(column).toEqual({
@@ -376,7 +380,7 @@ test("an empty cell after the value, as a spreadsheet can save, is not a second 
 
 test("a file with a second column is read as timestep and value pairs, its header split", () => {
 	// Act
-	const read = readSeriesCsv(
+	const read = seriesOf(
 		"timestep,p_max_pu [per unit]\n 2030-01-01T01:00 ,0.5\n2030-01-01T00:00,NaN\n",
 	);
 
@@ -398,7 +402,7 @@ test("a file with a second column is read as timestep and value pairs, its heade
 
 test("a two-column file with no header starts with a pair", () => {
 	// Act
-	const read = readSeriesCsv("winter peak;1.5\nsummer night;2\n");
+	const read = seriesOf("winter peak;1.5\nsummer night;2\n");
 
 	// Assert
 	expect(read).toEqual({
@@ -414,7 +418,7 @@ test("a two-column file with no header starts with a pair", () => {
 
 test("a timestep whose value is left blank, as in a part-filled template, is a gap rather than a refusal", () => {
 	// Act
-	const read = readSeriesCsv(
+	const read = seriesOf(
 		"timestep,p_max_pu [per unit]\n2030-01-01T00:00,1\n2030-01-01T01:00,\n2030-01-01T02:00,3\n",
 	);
 
@@ -431,7 +435,7 @@ test("a timestep whose value is left blank, as in a part-filled template, is a g
 
 test("a value with no timestep is refused by row", () => {
 	// Act
-	const read = readSeriesCsv("timestep,p\n2030-01-01T00:00,1\n,2\n");
+	const read = seriesOf("timestep,p\n2030-01-01T00:00,1\n,2\n");
 
 	// Assert
 	expect(read).toEqual({ problem: "Row 3 has a value but no timestep." });
@@ -439,7 +443,7 @@ test("a value with no timestep is refused by row", () => {
 
 test("a value that is not a number is refused by row in a two-column file too", () => {
 	// Act
-	const read = readSeriesCsv(
+	const read = seriesOf(
 		"timestep,p\n2030-01-01T00:00,1\n2030-01-01T01:00,n/a\n",
 	);
 
@@ -449,23 +453,10 @@ test("a value that is not a number is refused by row in a two-column file too", 
 
 test("a template with no value filled holds no values", () => {
 	// Act
-	const read = readSeriesCsv(
-		"timestep,p\n2030-01-01T00:00,\n2030-01-01T01:00,\n",
-	);
+	const read = seriesOf("timestep,p\n2030-01-01T00:00,\n2030-01-01T01:00,\n");
 
 	// Assert
 	expect(read).toEqual({ problem: "The file holds no values." });
-});
-
-test("a file with a third column is refused", () => {
-	// Act
-	const read = readSeriesCsv("timestep,a,b\n2030-01-01T00:00,1,2\n");
-
-	// Assert
-	expect(read).toEqual({
-		problem:
-			"Row 1 has 3 columns. Upload one column of values, or two: timestep and value.",
-	});
 });
 
 test("a wide file delimited by semicolons reads decimal commas", () => {

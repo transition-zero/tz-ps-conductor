@@ -7,9 +7,14 @@ export interface CsvRow {
 	cells: string[];
 }
 
-export type CsvRead =
-	| { rows: CsvRow[]; delimiter: string }
-	| { problem: string };
+export interface CsvTable {
+	rows: CsvRow[];
+	delimiter: string;
+	/** The widest row's count, blank cells at its end not counted. */
+	columns: number;
+}
+
+export type CsvRead = CsvTable | { problem: string };
 
 export type LabelsRead =
 	| { labels: string[]; header: string | undefined }
@@ -71,29 +76,11 @@ export function parseCsv(text: string): CsvRead {
 	while (rows.length > 0 && isBlank(rows[rows.length - 1]?.cells ?? [])) {
 		rows.pop();
 	}
-	return { rows, delimiter };
-}
-
-export interface CsvPreview {
-	/** The widest row's count, blank cells at its end not counted. */
-	columns: number;
-	rows: string[][];
-}
-
-const PREVIEW_ROWS = 8;
-
-export function previewCsv(text: string): CsvPreview | { problem: string } {
-	const read = parseCsv(text);
-	if ("problem" in read) {
-		return read;
-	}
-	return {
-		columns: Math.max(0, ...read.rows.map(({ cells }) => width(cells))),
-		rows: read.rows
-			.filter(({ cells }) => !isBlank(cells))
-			.slice(0, PREVIEW_ROWS)
-			.map(({ cells }) => cells),
-	};
+	const columns = rows.reduce(
+		(widest, { cells }) => Math.max(widest, width(cells)),
+		0,
+	);
+	return { rows, delimiter, columns };
 }
 
 function isLabelsHeader(first: string, second: string | undefined): boolean {
@@ -103,26 +90,10 @@ function isLabelsHeader(first: string, second: string | undefined): boolean {
 	);
 }
 
-/** Without `column`, a file of more than one column is refused. */
-export function readLabels(text: string, column?: number): LabelsRead {
-	const read = parseCsv(text);
-	if ("problem" in read) {
-		return read;
-	}
-	const wide =
-		column === undefined
-			? read.rows.find(
-					({ cells }) => cells.filter((cell) => cell.trim() !== "").length > 1,
-				)
-			: undefined;
-	if (wide !== undefined) {
-		return {
-			problem: `Row ${wide.row} has ${wide.cells.length} columns; the file must have one.`,
-		};
-	}
-	const cells = read.rows.map(({ row, cells }) => ({
+export function readLabels(table: CsvTable, column: number): LabelsRead {
+	const cells = table.rows.map(({ row, cells }) => ({
 		row,
-		label: (cells[column ?? 0] ?? "").trim(),
+		label: (cells[column] ?? "").trim(),
 	}));
 	const first = cells[0]?.label;
 	const header =
@@ -330,37 +301,22 @@ function readTwoColumns(
 	return { columns: 2, delimiter, pairs, header: column.header };
 }
 
-/**
- * One column of values in axis order, or two: a timestep and its value. With
- * `columns`, only those columns are read, from a file of any width.
- */
+/** One column of values in axis order, or two: a timestep and its value. */
 export function readSeriesCsv(
-	text: string,
-	columns?: SeriesColumns,
+	table: CsvTable,
+	{ labels, values }: SeriesColumns,
 ): SeriesCsvRead {
-	const read = parseCsv(text);
-	if ("problem" in read) {
-		return read;
+	if (labels !== undefined) {
+		return readTwoColumns(table.rows, table.delimiter, { labels, values });
 	}
-	if (columns !== undefined) {
-		const { labels, values } = columns;
-		if (labels !== undefined) {
-			return readTwoColumns(read.rows, read.delimiter, { labels, values });
-		}
-		const column = readValueColumn(read.rows, values, read.delimiter);
-		return "problem" in column ? column : { columns: 1, ...column };
-	}
-	const wide = read.rows.find(({ cells }) => width(cells) > 2);
-	if (wide !== undefined) {
-		return {
-			problem: `Row ${wide.row} has ${width(wide.cells)} columns. Upload one column of values, or two: timestep and value.`,
-		};
-	}
-	if (read.rows.some(({ cells }) => width(cells) === 2)) {
-		return readTwoColumns(read.rows, read.delimiter, { labels: 0, values: 1 });
-	}
-	const column = readValueColumn(read.rows, 0, read.delimiter);
+	const column = readValueColumn(table.rows, values, table.delimiter);
 	return "problem" in column ? column : { columns: 1, ...column };
+}
+
+export function defaultSeriesColumns(table: CsvTable): SeriesColumns {
+	return table.columns <= 1
+		? { labels: undefined, values: 0 }
+		: { labels: 0, values: 1 };
 }
 
 export function seriesHeader(attribute: string, unit: string | null): string {
@@ -405,8 +361,7 @@ export function readWideCsv(text: string): WideCsvRead {
 	if ("problem" in read) {
 		return read;
 	}
-	const count = Math.max(0, ...read.rows.map(({ cells }) => width(cells)));
-	if (count < 2) {
+	if (read.columns < 2) {
 		return {
 			problem:
 				"The file has no component columns. Put each component's values in a column after the timestep.",
@@ -415,7 +370,7 @@ export function readWideCsv(text: string): WideCsvRead {
 	const columns: WideColumn[] = [];
 	const named = new Map<string, number>();
 	const valueRows = new Set<number>();
-	for (let column = 1; column < count; column += 1) {
+	for (let column = 1; column < read.columns; column += 1) {
 		const name = (read.rows[0]?.cells[column] ?? "").trim();
 		if (name === "" || readValue(name, read.delimiter) !== undefined) {
 			return { problem: `${NAMES_ROW} ${column + 1} has none.` };

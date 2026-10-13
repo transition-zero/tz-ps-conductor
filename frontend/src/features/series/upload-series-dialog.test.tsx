@@ -10,6 +10,7 @@ import {
 	stat,
 } from "#/test/series";
 import { server } from "#/test/server";
+import { assignColumn } from "./upload-series-dialog";
 
 const SERIES =
 	"*/projects/:project/networks/:name/series/generators/p_max_pu/:component";
@@ -733,4 +734,27 @@ test("No labels is off while no column is the labels, and on again once one is",
 	// Assert
 	expect(noLabels).toBeEnabled();
 	expect(columnHeader(dialog, 3)).toHaveAccessibleName("Column 3: Labels");
+});
+
+test.each([
+	["labels to a free column", "labels", 2, { labels: 2, values: 1 }],
+	[
+		"labels to the values column",
+		"labels",
+		1,
+		{ labels: 1, values: undefined },
+	],
+	[
+		"values to the labels column",
+		"values",
+		0,
+		{ labels: undefined, values: 0 },
+	],
+	["values to a free column", "values", 3, { labels: 0, values: 3 }],
+] as const)("assigning %s gives %j", (_, role, column, expected) => {
+	// Act
+	const columns = assignColumn({ labels: 0, values: 1 }, role, column);
+
+	// Assert
+	expect(columns).toEqual(expected);
 });

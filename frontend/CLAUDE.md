@@ -308,10 +308,10 @@ finding.
 | A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |
 | A write's `If-Match`, and refreshing every read under the network after it | `ifMatch(version)`, `settle(queryClient, network)` | `features/series/series-write` |
 | A whole series, read in windows at one version, and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
-| A series CSV or its template, and reading a CSV back | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
+| A series CSV or its template, and reading a CSV back once into a `CsvTable` (rows, delimiter, column count) whose labels column is read | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
 | A column of values from a CSV, each with its file row, and its `name [unit]` header | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
-| An uploaded series file: one column of values, or timestep and value pairs, or those columns picked from a wider file | `readSeriesCsv` | `features/series/csv` |
-| A CSV wider than its reading needs: a preview of its first rows whose column headers are clicked to give each a role | `previewCsv`, `wideFile`, `ColumnPicker` | `features/series/csv`, `column-picker` |
+| An uploaded series file: one column of values, or timestep and value pairs, read from the columns given, by default the first one or two | `readSeriesCsv`, `defaultSeriesColumns` | `features/series/csv` |
+| A CSV wider than its reading needs: a preview of a table's first rows whose column headers are clicked to give each a role | `ColumnPicker` | `features/series/column-picker` |
 | Timestep and value pairs put in axis order, date-times matched with or without seconds | `matchTimesteps` | `features/series/match` |
 | Filling a series' gaps forward, back, linearly or with a constant | `fillGaps` | `features/series/fill` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
