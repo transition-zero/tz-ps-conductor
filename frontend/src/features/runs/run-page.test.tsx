@@ -8,6 +8,7 @@ import type { NetworkResults } from "#/sdk/generated/model/networkResults";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunResults } from "#/sdk/generated/model/runResults";
 import {
+	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -933,4 +934,64 @@ test("a finished run's status pill shows no preview and takes no focus", async (
 	// Assert
 	expect(preview()).not.toBeInTheDocument();
 	expect(pill.closest("[tabindex]")).toBeNull();
+});
+
+test("a succeeded run offers save as new network from its output version, not the current one", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler(({ request }) =>
+			network("Iberia 2035", "iberia-base", {
+				version_id: new URL(request.url).searchParams.get("version") ?? "v-12",
+			}),
+		),
+	);
+	const sent: { version_id?: string } = {};
+	server.use(
+		getCopyNetworkMockHandler(async ({ request }) => {
+			const body = (await request.json()) as {
+				name: string;
+				project: string;
+				version_id?: string;
+			};
+			sent.version_id = body.version_id;
+			return network(body.project, body.name);
+		}),
+	);
+	arrangeRun(SUCCEEDED);
+	await renderRun();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Save as new network…" }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save as new network",
+	});
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
+			"v10 Results of run 3f2a91c4",
+		),
+	);
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 2"),
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await waitFor(() => expect(sent.version_id).toBe("v-10"));
+});
+
+test("a run that has not succeeded offers no save as new network", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(FAILED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(
+		screen.queryByRole("button", { name: "Save as new network…" }),
+	).toBeNull();
 });

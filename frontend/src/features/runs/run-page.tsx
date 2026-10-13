@@ -6,6 +6,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { invalidateLanded } from "#/features/networks/latest-run";
+import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { VersionName } from "#/features/versions/version-name";
@@ -134,6 +135,13 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 				</PageHeaderHeading>
 				{solved !== undefined && (
 					<PageHeaderActions>
+						<SaveAsNetworkButton
+							project={solved.project}
+							name={solved.network}
+							versionId={solved.version}
+						>
+							Save as new network…
+						</SaveAsNetworkButton>
 						<DownloadResults run={run} solved={solved} />
 					</PageHeaderActions>
 				)}
