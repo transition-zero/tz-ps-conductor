@@ -444,7 +444,7 @@ const MONTHS = Array.from(
 const BODIES: Record<string, Partial<Network>> = {
 	"v-1": {
 		timesteps: hourly(8760),
-		component_counts: { buses: 1, generators: 32, carriers: 1 },
+		component_counts: { buses: 1, generators: 32, links: 0, carriers: 1 },
 	},
 	"v-2": {
 		timesteps: MONTHS,
@@ -489,10 +489,15 @@ function serveBodies() {
 	return asked;
 }
 
+function summaryToggle(row: HTMLElement, id: string) {
+	const shown = HISTORY.find((item) => item.version_id === id);
+	return within(row).getByRole("button", {
+		name: `Show v${shown?.version_number} ${shown?.title}`,
+	});
+}
+
 async function openSummary(id: string) {
-	const row = rowOf(await rows(), id);
-	const title = HISTORY.find((item) => item.version_id === id)?.title ?? "";
-	await userEvent.click(within(row).getByRole("button", { name: title }));
+	await userEvent.click(summaryToggle(rowOf(await rows(), id), id));
 	return screen.findByRole("complementary", { name: "Version summary" });
 }
 
@@ -534,11 +539,10 @@ test("selecting another version shows that version's axis and counts", async () 
 		await within(panel).findByText("2 buses, 32 generators, 1 carrier"),
 	).toBeVisible();
 	expect(within(panel).queryByText(/8,760/)).toBeNull();
-	expect(
-		within(rowOf(await rows(), "v-2")).getByRole("button", {
-			name: "Edit 4 generators",
-		}),
-	).toHaveAttribute("aria-pressed", "true");
+	expect(summaryToggle(rowOf(await rows(), "v-2"), "v-2")).toHaveAttribute(
+		"aria-expanded",
+		"true",
+	);
 });
 
 test("an irregular axis says irregular, and no components says so", async () => {
@@ -568,6 +572,7 @@ test("a version with no time axis says so", async () => {
 	// Assert
 	expect(await within(panel).findByText("No time axis")).toBeVisible();
 	expect(await within(panel).findByText("1 generator")).toBeVisible();
+	expect(await within(panel).findByText("Failed")).toBeVisible();
 });
 
 test("a version a run wrote shows the run's status and objective", async () => {
@@ -602,24 +607,67 @@ test("a version a person saved shows no outcome", async () => {
 	expect(within(panel).queryByText("Outcome")).toBeNull();
 });
 
-test("closing the summary deselects the version", async () => {
+test.each([
+	[
+		"Close",
+		() => userEvent.click(screen.getByRole("button", { name: "Close" })),
+	],
+	["Escape", () => userEvent.keyboard("{Escape}")],
+])(
+	"%s closes the summary and returns focus to the version",
+	async (_, close) => {
+		// Arrange
+		serveBodies();
+		await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+		await openSummary("v-1");
+
+		// Act
+		await close();
+
+		// Assert
+		expect(
+			screen.queryByRole("complementary", { name: "Version summary" }),
+		).toBeNull();
+		const toggle = summaryToggle(rowOf(await rows(), "v-1"), "v-1");
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+		expect(toggle).toHaveFocus();
+	},
+);
+
+test("restore from the panel restores the shown version", async () => {
 	// Arrange
 	serveBodies();
 	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
-	const panel = await openSummary("v-1");
+	const panel = await openSummary("v-2");
 
 	// Act
-	await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Restore…" }),
+	);
 
 	// Assert
 	expect(
-		screen.queryByRole("complementary", { name: "Version summary" }),
-	).toBeNull();
+		await screen.findByRole("dialog", { name: "Restore v2?" }),
+	).toBeVisible();
+});
+
+test("with the type listing unavailable, counts fall back to the type tokens and leave out empty types", async () => {
+	// Arrange
+	serveBodies();
+	server.use(
+		http.get("*/frameworks/:framework/component-types", () =>
+			HttpResponse.json({}, { status: 500 }),
+		),
+	);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-1");
+
+	// Assert
 	expect(
-		within(rowOf(await rows(), "v-1")).getByRole("button", {
-			name: "create network",
-		}),
-	).toHaveAttribute("aria-pressed", "false");
+		await within(panel).findByText("buses: 1, generators: 32, carriers: 1"),
+	).toBeVisible();
 });
 
 test("with a summary open, the rows drop their actions and the panel offers the shown version's", async () => {

@@ -6,7 +6,7 @@ import {
 } from "#/features/components/type-label";
 import { spanOf, stepWords } from "#/features/networks/timesteps";
 import { RunPill } from "#/features/runs/run-status";
-import { plural } from "#/lib/format-number";
+import { formatCount, plural } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
 import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
@@ -50,13 +50,20 @@ function ComponentCounts({ network }: { network: Network }) {
 	if (types.isPending) {
 		return <Skeleton className="h-4 w-40" />;
 	}
-	const held =
-		types.data === undefined
-			? Object.keys(counts).map((url_token) => ({
-					url_token,
-					component_type: url_token,
-				}))
-			: heldTypes(types.data.items, counts);
+	if (types.data === undefined) {
+		const tokens = Object.keys(counts).filter(
+			(token) => (counts[token] ?? 0) > 0,
+		);
+		return tokens.length === 0
+			? "No components"
+			: tokens
+					.map(
+						(token) =>
+							`${typeLabel(token)}: ${formatCount(counts[token] ?? 0)}`,
+					)
+					.join(", ");
+	}
+	const held = heldTypes(types.data.items, counts);
 	if (held.length === 0) {
 		return "No components";
 	}

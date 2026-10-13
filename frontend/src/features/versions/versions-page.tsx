@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { NetworkStatus } from "#/features/networks/network-status";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
@@ -36,6 +36,10 @@ import { HistoryGutter } from "./history-gutter";
 import { RestoreVersionDialog } from "./restore-dialog";
 import { versionLabel } from "./version-label";
 import { VersionSummary, versionBodyQueryOptions } from "./version-summary";
+
+const PANEL_ID = "version-summary";
+
+const toggleId = (versionId: string) => `version-summary-${versionId}`;
 
 export async function loadVersionsPage(
 	queryClient: QueryClient,
@@ -166,10 +170,16 @@ export function VersionsPage({
 				</ul>
 				{shown !== undefined && (
 					<VersionPanel
+						key={shown.version.version_id}
 						project={project}
 						name={name}
 						version={shown.version}
-						onClose={() => setShownId(undefined)}
+						onClose={() => {
+							setShownId(undefined);
+							document
+								.getElementById(toggleId(shown.version.version_id))
+								?.focus();
+						}}
 					>
 						<VersionActions
 							project={project}
@@ -250,7 +260,10 @@ function VersionRow({
 					<span className="flex min-w-0 items-center gap-2">
 						<button
 							type="button"
-							aria-pressed={shown}
+							id={toggleId(version.version_id)}
+							aria-label={`Show ${label}`}
+							aria-expanded={shown}
+							aria-controls={shown ? PANEL_ID : undefined}
 							onClick={onShow}
 							className={cn(
 								"truncate text-start hover:underline",
@@ -359,13 +372,29 @@ function VersionPanel({
 	const body = useQuery(
 		versionBodyQueryOptions(project, name, version.version_id),
 	);
+	const heading = useRef<HTMLHeadingElement>(null);
+	useEffect(() => {
+		heading.current?.focus();
+	}, []);
 	return (
 		<aside
+			id={PANEL_ID}
 			aria-label="Version summary"
+			onKeyDown={(event) => {
+				if (event.key === "Escape") {
+					onClose();
+				}
+			}}
 			className="sticky top-0 flex w-96 shrink-0 flex-col gap-3 rounded-lg border bg-card p-4"
 		>
 			<div className="flex items-start justify-between gap-2">
-				<h2 className="min-w-0 font-medium">{versionLabel(version)}</h2>
+				<h2
+					ref={heading}
+					tabIndex={-1}
+					className="min-w-0 font-medium outline-none"
+				>
+					{versionLabel(version)}
+				</h2>
 				<Button
 					variant="ghost"
 					size="icon-sm"

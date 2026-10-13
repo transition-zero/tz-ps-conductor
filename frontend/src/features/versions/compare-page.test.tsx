@@ -10,6 +10,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
 import {
 	componentTypeDescription,
 	componentTypeSummary,
@@ -17,6 +18,7 @@ import {
 	field,
 	network,
 	networkPage,
+	run,
 	version,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -353,6 +355,31 @@ test("the header shows both versions' summaries side by side, so a changed axis 
 	expect(
 		await within(to).findByText("4 generators, 1 link, 1 load"),
 	).toBeVisible();
+});
+
+test("a version a run wrote shows its outcome in the header", async () => {
+	// Arrange
+	const ran = { ...V4, authoring_run_id: "3f2a91c4-run" };
+	serve(() => ({ ...COMPARISON, to: ran }), [ran, V2]);
+	server.use(
+		getGetRunMockHandler(
+			run("3f2a91c4-run", { status: "succeeded", objective: 42 }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
+
+	// Assert
+	const to = await screen.findByRole("article", { name: "To" });
+	expect(await within(to).findByText("Succeeded · objective 42")).toBeVisible();
+	expect(
+		within(screen.getByRole("article", { name: "From" })).queryByText(
+			"Outcome",
+		),
+	).toBeNull();
 });
 
 test("swap compares the other way round and offers no restore of the current version", async () => {
