@@ -170,6 +170,25 @@ def list_tech_level_conflicts(read: ReadModel) -> list[str]:
     ]
 
 
+def list_tech_node_name_conflicts(read: ReadModel) -> list[str]:
+    """One message for each TechNode name that two active pairs compose to, because a
+    tech or node name may hold "@".
+
+    The reader calls this to refuse such a file before ``import_read_model`` runs.
+    """
+    transmission = _find_transmission_techs(read)
+    by_name: defaultdict[str, list[tuple[str, str]]] = defaultdict(list)
+    for node, tech in read.active_pairs:
+        if tech not in transmission:
+            by_name[f"{tech}@{node}"].append((tech, node))
+    return [
+        f"{name!r} is the name of "
+        + " and of ".join(f"tech {tech!r} at node {node!r}" for tech, node in pairs)
+        for name, pairs in by_name.items()
+        if len(pairs) > 1
+    ]
+
+
 def _holds_any_tech(values: pd.Series, techs: frozenset[str]) -> bool:
     if not techs or "techs" not in list_dimensions(values):
         return False

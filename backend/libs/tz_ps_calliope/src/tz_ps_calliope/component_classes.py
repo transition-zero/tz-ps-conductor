@@ -1,8 +1,8 @@
 """The runtime pydantic class for each Calliope component type.
 
 Built from the registry rather than generated, so a bracketed attribute cannot be a field:
-each class allows extras and refuses any that is not a member of a declared family
-(R3), coerced as its family's base field is (R1).
+each class allows extras and refuses any that is not a member of a declared family,
+coerced as its family's base field is.
 """
 
 from __future__ import annotations

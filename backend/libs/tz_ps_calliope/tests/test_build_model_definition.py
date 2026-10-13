@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Hashable
+from typing import Any
+
 import pandas as pd
 import yaml
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.export import build_model_definition
+from tz_ps_models import Parameter, ValueKind
 
 from tz_ps_composer import Network
 
@@ -119,6 +123,47 @@ def test_a_value_any_tech_node_holds_is_exported_per_node_only() -> None:
         "table": "constant__nodes_techs__number",
         "rows": ["nodes", "techs", "inputs"],
     }
+
+
+def _network_with_constant_parameter(attribute: str, value: float) -> Network:
+    network = Network("model", "calliope")
+    network.timesteps = list(pd.date_range("2005-01-01", periods=2, freq="h"))
+    network.add_component("Global", "global")
+    network.add_component("Node", "a")
+    network.add_component(
+        "Tech", "ccgt", base_tech="supply", **{"carrier_out[carriers=power]": True}
+    )
+    network.add_component("TechNode", "ccgt@a", tech="ccgt", node="a")
+    tech = next(c for c in network.model.components if c.name == "ccgt")
+    tech.set_parameter(
+        Parameter(attribute=attribute, values=(value,), value_kind=ValueKind.CONSTANT)
+    )
+    return network
+
+
+def _constant_rows(network: Network) -> dict[str, dict[Hashable, Any]]:
+    exported = build_model_definition(network.model, {})
+    return {
+        name: table["value"].to_dict()
+        for name, table in exported.data_tables.items()
+        if name.startswith("constant__")
+    }
+
+
+def test_a_constant_held_as_a_parameter_is_exported() -> None:
+    network = _network_with_constant_parameter("flow_cap_max", 123.0)
+
+    rows = _constant_rows(network)
+
+    assert rows == {"constant__techs__number": {("ccgt", "flow_cap_max"): 123.0}}
+
+
+def test_a_constant_parameter_on_an_output_attribute_is_not_exported() -> None:
+    network = _network_with_constant_parameter("flow_cap", 123.0)
+
+    rows = _constant_rows(network)
+
+    assert rows == {}
 
 
 def test_a_series_comes_from_the_frames_given() -> None:

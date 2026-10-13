@@ -20,7 +20,7 @@ Feature: Checking a Calliope network as a whole
       | save()     |
       | solve()    |
 
-  Scenario Outline: R7: a Tech that breaks the link rule is reported
+  Scenario Outline: a Tech that breaks the link rule is reported
     Given a Calliope network with Nodes "region1" and "region2"
     When validate() runs with Tech "t" holding <attributes>
     Then the error names Tech "t" and <attribute>
@@ -32,7 +32,7 @@ Feature: Checking a Calliope network as a whole
       | base_tech "supply", link_from "region1"                   | link_from                   |
       | base_tech "supply", "flow_cap_max[nodes=region1]" 10.0    | flow_cap_max[nodes=region1] |
 
-  Scenario Outline: R8: a malformed Global math or an undeclared dimension is reported
+  Scenario Outline: a malformed Global math or an undeclared dimension is reported
     Given a Calliope network whose Global has math <math>
     And a Tech "ccgt" holding <attribute>
     When validate() runs
@@ -45,17 +45,17 @@ Feature: Checking a Calliope network as a whole
       | "my_file: null" | flow_cap_max 10.0               | global "math" and "my_file"     |
       | "milp: null"    | "flow_cap_max[zone=north]" 10.0 | ccgt "flow_cap_max[zone=north]" |
 
-  Scenario: R9: one family named with two sets of dimensions on one tech is reported
+  Scenario: one family named with two sets of dimensions on one tech is reported
     Given Tech "ccgt" with flow_cap_max 100 and TechNode "ccgt@region1" with "flow_cap_max[carriers=power]" 50
     When validate() runs
     Then the error names "ccgt" "flow_cap_max" and "ccgt@region1" "flow_cap_max[carriers=power]"
 
-  Scenario: R9: one family at different labels of the same dimension passes
+  Scenario: one family at different labels of the same dimension passes
     Given Tech "ccgt" with "flow_cap_max[carriers=power]" 100 and TechNode "ccgt@region1" with "flow_cap_max[carriers=heat]" 50
     When validate() runs
     Then no problem is reported
 
-  Scenario Outline: R10: one family held at two levels is reported
+  Scenario Outline: one family held at two levels is reported
     Given flow_cap_max is <first> and <second>
     When validate() runs
     Then the error names family "flow_cap_max", <first component> and <second component>
@@ -67,6 +67,6 @@ Feature: Checking a Calliope network as a whole
       | 70 on Node "region1" | 30 on TechNode "ccgt@region1" | region1         | ccgt@region1     |
 
   Scenario: Problems from several Calliope rules are reported in one error
-    Given a Calliope network that breaks R5, R6, R7, R9 and R10 once each
+    Given a Calliope network that breaks five whole-network checks once each
     When validate() runs
     Then one InvalidNetworkValuesError holds exactly five problems, one per rule

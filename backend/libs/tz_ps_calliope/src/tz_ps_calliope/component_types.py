@@ -1,7 +1,7 @@
 """Calliope's four component types, built from the registry.
 
 Calliope declares no level for a parameter, so every input is declared on every type
-except the names below; R9 and R10 then refuse a family held at two levels.
+except the names below; the whole-network checks then refuse a family held at two levels.
 """
 
 from __future__ import annotations

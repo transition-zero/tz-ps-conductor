@@ -36,7 +36,7 @@ Feature: Building a Calliope network over HTTP
     Then both requests succeed
     And reading "ccgt" answers "cost_flow_cap[costs=monetary]" 750.0
 
-  Scenario Outline: R1: a value of a kind the registry does not allow is refused
+  Scenario Outline: a value of a kind the registry does not allow is refused
     Given a Calliope network
     When a client writes Tech "ccgt" with base_tech "supply" and <attribute> = <value>
     Then the response is 422 with problem type "invalid-component-attributes" naming <attribute>
@@ -50,7 +50,7 @@ Feature: Building a Calliope network over HTTP
   # base_tech is declared on Tech alone, and a series on an attribute a type does not
   # declare is stored for every framework (is_writable_outside_a_solve), so the base_tech
   # row writes its series on the Tech.
-  Scenario Outline: R2: a series on a family that takes none, or of the wrong length, is refused
+  Scenario Outline: a series on a family that takes none, or of the wrong length, is refused
     Given a Calliope network with 48 timesteps and TechNode "ccgt@region1"
     When a client PUTs a <length>-value series on the series item "<token>"/"<attribute>"/"<component>"
     Then the response is 422 with problem type "invalid-uploaded-series" naming "<attribute>"
@@ -60,7 +60,7 @@ Feature: Building a Calliope network over HTTP
       | techs      | base_tech      | ccgt         | 48     |
       | tech_nodes | source_use_max | ccgt@region1 | 47     |
 
-  Scenario Outline: R3: a bracketed name that breaks the naming rules is refused at write
+  Scenario Outline: a bracketed name that breaks the naming rules is refused at write
     Given a Calliope network
     When a client writes <type> "<name>" with "<attribute>" = 1.0
     Then the response is 422 with problem type "invalid-component-attributes" naming "<attribute>"
@@ -82,7 +82,7 @@ Feature: Building a Calliope network over HTTP
     Then the response is 422 with problem type "invalid-component-attributes" naming cost_flow_cap[costs=monetary]
     And the problem detail says a boolean is not a number
 
-  Scenario Outline: R5: a Global not named "global" is refused
+  Scenario Outline: a Global not named "global" is refused
     Given a Calliope network holding <globals>
     When a client writes Global "settings"
     Then the response is 422 with problem type "invalid-network-values" located at "Global.settings.name"
@@ -95,7 +95,7 @@ Feature: Building a Calliope network over HTTP
 
   # The naming rule is about the component as a whole, so it is located at name. The
   # transmission rule is about the tech the TechNode names, so it is located at tech.
-  Scenario Outline: R6: a TechNode that breaks the naming or transmission rule is refused
+  Scenario Outline: a TechNode that breaks the naming or transmission rule is refused
     Given a Calliope network with Nodes "region1" and "region2", supply Tech "ccgt" and transmission Tech "ac" from "region1" to "region2"
     When a client writes TechNode "<name>" with tech "<tech>" and node "region1"
     Then the response is 422 with problem type "invalid-network-values" located at "<location>"
@@ -125,7 +125,7 @@ Feature: Building a Calliope network over HTTP
     And validate() reports no problem
 
   # A rename rewrites every reference to the Tech but not the TechNode's name, so
-  # R6 refuses the save until the TechNode is renamed in the same batch.
+  # the TechNode naming check refuses the save until the TechNode is renamed in the same batch.
   Scenario Outline: Renaming a Tech that has TechNodes is refused unless its TechNodes are renamed with it
     Given the notebook network
     When a client renames Tech "ccgt" to "gas" <how>

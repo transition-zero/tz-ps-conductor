@@ -192,3 +192,81 @@ def test_a_netcdf_that_applies_operate_stores_it_as_the_pinned_file(
     path = rewrite_calliope_file("national_scale.nc", config=apply_operate)
 
     assert load_calliope_model(path).math == {"operate": None}
+
+
+def _make_init_a_string(config: dict[str, Any]) -> dict[str, Any]:
+    config["init"] = "not-a-mapping"
+    return config
+
+
+def _make_build_a_list(config: dict[str, Any]) -> dict[str, Any]:
+    config["build"] = ["not", "a", "mapping"]
+    return config
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [(_make_init_a_string, "config.init"), (_make_build_a_list, "config.build")],
+    ids=["init", "build"],
+)
+def test_a_config_section_that_is_not_a_mapping_is_refused_naming_it(
+    change: Callable[[dict[str, Any]], dict[str, Any]], named: str, rewrite_calliope_file: Any
+) -> None:
+    path = rewrite_calliope_file("national_scale.nc", config=change)
+
+    with pytest.raises(NetworkLoadError) as refused:
+        load_calliope_model(path)
+
+    assert refused.value.reason is LoadFailureReason.UNREADABLE_CONTENT
+    assert f"{named} is not a mapping" in (refused.value.detail or "")
+
+
+def _name_a_missing_attribute(attributes: dict[str, Any]) -> dict[str, Any]:
+    attributes["serialised_dicts"] = [*attributes["serialised_dicts"], "ghost"]
+    return attributes
+
+
+def _break_the_config_yaml(attributes: dict[str, Any]) -> dict[str, Any]:
+    attributes["config"] = "init: [unclosed"
+    return attributes
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [(_name_a_missing_attribute, '"ghost"'), (_break_the_config_yaml, '"config"')],
+    ids=["missing-attribute", "unparseable-yaml"],
+)
+def test_attributes_that_cannot_be_decoded_are_refused_naming_the_attribute(
+    change: Callable[[dict[str, Any]], dict[str, Any]], named: str, rewrite_calliope_file: Any
+) -> None:
+    path = rewrite_calliope_file("national_scale.nc", attributes=change)
+
+    with pytest.raises(NetworkLoadError) as refused:
+        load_calliope_model(path)
+
+    assert refused.value.reason is LoadFailureReason.UNREADABLE_CONTENT
+    assert named in (refused.value.detail or "")
+
+
+def _rename_labels(inputs: xr.Dataset) -> xr.Dataset:
+    return inputs.assign_coords(
+        techs=[{"ccgt": "a@b", "battery": "a"}.get(str(t), str(t)) for t in inputs["techs"].values],
+        nodes=[
+            {"region1": "c", "region2": "b@c"}.get(str(n), str(n)) for n in inputs["nodes"].values
+        ],
+    )
+
+
+def test_two_tech_node_pairs_that_compose_to_one_name_are_refused_naming_both(
+    rewrite_calliope_file: Any,
+) -> None:
+    path = rewrite_calliope_file("national_scale.nc", inputs=_rename_labels)
+
+    with pytest.raises(NetworkLoadError) as refused:
+        load_calliope_model(path)
+
+    assert refused.value.reason is LoadFailureReason.UNREADABLE_CONTENT
+    detail = refused.value.detail or ""
+    assert "a@b@c" in detail
+    assert "tech 'a@b' at node 'c'" in detail
+    assert "tech 'a' at node 'b@c'" in detail
