@@ -1640,9 +1640,10 @@ lost.
   network's next write, so a replay before then finds the saved network; after a later write
   it reads `network-exists`.
 - **`import_staged_file` reports a failure, never raises it,** or the import would stay
-  `running`. `Project.import_network` loads the file, sets the network's name to the
-  requested one (never the name inside the file) and saves version 1, titled
-  `Import <file_name>` unless the request has a title. `_REASON_BY_ERROR` maps the error,
+  `running`. `Project.import_network` loads the file under the requested name, which the
+  framework's `import_network(network, name=...)` gives the model before validating it, so
+  the name inside the file never decides the import, even when empty. It saves version 1,
+  titled `Import <file_name>` unless the request has a title. `_REASON_BY_ERROR` maps the error,
   first match winning: `NetworkLoadError` is `network-file-unreadable` with its
   `LoadFailureReason` as `load_failure_reason`; `NetworkAlreadyExistsError`
   `network-exists` (another write took the name while the import waited, not a replay of this import's own save);

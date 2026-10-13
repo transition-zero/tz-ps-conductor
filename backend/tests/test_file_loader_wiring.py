@@ -96,8 +96,8 @@ class TestTheFrameworkObjectIsTheOneUsed:
         import tz_ps_pypsa
 
         class Customised(tz_ps_pypsa.PyPSAFramework):
-            def import_network(self, network: Any) -> Any:
-                model = super().import_network(network)
+            def import_network(self, network: Any, *, name: str | None = None) -> Any:
+                model = super().import_network(network, name=name)
                 model.name = "from the supplied framework"
                 return model
 

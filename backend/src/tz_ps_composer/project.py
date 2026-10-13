@@ -698,8 +698,7 @@ class Project:
     ) -> VersionInfo:
         """Saves the file as version 1 of a new network called ``name``, whatever name the
         file itself holds, naming ``import_id`` as the version's ``authoring_import_id``."""
-        network = Network.load_network_file(framework, path)
-        network.name = name
+        network = Network.load_network_file(framework, path, name=name)
         network.project_name = self.name
         return self._warehouse.networks.add(
             network.model, title, description=description, authoring_import_id=import_id
