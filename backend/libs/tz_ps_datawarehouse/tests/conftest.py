@@ -25,15 +25,19 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
     SyncNetworkWarehouse,

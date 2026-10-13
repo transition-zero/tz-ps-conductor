@@ -14,8 +14,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound._paths import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_record_path,
     encode_project_segment,
     record_lock,

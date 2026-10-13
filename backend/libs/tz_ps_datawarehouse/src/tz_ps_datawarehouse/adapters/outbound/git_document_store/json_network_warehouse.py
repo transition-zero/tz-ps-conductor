@@ -53,29 +53,12 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound import _json_rename
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
-from tz_ps_datawarehouse.adapters.outbound._input_series import (
-    list_held_series,
-    write_input_series,
-)
-from tz_ps_datawarehouse.adapters.outbound._paths import (
-    SERIES_DIRECTORY,
-    build_fresh_series_name,
-    build_network_record_path,
-    build_series_directory,
-    discard_series_except,
-    get_project_name,
-    list_network_record_paths,
-    record_lock,
-    record_lock_if_present,
-    write_atomically,
-)
-from tz_ps_datawarehouse.adapters.outbound._project_gate import has_json_project, project_lock
+from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
@@ -86,8 +69,30 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     build_solved_document,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
-from tz_ps_datawarehouse.adapters.outbound.stored_network import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._input_series import (
+    list_held_series,
+    write_input_series,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    SERIES_DIRECTORY,
+    build_fresh_series_name,
+    build_network_record_path,
+    build_series_directory,
+    discard_series_except,
+    list_network_record_paths,
+    record_lock,
+    record_lock_if_present,
+    write_atomically,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    has_json_project,
+    project_lock,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     SERIES_KEY,
     VERSION_KEY,

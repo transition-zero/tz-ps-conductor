@@ -6,11 +6,11 @@ from __future__ import annotations
 from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     Lineage,
     write_live_rows,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import SNAPSHOT
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import SNAPSHOT
 
 
 async def create_snapshot(connection: AsyncConnection, network_id: int, version_number: int) -> int:

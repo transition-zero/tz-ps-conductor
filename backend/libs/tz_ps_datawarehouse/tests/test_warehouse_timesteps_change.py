@@ -20,7 +20,9 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
     StoredSeries,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
     ComponentModel,

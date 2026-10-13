@@ -48,15 +48,6 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._paths import (
-    encode_project_segment,
-    encode_segment,
-    list_network_record_paths,
-    list_project_record_paths,
-    parse_network_segments,
-    parse_project_segment,
-    record_lock,
-)
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
@@ -65,7 +56,16 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     holds_a_partition,
 )
-from tz_ps_datawarehouse.adapters.outbound.stored_network import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    encode_project_segment,
+    encode_segment,
+    list_network_record_paths,
+    list_project_record_paths,
+    parse_network_segments,
+    parse_project_segment,
+    record_lock,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     StoredNetwork,
 )

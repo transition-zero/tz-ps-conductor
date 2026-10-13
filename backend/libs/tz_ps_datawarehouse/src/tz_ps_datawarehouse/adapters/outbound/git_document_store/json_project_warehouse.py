@@ -16,16 +16,16 @@ from pydantic import ValidationError
 from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound import _json_rename
-from tz_ps_datawarehouse.adapters.outbound._json_rename import RenameIntent
-from tz_ps_datawarehouse.adapters.outbound._paths import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename import RenameIntent
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_record_path,
     list_project_record_paths,
     record_lock,
     record_lock_if_present,
     write_atomically,
 )
-from tz_ps_datawarehouse.adapters.outbound._project_networks import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_networks import (
     get_existing_project_name,
 )
 from tz_ps_datawarehouse.errors import (
@@ -45,7 +45,7 @@ from tz_ps_datawarehouse.warehouse import (
 
 if TYPE_CHECKING:
     # At runtime the network adapter imports this module, to finish a pending rename.
-    from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import (
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
         JsonNetworkWarehouse,
     )
 

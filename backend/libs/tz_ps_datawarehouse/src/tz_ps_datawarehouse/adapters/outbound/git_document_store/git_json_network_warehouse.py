@@ -56,30 +56,12 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
-from tz_ps_datawarehouse.adapters.outbound._input_series import (
-    list_held_series,
-    write_input_series,
-)
-from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror, ProjectMirror
-from tz_ps_datawarehouse.adapters.outbound._paths import (
-    PROJECTS_DIRECTORY,
-    build_network_directory_from_segments,
-    build_network_record_path_from_segments,
-    encode_project_segment,
-    encode_segment,
-    get_project_name,
-)
-from tz_ps_datawarehouse.adapters.outbound._project_gate import (
-    build_project_current_ref,
-    has_git_project,
-    project_lock,
-)
+from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
@@ -91,7 +73,28 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_without_removed_series,
 )
 from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
-from tz_ps_datawarehouse.adapters.outbound.stored_network import build_record
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _git_rename
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._input_series import (
+    list_held_series,
+    write_input_series,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
+    NetworkMirror,
+    ProjectMirror,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    PROJECTS_DIRECTORY,
+    build_network_directory_from_segments,
+    build_network_record_path_from_segments,
+    encode_project_segment,
+    encode_segment,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    build_project_current_ref,
+    has_git_project,
+    project_lock,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,

@@ -29,15 +29,19 @@ from typing import Any
 
 from tz_ps_models import NetworkKey, ProjectRecord, SeriesIdentity
 
-from tz_ps_datawarehouse.adapters.outbound._paths import (
+from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
     record_lock,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
-from tz_ps_datawarehouse.adapters.outbound.stored_network import StoredNetwork
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import StoredNetwork
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     NetworkNotFoundError,

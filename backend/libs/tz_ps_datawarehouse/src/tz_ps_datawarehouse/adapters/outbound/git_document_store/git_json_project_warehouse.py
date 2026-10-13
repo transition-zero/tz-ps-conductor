@@ -22,19 +22,27 @@ from pathlib import Path
 from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename, _json_rename, _project_gate
-from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror, ProjectMirror
-from tz_ps_datawarehouse.adapters.outbound._json_rename import RenameIntent
-from tz_ps_datawarehouse.adapters.outbound._paths import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    _git_rename,
+    _json_rename,
+    _project_gate,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
+    NetworkMirror,
+    ProjectMirror,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename import RenameIntent
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     PROJECTS_DIRECTORY,
     build_project_directory_from_segment,
     build_project_record_path_from_segment,
     encode_project_segment,
 )
-from tz_ps_datawarehouse.adapters.outbound._project_networks import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_networks import (
     get_existing_project_name,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.errors import (

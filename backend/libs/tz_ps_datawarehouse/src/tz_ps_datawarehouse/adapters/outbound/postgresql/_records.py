@@ -20,7 +20,7 @@ from tz_ps_models import (
     VersionInfo,
 )
 
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     COMPONENT,
     COMPONENT_REMOVAL,
     NETWORK,

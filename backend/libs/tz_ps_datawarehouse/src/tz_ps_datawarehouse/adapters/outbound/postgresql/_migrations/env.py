@@ -1,4 +1,4 @@
-"""Alembic's entry point, run by `_postgresql_engine.migrate_to_head` and by
+"""Alembic's entry point, run by `postgresql._engine.migrate_to_head` and by
 `alembic -n postgresql -x url=postgresql+asyncpg://... revision --autogenerate`."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from alembic import context
 from sqlalchemy import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import METADATA
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import METADATA
 
 target_metadata = METADATA
 

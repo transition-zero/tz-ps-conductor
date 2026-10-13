@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from dbos import DBOS, SetEnqueueOptions, SetWorkflowID, WorkflowStatusString
 from tz_ps_datawarehouse import ImportStore, StorageConfig, build_import_store
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosImportExecutor,
     DurableRuntime,

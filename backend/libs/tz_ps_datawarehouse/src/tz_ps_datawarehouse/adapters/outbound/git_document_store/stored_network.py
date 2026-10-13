@@ -17,11 +17,6 @@ from tz_ps_models import (
 )
 from tz_ps_ports import StoredObject
 
-from tz_ps_datawarehouse.adapters.outbound._paths import (
-    SERIES_DIRECTORY,
-    build_series_directory,
-    record_lock,
-)
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     Row,
     SeriesReader,
@@ -32,6 +27,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_with_incoming_series,
     build_version_without_removed_series,
     holds_a_partition,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    SERIES_DIRECTORY,
+    build_series_directory,
+    record_lock,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError

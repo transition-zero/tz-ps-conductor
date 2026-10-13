@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from tz_ps_models import ProjectAlias
 
-from tz_ps_datawarehouse.adapters.outbound._paths import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
     build_network_record_path,
     build_project_aliases_path,
@@ -26,7 +26,10 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     record_lock_if_present,
     write_atomically,
 )
-from tz_ps_datawarehouse.adapters.outbound.stored_network import SERIES_KEY, StoredNetwork
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    SERIES_KEY,
+    StoredNetwork,
+)
 from tz_ps_datawarehouse.errors import CorruptRecordError
 
 _ALIASES = TypeAdapter(list[ProjectAlias])

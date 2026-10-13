@@ -13,21 +13,21 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Engine, create_engine, inspect
 from sqlalchemy.exc import OperationalError
-from tz_ps_datawarehouse.adapters.outbound import _sqlite_engine
-from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import (
+from tz_ps_datawarehouse.adapters.outbound.sqlite import _engine as _sqlite_engine
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import (
     UnmanagedJobsDatabaseError,
     build_engine,
     migrate,
 )
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import METADATA
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import METADATA
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 
 RUN = "run-1"
 
 
 def test_migrating_to_head_leaves_nothing_for_autogenerate_to_do(database_url: str) -> None:
     """Equivalent to `alembic revision --autogenerate` producing an empty upgrade: a
-    column added to _sqlite_schema.py without a revision fails here."""
+    column added to sqlite/_schema.py without a revision fails here."""
     engine = build_engine(database_url)
     migrate(engine)
 

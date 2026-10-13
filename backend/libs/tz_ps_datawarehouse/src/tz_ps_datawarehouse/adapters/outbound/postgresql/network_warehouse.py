@@ -30,8 +30,8 @@ from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
-from tz_ps_datawarehouse.adapters.outbound._paths import get_project_name
-from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import (
+from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
     VALUES,
     VersionAt,
@@ -39,14 +39,14 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import (
     build_live_rows_query,
     find_version,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_records import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
     build_network_record,
     build_network_records_query,
     build_version_info,
     share_project_row,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_saves import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
     Change,
     HeldNetwork,
     VersionFields,
@@ -57,12 +57,12 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_saves import (
     update_current_version,
     write_change,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import NETWORK, PROJECT, VERSION
-from tz_ps_datawarehouse.adapters.outbound._postgresql_snapshots import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import NETWORK, PROJECT, VERSION
+from tz_ps_datawarehouse.adapters.outbound.postgresql._snapshots import (
     create_snapshot,
     write_first_keyframe,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_values import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     build_document,
     build_network_content,
 )

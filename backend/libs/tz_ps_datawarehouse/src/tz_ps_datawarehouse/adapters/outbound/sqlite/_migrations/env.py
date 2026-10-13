@@ -1,10 +1,10 @@
-"""Alembic's entry point, run by `alembic upgrade` and by `_sqlite_engine.migrate`."""
+"""Alembic's entry point, run by `alembic upgrade` and by `sqlite._engine.migrate`."""
 
 from __future__ import annotations
 
 from alembic import context
 from sqlalchemy import Connection, Engine
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import METADATA
+from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import METADATA
 
 target_metadata = METADATA
 

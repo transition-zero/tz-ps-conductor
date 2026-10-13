@@ -10,7 +10,7 @@ from collections.abc import Callable
 from tz_ps_models import ProjectModel
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._paths import get_project_name
+from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.errors import ProjectNotFoundError
 
 

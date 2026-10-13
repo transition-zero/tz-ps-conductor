@@ -36,13 +36,13 @@ def _build_threaded_warehouse(storage: StorageConfig) -> AsyncWarehouse:
 
 
 def build_run_store(storage: StorageConfig, log_cap: LogCap | None = None) -> DurableRunStore:
-    from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+    from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 
     return SqliteRunStore(storage.jobs_url, log_cap if log_cap is not None else LogCap())
 
 
 def build_import_store(storage: StorageConfig) -> ImportStore:
-    from tz_ps_datawarehouse.adapters.outbound.sqlite_import_store import SqliteImportStore
+    from tz_ps_datawarehouse.adapters.outbound.sqlite.import_store import SqliteImportStore
 
     return SqliteImportStore(storage.jobs_url)
 
@@ -56,25 +56,24 @@ def build_async_run_store(
 
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
-    from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-        GitJsonNetworkWarehouse,
-    )
-    from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
-        GitJsonProjectWarehouse,
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+        git_json_network_warehouse,
+        git_json_project_warehouse,
     )
 
     root = storage.resolved_root_path
-    networks = GitJsonNetworkWarehouse(
+    networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
         root, storage.max_inline_series_length, storage.duckdb_limits
     )
-    return Warehouse(networks=networks, projects=GitJsonProjectWarehouse(root, networks))
+    projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
+    return Warehouse(networks=networks, projects=projects)
 
 
 def _build_non_versioned_warehouse(storage: StorageConfig) -> Warehouse:
-    from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import (
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
         JsonNetworkWarehouse,
     )
-    from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import (
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
         JsonProjectWarehouse,
     )
 
@@ -84,7 +83,7 @@ def _build_non_versioned_warehouse(storage: StorageConfig) -> Warehouse:
 
 
 def _build_postgresql_warehouse(storage: StorageConfig) -> Warehouse:
-    from tz_ps_datawarehouse.adapters.outbound.postgresql_warehouse import (
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
         build_postgresql_warehouse,
     )
 
@@ -92,7 +91,7 @@ def _build_postgresql_warehouse(storage: StorageConfig) -> Warehouse:
 
 
 def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
-    from tz_ps_datawarehouse.adapters.outbound.postgresql_warehouse import (
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
         build_async_postgresql_warehouse,
     )
 

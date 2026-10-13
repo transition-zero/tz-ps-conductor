@@ -12,14 +12,14 @@ from sqlalchemy import Row, Table, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import ComponentKey, CopiedFrom, NetworkStatus, VersionId
 
-from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
     VALUES,
     Lineage,
     VersionAt,
     build_live_rows_query,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     COMPONENT,
     COMPONENT_REMOVAL,
     NETWORK,
@@ -27,7 +27,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import (
     VALUE_REMOVAL,
     VERSION,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_values import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     NetworkContent,
     StoredValue,
     ValueKey,
