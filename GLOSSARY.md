@@ -1,0 +1,203 @@
+# TZ Power System Composer
+
+Composer keeps power system networks, with every version of each, and solves them with an energy modelling framework. These are the words that the app, the API, the Python library and the code use for its parts.
+
+## Language
+
+### Projects and networks
+
+**Project**:
+A named group of networks. A project has no versions.
+_Avoid_: Workspace, folder, study
+
+**Unassigned project**:
+The one reserved project that holds each network that nobody put in a project.
+_Avoid_: Unfiled, no project, default project
+
+**Network**:
+A description of a power system that a framework can solve: its components, its time axis and, after a solve, its results. The app can also call a network a model.
+_Avoid_: Scenario, case, system
+
+**Framework**:
+The energy modelling tool that defines the component types of a network and solves it, for example PyPSA.
+_Avoid_: Model, engine, backend
+
+**Solver**:
+The part of Composer that solves a network for one framework.
+_Avoid_: Engine, optimiser
+
+**Component registry**:
+The list of each component type of a framework, with the attributes, units and defaults of each.
+_Avoid_: Schema, catalogue
+
+### Components and values
+
+**Component type**:
+A kind of component that a framework defines, for example Bus, Generator or Link.
+_Avoid_: Class, table, category
+
+**Component**:
+One named item of one component type in a network, for example the generator `wind`.
+_Avoid_: Asset, element, object, row
+
+**Attribute**:
+One named property of a component type, for example `p_nom` or `bus`.
+_Avoid_: Field, column, property
+
+**Input attribute**:
+An attribute that a person sets.
+_Avoid_: Parameter, setting
+
+**Output attribute**:
+An attribute that only a solve writes, for example the power `p` of a generator.
+_Avoid_: Result field, variable
+
+**Constant**:
+One number that an attribute holds for every snapshot.
+_Avoid_: Scalar, static value
+
+**Series**:
+An ordered list of numbers that an attribute holds, one number for each snapshot of the time axis.
+_Avoid_: Time series, profile, column
+
+**Curve**:
+A piecewise linear relation that an attribute holds, given as pairs of x and y breakpoints.
+_Avoid_: Piecewise, lookup table
+
+**Framework default**:
+The value that the framework uses for an attribute that a component does not set.
+_Avoid_: Fallback, initial value
+
+**Network metadata**:
+A single value that belongs to the network as a whole, for example the objective of a solve.
+_Avoid_: Network attribute, global
+
+**Reference**:
+An attribute value that names another component, for example the `bus` of a generator.
+_Avoid_: Link, foreign key, pointer
+
+**Required reference**:
+A reference that must name a component in the network, or a save refuses the network.
+_Avoid_: Hard reference, mandatory link
+
+**Advisory reference**:
+A reference that can name no component, which the framework only warns about.
+_Avoid_: Soft reference, optional link
+
+**Unresolved reference**:
+A reference that names a component that the network does not have.
+_Avoid_: Dangling reference, broken link
+
+**Referrer**:
+A component that holds a reference to another component.
+_Avoid_: Child, user
+
+**Port**:
+One numbered connection of a component to a bus, for example `bus2` of a Link.
+_Avoid_: Terminal, connection point
+
+**Port family**:
+The set of attributes that one component type grows with each port, for example `bus`, `efficiency` and `p`.
+_Avoid_: Expansion, suffix group
+
+### Time
+
+**Time axis**:
+The ordered list of snapshots of a network.
+_Avoid_: Index, horizon, timesteps
+
+**Snapshot**:
+One point on the time axis.
+_Avoid_: Timestep, period, hour
+
+### Versions
+
+**Version**:
+One saved state of a network, with a number, a title and a description.
+_Avoid_: Revision, commit
+
+**Current version**:
+The version that a read of a network gives when the read names no version.
+_Avoid_: Latest, head, tip
+
+**Parent version**:
+The version that a new version was built on.
+_Avoid_: Base, previous version
+
+**History**:
+The ordered list of every version of a network.
+_Avoid_: Log, timeline
+
+**Draft**:
+The changes to a network that a person makes in the app and does not save yet.
+_Avoid_: Pending changes, working copy, unsaved version
+
+**Restore**:
+A new version that copies an earlier version of the same network.
+_Avoid_: Revert, rollback, undo
+
+**Copy**:
+A new network whose first version copies a version of another network.
+_Avoid_: Clone, fork, duplicate
+
+### Solves
+
+**Solve**:
+The optimisation of one version of a network by a framework.
+_Avoid_: Optimisation, simulation, execution
+
+**Run**:
+The record of one request to solve one version of a network, with its solve parameters and its results.
+_Avoid_: Job, simulation, scenario
+
+**Solve parameters**:
+The options that a run gives to the solver.
+_Avoid_: Params, settings, config
+
+**Job**:
+One execution of a run. A retry of a run is a new job.
+_Avoid_: Task, attempt
+
+**Attempt**:
+One try within a job. A temporary failure causes a new attempt in the same job.
+_Avoid_: Retry, try
+
+**Results**:
+The output attributes and network metadata of a successful solve, held in the version that its run wrote.
+_Avoid_: Outputs, solution, solve result
+
+**Objective**:
+The value of the objective function at the optimum of a solve.
+_Avoid_: Cost, score
+
+**Infeasible**:
+The outcome of a solve whose constraints have no solution.
+_Avoid_: Unsolvable, impossible
+
+**Solver log**:
+The text that the solver writes during an attempt.
+_Avoid_: Console, output, stdout
+
+**Handover**:
+The copy of a network that passes between Composer and a solver for one attempt, in one direction.
+_Avoid_: Export, payload, transfer
+
+### Imports
+
+**Network file**:
+A file in the format of a framework that holds a network, for example a PyPSA NetCDF (`.nc`) file.
+_Avoid_: Upload
+
+**Import**:
+The process that reads a network file and saves it as version 1 of a new network.
+_Avoid_: Upload, load
+
+**Import warning**:
+A part of a network file that an import could not carry over into the network.
+_Avoid_: Load error, skipped value
+
+### Storage
+
+**Warehouse**:
+The store that holds every project, network and version.
+_Avoid_: Database, repository, data store
