@@ -2,7 +2,12 @@ import { CaretUpDownIcon, WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import {
+	type ComponentProps,
+	type ReactNode,
+	useEffect,
+	useState,
+} from "react";
 import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
@@ -75,6 +80,35 @@ interface SaveAsNetworkDialogProps {
 	onOpenChange: (open: boolean) => void;
 }
 
+export function SaveAsNetworkButton({
+	project,
+	name,
+	versionId,
+	size,
+	children,
+}: {
+	project: string;
+	name: string;
+	versionId: string;
+	children: ReactNode;
+} & Pick<ComponentProps<typeof Button>, "size">) {
+	const [open, setOpen] = useState(false);
+	return (
+		<>
+			<Button variant="outline" size={size} onClick={() => setOpen(true)}>
+				{children}
+			</Button>
+			<SaveAsNetworkDialog
+				project={project}
+				name={name}
+				versionId={versionId}
+				open={open}
+				onOpenChange={setOpen}
+			/>
+		</>
+	);
+}
+
 export function SaveAsNetworkDialog({
 	project,
 	name,
@@ -130,6 +164,7 @@ function SaveAsNetworkForm({
 
 	const source = useQuery(getGetNetworkQueryOptions(project, name));
 	const current = source.data?.version_id ?? "";
+	const initialVersion = versionId ?? current;
 	const versions = useQuery(getListNetworkVersionsQueryOptions(project, name));
 	const versionItems = [...(versions.data?.items ?? [])]
 		.reverse()
@@ -142,7 +177,7 @@ function SaveAsNetworkForm({
 		defaultValues: {
 			project,
 			name: "",
-			versionId: versionId ?? current,
+			versionId: initialVersion,
 			description: "",
 		},
 		onSubmit: async ({ value }) => {
@@ -209,14 +244,10 @@ function SaveAsNetworkForm({
 	}, [form, listed.data]);
 
 	useEffect(() => {
-		if (
-			versionId === undefined &&
-			current !== "" &&
-			!form.getFieldMeta("versionId")?.isDirty
-		) {
-			form.setFieldValue("versionId", current, { dontUpdateMeta: true });
+		if (initialVersion !== "" && !form.getFieldMeta("versionId")?.isDirty) {
+			form.setFieldValue("versionId", initialVersion, { dontUpdateMeta: true });
 		}
-	}, [form, current, versionId]);
+	}, [form, initialVersion]);
 
 	return (
 		<form

@@ -9,7 +9,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { problemSlug, readProblem } from "#/features/forms/problem";
-import { SaveAsNetworkDialog } from "#/features/networks/save-as-network-dialog";
+import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { shortId } from "#/lib/short-id";
@@ -163,7 +163,6 @@ function Comparison({
 		getCompareNetworkVersionsSuspenseQueryOptions(project, name, search),
 	);
 	const [restoring, setRestoring] = useState(false);
-	const [copying, setCopying] = useState<string>();
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
@@ -208,13 +207,14 @@ function Comparison({
 						Swap
 					</Button>
 					{[from, ...(isCurrent(to) ? [] : [to])].map((version) => (
-						<Button
+						<SaveAsNetworkButton
 							key={version.version_id}
-							variant="outline"
-							onClick={() => setCopying(version.version_id)}
+							project={project}
+							name={name}
+							versionId={version.version_id}
 						>
 							Save v{version.version_number} as new network…
-						</Button>
+						</SaveAsNetworkButton>
 					))}
 					{!isCurrent(from) && (
 						<Button variant="outline" onClick={() => setRestoring(true)}>
@@ -261,17 +261,6 @@ function Comparison({
 					<SeriesSection comparison={comparison} typeName={typeName} />
 				</div>
 			)}
-			<SaveAsNetworkDialog
-				project={project}
-				name={name}
-				versionId={copying}
-				open={copying !== undefined}
-				onOpenChange={(open) => {
-					if (!open) {
-						setCopying(undefined);
-					}
-				}}
-			/>
 			{restoring && (
 				<RestoreVersionDialog
 					project={project}

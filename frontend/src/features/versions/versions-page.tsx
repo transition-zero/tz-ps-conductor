@@ -3,7 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useState } from "react";
 import { NetworkStatus } from "#/features/networks/network-status";
-import { SaveAsNetworkDialog } from "#/features/networks/save-as-network-dialog";
+import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { plural } from "#/lib/format-number";
@@ -65,7 +65,6 @@ export function VersionsPage({
 	const navigate = useNavigate();
 	const [selected, setSelected] = useState<string[]>([]);
 	const [restoring, setRestoring] = useState<NetworkVersion>();
-	const [copying, setCopying] = useState<string>();
 	const history = buildHistory(versions.items, network.version_id);
 	const current = history.rows.find((row) => row.current);
 
@@ -124,6 +123,8 @@ export function VersionsPage({
 				{history.rows.map((row) => (
 					<VersionRow
 						key={row.version.version_id}
+						project={project}
+						name={name}
 						row={row}
 						laneCount={history.laneCount}
 						checked={selected.includes(row.version.version_id)}
@@ -136,24 +137,12 @@ export function VersionsPage({
 								: () =>
 										compare(row.version.version_id, current.version.version_id)
 						}
-						onSaveAsNetwork={() => setCopying(row.version.version_id)}
 						onRestore={
 							row.current ? undefined : () => setRestoring(row.version)
 						}
 					/>
 				))}
 			</ul>
-			<SaveAsNetworkDialog
-				project={project}
-				name={name}
-				versionId={copying}
-				open={copying !== undefined}
-				onOpenChange={(open) => {
-					if (!open) {
-						setCopying(undefined);
-					}
-				}}
-			/>
 			{restoring !== undefined && (
 				<RestoreVersionDialog
 					project={project}
@@ -172,20 +161,22 @@ export function VersionsPage({
 }
 
 function VersionRow({
+	project,
+	name,
 	row,
 	laneCount,
 	checked,
 	onCheckedChange,
 	onCompareWithCurrent,
-	onSaveAsNetwork,
 	onRestore,
 }: {
+	project: string;
+	name: string;
 	row: HistoryRow;
 	laneCount: number;
 	checked: boolean;
 	onCheckedChange: (checked: boolean) => void;
 	onCompareWithCurrent: (() => void) | undefined;
-	onSaveAsNetwork: () => void;
 	onRestore: (() => void) | undefined;
 }) {
 	const { version } = row;
@@ -250,9 +241,14 @@ function VersionRow({
 							Compare with current
 						</Button>
 					)}
-					<Button variant="outline" size="sm" onClick={onSaveAsNetwork}>
+					<SaveAsNetworkButton
+						project={project}
+						name={name}
+						versionId={version.version_id}
+						size="sm"
+					>
 						Save as new network…
-					</Button>
+					</SaveAsNetworkButton>
 					{onRestore !== undefined && (
 						<Button variant="outline" size="sm" onClick={onRestore}>
 							Restore…
