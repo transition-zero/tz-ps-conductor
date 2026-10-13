@@ -11,8 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import GitJsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
+    GitJsonNetworkWarehouse,
+)
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 
 
@@ -28,7 +30,8 @@ class TestAssertGitInstalled:
 
     def test_raises_when_git_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
-            "tz_ps_datawarehouse.adapters.outbound._git.shutil.which", lambda _name: None
+            "tz_ps_datawarehouse.adapters.outbound.git_document_store._git.shutil.which",
+            lambda _name: None,
         )
         with pytest.raises(GitNotInstalledError):
             _git.validate_git_installed()
@@ -355,7 +358,7 @@ class TestTheStatusTrailer:
 def test_series_extracted_to_leaves_out_a_partition_no_caller_wants(tmp_path: Path) -> None:
     # A parent's output partitions are gone from the merged document, so extracting them
     # costs a full disk copy for a dataset the write then leaves out again.
-    from tz_ps_datawarehouse.adapters.outbound._git import _parse_partition_pair
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import _parse_partition_pair
 
     assert _parse_partition_pair("component_type=Generator/attribute=p/part-0.parquet") == (
         "Generator",

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from dbos import DBOS
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
     DbosExecutor,

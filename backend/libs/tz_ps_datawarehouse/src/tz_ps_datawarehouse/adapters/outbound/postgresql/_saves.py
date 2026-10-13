@@ -1,0 +1,298 @@
+"""One new version (design section 6): its row, the rows it added and removed, and the
+guard on the current version."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, NamedTuple, Protocol
+
+from sqlalchemy import Row, Table, func, insert, select, update
+from sqlalchemy.ext.asyncio import AsyncConnection
+from tz_ps_models import ComponentKey, CopiedFrom, NetworkStatus, VersionId
+
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
+    COMPONENTS,
+    VALUES,
+    Lineage,
+    VersionAt,
+    build_live_rows_query,
+    build_live_value_keys_query,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
+    COMPONENT,
+    COMPONENT_REMOVAL,
+    NETWORK,
+    VALUE,
+    VALUE_REMOVAL,
+    VERSION,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
+    SERIES,
+    NetworkContent,
+    StoredValue,
+    ValueKey,
+    is_output,
+    parse_stored_value,
+    serialize_stored_value,
+)
+
+
+class HeldNetwork(NamedTuple):
+    """A network row, read under the lock its caller holds."""
+
+    network_id: int
+    current_version_number: int
+
+
+@dataclass(frozen=True)
+class VersionFields:
+    title: str
+    description: str
+    created_at: datetime
+    status: NetworkStatus
+    framework_name: str
+    network_description: str
+    metadata: Mapping[str, Any]
+    timesteps: tuple[str, ...]
+    authoring_run_id: str | None = None
+    authoring_attempt_id: str | None = None
+    restored_from: VersionId | None = None
+    copied_from: CopiedFrom | None = None
+    authoring_import_id: str | None = None
+
+
+class ValueCopy(Protocol):
+    """Value rows a version adds by copying them inside the database."""
+
+    @property
+    def count(self) -> int: ...
+
+    async def write(
+        self, connection: AsyncConnection, network_id: int, version_number: int
+    ) -> None: ...
+
+
+@dataclass(frozen=True)
+class Change:
+    """Row ids name what the parent held; keys name what is new."""
+
+    added_components: frozenset[ComponentKey] = frozenset()
+    removed_components: tuple[int, ...] = ()
+    added_values: Mapping[ValueKey, StoredValue] = field(default_factory=dict)
+    removed_values: tuple[int, ...] = ()
+    copied_values: ValueCopy | None = None
+
+    @property
+    def count(self) -> int:
+        copied = 0 if self.copied_values is None else self.copied_values.count
+        return (
+            len(self.added_components)
+            + len(self.removed_components)
+            + len(self.added_values)
+            + len(self.removed_values)
+            + copied
+        )
+
+
+class LiveRows(NamedTuple):
+    components: dict[ComponentKey, int]
+    values: dict[ValueKey, tuple[int, StoredValue]]
+    outputs: tuple[int, ...]
+
+
+async def read_live_rows(connection: AsyncConnection, lineage: Lineage) -> LiveRows:
+    components = (await connection.execute(build_live_rows_query(COMPONENTS, lineage))).all()
+    values = (await connection.execute(build_live_rows_query(VALUES, lineage))).all()
+    return LiveRows(
+        {
+            ComponentKey(name=row.name, component_type=row.component_type): row.row_id
+            for row in components
+        },
+        {_build_value_key(row): (row.row_id, parse_stored_value(row)) for row in values},
+        tuple(row.row_id for row in values if row.is_output),
+    )
+
+
+class LiveValue(NamedTuple):
+    row_id: int
+    is_output: bool
+    is_series: bool
+
+
+class LiveKeys(NamedTuple):
+    """A version's live rows, named without any of their numbers."""
+
+    components: dict[ComponentKey, int]
+    values: dict[ValueKey, LiveValue]
+
+    @property
+    def outputs(self) -> tuple[int, ...]:
+        return tuple(value.row_id for value in self.values.values() if value.is_output)
+
+    @property
+    def input_series(self) -> tuple[int, ...]:
+        return tuple(
+            value.row_id
+            for value in self.values.values()
+            if value.is_series and not value.is_output
+        )
+
+    def list_row_ids(self, keys: Iterable[ValueKey]) -> tuple[int, ...]:
+        return tuple(self.values[key].row_id for key in keys if key in self.values)
+
+
+async def read_live_keys(connection: AsyncConnection, lineage: Lineage) -> LiveKeys:
+    components = (await connection.execute(build_live_rows_query(COMPONENTS, lineage))).all()
+    values = (await connection.execute(build_live_value_keys_query(lineage))).all()
+    return LiveKeys(
+        {
+            ComponentKey(name=row.name, component_type=row.component_type): row.row_id
+            for row in components
+        },
+        {
+            _build_value_key(row): LiveValue(row.row_id, row.is_output, row.value_kind == SERIES)
+            for row in values
+        },
+    )
+
+
+def _build_value_key(row: Row[Any]) -> ValueKey:
+    return ValueKey(row.component_type, row.component_name, row.attribute, row.is_unmapped)
+
+
+def build_change(parent: LiveRows, content: NetworkContent) -> Change:
+    """A changed value is one removal row and one new row; an unchanged one is nothing."""
+    held = {key: value for key, (_, value) in parent.values.items()}
+    return Change(
+        added_components=content.components - parent.components.keys(),
+        removed_components=tuple(
+            row_id for key, row_id in parent.components.items() if key not in content.components
+        ),
+        added_values={
+            key: value for key, value in content.values.items() if held.get(key) != value
+        },
+        removed_values=tuple(
+            row_id
+            for key, (row_id, value) in parent.values.items()
+            if content.values.get(key) != value
+        ),
+    )
+
+
+async def create_version(
+    connection: AsyncConnection, parent: VersionAt, fields: VersionFields, change: Change
+) -> Row[Any]:
+    network_id = parent.row.network_id
+    number = await _read_next_version_number(connection, network_id)
+    statement = (
+        insert(VERSION)
+        .values(
+            network_id=network_id, version_number=number, ancestors=[number, *parent.row.ancestors]
+        )
+        .values(parent_version_number=parent.row.version_number)
+        .values(keyframe_snapshot_id=parent.row.keyframe_snapshot_id)
+        .values(changes_since_keyframe=parent.row.changes_since_keyframe + change.count)
+        .values(serialize_version_fields(fields))
+        .returning(*VERSION.c)
+    )
+    row = (await connection.execute(statement)).one()
+    await write_change(connection, network_id, number, fields.framework_name, change)
+    return row
+
+
+def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
+    return {
+        "title": fields.title,
+        "description": fields.description,
+        "created_at": fields.created_at,
+        "last_accessed_at": fields.created_at,
+        "status": fields.status.value,
+        "framework_name": fields.framework_name,
+        "network_description": fields.network_description,
+        "metadata": dict(fields.metadata),
+        "timesteps": list(fields.timesteps),
+        "authoring_run_id": fields.authoring_run_id,
+        "authoring_attempt_id": fields.authoring_attempt_id,
+        "restored_from": fields.restored_from,
+        **_serialize_copied_from(fields.copied_from),
+        "authoring_import_id": fields.authoring_import_id,
+    }
+
+
+def _serialize_copied_from(copied_from: CopiedFrom | None) -> dict[str, str | None]:
+    if copied_from is None:
+        return {}
+    return {
+        "copied_from_project": copied_from.project,
+        "copied_from_network": copied_from.network,
+        "copied_from_version_id": copied_from.version_id,
+    }
+
+
+async def _read_next_version_number(connection: AsyncConnection, network_id: int) -> int:
+    statement = select(func.max(VERSION.c.version_number)).where(VERSION.c.network_id == network_id)
+    highest: int = (await connection.execute(statement)).scalar_one()
+    return highest + 1
+
+
+async def write_change(
+    connection: AsyncConnection, network_id: int, number: int, framework_name: str, change: Change
+) -> None:
+    """``number`` is the version that makes the change."""
+    added = {"network_id": network_id, "added_in": number}
+    components = [
+        {**added, "component_type": key.component_type, "name": key.name}
+        for key in change.added_components
+    ]
+    values = [
+        {**added, **_serialize_value_row(framework_name, key, value)}
+        for key, value in change.added_values.items()
+    ]
+    await _insert_rows(connection, COMPONENT, components)
+    await _insert_rows(connection, VALUE, values)
+    if change.copied_values is not None:
+        await change.copied_values.write(connection, network_id, number)
+    for table, row_ids in (
+        (COMPONENT_REMOVAL, change.removed_components),
+        (VALUE_REMOVAL, change.removed_values),
+    ):
+        removals = [
+            {"network_id": network_id, "row_id": row_id, "removed_in": number} for row_id in row_ids
+        ]
+        await _insert_rows(connection, table, removals)
+
+
+async def _insert_rows(
+    connection: AsyncConnection, table: Table, rows: list[dict[str, Any]]
+) -> None:
+    if rows:
+        await connection.execute(insert(table), rows)
+
+
+def _serialize_value_row(framework_name: str, key: ValueKey, value: StoredValue) -> dict[str, Any]:
+    return {
+        "component_type": key.component_type,
+        "component_name": key.component_name,
+        "attribute": key.attribute,
+        "is_unmapped": key.is_unmapped,
+        "is_output": is_output(framework_name, key),
+        **serialize_stored_value(value),
+    }
+
+
+async def update_current_version(
+    connection: AsyncConnection, network: HeldNetwork, written: Row[Any], expected: int
+) -> bool:
+    """The guard of design section 7: the write and the check are one statement. False
+    when the current version was not ``expected``."""
+    statement = (
+        update(NETWORK)
+        .where(
+            NETWORK.c.network_id == network.network_id,
+            NETWORK.c.current_version_number == expected,
+        )
+        .values(current_version_number=written.version_number)
+    )
+    return bool((await connection.execute(statement)).rowcount)

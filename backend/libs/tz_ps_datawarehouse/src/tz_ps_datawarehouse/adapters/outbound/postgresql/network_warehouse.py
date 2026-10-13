@@ -1,0 +1,511 @@
+"""Networks as lineage rows. A handover, a series change and a single version's delete
+raise NotImplementedError."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import replace
+from datetime import datetime
+from typing import Any, NamedTuple
+
+from sqlalchemy import Row, Select, delete, insert, select
+from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from tz_ps_models import (
+    CopiedFrom,
+    HeldSeries,
+    NetworkDiff,
+    NetworkDocument,
+    NetworkKey,
+    NetworkModel,
+    NetworkRecord,
+    NetworkStatus,
+    NetworkVersion,
+    ProjectModel,
+    SeriesIdentity,
+    SeriesIndex,
+    SeriesSelection,
+    VersionId,
+    VersionInfo,
+)
+from tz_ps_ports import NetworkHandover, StoredObject
+
+from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
+    UpdateRequest,
+    build_change_without_outputs,
+    build_fields,
+    build_model_change,
+    build_sliced_change,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
+    COMPONENTS,
+    VALUES,
+    VersionAt,
+    build_component_count_query,
+    build_live_rows_query,
+    build_live_values_without_series_query,
+    find_version,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
+    BYTE_ORDER,
+    build_network_record,
+    build_network_records_query,
+    build_version_info,
+    share_project_row,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
+    Change,
+    HeldNetwork,
+    VersionFields,
+    create_version,
+    serialize_version_fields,
+    update_current_version,
+    write_change,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import NETWORK, PROJECT, VERSION
+from tz_ps_datawarehouse.adapters.outbound.postgresql._snapshots import (
+    create_snapshot,
+    write_first_keyframe,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
+    SERIES,
+    build_document,
+    build_document_without_series,
+    build_network_content,
+)
+from tz_ps_datawarehouse.errors import (
+    CorruptRecordError,
+    NetworkAlreadyExistsError,
+    NetworkNotFoundError,
+    ProjectNotFoundError,
+    VersionConflictError,
+    VersionNotFoundError,
+)
+from tz_ps_datawarehouse.warehouse import (
+    AsyncNetworkWarehouse,
+    SeriesChange,
+    SolveResult,
+    TimestepsChange,
+    list_selected_versions,
+    validate_update_arguments,
+)
+
+logger = logging.getLogger(__name__)
+
+FIRST_VERSION = 1
+LAST_VERSION = 2**31 - 1
+"""The highest number the ``int`` version columns hold."""
+NO_HANDOVER = "the PostgreSQL warehouse crosses no handover yet"
+NO_VERSION_DELETE = "the PostgreSQL warehouse deletes no single version yet"
+
+
+class _VersionRows(NamedTuple):
+    """One version's live rows, with no series number among them."""
+
+    found: VersionAt
+    components: list[Row[Any]]
+    values: list[Row[Any]]
+    component_counts: dict[str, int]
+
+    def build_record(self, key: NetworkKey) -> NetworkRecord:
+        return build_network_record(key, self.found.row, self.component_counts)
+
+    def list_held_series(self) -> tuple[HeldSeries, ...]:
+        return tuple(
+            sorted(
+                HeldSeries(_build_series_identity(row), row.length)
+                for row in self.values
+                if row.value_kind == SERIES and not row.is_output and row.length
+            )
+        )
+
+
+class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    @property
+    def keeps_history(self) -> bool:
+        return True
+
+    async def add(
+        self,
+        network: NetworkModel,
+        title: str,
+        *,
+        description: str = "",
+        copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
+    ) -> VersionInfo:
+        document = network.model_dump(mode="json")
+        fields = replace(
+            build_fields(document, title, description),
+            copied_from=copied_from,
+            authoring_import_id=authoring_import_id,
+        )
+        async with self._engine.begin() as connection:
+            project_id = await share_project_row(connection, network.project_name)
+            if project_id is None:
+                raise_logged(logger, ProjectNotFoundError(network.project_name))
+            network_id = await _create_network(connection, project_id, network, fields.created_at)
+            row = await _create_first_version(connection, network_id, fields)
+            content = build_network_content(document)
+            change = Change(added_components=content.components, added_values=content.values)
+            await write_change(connection, network_id, FIRST_VERSION, fields.framework_name, change)
+            await write_first_keyframe(
+                connection, network_id, FIRST_VERSION, row.keyframe_snapshot_id
+            )
+        logger.info("created network %r (project %r)", network.name, network.project_name)
+        return build_version_info(row)
+
+    async def update(
+        self,
+        key: NetworkKey,
+        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        title: str,
+        *,
+        status: NetworkStatus | None = None,
+        description: str = "",
+        parent_version_id: VersionId = VersionId.LATEST,
+        expected_version_id: VersionId | None = None,
+        restored_from: VersionId | None = None,
+    ) -> VersionInfo:
+        validate_update_arguments(content, status, parent_version_id, expected_version_id)
+        request = UpdateRequest(
+            key, content, title, status, description, expected_version_id, restored_from
+        )
+        async with self._engine.begin() as connection:
+            network = await _lock_network(connection, key)
+            parent = await _get_version_at(connection, key, network, parent_version_id)
+            written = await _write_version(connection, network, parent, request)
+        logger.info(
+            "saved version %d of network %r (project %r)",
+            written.version_number,
+            key.name,
+            key.project,
+        )
+        return build_version_info(written)
+
+    async def write_handover(
+        self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
+    ) -> None:
+        raise NotImplementedError(NO_HANDOVER)
+
+    async def write_input_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        raise NotImplementedError(NO_HANDOVER)
+
+    async def get_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        rows = await self._read_version_without_series(key, version_id)
+        return SeriesIndex(rows.build_record(key), rows.list_held_series())
+
+    async def _read_version_without_series(
+        self, key: NetworkKey, version_id: VersionId | None
+    ) -> _VersionRows:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            lineage = found.lineage
+            components = await connection.execute(build_live_rows_query(COMPONENTS, lineage))
+            values = await connection.execute(build_live_values_without_series_query(lineage))
+            counts = await connection.execute(build_component_count_query(lineage))
+            counted = {row.component_type: row.count for row in counts}
+            return _VersionRows(found, list(components), list(values), counted)
+
+    async def get_document(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkDocument:
+        rows = await self._read_version_without_series(key, version_id)
+        try:
+            document = build_document_without_series(
+                key, rows.found.row, rows.components, rows.values
+            )
+        except KeyError as unreadable:
+            raise_logged(
+                logger, CorruptRecordError(_build_record_identity(key, rows.found)), unreadable
+            )
+        return NetworkDocument(rows.build_record(key), document, rows.list_held_series())
+
+    async def get_version(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkVersion:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            components = (
+                await connection.execute(build_live_rows_query(COMPONENTS, found.lineage))
+            ).all()
+            values = (await connection.execute(build_live_rows_query(VALUES, found.lineage))).all()
+        try:
+            model = NetworkModel.model_validate(build_document(key, found.row, components, values))
+        except (KeyError, TypeError, ValueError) as unreadable:
+            raise_logged(logger, CorruptRecordError(_build_record_identity(key, found)), unreadable)
+        return NetworkVersion(network=model, version=build_version_info(found.row))
+
+    async def build_diff(
+        self, network: NetworkModel, *, version_id: VersionId | None = None
+    ) -> NetworkDiff:
+        stored = await self.get_version(network.network_key, version_id=version_id)
+        return build_network_diff(stored.network, network, log=logger)
+
+    async def get_record(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> NetworkRecord:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            counts = (await connection.execute(build_component_count_query(found.lineage))).all()
+        return build_network_record(
+            key, found.row, {row.component_type: row.count for row in counts}
+        )
+
+    async def list_versions(
+        self,
+        key: NetworkKey,
+        *,
+        solved: bool | None = None,
+        status: NetworkStatus | None = None,
+        run_id: str | None = None,
+        parent_version_id: VersionId | None = None,
+    ) -> list[VersionInfo]:
+        statement = select(VERSION).order_by(VERSION.c.version_number)
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            where = VERSION.c.network_id == network.network_id
+            rows = (await connection.execute(statement.where(where))).all()
+        return list_selected_versions(
+            [build_version_info(row) for row in rows],
+            solved=solved,
+            status=status,
+            run_id=run_id,
+            parent_version_id=parent_version_id,
+        )
+
+    async def delete(self, key: NetworkKey) -> None:
+        async with self._engine.begin() as connection:
+            network = await _lock_network(connection, key)
+            await connection.execute(
+                delete(NETWORK).where(NETWORK.c.network_id == network.network_id)
+            )
+        logger.info("deleted network %r (project %r)", key.name, key.project)
+
+    async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
+        raise NotImplementedError(NO_VERSION_DELETE)
+
+    async def exists(self, key: NetworkKey) -> bool:
+        async with self._engine.connect() as connection:
+            found = await connection.execute(_select_network_id(key))
+            return found.first() is not None
+
+    async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
+        statement = build_network_records_query()
+        if project is not None:
+            statement = statement.where(PROJECT.c.name == get_project_name(project))
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).all()
+        return [
+            build_network_record(NetworkKey(row.project, row.name), row, row.component_counts or {})
+            for row in rows
+        ]
+
+    async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
+        statement = _select_keys()
+        if project is not None:
+            statement = statement.where(PROJECT.c.name == get_project_name(project))
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).all()
+        return [NetworkKey(project=row.project, name=row.name) for row in rows]
+
+
+def _as_version_number(version_id: str) -> int | None:
+    """None for an id this backend never mints, such as ``"01"`` or ``"v1"``."""
+    try:
+        number = int(version_id)
+    except ValueError:
+        return None
+    if str(number) != version_id or not FIRST_VERSION <= number <= LAST_VERSION:
+        return None
+    return number
+
+
+def _build_record_identity(key: NetworkKey, found: VersionAt) -> str:
+    return f"{key.project}/{key.name} version {found.row.version_number}"
+
+
+def _build_series_identity(row: Row[Any]) -> SeriesIdentity:
+    return SeriesIdentity(row.component_type, row.component_name, row.attribute)
+
+
+async def _write_version(
+    connection: AsyncConnection, network: HeldNetwork, parent: VersionAt, request: UpdateRequest
+) -> Row[Any]:
+    if isinstance(request.content, SolveResult):
+        return await _write_run_version(connection, network, parent, request, request.content)
+    change, fields = await _build_person_change(connection, parent, request)
+    fields = replace(fields, restored_from=request.restored_from)
+    written = await create_version(connection, parent, fields, change)
+    expected = _build_expected_number(request.expected_version_id, network)
+    if not await update_current_version(connection, network, written, expected):
+        current = VersionId(str(network.current_version_number))
+        expected_id = request.expected_version_id or current
+        raise_logged(logger, VersionConflictError(request.key, expected_id, current))
+    return written
+
+
+async def _build_person_change(
+    connection: AsyncConnection, parent: VersionAt, request: UpdateRequest
+) -> tuple[Change, VersionFields]:
+    content = request.content
+    if isinstance(content, NetworkModel):
+        return await build_model_change(connection, parent, request, content)
+    if isinstance(content, SeriesChange):
+        raise NotImplementedError(NO_HANDOVER)
+    if isinstance(content, TimestepsChange):
+        return await build_sliced_change(connection, parent, request, content)
+    return await build_change_without_outputs(connection, parent, request)
+
+
+def _build_expected_number(expected_version_id: VersionId | None, network: HeldNetwork) -> int:
+    """A guard naming no version this backend mints expects a number no version holds."""
+    if expected_version_id is None:
+        return network.current_version_number
+    return _as_version_number(expected_version_id) or 0
+
+
+async def _write_run_version(
+    connection: AsyncConnection,
+    network: HeldNetwork,
+    parent: VersionAt,
+    request: UpdateRequest,
+    result: SolveResult,
+) -> Row[Any]:
+    """A run's save never conflicts: it takes the current version only while its parent
+    still holds it, and otherwise stays in the history."""
+    if result.handover is not None:
+        raise NotImplementedError(NO_HANDOVER)
+    attempt = result.authored_by
+    replayed = await _find_attempt_version(connection, network.network_id, attempt.attempt_id)
+    if replayed is not None:
+        return replayed
+    change, fields = await build_change_without_outputs(connection, parent, request)
+    authored = replace(
+        fields,
+        authoring_run_id=attempt.run_id,
+        authoring_attempt_id=attempt.attempt_id,
+        restored_from=request.restored_from,
+    )
+    written = await create_version(connection, parent, authored, change)
+    await update_current_version(connection, network, written, parent.row.version_number)
+    return written
+
+
+async def _find_attempt_version(
+    connection: AsyncConnection, network_id: int, attempt_id: str
+) -> Row[Any] | None:
+    statement = select(VERSION).where(
+        VERSION.c.network_id == network_id, VERSION.c.authoring_attempt_id == attempt_id
+    )
+    return (await connection.execute(statement)).first()
+
+
+async def _get_version_at(
+    connection: AsyncConnection,
+    key: NetworkKey,
+    network: HeldNetwork,
+    version_id: VersionId | None,
+) -> VersionAt:
+    if version_id is None or version_id == VersionId.LATEST:
+        number: int | None = network.current_version_number
+    else:
+        number = _as_version_number(version_id)
+    found = None if number is None else await find_version(connection, network.network_id, number)
+    if found is None:
+        raise_logged(logger, VersionNotFoundError(key, version_id or VersionId.LATEST))
+    return found
+
+
+def _select_keys() -> Select[Any]:
+    return (
+        select(PROJECT.c.name.label("project"), NETWORK.c.name)
+        .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
+        .order_by(PROJECT.c.name.collate(BYTE_ORDER), NETWORK.c.name.collate(BYTE_ORDER))
+    )
+
+
+def _select_network_id(key: NetworkKey) -> Select[Any]:
+    return (
+        select(NETWORK.c.network_id)
+        .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
+        .where(PROJECT.c.name == key.project, NETWORK.c.name == key.name)
+    )
+
+
+async def _lock_network(connection: AsyncConnection, key: NetworkKey) -> HeldNetwork:
+    """For a write: two writes to one network take their version numbers in turn."""
+    return await _get_locked_network(connection, key, _build_network_row_query().with_for_update())
+
+
+async def _lock_network_for_read(connection: AsyncConnection, key: NetworkKey) -> HeldNetwork:
+    """For a read: no write changes the network, and no rename moves its project, until
+    the read's transaction ends."""
+    held = _build_network_row_query().with_for_update(read=True)
+    return await _get_locked_network(connection, key, held)
+
+
+def _build_network_row_query() -> Select[Any]:
+    return select(NETWORK.c.network_id, NETWORK.c.current_version_number)
+
+
+async def _get_locked_network(
+    connection: AsyncConnection, key: NetworkKey, statement: Select[Any]
+) -> HeldNetwork:
+    project_id = await share_project_row(connection, key.project)
+    row = None
+    if project_id is not None:
+        where = (NETWORK.c.project_id == project_id, NETWORK.c.name == key.name)
+        row = (await connection.execute(statement.where(*where))).first()
+    if row is None:
+        raise_logged(logger, NetworkNotFoundError(key))
+    return HeldNetwork(row.network_id, row.current_version_number)
+
+
+async def _create_network(
+    connection: AsyncConnection, project_id: int, network: NetworkModel, created_at: datetime
+) -> int:
+    statement = (
+        insert_or_ignore(NETWORK)
+        .values(project_id=project_id, name=network.name, created_at=created_at)
+        .values(current_version_number=FIRST_VERSION)
+        .on_conflict_do_nothing(index_elements=[NETWORK.c.project_id, NETWORK.c.name])
+        .returning(NETWORK.c.network_id)
+    )
+    network_id: int | None = (await connection.execute(statement)).scalar()
+    if network_id is None:
+        raise_logged(logger, NetworkAlreadyExistsError(network.network_key))
+    return network_id
+
+
+async def _create_first_version(
+    connection: AsyncConnection, network_id: int, fields: VersionFields
+) -> Row[Any]:
+    """The first version is its own keyframe."""
+    keyframe_id = await create_snapshot(connection, network_id, FIRST_VERSION)
+    statement = (
+        insert(VERSION)
+        .values(network_id=network_id, version_number=FIRST_VERSION, ancestors=[FIRST_VERSION])
+        .values(keyframe_snapshot_id=keyframe_id, changes_since_keyframe=0)
+        .values(serialize_version_fields(fields))
+        .returning(*VERSION.c)
+    )
+    return (await connection.execute(statement)).one()
