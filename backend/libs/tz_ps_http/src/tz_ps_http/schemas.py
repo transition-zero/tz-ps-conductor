@@ -16,7 +16,6 @@ from pydantic import (
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import (
-    UNASSIGNED_PROJECT_TOKEN,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
@@ -29,6 +28,7 @@ from tz_ps_models import (
     SeriesSupport,
     ValueType,
     validate_addressable_name,
+    validate_project_name,
 )
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
@@ -111,14 +111,8 @@ AddressableName = Annotated[TrimmedName, AfterValidator(validate_addressable_nam
 names: a project and a network."""
 
 
-def validate_project_name(name: str) -> str:
-    if name == UNASSIGNED_PROJECT_TOKEN:
-        raise ValueError(f"name {name!r} is reserved for the unassigned project")
-    return name
-
-
 # Not folded into AddressableName: a network may be called by the token.
-ProjectName = Annotated[AddressableName, AfterValidator(validate_project_name)]
+ProjectName = Annotated[TrimmedName, AfterValidator(validate_project_name)]
 
 
 class ProjectCreate(BaseModel):

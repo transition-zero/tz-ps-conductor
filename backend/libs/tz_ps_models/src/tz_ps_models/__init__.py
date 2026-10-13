@@ -70,6 +70,7 @@ from tz_ps_models.project import (
     ProjectAlias,
     ProjectModel,
     ProjectRecord,
+    validate_project_name,
 )
 from tz_ps_models.references import (
     IncomingReference,
@@ -120,6 +121,7 @@ __all__ = [
     "ProjectModel",
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
+    "validate_project_name",
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",

@@ -29,15 +29,19 @@ class ProjectModel(NamedModel):
     @field_validator("name")
     @classmethod
     def _validate_name(cls, name: str) -> str:
-        if name == "":
-            return name
-        if name.strip() != name:
-            if name.strip() == "":
-                raise ValueError("name must be non-empty")
-            raise ValueError(f"name {name!r} has leading/trailing whitespace")
-        if name == UNASSIGNED_PROJECT_TOKEN:
-            raise ValueError(f"name {name!r} is reserved for the unassigned project")
-        return validate_addressable_name(name)
+        return validate_project_name(name)
+
+
+def validate_project_name(name: str) -> str:
+    if name == "":
+        return name
+    if name.strip() != name:
+        if name.strip() == "":
+            raise ValueError("name must be non-empty")
+        raise ValueError(f"name {name!r} has leading/trailing whitespace")
+    if name == UNASSIGNED_PROJECT_TOKEN:
+        raise ValueError(f"name {name!r} is reserved for the unassigned project")
+    return validate_addressable_name(name)
 
 
 class ProjectRecord(BaseModel):

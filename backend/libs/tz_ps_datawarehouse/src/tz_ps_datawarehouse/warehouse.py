@@ -45,6 +45,7 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    validate_project_name,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
@@ -200,7 +201,7 @@ def validate_not_reserved(target_logger: logging.Logger, name: str) -> None:
 def validate_renameable(target_logger: logging.Logger, old: str, new_name: str) -> None:
     for name in (old, new_name):
         validate_not_reserved(target_logger, name)
-    ProjectModel(name=new_name)
+    validate_project_name(new_name)
 
 
 class ProjectWarehouse(Protocol):

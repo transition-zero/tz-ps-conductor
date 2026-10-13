@@ -466,6 +466,9 @@ repeated here.
   created and then never be readable. `tz_ps_http.schemas.AddressableName` restates the
   rule so the failure is a 422 with a field entry, and `routes._build_path`
   percent-encodes every `Location` header, because the rule still admits a space.
+  `validate_project_name` (tz_ps_models `project.py`) is the whole rule for a project
+  name, and it accepts `""`, the reserved project. `ProjectModel`, the warehouse's
+  `validate_renameable` and `tz_ps_http.schemas.ProjectName` call it; do not copy it.
 - **A component is addressed as `…/components/{type}/{component_name:path}`.** The name
   is the rest of the path, so an imported PyPSA bus named `north/south` is read with the
   slash left in or percent-encoded, and a component name is not an `AddressableName`.
