@@ -294,7 +294,7 @@ def _(lifecycle_context: LifecycleContext, run_store: DurableRunStore, attempt: 
     assert (page["attempt"]["job_id"], page["attempt"]["attempt"]) == (job_id, attempt), page
 
 
-@then(parsers.parse("the log counts {restart:d} restarts of its attempt"))
+@then(parsers.parse("the log counts the attempt's restarts as {restart:d}"))
 def _(lifecycle_context: LifecycleContext, restart: int) -> None:
     page = _page(lifecycle_context)
     assert page["attempt"] is not None, page
