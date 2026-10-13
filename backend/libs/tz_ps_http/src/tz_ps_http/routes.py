@@ -2318,6 +2318,7 @@ def get_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schema
 
 
 _NETWORK_FILE_WARNING = "network-file-warning"
+_NETWORK_FILE_VALUE_LEFT_OUT = "network-file-value-left-out"
 
 
 def _build_import_resource(
@@ -2341,7 +2342,11 @@ def _build_import_resource(
         network=_find_imported_network(imported, projects),
         warnings=[
             schemas.WriteWarning(
-                type=_NETWORK_FILE_WARNING, location=warning.location, message=warning.message
+                type=_NETWORK_FILE_VALUE_LEFT_OUT
+                if warning.value_left_out
+                else _NETWORK_FILE_WARNING,
+                location=warning.location,
+                message=warning.message,
             )
             for warning in (outcome.warnings if outcome else ())
         ],

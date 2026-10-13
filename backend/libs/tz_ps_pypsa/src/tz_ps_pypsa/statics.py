@@ -4,9 +4,21 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from pydantic import ValidationError
-from tz_ps_models import ComponentModel, NetworkFileWarning, NetworkModel
+from tz_ps_models import (
+    ComponentModel,
+    Inconsistency,
+    InvalidNetworkValuesError,
+    NetworkFileWarning,
+    NetworkModel,
+)
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
+from tz_ps_pypsa.invalid_values import (
+    find_invalid_fields,
+    is_missing_any,
+    log_value_left_out,
+    show_value,
+)
 from tz_ps_pypsa.models import parse_component
 from tz_ps_pypsa.piecewise import import_curves
 from tz_ps_pypsa.registry import build_standard_type_table
@@ -314,33 +326,69 @@ def _import_statics(
         }
 
         ## Build and validate a component
+        metadata["name"] = component_name
+        metadata["component_type"] = component_type
+        metadata["unmapped"] = _build_unmapped_values(
+            statics, component_name, undeclared, component_type
+        )
         try:
-            metadata["name"] = component_name
-            metadata["component_type"] = component_type
-            metadata["unmapped"] = _build_unmapped_values(
-                statics, component_name, undeclared, component_type
-            )
             new_component: ComponentModel = parse_component(metadata)
         except ValidationError as refused:
-            # A row the registry cannot validate is stored as a generic component rather
-            # than failing the import, so a registry gap costs one component's typing
-            # instead of the whole file. It is a gap either way, so say so: the
-            # projection check counts these after the fact, and this is the only signal
-            # anyone importing a file in earnest would see.
-            logger.warning(
-                "%s %r did not validate against the registry and was stored as a generic "
-                "component: %s",
-                component_type,
-                component_name,
-                "; ".join(
-                    f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
-                    for error in refused.errors()
-                ),
-                extra=NetworkFileWarning.build_log_extra(component_type, str(component_name)),
-            )
-            new_component = ComponentModel(**metadata)
+            new_component = _build_without_invalid_values(metadata, refused, component_type)
 
         base_model.add_or_replace(new_component)
+
+
+def _build_without_invalid_values(
+    metadata: dict[str, Any], refused: ValidationError, component_type: str
+) -> ComponentModel:
+    """The component with each value the framework refused left unset, so a person can put
+    it right in the editor. A component that cannot be built without one fails the import,
+    since the network could not hold it."""
+    name = str(metadata["name"])
+    invalid = find_invalid_fields(refused, component_type, metadata)
+    if not invalid:
+        return _build_generic_component(metadata, refused, component_type)
+    kept = {field: value for field, value in metadata.items() if field not in invalid}
+    try:
+        component = parse_component(kept)
+    except ValidationError as still_refused:
+        if not is_missing_any(still_refused, component_type, invalid):
+            return _build_generic_component(metadata, refused, component_type)
+        raise InvalidNetworkValuesError(
+            Inconsistency(
+                component_type,
+                name,
+                field,
+                f"{show_value(metadata[field])} is not valid, and the {component_type} "
+                f"needs one: {reason}",
+            )
+            for field, reason in invalid.items()
+        ) from still_refused
+    for field, reason in invalid.items():
+        log_value_left_out(component_type, name, field, metadata[field], reason)
+    return component
+
+
+def _build_generic_component(
+    metadata: dict[str, Any], refused: ValidationError, component_type: str
+) -> ComponentModel:
+    # A row the registry cannot validate is stored as a generic component rather than
+    # failing the import, so a registry gap costs one component's typing instead of the
+    # whole file. It is a gap either way, so say so: the projection check counts these
+    # after the fact, and this is the only signal anyone importing a file in earnest
+    # would see.
+    logger.warning(
+        "%s %r did not validate against the registry and was stored as a generic component: %s",
+        component_type,
+        metadata["name"],
+        "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+            for error in refused.errors()
+        ),
+        extra=NetworkFileWarning.build_log_extra(component_type, str(metadata["name"])),
+    )
+    return ComponentModel(**metadata)
 
 
 def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:

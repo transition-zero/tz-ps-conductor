@@ -1,7 +1,7 @@
 import { CheckCircleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { formatCount, plural } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
@@ -14,6 +14,9 @@ import {
 } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 
+// The slug the API gives a value the framework refused, which the import left out.
+const VALUE_LEFT_OUT = "network-file-value-left-out";
+
 function axisLine(timesteps: readonly string[]): string {
 	return timesteps.length === 0
 		? "No time axis"
@@ -22,6 +25,8 @@ function axisLine(timesteps: readonly string[]): string {
 
 export function ImportedSummary({ network }: { network: Network }) {
 	const titleId = useId();
+	const warningsId = useId();
+	const warningList = useRef<HTMLUListElement>(null);
 	const navigate = useNavigate();
 	const imported = useRouterState({
 		select: (state) => state.location.state.imported,
@@ -42,6 +47,9 @@ export function ImportedSummary({ network }: { network: Network }) {
 		.map(([token, count]) => ({ type: typeNameOf(names, token), count }))
 		.sort((a, b) => a.type.localeCompare(b.type));
 	const { warnings } = imported;
+	const leftOut = warnings.filter(
+		(warning) => warning.type === VALUE_LEFT_OUT,
+	).length;
 
 	const dismiss = () =>
 		void navigate({
@@ -67,12 +75,34 @@ export function ImportedSummary({ network }: { network: Network }) {
 					))}
 				</ul>
 				<div>{axisLine(imported.network.timesteps ?? [])}</div>
+				{leftOut > 0 && (
+					<div className="text-foreground">
+						{leftOut === 1
+							? "1 value was left unset because it was not valid. Put it right in the grid."
+							: `${formatCount(leftOut)} values were left unset because they were not valid. Put them right in the grid.`}{" "}
+						<button
+							type="button"
+							className="text-link"
+							onClick={() => {
+								warningList.current?.scrollIntoView({ block: "nearest" });
+								warningList.current?.focus();
+							}}
+						>
+							See the warnings
+						</button>
+					</div>
+				)}
 				{warnings.length === 0 ? (
 					<div>No warnings</div>
 				) : (
 					<div>
-						<div>{plural(warnings.length, "warning")}</div>
-						<ul className="list-disc ps-4">
+						<div id={warningsId}>{plural(warnings.length, "warning")}</div>
+						<ul
+							ref={warningList}
+							tabIndex={-1}
+							aria-labelledby={warningsId}
+							className="list-disc ps-4"
+						>
 							{warnings.map((warning) => (
 								<li key={`${warning.location}-${warning.message}`}>
 									{warning.location}: {warning.message}

@@ -7,7 +7,13 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from tz_ps_models import ComponentKey, Framework, NetworkFileWarning, NetworkModel
+from tz_ps_models import (
+    ComponentKey,
+    Framework,
+    InvalidNetworkValuesError,
+    NetworkFileWarning,
+    NetworkModel,
+)
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus
 from tz_ps_pypsa.statics import build_type_names_to_keep
@@ -620,26 +626,22 @@ class TestTheGenericFallback:
 
     @staticmethod
     def _network_with_a_bad_row() -> SimpleNamespace:
-        # A declared attribute holding a value of the wrong type is what the typed model
-        # refuses; the generic model accepts any scalar.
-        buses = _mock_components(
-            "Bus",
-            defaults={"v_nom": 1.0},
-            rows={"z1": {"v_nom": "not-a-number"}},
-        )
-        return SimpleNamespace(name="n", components=[buses], snapshots=None)
+        # A type the registry does not declare is what the typed models refuse as a whole;
+        # a value refused at one field is left out instead, so it does not reach here.
+        widgets = _mock_components("Widget", defaults={"size": 1.0}, rows={"z1": {"size": 2.0}})
+        return SimpleNamespace(name="n", components=[widgets], snapshots=None)
 
     def test_the_component_is_still_imported(self) -> None:
         model = _import(self._network_with_a_bad_row())
 
-        assert model.find_component(ComponentKey("z1", "Bus")) is not None
+        assert model.find_component(ComponentKey("z1", "Widget")) is not None
 
     def test_falling_back_is_warned_about(self, caplog: pytest.LogCaptureFixture) -> None:
         with caplog.at_level("WARNING"):
             _import(self._network_with_a_bad_row())
 
         warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-        assert any("Bus" in message and "z1" in message for message in warnings)
+        assert any("Widget" in message and "z1" in message for message in warnings)
 
     def test_falling_back_is_located_at_the_component(
         self, caplog: pytest.LogCaptureFixture
@@ -650,7 +652,7 @@ class TestTheGenericFallback:
 
         # Assert
         located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
-        assert [warning.location for warning in located if warning is not None] == ["Bus.z1"]
+        assert [warning.location for warning in located if warning is not None] == ["Widget.z1"]
 
     def test_a_component_the_registry_validates_is_not_warned_about(
         self, caplog: pytest.LogCaptureFixture
@@ -828,3 +830,21 @@ class TestASpellingThatDiffersOnlyByCase:
             _import(SimpleNamespace(name="n", components=[components], snapshots=None))
 
         assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == []
+
+
+class TestImportRefusesAComponentWithoutItsRequiredValue:
+    def test_an_invalid_bus_fails_the_import_naming_the_generator(self) -> None:
+        # Arrange
+        generators = _mock_components(
+            "Generator",
+            defaults={"bus": "", "p_nom": 0.0},
+            rows={"gen_1": {"bus": 5, "p_nom": 10.0}},
+        )
+        network = SimpleNamespace(name="n", components=[generators], snapshots=None)
+
+        # Act
+        with pytest.raises(InvalidNetworkValuesError) as refused:
+            _import(network)
+
+        # Assert
+        assert [problem.location for problem in refused.value.problems] == ["Generator.gen_1.bus"]

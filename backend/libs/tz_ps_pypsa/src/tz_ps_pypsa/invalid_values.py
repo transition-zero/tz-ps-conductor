@@ -1,0 +1,88 @@
+"""How the import leaves out a value the framework refuses, and says so."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from pydantic import ValidationError
+from tz_ps_models import NetworkFileWarning
+
+logger = logging.getLogger(__name__)
+
+# Long enough to recognise a value, short enough that a warning stays one line.
+_SHOWN_VALUE_LENGTH = 40
+_IDENTITY_FIELDS = frozenset({"name", "component_type", "unmapped"})
+
+
+def find_invalid_fields(
+    refused: ValidationError, component_type: str, metadata: Mapping[str, Any]
+) -> dict[str, str]:
+    """Each field of ``metadata`` the framework refused, with its first reason. An error
+    located at no single field the row holds is not one of them."""
+    invalid: dict[str, str] = {}
+    for error in refused.errors():
+        location = error["loc"]
+        # The component union is tagged by type, so a field's error sits under the tag.
+        if len(location) < 2 or location[0] != component_type:
+            continue
+        field = location[1]
+        if isinstance(field, str) and field in metadata and field not in _IDENTITY_FIELDS:
+            invalid.setdefault(field, error["msg"])
+    return invalid
+
+
+def is_missing_any(
+    refused: ValidationError, component_type: str, fields: Mapping[str, Any]
+) -> bool:
+    return any(
+        error["type"] == "missing" and tuple(error["loc"][:2]) == (component_type, field)
+        for error in refused.errors()
+        for field in fields
+    )
+
+
+def show_value(value: Any) -> str:
+    shown = repr(value)
+    if len(shown) <= _SHOWN_VALUE_LENGTH:
+        return shown
+    return shown[: _SHOWN_VALUE_LENGTH - 3] + "..."
+
+
+def log_value_left_out(
+    component_type: str, name: str, attribute: str, value: Any, reason: str
+) -> None:
+    logger.warning(
+        "%s is not a valid %s, so it was left unset: %s",
+        show_value(value),
+        attribute,
+        reason,
+        extra=NetworkFileWarning.build_log_extra(
+            component_type, name, attribute, value_left_out=True
+        ),
+    )
+
+
+def log_series_left_out(
+    component_type: str,
+    name: str,
+    attribute: str,
+    values: Sequence[Any],
+    timesteps: Sequence[Any],
+    refused: ValidationError,
+) -> None:
+    error = refused.errors()[0]
+    position = error["loc"][1] if len(error["loc"]) > 1 else None
+    if isinstance(position, int) and position < len(values):
+        where = f"{show_value(values[position])} at {timesteps[position]}"
+    else:
+        where = "a value"
+    logger.warning(
+        "the series holds %s, which is not valid, so the series was left out: %s",
+        where,
+        error["msg"],
+        extra=NetworkFileWarning.build_log_extra(
+            component_type, name, attribute, value_left_out=True
+        ),
+    )
