@@ -217,7 +217,9 @@ hooks.
   `src/features/forms/field-message.tsx`. Its line keeps its height whether it
   shows an error, a warning, a description or nothing, so a message appearing does not
   resize the form. Do not render `FieldError` or `FieldDescription` under a field
-  directly.
+  directly. The add and edit component sheet is the exception: its rows pass `compact`,
+  so an empty line takes no room, and a field's help shows only while focus is in its
+  row (`SheetRow` in `features/components/add/sheet-field.tsx`).
 - **Names are trimmed, not refused.** Spaces at either end show a warning, with a
   tooltip giving the saved name, and the trimmed value is sent. `nameProblem` and
   `projectNameProblem` in `src/features/forms/names.ts` check the trimmed name.

@@ -10,6 +10,7 @@ export function BoolToggle({
 	fallback,
 	resettable,
 	disabled = false,
+	describedBy,
 	onChange,
 }: {
 	id?: string;
@@ -18,6 +19,7 @@ export function BoolToggle({
 	fallback: unknown;
 	resettable: boolean;
 	disabled?: boolean;
+	describedBy?: string;
 	onChange: (value: boolean | null) => void;
 }) {
 	const unset = value === null || value === undefined;
@@ -28,6 +30,7 @@ export function BoolToggle({
 				checked={unset ? fallback === true : value === true}
 				disabled={disabled}
 				aria-label={unset ? `${name}, default` : name}
+				aria-describedby={describedBy}
 				className={cn(unset && "opacity-50")}
 				onCheckedChange={(checked) => onChange(checked)}
 			/>

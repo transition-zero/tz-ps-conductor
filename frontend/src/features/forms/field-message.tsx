@@ -8,20 +8,31 @@ import {
 import { isUntrimmed } from "./names";
 
 // The line under a field always takes its height, so a message appearing or
-// changing does not move the rest of the form.
+// changing does not move the rest of the form; a `compact` one takes none until it
+// has a message.
 export function FieldMessage({
 	error,
 	warning,
 	value,
 	description,
+	compact = false,
 }: {
 	error?: string;
 	warning?: string;
 	value?: string;
 	description?: string;
+	compact?: boolean;
 }) {
+	const empty =
+		error === undefined &&
+		warning === undefined &&
+		(value === undefined || !isUntrimmed(value)) &&
+		description === undefined;
+	if (compact && empty) {
+		return null;
+	}
 	return (
-		<div className="min-h-5 text-sm">
+		<div className={compact ? "text-sm" : "min-h-5 text-sm"}>
 			{error !== undefined ? (
 				<FieldError className="animate-in duration-150 fade-in-0">
 					{error}

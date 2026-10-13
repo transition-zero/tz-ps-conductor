@@ -1,0 +1,176 @@
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	fieldReference,
+	network,
+	networkPage,
+	project,
+	projectPage,
+	version,
+} from "#/test/fixtures";
+import { renderComponentGrid } from "#/test/networks";
+import { screen, userEvent, waitFor, within } from "#/test/render";
+import { server } from "#/test/server";
+
+const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
+	generators: componentTypeDescription("Generator", "generators", {
+		fields: [
+			field("bus", {
+				display_name: "Bus",
+				value_type: "string",
+				required: true,
+				references: fieldReference("Bus"),
+				description: "The bus the generator feeds.",
+			}),
+			field("p_nom", {
+				display_name: "P Nom",
+				unit: "MW",
+				default: 0,
+				description: "Nominal power.",
+			}),
+			field("committable", {
+				display_name: "Committable",
+				value_type: "bool",
+				default: false,
+				description: "Use unit commitment.",
+			}),
+			field("marginal_cost", {
+				display_name: "Marginal Cost",
+				unit: "currency/MWh",
+				default: 0,
+			}),
+		],
+	}),
+	buses: componentTypeDescription("Bus", "buses"),
+};
+
+const IBERIA = network("Iberia 2035", "iberia-base", {
+	version_id: "v-8",
+	component_counts: { generators: 1, buses: 1 },
+});
+
+function arrange() {
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getGetNetworkMockHandler(IBERIA),
+		getListNetworksMockHandler(networkPage([IBERIA])),
+		getListNetworkVersionsMockHandler({
+			items: [version(9, "Edit", { version_id: "v-9" })],
+			keeps_history: true,
+		}),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
+			HttpResponse.json(DESCRIPTIONS[String(params.type)]),
+		),
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ params }) =>
+				HttpResponse.json(
+					componentPage(
+						params.type === "buses"
+							? [component("Bus", "ES1")]
+							: [component("Generator", "ES1-solar", { bus: "ES1" })],
+					),
+				),
+		),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+	);
+}
+
+async function openSheet() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add generator" }),
+	);
+	const sheet = within(
+		await screen.findByRole("dialog", { name: "Add generator" }),
+	);
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	return sheet;
+}
+
+test.each([
+	["textbox", "P Nom", "Nominal power."],
+	["combobox", "Bus", "The bus the generator feeds."],
+	["checkbox", "Committable, default", "Use unit commitment."],
+] as const)(
+	"a %s's description is its accessible description, shown only while its field has focus",
+	async (role, name, description) => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		const input = sheet.getByRole(role, { name });
+		const help = sheet.getByText(description);
+
+		// Assert
+		expect(input).toHaveAccessibleDescription(description);
+		expect(help).toHaveClass("sr-only");
+
+		// Act
+		input.focus();
+
+		// Assert
+		await waitFor(() =>
+			expect(sheet.getByText(description)).not.toHaveClass("sr-only"),
+		);
+
+		// Act
+		input.blur();
+
+		// Assert
+		await waitFor(() =>
+			expect(sheet.getByText(description)).toHaveClass("sr-only"),
+		);
+	},
+);
+
+test("a field with no description has none", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	expect(
+		sheet.getByRole("textbox", { name: "Marginal Cost" }),
+	).not.toHaveAttribute("aria-describedby");
+});
+
+test("a refusal shows in the field it belongs to", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	const bus = sheet.getByRole("combobox", { name: "Bus" });
+	const message = await sheet.findByText("Bus is required.");
+	expect(bus.closest("[data-slot=field]")).toContainElement(message);
+});

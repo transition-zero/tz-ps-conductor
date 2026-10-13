@@ -32,22 +32,61 @@ import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular } from "../type-label";
 import { useDraft } from "../use-draft";
 
-function FieldRow({
+// One row: the label (and its hint) beside the input, stacked when the sheet is
+// narrow. A field's help shows while focus is inside the row and is otherwise left to
+// screen readers, through the input's aria-describedby.
+function SheetRow({
 	label,
 	htmlFor,
 	hint,
+	help,
+	invalid,
+	message,
+	children,
 }: {
 	label: string;
 	htmlFor: string;
 	hint?: string;
+	help?: string;
+	invalid: boolean;
+	message: ReactNode;
+	children: (describedBy: string | undefined) => ReactNode;
 }) {
+	const [focused, setFocused] = useState(false);
+	const helpId = useId();
+	const described = help === undefined || help === "" ? undefined : helpId;
 	return (
-		<div className="flex items-baseline justify-between gap-2">
-			<FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
-			{hint !== undefined && (
-				<span className="text-muted-foreground text-xs">{hint}</span>
-			)}
-		</div>
+		<Field
+			data-invalid={invalid}
+			className="gap-1 @sm:grid @sm:grid-cols-[9rem_minmax(0,1fr)] @sm:items-start @sm:gap-x-3"
+			onFocus={() => setFocused(true)}
+			onBlur={(event) => {
+				if (!event.currentTarget.contains(event.relatedTarget)) {
+					setFocused(false);
+				}
+			}}
+		>
+			<div className="flex min-w-0 flex-col @sm:min-h-7 @sm:justify-center">
+				<FieldLabel htmlFor={htmlFor} className="leading-tight">
+					{label}
+				</FieldLabel>
+				{hint !== undefined && (
+					<span className="text-muted-foreground text-xs">{hint}</span>
+				)}
+			</div>
+			<div className="flex min-w-0 flex-col gap-1">
+				{children(described)}
+				{described !== undefined && (
+					<p
+						id={described}
+						className={focused ? "text-muted-foreground text-xs" : "sr-only"}
+					>
+						{help}
+					</p>
+				)}
+				{message}
+			</div>
+		</Field>
 	);
 }
 
@@ -60,7 +99,7 @@ export function SheetSection({
 }) {
 	const heading = useId();
 	return (
-		<section aria-labelledby={heading} className="flex flex-col gap-3">
+		<section aria-labelledby={heading} className="flex flex-col gap-2">
 			<SectionLabel
 				id={heading}
 				render={(props) => <h3 {...props} />}
@@ -68,7 +107,7 @@ export function SheetSection({
 			>
 				{title}
 			</SectionLabel>
-			<FieldGroup className="gap-1">{children}</FieldGroup>
+			<FieldGroup className="gap-2">{children}</FieldGroup>
 		</section>
 	);
 }
@@ -100,16 +139,23 @@ export function NameField({
 	onChange: (value: string) => void;
 }) {
 	return (
-		<Field data-invalid={error !== undefined} className="gap-1.5">
-			<FieldRow label="Name" htmlFor="add-component-name" hint="required" />
-			<Input
-				id="add-component-name"
-				value={value}
-				onChange={(event) => onChange(event.target.value)}
-				aria-invalid={error !== undefined}
-			/>
-			<FieldMessage error={error} value={value} />
-		</Field>
+		<SheetRow
+			label="Name"
+			htmlFor="add-component-name"
+			hint="required"
+			invalid={error !== undefined}
+			message={<FieldMessage error={error} value={value} compact />}
+		>
+			{() => (
+				<Input
+					id="add-component-name"
+					value={value}
+					onChange={(event) => onChange(event.target.value)}
+					aria-invalid={error !== undefined}
+					className="h-7"
+				/>
+			)}
+		</SheetRow>
 	);
 }
 
@@ -150,51 +196,59 @@ export function SheetField({
 	const id = `add-component-${field.name}`;
 	const invalid = error !== undefined;
 	return (
-		<Field data-invalid={invalid} className="gap-1.5">
-			<FieldRow
-				label={field.display_name}
-				htmlFor={id}
-				hint={hintOf(field, targets)}
-			/>
-			{targets.length > 0 ? (
-				<ReferenceInput
-					id={id}
-					scope={scope}
-					field={field}
-					targets={targets}
-					text={text}
-					invalid={invalid}
-					onText={onText}
-					onWarning={onWarning}
-					onListedError={onListedError}
-				/>
-			) : field.value_type === "bool" ? (
-				<BoolToggle
-					id={id}
-					name={field.display_name}
-					value={text === "" ? null : text === "true"}
-					fallback={field.default}
-					resettable={field.required !== true}
-					onChange={(value) => onText(value === null ? "" : String(value))}
-				/>
-			) : (
-				<InputGroup>
-					<InputGroupInput
+		<SheetRow
+			label={field.display_name}
+			htmlFor={id}
+			hint={hintOf(field, targets)}
+			help={field.description}
+			invalid={invalid}
+			message={<FieldMessage error={error} warning={warning} compact />}
+		>
+			{(describedBy) =>
+				targets.length > 0 ? (
+					<ReferenceInput
 						id={id}
-						value={text}
-						placeholder={defaultPlaceholder(field)}
-						aria-invalid={invalid}
-						onChange={(event) => onText(event.target.value)}
+						scope={scope}
+						field={field}
+						targets={targets}
+						text={text}
+						invalid={invalid}
+						describedBy={describedBy}
+						onText={onText}
+						onWarning={onWarning}
+						onListedError={onListedError}
 					/>
-					{field.unit !== null && (
-						<InputGroupAddon align="inline-end">
-							<InputGroupText>{field.unit}</InputGroupText>
-						</InputGroupAddon>
-					)}
-				</InputGroup>
-			)}
-			<FieldMessage error={error} warning={warning} />
-		</Field>
+				) : field.value_type === "bool" ? (
+					<div className="flex min-h-7 items-center">
+						<BoolToggle
+							id={id}
+							name={field.display_name}
+							value={text === "" ? null : text === "true"}
+							fallback={field.default}
+							resettable={field.required !== true}
+							describedBy={describedBy}
+							onChange={(value) => onText(value === null ? "" : String(value))}
+						/>
+					</div>
+				) : (
+					<InputGroup className="h-7">
+						<InputGroupInput
+							id={id}
+							value={text}
+							placeholder={defaultPlaceholder(field)}
+							aria-invalid={invalid}
+							aria-describedby={describedBy}
+							onChange={(event) => onText(event.target.value)}
+						/>
+						{field.unit !== null && (
+							<InputGroupAddon align="inline-end">
+								<InputGroupText>{field.unit}</InputGroupText>
+							</InputGroupAddon>
+						)}
+					</InputGroup>
+				)
+			}
+		</SheetRow>
 	);
 }
 
@@ -209,6 +263,7 @@ function ReferenceInput({
 	targets,
 	text,
 	invalid,
+	describedBy,
 	onText,
 	onWarning,
 	onListedError,
@@ -219,6 +274,7 @@ function ReferenceInput({
 	targets: readonly ReferenceTarget[];
 	text: string;
 	invalid: boolean;
+	describedBy: string | undefined;
 	onText: (text: string) => void;
 	onWarning: (warning: string | undefined) => void;
 	onListedError: (error: string | undefined) => void;
@@ -272,12 +328,13 @@ function ReferenceInput({
 				id={id}
 				role="combobox"
 				aria-invalid={invalid}
+				aria-describedby={describedBy}
 				render={
 					<Button
 						type="button"
 						variant="outline"
 						className={cn(
-							"w-full justify-between font-normal",
+							"h-7 w-full justify-between font-normal",
 							text === "" && "text-muted-foreground",
 						)}
 					/>
