@@ -1,4 +1,4 @@
-import { ArrowUUpLeftIcon } from "@phosphor-icons/react";
+import { EraserIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { Checkbox } from "#/ui/components/checkbox";
 
@@ -22,7 +22,7 @@ export function BoolToggle({
 }) {
 	const unset = value === null || value === undefined;
 	return (
-		<span className="flex items-center gap-1.5">
+		<span className="inline-flex items-center gap-1.5 align-middle">
 			<Checkbox
 				id={id}
 				checked={unset ? fallback === true : value === true}
@@ -46,7 +46,7 @@ export function BoolToggle({
 						}}
 						className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 					>
-						<ArrowUUpLeftIcon className="size-3.5" />
+						<EraserIcon className="size-3.5" />
 					</button>
 				)
 			)}
