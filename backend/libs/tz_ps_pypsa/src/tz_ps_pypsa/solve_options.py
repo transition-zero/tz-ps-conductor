@@ -20,6 +20,22 @@ PYPSA_KEYWORD_OPTIONS = (
 )
 """Passed to ``Network.optimize`` under their own names."""
 
+HIGHS_SOLVER_OPTIONS = (
+    "presolve",
+    "parallel",
+    "simplex_strategy",
+    "simplex_scale_strategy",
+    "primal_feasibility_tolerance",
+    "dual_feasibility_tolerance",
+    "ipm_optimality_tolerance",
+    "mip_feasibility_tolerance",
+    "mip_abs_gap",
+    "random_seed",
+)
+"""The HiGHS options a run may set by name. Each only tunes the solve: none names a file,
+the log, the clock or the process, and none repeats an option declared below. A raw option
+reaches HiGHS unchecked, so an addition must meet the same bar."""
+
 _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
 
 
@@ -84,13 +100,12 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             "The relative MIP gap at which HiGHS stops (mip_rel_gap).",
             minimum=0,
         ),
-        SolveOption(
-            name=SOLVER_OPTIONS,
-            value_type=SolveOptionType.MAPPING,
-            description=(
-                "Options passed to the solver as given, under the solver's own names. "
-                "An option chosen above wins over the same option here."
-            ),
+        _build_highs_option(
+            SOLVER_OPTIONS,
+            SolveOptionType.MAPPING,
+            "Further HiGHS options, under HiGHS's own names, passed on as given. Only "
+            "the options listed in allowed_keys are accepted.",
+            allowed_keys=HIGHS_SOLVER_OPTIONS,
         ),
         _build_flag(
             INCLUDE_OBJECTIVE_CONSTANT,

@@ -71,6 +71,8 @@ export interface SolveOption {
      * @nullable
      */
   minimum?: number | null;
+  /** For a `mapping`, the only keys it accepts; any other key is refused with 422 `invalid-solve-params` at `body.solve_params.<name>.<key>`. Empty for every other type. */
+  allowed_keys?: string[];
   /** The option may be chosen only while every condition holds, judged on the other option's chosen value or else its default. */
   applies_when?: SolveOptionCondition[];
 }

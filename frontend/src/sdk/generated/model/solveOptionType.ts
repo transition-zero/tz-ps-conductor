@@ -53,7 +53,7 @@
  */
 
 /**
- * `mapping` is an object of option names to strings, numbers or booleans, passed on to the solver as given.
+ * `mapping` is an object of option names to strings, numbers or booleans, passed on to the solver as given. Only the names its `allowed_keys` lists are accepted.
  */
 export type SolveOptionType = typeof SolveOptionType[keyof typeof SolveOptionType];
 

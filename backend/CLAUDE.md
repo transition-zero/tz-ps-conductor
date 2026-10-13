@@ -1816,14 +1816,24 @@ DuckDB binds that solver alone.
   type, default, description, allowed values, minimum and the conditions it applies
   under; it is part of `revision`. A solver that is also a `SolveOptionsBuilder`
   (`tz_ps_ports`) narrows it in `build_solve_options`, reading the machine once at
-  creation: `PyPSASolver` reads `linopy.available_solvers` there and narrows `solver` to
-  it, which PyPSA declares open. A solver that is not one publishes the declared options
-  unchanged. The PyPSA solver maps `SolveRequest.params` onto `optimize` in
-  `_optimize_call.py`, reading only names the framework declares, so an unknown key never
-  reaches PyPSA; the HiGHS options go into `solver_options` under HiGHS's names and win
-  over the same raw option. With no params the call is
-  `optimize(include_objective_constant=False)`. The call it makes, without `log_fn`, is
-  the solver log's first line, source `composer`.
+  creation: `PyPSASolver` narrows `solver`, which PyPSA declares open, to
+  `linopy.licensed_solvers` (`available_solvers` is only what is installed), and `method`
+  to the values a throwaway `highspy.Highs()` accepts, because linopy ignores a refused
+  HiGHS option and solves with the default. A solver that is not one publishes the
+  declared options unchanged. The PyPSA solver maps `SolveRequest.params` onto `optimize`
+  in `_optimize_call.py`, reading only names the framework declares, so an unknown key
+  never reaches PyPSA; the HiGHS options go into `solver_options` under HiGHS's names.
+  With no params the call is `optimize(include_objective_constant=False)`. The call it
+  makes, without `log_fn`, is the solver log's first line, source `composer`.
+- **A raw solver option is accepted only by name, from an allow list** (owner,
+  2026-10-13). A `mapping` option admits only its `allowed_keys`, so a key it does not
+  list is 422 at `body.solve_params.solver_options.<key>`. A raw option reaches the
+  solver unchecked, and HiGHS's `solution_file` and `write_*` options write to the
+  server's disk. `HIGHS_SOLVER_OPTIONS` (`tz_ps_pypsa.solve_options`) is the HiGHS list,
+  and an addition must touch no file, log, clock or process and repeat no declared
+  option; another solver takes no raw option until it has a list of its own.
+  `_optimize_call.py` passes only listed keys too, so params that skipped the check
+  never reach HiGHS.
 - **The PyPSA solver deletes every file in `<spill_directory>/solver-logs/` when it is
   created** (owner, 2026-10-10). A file is left there by a process killed mid-solve, or
   on Windows when HiGHS still held it as the solve ended; the delete at the solve's end is

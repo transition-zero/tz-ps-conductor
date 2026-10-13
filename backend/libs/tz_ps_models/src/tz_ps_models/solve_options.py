@@ -23,7 +23,7 @@ class SolveOptionType(StrEnum):
     STRING = "string"
     MAPPING = "mapping"
     """String keys, each holding a string, a number or a boolean: raw options passed on to
-    the solver as given."""
+    the solver as given. Only the keys the option's ``allowed_keys`` lists are accepted."""
 
 
 class SolveOptionCondition(BaseModel):
@@ -50,6 +50,10 @@ class SolveOption(BaseModel):
     """``None`` admits any value of ``value_type``."""
 
     minimum: float | None = None
+    allowed_keys: tuple[str, ...] = ()
+    """The keys a mapping accepts. Closed by default: a raw option reaches the solver
+    unchecked, and some write files on the server."""
+
     applies_when: tuple[SolveOptionCondition, ...] = ()
 
 
@@ -107,18 +111,24 @@ class SolveOptions(BaseModel):
                 yield SolveParamFailure(name, "is not a solve option of this framework")
                 continue
             refused = list(_iterate_value_failures(option, value))
-            yield from refused or self._iterate_condition_failures(option, params)
+            yield from refused or self._iterate_condition_failures(option, value, params)
 
     def _iterate_condition_failures(
-        self, option: SolveOption, params: Mapping[str, JsonValue]
+        self, option: SolveOption, value: JsonValue, params: Mapping[str, JsonValue]
     ) -> Iterator[SolveParamFailure]:
+        """A mapping is refused under each of its keys, so an empty one chooses nothing
+        and is never refused."""
+        locations = (
+            [f"{option.name}.{key}" for key in value]
+            if isinstance(value, dict) and option.value_type is SolveOptionType.MAPPING
+            else [option.name]
+        )
         for condition in option.applies_when:
             held = self._find_effective_value(condition.option, params)
             if held not in condition.values:
-                expected = " or ".join(repr(value) for value in condition.values)
-                yield SolveParamFailure(
-                    option.name, f"applies only when {condition.option} is {expected}"
-                )
+                expected = " or ".join(repr(allowed) for allowed in condition.values)
+                message = f"applies only when {condition.option} is {expected}"
+                yield from (SolveParamFailure(location, message) for location in locations)
 
     def _find_effective_value(self, name: str, params: Mapping[str, JsonValue]) -> JsonValue:
         chosen = params.get(name)
@@ -130,7 +140,7 @@ class SolveOptions(BaseModel):
 
 def _iterate_value_failures(option: SolveOption, value: JsonValue) -> Iterator[SolveParamFailure]:
     if option.value_type is SolveOptionType.MAPPING:
-        yield from _iterate_mapping_failures(option.name, value)
+        yield from _iterate_mapping_failures(option, value)
         return
     message = _find_type_failure(option.value_type, value)
     if message is None:
@@ -180,10 +190,13 @@ def _find_range_failure(option: SolveOption, value: JsonValue) -> str | None:
     return None
 
 
-def _iterate_mapping_failures(name: str, value: JsonValue) -> Iterator[SolveParamFailure]:
+def _iterate_mapping_failures(option: SolveOption, value: JsonValue) -> Iterator[SolveParamFailure]:
     if not isinstance(value, dict):
-        yield SolveParamFailure(name, "must be an object of option names to values")
+        yield SolveParamFailure(option.name, "must be an object of option names to values")
         return
     for key, held in value.items():
-        if not isinstance(held, JsonScalar):
-            yield SolveParamFailure(f"{name}.{key}", "must be a string, a number or a boolean")
+        location = f"{option.name}.{key}"
+        if key not in option.allowed_keys:
+            yield SolveParamFailure(location, "is not an option this solve accepts")
+        elif not isinstance(held, JsonScalar):
+            yield SolveParamFailure(location, "must be a string, a number or a boolean")
