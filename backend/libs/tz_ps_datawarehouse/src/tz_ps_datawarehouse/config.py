@@ -62,14 +62,13 @@ class StorageConfig(Config):
 
     @model_validator(mode="after")
     def _validate_warehouse_url(self) -> Self:
-        is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
-        if is_postgresql and self.warehouse_url is None:
-            raise ValueError("a POSTGRESQL warehouse needs a warehouse_url")
-        if self.warehouse_url is None:
-            return self
-        if not is_postgresql:
-            raise ValueError("warehouse_url is read only when warehouse_kind is POSTGRESQL")
-        _validate_postgresql_url(self.warehouse_url)
+        match self.warehouse_kind, self.warehouse_url:
+            case WarehouseKind.POSTGRESQL, None:
+                raise ValueError("a POSTGRESQL warehouse needs a warehouse_url")
+            case WarehouseKind.POSTGRESQL, str() as url:
+                _validate_postgresql_url(url)
+            case _, str():
+                raise ValueError("warehouse_url is read only when warehouse_kind is POSTGRESQL")
         return self
 
     @property
