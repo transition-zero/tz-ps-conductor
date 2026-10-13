@@ -103,11 +103,11 @@ _Avoid_: Expansion, suffix group
 ### Time
 
 **Time axis**:
-The ordered list of snapshots of a network.
+The ordered list of points in time that a network is solved over, for example each hour of the year 2030. Each series in the network has one number for each point.
 _Avoid_: Index, horizon, timesteps
 
 **Snapshot**:
-One point on the time axis.
+One point in time on the time axis, usually a date and time such as `2030-01-01 00:00`. No two snapshots of one time axis are the same.
 _Avoid_: Timestep, period, hour
 
 ### Versions
