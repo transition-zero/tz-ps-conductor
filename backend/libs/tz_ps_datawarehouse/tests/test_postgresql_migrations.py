@@ -32,6 +32,7 @@ LINEAGE_TABLES = {"component", "component_removal", "value", "value_removal"}
 KEYFRAME_TABLES = {"keyframe", "keyframe_component", "keyframe_value"}
 STAGING_TABLES = {"staging_value"}
 RUN_STORE_TABLES = {"runs", "jobs", "run_log_lines", "run_log_restarts"}
+IMPORT_STORE_TABLES = {"imports"}
 ALEMBIC_VERSION = "alembic_version"
 EVERY_TABLE = (
     SPINE_TABLES
@@ -39,6 +40,7 @@ EVERY_TABLE = (
     | KEYFRAME_TABLES
     | STAGING_TABLES
     | RUN_STORE_TABLES
+    | IMPORT_STORE_TABLES
     | {ALEMBIC_VERSION}
 )
 _BLOCKED_SECONDS = 0.5
