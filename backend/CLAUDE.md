@@ -305,10 +305,10 @@ repeated here.
   in-flight jobs against it. The start-up sweep runs while the runner is built, which is
   why the lifespan resolves it rather than the first request.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called
-  from the transport's shutdown path and from `clear_dependencies()` — `clear_runner()`,
+  from the transport's shutdown path and from `clear_dependencies()` — `stop_runner()`,
   `stop_warehouse()` and `stop_telemetry()` so far. `stop_warehouse()` calls
   `Warehouse.stop`, which a backend fills when it starts something, and runs after
-  `clear_runner()`, because the runner holds the warehouse.
+  `stop_runner()`, because the runner holds the warehouse.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and

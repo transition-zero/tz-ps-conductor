@@ -55,11 +55,11 @@ from tz_ps_composer import (
     TimestepsSliceRefusedError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
-    clear_runner,
     get_config,
     get_import_store,
     get_runner,
     get_warehouse,
+    stop_runner,
     stop_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
@@ -551,9 +551,11 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # vocabulary exists.
         await asyncio.to_thread(get_runner)
         yield
-        await asyncio.to_thread(clear_runner)
+        await asyncio.to_thread(stop_runner)
         await asyncio.to_thread(stop_warehouse)
     except BaseException:
+        # get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse.
+        await asyncio.to_thread(stop_runner)
         await asyncio.to_thread(stop_warehouse)
         # A failed stop here is logged rather than raised, so it cannot replace the
         # startup error that is the reason the lifespan is ending.

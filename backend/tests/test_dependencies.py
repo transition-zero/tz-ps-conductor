@@ -36,10 +36,10 @@ from tz_ps_composer.dependencies import (
     build_solver_dependencies,
     build_warehouse,
     clear_dependencies,
-    clear_runner,
     get_config,
     get_runner,
     get_warehouse,
+    stop_runner,
     stop_warehouse,
 )
 from tz_ps_composer.errors import InvalidConfigError
@@ -349,12 +349,12 @@ class TestGetRunner:
     def test_stop_runner_drops_the_memoised_runner(self) -> None:
         before = get_runner()
 
-        clear_runner()
+        stop_runner()
 
         assert get_runner() is not before
 
     def test_stop_runner_is_harmless_before_anything_is_built(self) -> None:
-        clear_runner()
+        stop_runner()
 
     def test_start_up_deletes_left_solver_logs_before_the_durable_runtime_launches(
         self, monkeypatch: pytest.MonkeyPatch
