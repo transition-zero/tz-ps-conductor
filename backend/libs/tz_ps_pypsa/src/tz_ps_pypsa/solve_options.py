@@ -59,8 +59,9 @@ def _build_flag(name: str, description: str) -> SolveOption:
     )
 
 
-# The solver list is left open: which solvers are installed is a fact about the machine,
-# so the PyPSA solver narrows it when it is created.
+# The solver list is left open, and the methods are the most HiGHS can offer: what the
+# machine can solve with is a fact about it, so the PyPSA solver narrows both when it is
+# created.
 PYPSA_SOLVE_OPTIONS = SolveOptions(
     options=(
         SolveOption(
