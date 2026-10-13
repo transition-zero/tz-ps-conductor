@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import yaml
 from tz_ps_calliope import ReadModel
 from tz_ps_calliope.math_yaml import load_calliope_yaml
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
@@ -34,13 +35,33 @@ def decode_attributes(attributes: dict[str, Any]) -> dict[str, Any]:
     """Undo ``calliope.io._serialise``: dictionaries were written as YAML, booleans as
     integers, None as the text "None", and a one-element list as its element."""
     for name in listify(attributes.pop("serialised_dicts", [])):
-        attributes[name] = load_calliope_yaml(attributes[name])
+        attributes[name] = _parse_yaml(name, _get_attribute(attributes, "serialised_dicts", name))
     for name in listify(attributes.pop("serialised_bools", [])):
-        attributes[name] = bool(attributes[name])
+        attributes[name] = bool(_get_attribute(attributes, "serialised_bools", name))
     for name in listify(attributes.pop("serialised_nones", [])):
         attributes[name] = None
     for name in listify(attributes.pop("serialised_single_element_list", [])):
-        attributes[name] = listify(attributes[name])
+        attributes[name] = listify(
+            _get_attribute(attributes, "serialised_single_element_list", name)
+        )
     for name in listify(attributes.pop("serialised_sets", [])):
-        attributes[name] = listify(attributes[name])
+        attributes[name] = listify(_get_attribute(attributes, "serialised_sets", name))
     return attributes
+
+
+def _get_attribute(attributes: Mapping[str, Any], listed_in: str, name: str) -> Any:
+    if name not in attributes:
+        raise NetworkLoadError(
+            LoadFailureReason.UNREADABLE_CONTENT,
+            f'{listed_in} names "{name}", which the file does not hold',
+        )
+    return attributes[name]
+
+
+def _parse_yaml(name: str, text: Any) -> Any:
+    try:
+        return load_calliope_yaml(text)
+    except yaml.YAMLError as error:
+        raise NetworkLoadError(
+            LoadFailureReason.UNREADABLE_CONTENT, f'the attribute "{name}" is not valid YAML'
+        ) from error

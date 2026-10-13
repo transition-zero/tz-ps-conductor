@@ -1106,6 +1106,8 @@ repeated here.
     then trusts it: a value over nodes and techs goes on the `Tech` when every active
     node holds it exactly equal, otherwise on each `TechNode`. Every explicit value is
     kept, including one equal to the default, because custom maths can change a default.
+    The reader also refuses a file whose tech and node pairs compose to one `TechNode` name
+    (tech `a@b` at node `c` and tech `a` at node `b@c` both give `a@b@c`), naming both pairs.
   - **A `model.yaml` is read by Calliope itself** (`_model_yaml.py`, the one reader module
     import-linter lets import `calliope`, behind the `yaml` extra), because only Calliope
     resolves its `import` list, templates, data tables on disk and `math_paths`. Its

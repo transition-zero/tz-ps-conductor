@@ -19,6 +19,7 @@ from tz_ps_reader_calliope._representable import (
     validate_inputs,
     validate_labels,
     validate_tech_level_values,
+    validate_tech_node_names,
 )
 
 
@@ -31,12 +32,24 @@ def listify(value: Any) -> list[Any]:
     return list(value)
 
 
+def _read_mapping(parent: Mapping[str, Any], key: str, path: str) -> Mapping[str, Any]:
+    """The mapping ``parent`` holds under ``key``, empty when it holds nothing."""
+    value = parent.get(key)
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise NetworkLoadError(LoadFailureReason.UNREADABLE_CONTENT, f"{path} is not a mapping")
+    return value
+
+
 def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: str) -> ReadModel:
     config = decoded["config"]
-    init: Mapping[str, Any] = config.get("init") or {}
-    validate_config(init, decoded.get("runtime") or {})
+    init = _read_mapping(config, "init", "config.init")
+    build = _read_mapping(config, "build", "config.build")
+    validate_config(init, _read_mapping(decoded, "runtime", "runtime"))
     validate_labels(inputs)
-    applied = _build_math(init, (decoded.get("math") or {}).get("init") or {})
+    math = _read_mapping(decoded, "math", "math")
+    applied = _build_math(init, _read_mapping(math, "init", "math.init"))
     custom = _list_custom_inputs(applied)
     validate_inputs(inputs, custom.keys())
     timesteps = _read_timesteps(inputs)
@@ -46,11 +59,12 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
         timesteps=timesteps,
         inputs=_read_inputs(inputs, custom),
         active_pairs=_read_active_pairs(inputs),
-        settings=_read_settings(init, config.get("build") or {}),
+        settings=_read_settings(init, build),
         math=applied,
         custom_parameters=frozenset(custom),
     )
     validate_tech_level_values(read)
+    validate_tech_node_names(read)
     return read
 
 
@@ -124,14 +138,23 @@ def _build_math(
     built_in = load_registry().math_files
     applied: dict[str, Mapping[str, Any] | None] = {}
     for name in listify(init.get("extra_math")):
-        content = files.get(name)
+        content = _read_math_file(files, name)
         is_pinned = name in built_in and _is_pinned(name, content)
         applied[str(name)] = None if is_pinned or content is None else content
     for name in dict.fromkeys(("base", init.get("mode") or "base")):
-        content = files.get(name)
+        content = _read_math_file(files, name)
         if name not in applied and content is not None and not _is_pinned(name, content):
             applied[name] = content
     return applied
+
+
+def _read_math_file(files: Mapping[str, Any], name: str) -> Mapping[str, Any] | None:
+    content = files.get(name)
+    if content is not None and not isinstance(content, Mapping):
+        raise NetworkLoadError(
+            LoadFailureReason.UNREADABLE_CONTENT, f"math.init.{name} is not a mapping"
+        )
+    return content
 
 
 def _is_pinned(name: str, content: Any) -> bool:
@@ -147,8 +170,8 @@ def _list_custom_inputs(applied: Mapping[str, Mapping[str, Any] | None]) -> dict
         if entry.kind in (EntryKind.PARAMETER, EntryKind.LOOKUP)
     }
     custom: dict[str, Any] = {}
-    for content in applied.values():
+    for name, content in applied.items():
         for section in ("parameters", "lookups"):
-            entries = (content or {}).get(section) or {}
+            entries = _read_mapping(content or {}, section, f"math.init.{name}.{section}")
             custom |= {name: entry for name, entry in entries.items() if name not in declared}
     return custom
