@@ -1134,8 +1134,9 @@ repeated here.
     the `Sync…` classes on one `EventLoopThread` of its own, held open on an `ExitStack`,
     and its `Warehouse.stop` closes that stack: it disposes of the engine on that loop, then
     ends the loop's block. `build_async_warehouse` answers it unwrapped, with its own engine,
-    whose connections open on the caller's loop. The end of the block waits `STOP_SECONDS`
-    for a call that blocks the loop, then leaves the daemon thread to end with the process.
+    whose connections open on the caller's loop. The end of the block waits
+    `EventLoopThread(stop_seconds=10.0)` for a call that blocks the loop, then leaves the
+    daemon thread to end with the process. The engine close waits the same time.
     It also cancels each call that still waits, so its caller gets `CancelledError`, and a
     later call raises `RuntimeError`. **Do not remove the cancel:** Python does not end the
     process while a non-daemon caller thread, such as an AnyIO worker, still waits.

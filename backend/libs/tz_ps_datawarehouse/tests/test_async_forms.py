@@ -24,7 +24,6 @@ from tz_ps_datawarehouse import (
     build_async_run_store,
     build_async_warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound import event_loop_thread as event_loop_thread_module
 from tz_ps_datawarehouse.adapters.outbound import (
     postgresql_warehouse as postgresql_warehouse_module,
 )
@@ -267,13 +266,10 @@ class TestTheSyncWrapper:
             "a warehouse call outside the loop's with block would never finish"
         ]
 
-    def test_the_end_of_the_block_returns_while_a_call_blocks_the_loop(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_the_end_of_the_block_returns_while_a_call_blocks_the_loop(self) -> None:
         # Arrange
-        monkeypatch.setattr(event_loop_thread_module, "STOP_SECONDS", 0.1)
         running = ExitStack()
-        event_loop_thread = running.enter_context(EventLoopThread())
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
         release = threading.Event()
 
         async def block_the_loop() -> None:
@@ -293,12 +289,11 @@ class TestTheSyncWrapper:
         assert has_returned
 
     def test_the_caller_of_a_call_that_blocks_the_loop_is_cancelled_when_the_block_ends(
-        self, monkeypatch: pytest.MonkeyPatch
+        self,
     ) -> None:
         # Arrange
-        monkeypatch.setattr(event_loop_thread_module, "STOP_SECONDS", 0.1)
         running = ExitStack()
-        event_loop_thread = running.enter_context(EventLoopThread())
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
         blocking, release = threading.Event(), threading.Event()
         raised: list[BaseException] = []
 
@@ -326,13 +321,10 @@ class TestTheSyncWrapper:
         assert has_returned
         assert len(raised) == 1
 
-    def test_a_call_after_the_block_ends_while_a_call_blocks_the_loop_raises(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_a_call_after_the_block_ends_while_a_call_blocks_the_loop_raises(self) -> None:
         # Arrange
-        monkeypatch.setattr(event_loop_thread_module, "STOP_SECONDS", 0.1)
         running = ExitStack()
-        event_loop_thread = running.enter_context(EventLoopThread())
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
         blocking, release = threading.Event(), threading.Event()
         raised: list[BaseException] = []
 
@@ -367,13 +359,11 @@ class TestTheSyncWrapper:
         ]
 
     def test_the_postgresql_warehouse_disposes_of_its_engine_while_a_call_blocks_the_loop(
-        self, monkeypatch: pytest.MonkeyPatch
+        self,
     ) -> None:
         # Arrange
-        monkeypatch.setattr(event_loop_thread_module, "STOP_SECONDS", 0.1)
-        monkeypatch.setattr(postgresql_warehouse_module, "STOP_SECONDS", 0.1)
         running = ExitStack()
-        event_loop_thread = running.enter_context(EventLoopThread())
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
         blocking, release = threading.Event(), threading.Event()
 
         async def block_the_loop() -> None:

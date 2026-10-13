@@ -11,20 +11,25 @@ _Answer = TypeVar("_Answer")
 
 logger = logging.getLogger(__name__)
 
-STOP_SECONDS = 10.0
-"""How long the end of the ``with`` block waits for a call that still runs on the loop."""
-
 
 class EventLoopThread:
     """Never run a call with ``asyncio.run``: a driver's connection pool binds to the loop
-    that opened it, so every call of one warehouse must run on this one loop."""
+    that opened it, so every call of one warehouse must run on this one loop.
 
-    def __init__(self) -> None:
+    ``stop_seconds`` is how long the end of the ``with`` block waits for a call that still
+    runs on the loop."""
+
+    def __init__(self, stop_seconds: float = 10.0) -> None:
+        self._stop_seconds = stop_seconds
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._run, name="tz-ps-warehouse-loop", daemon=True)
         self._lock = threading.Lock()
         self._waiting: set[concurrent.futures.Future[Any]] = set()
         self._is_abandoned = False
+
+    @property
+    def stop_seconds(self) -> float:
+        return self._stop_seconds
 
     def __enter__(self) -> Self:
         self._thread.start()
@@ -36,7 +41,7 @@ class EventLoopThread:
         be a daemon."""
         if self._thread.is_alive():
             self._loop.call_soon_threadsafe(self._loop.stop)
-            self._thread.join(timeout=STOP_SECONDS)
+            self._thread.join(timeout=self._stop_seconds)
         if self._thread.is_alive():
             logger.warning("the warehouse event loop is still busy, so it ends with the process")
             self._cancel_waiting_calls()
