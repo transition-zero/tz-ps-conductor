@@ -802,6 +802,12 @@ test.each([
 		],
 	],
 	[
+		"a month step before the year 100 keeps its year and clamps in a leap year",
+		{ start: "0004-01-31T00:00", end: "0004-03-31T00:00", preset: "Monthly" },
+		"3 timesteps monthly, 0004-01-31T00:00 to 0004-03-31T00:00",
+		["0004-01-31T00:00", "0004-02-29T00:00", "0004-03-31T00:00"],
+	],
+	[
 		"a step of 6 hours counts four a day",
 		{
 			start: "2030-01-01T00:00",

@@ -89,8 +89,6 @@ export function stepWords(every: string, unit: Unit): string {
 	return unit === "days" && n === 7 ? "weekly" : `every ${n} ${unit}`;
 }
 
-// Label k of a month or year step is the start plus k steps on the calendar, on the
-// start's day of the month, or the month's last day when it has fewer.
 function addMonths(start: number, months: number): number {
 	const from = new Date(start);
 	const total = from.getUTCMonth() + months;
@@ -140,6 +138,8 @@ function stepper(
 		};
 	}
 	const months = unit === "years" ? 12 * n : n;
+	// From the start, never from the previous label, which would lose the 31st
+	// after February: 31 Jan, 28 Feb, 31 Mar.
 	const at = (index: number) => addMonths(first, index * months);
 	return {
 		at,
@@ -174,10 +174,9 @@ export function planAxis({ start, end, every, unit }: AxisSpan): AxisPlan {
 	if (stop < first) {
 		return { problem: "The end is before the start." };
 	}
-	const problem = everyProblem(every, unit);
 	const step = stepper(first, every, unit);
-	if (problem !== undefined || step === undefined) {
-		return { problem: problem ?? "" };
+	if (step === undefined) {
+		return { problem: everyProblem(every, unit) ?? "" };
 	}
 	const steps = step.stepsTo(stop);
 	const count = steps + 1;

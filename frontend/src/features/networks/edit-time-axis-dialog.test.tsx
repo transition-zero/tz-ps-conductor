@@ -223,6 +223,22 @@ test.each([
 		"2 timesteps every 3 days, 2030-01-01T00:00 to 2030-01-04T00:00",
 	],
 	[
+		"an axis of every 48 hours",
+		["2030-01-01T00:00", "2030-01-03T00:00"],
+		"2",
+		"days",
+		undefined,
+		"2 timesteps every 2 days, 2030-01-01T00:00 to 2030-01-03T00:00",
+	],
+	[
+		"an axis of every 12 months",
+		["2030-03-31T00:00", "2031-03-31T00:00"],
+		"1",
+		"years",
+		"Yearly",
+		"2 timesteps yearly, 2030-03-31T00:00 to 2031-03-31T00:00",
+	],
+	[
 		"a weekly axis",
 		["2030-01-01T00:00", "2030-01-08T00:00"],
 		"7",
@@ -254,6 +270,25 @@ test.each([
 		expect(within(dialog).getByRole("status")).toHaveTextContent(summary);
 	},
 );
+
+test("changing the unit to one that refuses the number shows the refusal at once", async () => {
+	// Arrange
+	serveAxis(["2030-01-01T00:00", "2030-01-01T03:00", "2030-01-01T06:00"]);
+	const dialog = await openEditor();
+
+	// Act
+	await userEvent.click(within(dialog).getByLabelText("Unit"));
+	await userEvent.click(await screen.findByRole("option", { name: "minutes" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Enter 1, 5, 10, 15, 20 or 30 minutes."),
+	).toBeVisible();
+	expect(within(dialog).getByLabelText("Every")).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+});
 
 test("with input series held, the dialog names the series in the way and slices to the chosen range", async () => {
 	// Arrange

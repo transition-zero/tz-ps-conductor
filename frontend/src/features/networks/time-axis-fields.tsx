@@ -319,6 +319,10 @@ export const TimeAxisFields = withFieldGroup({
 													onValueChange={(next: Unit | null) => {
 														onEdit();
 														group.setFieldValue("preset", undefined);
+														group.setFieldMeta("every", (meta) => ({
+															...meta,
+															isTouched: true,
+														}));
 														field.handleChange(next ?? "hours");
 													}}
 													items={UNIT_ITEMS}
