@@ -30,20 +30,24 @@ from tz_ps_datawarehouse import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound._paths import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
     _build_segments,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 from tz_ps_models import (
     ComponentModel,
@@ -111,12 +115,12 @@ class TestAListingSurvivesAnUnreadableRecord:
         """
         # Ref path segments are name-plus-hash, and the blob is named by the same
         # segment, so both come from the adapter's own encoding rather than a guess.
-        from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
-            _build_segments,
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+            git_json_network_warehouse,
         )
 
         key = NetworkKey(project="acme", name="baseline")
-        project_segment, name_segment = _build_segments(key)
+        project_segment, name_segment = git_json_network_warehouse._build_segments(key)
         ref = GitJsonNetworkWarehouse.build_network_current_ref(project_segment, name_segment)
         parent = _git.find_ref_sha(root, ref)
         assert parent is not None
