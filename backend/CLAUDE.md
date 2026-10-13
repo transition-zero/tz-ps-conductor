@@ -42,6 +42,9 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
+| `make calliope-registry` | Regenerate the Calliope registry artefact from the pinned Calliope maths. |
+| `make calliope-registry-check` | Check that the committed Calliope registry matches its pinned source and the runtime pin (CI drift check). |
+| `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype, or takes series capability away (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
@@ -56,7 +59,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
 Before committing, opening a PR, or reporting work finished, run the whole gate and show
 the output: `make lint`, `make test`, `make test-bdd`,
-`make registry-check`, `make registry-narrowing-check`, `make maintainability`. Never
+`make registry-check`, `make registry-narrowing-check`, `make calliope-registry-check`,
+`make calliope-registry-narrowing-check`, `make maintainability`. Never
 report a task done on reasoning alone: a scoped test run plus a grep is not evidence that
 nothing else broke, because `src/` and `libs/` are imported widely.
 
@@ -1009,6 +1013,16 @@ repeated here.
   required with no default, a dropped port-expansion family or standard type, and an
   unrecognised type token. Each makes stored data unreadable; a series on an attribute
   that no longer accepts one is dropped at import with no warning.
+- **The Calliope registry is generated from Calliope's built-in maths files**
+  (`ci_scripts/generate_calliope_registry.py`, artefact
+  `libs/tz_ps_calliope/src/tz_ps_calliope/registry/calliope.gen.json`). It parses them
+  with `tz_ps_calliope.math_yaml`, which reads YAML 1.2 as Calliope does, so `1e6` is a
+  float; never parse Calliope maths with plain `yaml.safe_load`. A parameter is
+  series-capable when it has a `resample_method` and an expression indexed over
+  `timesteps` names it. The generator imports `tz_ps_calliope`, so its CI job syncs the
+  workspace first. Its skew check compares the artefact with the `calliope==` pin in the
+  `dev` group of `pyproject.toml`. `tz_ps_calliope` is in `_NOT_RELEASED` in
+  `generate_release_manifest.py`, so the published wheel holds none of it.
 - **When a registry description changes, check whether the code changed too.** The
   checks compare type, status and default only. PyPSA's `fix(docs):` usually means the
   old description was wrong rather than the behaviour new.
