@@ -97,7 +97,7 @@ One numbered connection of a component to a bus, for example `bus2` of a Link.
 _Avoid_: Terminal, connection point
 
 **Port family**:
-The set of attributes that one component type grows with each port, for example `bus`, `efficiency` and `p`.
+One attribute that a multi-port component type has again for each extra port, with the port number at the end of the name. For example, the `bus` family of a Link gives `bus2` and `bus3`, and each one acts like `bus1`.
 _Avoid_: Expansion, suffix group
 
 ### Time
