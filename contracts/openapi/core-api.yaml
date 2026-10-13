@@ -873,7 +873,9 @@ components:
           each family whose `input` is true, members: names the family's
           `pattern` matches in full. PyPSA's members are the family's `name`
           followed by a port number of 2 or more, such as `bus2` and
-          `efficiency3`. A member takes what the family's `base` field takes.
+          `efficiency3`; Calliope's are the family's `name` followed by its
+          dimensions in brackets, such as `cost_flow_cap[costs=monetary]`.
+          A member takes what the family's `base` field takes.
         * **`unmapped`** is read-only. An import fills it and a request body
           that names it is refused with 422.
       properties:
@@ -1210,8 +1212,8 @@ components:
           type: array
           description: >-
             The families of fields the type grows members of beyond those it
-            declares, e.g. `bus2` on a PyPSA Link. Empty for a type with no
-            such fields.
+            declares, e.g. `bus2` on a PyPSA Link or `cost_flow_cap[costs=monetary]`
+            on a Calliope Tech. Empty for a type with no such fields.
           items: {$ref: '#/components/schemas/PortFamily'}
         referenced_by:
           type: array
@@ -1279,7 +1281,8 @@ components:
             `^bus(?:[2-9]|[1-9]\d+)(?![\s\S])` for Link's `bus2`, `bus3` and on.
             It reads the same in Python `re` and ECMAScript and is anchored at
             both ends. A name it does not match is not a member. A name it
-            matches can still be refused on write by the framework's own rules.
+            matches can still be refused on write by the framework's own rules,
+            such as a Calliope dimension the type may not name.
         base:
           type: string
           description: >-
