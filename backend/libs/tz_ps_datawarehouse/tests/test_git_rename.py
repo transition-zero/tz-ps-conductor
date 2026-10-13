@@ -11,17 +11,24 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
 )
-from tz_ps_datawarehouse.adapters.outbound import _git, _git_rename, _json_rename
-from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
-from tz_ps_datawarehouse.adapters.outbound._paths import encode_project_segment, encode_segment
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _git_rename, _json_rename
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import ProjectMirror
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    encode_project_segment,
+    encode_segment,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,

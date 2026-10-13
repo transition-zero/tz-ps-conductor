@@ -29,8 +29,8 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_lineage import find_version
-from tz_ps_datawarehouse.adapters.outbound._postgresql_search import build_version_search_query
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import find_version
+from tz_ps_datawarehouse.adapters.outbound.postgresql._search import build_version_search_query
 from tz_ps_datawarehouse.config import DEFAULT_KEYFRAME_INTERVAL
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
