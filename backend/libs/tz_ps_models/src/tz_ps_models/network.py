@@ -263,6 +263,16 @@ class NetworkModel(NamedModel):
             component._is_attached = True
         return copied
 
+    def build_copy(self) -> NetworkModel:
+        """A copy whose components change apart from this network's, at the cost of one
+        shallow copy for each component: a series is a tuple, so the two share it."""
+        copied: NetworkModel = super().model_copy()
+        # A shallow copy shares the components dict, and installing into a shared dict
+        # would detach this network's components.
+        copied._components = {}
+        copied._install_components([component.model_copy() for component in self.components])
+        return copied
+
     @model_validator(mode="wrap")
     @classmethod
     def _model_validator(cls, data: Any, handler: ValidatorFunctionWrapHandler) -> NetworkModel:

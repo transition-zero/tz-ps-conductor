@@ -489,12 +489,14 @@ repeated here.
   is not JSON is 422 whatever its media type, because FastAPI decodes it before
   dependencies run. An omitted key is carried
   forward and a `null` clears the attribute; a curve is replaced whole, not merged. The
-  route splits the patch into `Network.update_component(type, name, set=…, clear=…)`,
-  which rebuilds the component through the framework from its write body, carries its
-  series and explicit constants across (neither is in that body), and replaces it only
-  when the rebuilt one differs. A clear of a field `ParameterType.required` marks is
-  refused there. A patch naming an attribute that holds a series is refused, set or
-  cleared, because the body a client read showed no series. `component_type` may be sent
+  route splits the patch into the `set` and `clear` of a `ComponentChange`, and
+  `component_edits.edit_components` applies it with the steps of
+  `Network.update_component(type, name, set=…, clear=…)`, which rebuilds the component
+  through the framework from its write body, carries its series and explicit constants
+  across (neither is in that body), and replaces it only when the rebuilt one differs. A
+  clear of a field `ParameterType.required` marks is refused there. A change naming an
+  attribute that holds a series is refused, set or cleared, because the body a client
+  read showed no series. `component_type` may be sent
   only as the component's own. A patch that changes nothing writes
   nothing and answers 200 with the current version, whatever `If-Match` says. A change is
   titled `update {token} {name}`.
@@ -556,9 +558,11 @@ repeated here.
 - **Several component edits land as one version through `POST …/components:batch`.**
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
   token and `body` the item route's body (a create's attributes, an update's merge
-  patch, none for a delete). It applies them in order to one loaded `Network` through
-  the methods the item routes call, then saves once, so the references are checked once
-  and a forward reference resolves. The batch's optional `title` and `description` name
+  patch, none for a delete). The route turns each operation into a `ComponentAddition`,
+  `ComponentChange` or `ComponentRemoval`, one at a time, and
+  `tz_ps_composer.component_edits.edit_components` applies them in order to one loaded
+  `Network`, as it applies the one edit of each item route. The route then saves once, so
+  the references are checked once and a forward reference resolves. The batch's optional `title` and `description` name
   the version. A title sent is used as sent; a blank one, or one with a line break, is 422
   `validation-failed` at `body.title`, since a version keeps only its title's first line.
   Left out, the title is the default `edit {n} components` (`edit 1 component` for one).
@@ -583,6 +587,19 @@ repeated here.
   on the end state against the components as loaded, so operations that undo each other
   write nothing. **Never save inside
   an operation:** the single save is what makes it all or nothing.
+- **The component edit rules live in `tz_ps_composer.component_edits`, not in the
+  routes,** so a script and the HTTP API get the same answer. `edit_components` applies
+  its edits to a copy first (`NetworkModel.build_copy`, which shares each series), so a
+  refusal leaves the caller's network and every `ComponentHandle` on it as they were. It
+  raises `ComponentEditRefusedError` with the edit's `index` and `cause`, which a route
+  maps to `operations[n]` or re-raises as the cause. It reads its edits one at a time, so
+  the first refused operation answers before a later one's unknown type. A refusal the
+  caller finds first goes in an edit's `refused`, reported after the model's own: the
+  route puts a raw `NaN` or `Infinity` token there, a JSON rule, because in Python `NaN`
+  means unset. A boolean in an `INT` or `FLOAT` attribute is refused for every caller
+  (`numeric_attributes.py`): pydantic reads `True` as `1.0`. The routes keep the wire
+  rules: the body parse, the merge patch, a reserved name, a type mismatch, `If-Match`,
+  and the version titles.
 - **A URL addresses the collection in the plural, a body names the type in the
   singular.** The `{type}` segment is the component type's `url_token` (`buses`, the
   registry's `list_name`); a body's
@@ -1959,6 +1976,7 @@ JSON key all stay until a decision moves them.
 | `set_` | Replace the value of a named slot, in memory | writes it anyway | storage |
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
+| `edit_` | Apply an ordered list of additions, changes and removals to an in-memory container, all of them or none | raises at the first edit whose member is absent, or present for an addition | storage, which is `save_`; one member, which is `add_`, `update_` or `remove_` |
 | `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 | `copy_` | Write a new record from an existing one, under a new identity | raises when the source is absent or the target exists | moving a record, which is `rename_` |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
