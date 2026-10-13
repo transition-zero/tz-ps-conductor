@@ -10,6 +10,7 @@ import {
 	readLabels,
 } from "#/features/series/csv";
 import { formatCount, plural } from "#/lib/format-number";
+import { Button } from "#/ui/components/button";
 import {
 	Field,
 	FieldLabel,
@@ -29,14 +30,17 @@ import { Tabs, TabsList, TabsTrigger } from "#/ui/components/tabs";
 import {
 	type AxisSpan,
 	defaultSpan,
+	everyProblem,
 	generateTimesteps,
-	hoursProblem,
 	labelsProblem,
 	MAX_TIMESTEPS,
+	PRESETS,
+	type Preset,
 	planAxis,
-	STEPS,
-	type Step,
+	presetOf,
 	stepWords,
+	UNITS,
+	type Unit,
 } from "./timesteps";
 
 export type AxisMode = "none" | "define" | "csv";
@@ -47,12 +51,17 @@ export interface TimeAxisValues extends AxisSpan {
 	table: CsvTable | undefined;
 	column: number;
 	labels: LabelsRead | undefined;
+	preset: Preset | undefined;
 }
 
-export function defaultTimeAxis(mode: AxisMode): TimeAxisValues {
+export function defaultTimeAxis(
+	mode: AxisMode,
+	span: AxisSpan = defaultSpan(),
+): TimeAxisValues {
 	return {
 		mode,
-		...defaultSpan(),
+		...span,
+		preset: presetOf(span.every, span.unit),
 		file: undefined,
 		table: undefined,
 		column: 0,
@@ -84,7 +93,7 @@ function endProblem(values: TimeAxisValues): string | undefined {
 	if (startProblem(values) !== undefined) {
 		return undefined;
 	}
-	if (values.step === "nh" && hoursProblem(values.hours) !== undefined) {
+	if (everyProblem(values.every, values.unit) !== undefined) {
 		return undefined;
 	}
 	const plan = planAxis(values);
@@ -104,9 +113,7 @@ function labelsFileProblem(
 	return "problem" in labels ? labels.problem : labelsProblem(labels.labels);
 }
 
-const STEP_ITEMS = (Object.entries(STEPS) as [Step, { label: string }][]).map(
-	([value, { label }]) => ({ value, label }),
-);
+const UNIT_ITEMS = UNITS.map((unit) => ({ value: unit, label: unit }));
 
 const PREVIEWED = 3;
 
@@ -242,7 +249,7 @@ export const TimeAxisFields = withFieldGroup({
 									<group.Field
 										name="end"
 										validators={{
-											onChangeListenTo: ["start", "step", "hours"],
+											onChangeListenTo: ["start", "every", "unit"],
 											onChange: () =>
 												inMode("define") ? endProblem(values()) : undefined,
 										}}
@@ -271,83 +278,94 @@ export const TimeAxisFields = withFieldGroup({
 										}}
 									</group.Field>
 								</div>
-								<div className="grid grid-cols-2 gap-4">
-									<group.Field name="step">
-										{(field) => (
-											<Field>
-												<FieldLabel htmlFor={`${idPrefix}-step`}>
-													Step
-												</FieldLabel>
+								<Field>
+									<FieldLabel htmlFor={`${idPrefix}-every`}>Every</FieldLabel>
+									<div className="grid grid-cols-2 gap-4">
+										<group.Field
+											name="every"
+											validators={{
+												onChangeListenTo: ["unit"],
+												onChange: ({ value }) =>
+													inMode("define")
+														? everyProblem(value, group.getFieldValue("unit"))
+														: undefined,
+											}}
+										>
+											{(field) => {
+												const message = shownError(undefined, field.state.meta);
+												return (
+													<div className="flex flex-col gap-2">
+														<Input
+															id={`${idPrefix}-every`}
+															inputMode="numeric"
+															value={field.state.value}
+															onBlur={field.handleBlur}
+															onChange={(event) => {
+																onEdit();
+																group.setFieldValue("preset", undefined);
+																field.handleChange(event.target.value.trim());
+															}}
+															aria-invalid={message !== undefined}
+														/>
+														<FieldMessage error={message} />
+													</div>
+												);
+											}}
+										</group.Field>
+										<group.Field name="unit">
+											{(field) => (
 												<Select
 													value={field.state.value}
-													onValueChange={(next) => {
+													onValueChange={(next: Unit | null) => {
 														onEdit();
-														field.handleChange(next ?? "1h");
+														group.setFieldValue("preset", undefined);
+														field.handleChange(next ?? "hours");
 													}}
-													items={STEP_ITEMS}
+													items={UNIT_ITEMS}
 												>
-													<SelectTrigger
-														id={`${idPrefix}-step`}
-														className="w-full"
-													>
+													<SelectTrigger aria-label="Unit" className="w-full">
 														<SelectValue />
 													</SelectTrigger>
 													<SelectContent>
-														{STEP_ITEMS.map((item) => (
+														{UNIT_ITEMS.map((item) => (
 															<SelectItem key={item.value} value={item.value}>
 																{item.label}
 															</SelectItem>
 														))}
 													</SelectContent>
 												</Select>
-											</Field>
+											)}
+										</group.Field>
+									</div>
+									<group.Subscribe selector={(state) => state.values.preset}>
+										{(selected) => (
+											<div className="flex flex-wrap gap-1.5">
+												{(Object.keys(PRESETS) as Preset[]).map((preset) => (
+													<Button
+														key={preset}
+														type="button"
+														size="xs"
+														variant={
+															selected === preset ? "secondary" : "outline"
+														}
+														aria-pressed={selected === preset}
+														onClick={() => {
+															onEdit();
+															group.setFieldValue("unit", PRESETS[preset].unit);
+															group.setFieldValue(
+																"every",
+																PRESETS[preset].every,
+															);
+															group.setFieldValue("preset", preset);
+														}}
+													>
+														{preset}
+													</Button>
+												))}
+											</div>
 										)}
-									</group.Field>
-									<group.Subscribe selector={(state) => state.values.step}>
-										{(step) =>
-											step === "nh" && (
-												<group.Field
-													name="hours"
-													validators={{
-														onChange: ({ value }) =>
-															inMode("define") &&
-															group.getFieldValue("step") === "nh"
-																? hoursProblem(value)
-																: undefined,
-													}}
-												>
-													{(field) => {
-														const message = shownError(
-															undefined,
-															field.state.meta,
-														);
-														return (
-															<Field data-invalid={message !== undefined}>
-																<FieldLabel htmlFor={`${idPrefix}-hours`}>
-																	Hours per step
-																</FieldLabel>
-																<Input
-																	id={`${idPrefix}-hours`}
-																	inputMode="numeric"
-																	value={field.state.value}
-																	onBlur={field.handleBlur}
-																	onChange={(event) => {
-																		onEdit();
-																		field.handleChange(
-																			event.target.value.trim(),
-																		);
-																	}}
-																	aria-invalid={message !== undefined}
-																/>
-																<FieldMessage error={message} />
-															</Field>
-														);
-													}}
-												</group.Field>
-											)
-										}
 									</group.Subscribe>
-								</div>
+								</Field>
 								<group.Subscribe selector={(state) => state.values}>
 									{(current) => <AxisSummary span={current} />}
 								</group.Subscribe>
@@ -489,7 +507,7 @@ function AxisSummary({ span }: { span: AxisSpan }) {
 							{plural(plan.count, "timestep")}
 						</span>{" "}
 						<span className="text-muted-foreground">
-							{stepWords(span.step, span.hours)}, <Mono>{plan.first}</Mono> to{" "}
+							{stepWords(span.every, span.unit)}, <Mono>{plan.first}</Mono> to{" "}
 							<Mono>{plan.last}</Mono>
 						</span>
 					</span>

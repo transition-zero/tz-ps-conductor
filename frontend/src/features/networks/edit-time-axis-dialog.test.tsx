@@ -140,7 +140,8 @@ test("with no input series, Edit time axis opens on the current axis and replace
 	expect(within(dialog).getByLabelText("End (inclusive)")).toHaveValue(
 		"2030-01-01T04:00",
 	);
-	expect(within(dialog).getByLabelText("Step")).toHaveTextContent("1 hour");
+	expect(within(dialog).getByLabelText("Every")).toHaveValue("1");
+	expect(within(dialog).getByLabelText("Unit")).toHaveTextContent("hours");
 	expect(
 		await within(dialog).findByText(
 			"No input series use the axis, so it can be replaced.",
@@ -177,7 +178,7 @@ test.each([
 	],
 	[
 		"a step the dialog does not offer",
-		["2030-01-01T00:00", "2030-01-01T00:05"],
+		["2030-01-01T00:00", "2030-01-01T00:07"],
 	],
 ])("%s opens on Upload CSV and names the current axis", async (_, labels) => {
 	// Arrange
@@ -195,6 +196,64 @@ test.each([
 		`Now ${labels.length} timesteps, ${labels[0]} to ${labels.at(-1)}.`,
 	);
 });
+
+test.each([
+	[
+		"a monthly axis",
+		["2030-01-31T00:00", "2030-02-28T00:00", "2030-03-31T00:00"],
+		"1",
+		"months",
+		"Monthly",
+		"3 timesteps monthly, 2030-01-31T00:00 to 2030-03-31T00:00",
+	],
+	[
+		"an axis of every 5 years",
+		["2025-01-01T00:00", "2030-01-01T00:00", "2035-01-01T00:00"],
+		"5",
+		"years",
+		undefined,
+		"3 timesteps every 5 years, 2025-01-01T00:00 to 2035-01-01T00:00",
+	],
+	[
+		"an axis of every 3 days",
+		["2030-01-01T00:00", "2030-01-04T00:00"],
+		"3",
+		"days",
+		undefined,
+		"2 timesteps every 3 days, 2030-01-01T00:00 to 2030-01-04T00:00",
+	],
+	[
+		"a weekly axis",
+		["2030-01-01T00:00", "2030-01-08T00:00"],
+		"7",
+		"days",
+		"Weekly",
+		"2 timesteps weekly, 2030-01-01T00:00 to 2030-01-08T00:00",
+	],
+])(
+	"%s opens on Define with its step",
+	async (_, labels, every, unit, preset, summary) => {
+		// Arrange
+		serveAxis(labels);
+
+		// Act
+		const dialog = await openEditor();
+
+		// Assert
+		expect(within(dialog).getByRole("tab", { name: "Define" })).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		expect(within(dialog).getByLabelText("Every")).toHaveValue(every);
+		expect(within(dialog).getByLabelText("Unit")).toHaveTextContent(unit);
+		expect(
+			within(dialog)
+				.queryAllByRole("button", { pressed: true })
+				.map((chip) => chip.textContent),
+		).toEqual(preset === undefined ? [] : [preset]);
+		expect(within(dialog).getByRole("status")).toHaveTextContent(summary);
+	},
+);
 
 test("with input series held, the dialog names the series in the way and slices to the chosen range", async () => {
 	// Arrange

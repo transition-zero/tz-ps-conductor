@@ -2,16 +2,38 @@ import { formatCount } from "#/lib/format-number";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
-export const STEPS = {
-	"15min": { label: "15 minutes", every: "every 15 minutes", ms: 15 * MINUTE },
-	"30min": { label: "30 minutes", every: "every 30 minutes", ms: 30 * MINUTE },
-	"1h": { label: "1 hour", every: "hourly", ms: HOUR },
-	nh: { label: "N hours", every: undefined, ms: undefined },
-	"1d": { label: "1 day", every: "daily", ms: 24 * HOUR },
-} as const;
+export const UNITS = ["minutes", "hours", "days", "months", "years"] as const;
 
-export type Step = keyof typeof STEPS;
+export type Unit = (typeof UNITS)[number];
+
+const FIXED_MS: Partial<Record<Unit, number>> = {
+	minutes: MINUTE,
+	hours: HOUR,
+	days: DAY,
+};
+
+const MINUTE_STEPS = [1, 5, 10, 15, 20, 30];
+
+export const PRESETS = {
+	"15 min": { every: "15", unit: "minutes" },
+	"30 min": { every: "30", unit: "minutes" },
+	Hourly: { every: "1", unit: "hours" },
+	Daily: { every: "1", unit: "days" },
+	Weekly: { every: "7", unit: "days" },
+	Monthly: { every: "1", unit: "months" },
+	Yearly: { every: "1", unit: "years" },
+} as const satisfies Record<string, { every: string; unit: Unit }>;
+
+export type Preset = keyof typeof PRESETS;
+
+export function presetOf(every: string, unit: Unit): Preset | undefined {
+	return (Object.keys(PRESETS) as Preset[]).find(
+		(preset) =>
+			PRESETS[preset].every === every && PRESETS[preset].unit === unit,
+	);
+}
 
 export const MAX_TIMESTEPS = 100_000;
 
@@ -42,38 +64,105 @@ function label(at: number): string {
 	return new Date(at).toISOString().slice(0, 16);
 }
 
-export function hoursProblem(hours: string): string | undefined {
-	return /^\d+$/.test(hours) && Number(hours) >= 1
-		? undefined
-		: "Enter a whole number of hours of at least 1.";
+export function everyProblem(every: string, unit: Unit): string | undefined {
+	if (!/^\d+$/.test(every) || Number(every) < 1) {
+		return `Enter a whole number of ${unit} of at least 1.`;
+	}
+	return unit === "minutes" && !MINUTE_STEPS.includes(Number(every))
+		? "Enter 1, 5, 10, 15, 20 or 30 minutes."
+		: undefined;
 }
 
-function stepMs(step: Step, hours: string): number | undefined {
-	if (step !== "nh") {
-		return STEPS[step].ms;
+const SINGLE: Record<Unit, string> = {
+	minutes: "every minute",
+	hours: "hourly",
+	days: "daily",
+	months: "monthly",
+	years: "yearly",
+};
+
+export function stepWords(every: string, unit: Unit): string {
+	const n = Number(every);
+	if (n === 1) {
+		return SINGLE[unit];
 	}
-	return hoursProblem(hours) === undefined ? Number(hours) * HOUR : undefined;
+	return unit === "days" && n === 7 ? "weekly" : `every ${n} ${unit}`;
 }
 
-export function stepWords(step: Step, hours: string): string {
-	if (step !== "nh") {
-		return STEPS[step].every;
+// Label k of a month or year step is the start plus k steps on the calendar, on the
+// start's day of the month, or the month's last day when it has fewer.
+function addMonths(start: number, months: number): number {
+	const from = new Date(start);
+	const total = from.getUTCMonth() + months;
+	const year = from.getUTCFullYear() + Math.floor(total / 12);
+	const month = total % 12;
+	const lastDay = new Date(0);
+	lastDay.setUTCFullYear(year, month + 1, 0);
+	const at = new Date(start);
+	at.setUTCFullYear(
+		year,
+		month,
+		Math.min(from.getUTCDate(), lastDay.getUTCDate()),
+	);
+	return at.getTime();
+}
+
+function monthsApart(first: number, second: number): number {
+	const from = new Date(first);
+	const to = new Date(second);
+	return (
+		(to.getUTCFullYear() - from.getUTCFullYear()) * 12 +
+		to.getUTCMonth() -
+		from.getUTCMonth()
+	);
+}
+
+interface Stepper {
+	at: (index: number) => number;
+	stepsTo: (stop: number) => number;
+}
+
+function stepper(
+	first: number,
+	every: string,
+	unit: Unit,
+): Stepper | undefined {
+	if (everyProblem(every, unit) !== undefined) {
+		return undefined;
 	}
-	return Number(hours) === 1 ? "hourly" : `every ${Number(hours)} hours`;
+	const n = Number(every);
+	const fixed = FIXED_MS[unit];
+	if (fixed !== undefined) {
+		const ms = n * fixed;
+		return {
+			at: (index) => first + index * ms,
+			stepsTo: (stop) => Math.floor((stop - first) / ms),
+		};
+	}
+	const months = unit === "years" ? 12 * n : n;
+	const at = (index: number) => addMonths(first, index * months);
+	return {
+		at,
+		stepsTo: (stop) => {
+			const apart = monthsApart(first, stop);
+			const steps = Math.floor(apart / months);
+			return at(steps) > stop ? steps - 1 : steps;
+		},
+	};
 }
 
 export interface AxisSpan {
 	start: string;
 	end: string;
-	step: Step;
-	hours: string;
+	every: string;
+	unit: Unit;
 }
 
 export type AxisPlan =
 	| { count: number; first: string; last: string; endOnStep: boolean }
 	| { problem: string };
 
-export function planAxis({ start, end, step, hours }: AxisSpan): AxisPlan {
+export function planAxis({ start, end, every, unit }: AxisSpan): AxisPlan {
 	const first = parseLabel(start);
 	if (first === undefined) {
 		return { problem: "Enter the start." };
@@ -85,18 +174,19 @@ export function planAxis({ start, end, step, hours }: AxisSpan): AxisPlan {
 	if (stop < first) {
 		return { problem: "The end is before the start." };
 	}
-	const ms = stepMs(step, hours);
-	if (ms === undefined) {
-		return { problem: "Enter a whole number of hours of at least 1." };
+	const problem = everyProblem(every, unit);
+	const step = stepper(first, every, unit);
+	if (problem !== undefined || step === undefined) {
+		return { problem: problem ?? "" };
 	}
-	const steps = Math.floor((stop - first) / ms);
+	const steps = step.stepsTo(stop);
 	const count = steps + 1;
 	if (count > MAX_TIMESTEPS) {
 		return {
 			problem: `At most ${formatCount(MAX_TIMESTEPS)} timesteps; this makes ${formatCount(count)}.`,
 		};
 	}
-	const last = first + steps * ms;
+	const last = step.at(steps);
 	return {
 		count,
 		first: label(first),
@@ -108,25 +198,37 @@ export function planAxis({ start, end, step, hours }: AxisSpan): AxisPlan {
 export function generateTimesteps(span: AxisSpan): string[] {
 	const plan = planAxis(span);
 	const first = parseLabel(span.start);
-	const ms = stepMs(span.step, span.hours);
-	if ("problem" in plan || first === undefined || ms === undefined) {
+	const step =
+		first === undefined ? undefined : stepper(first, span.every, span.unit);
+	if ("problem" in plan || step === undefined) {
 		return [];
 	}
 	return Array.from({ length: plan.count }, (_, index) =>
-		label(first + index * ms),
+		label(step.at(index)),
 	);
 }
 
-function stepOf(ms: number): Pick<AxisSpan, "step" | "hours"> | undefined {
-	const named = (Object.keys(STEPS) as Step[]).find(
-		(step) => STEPS[step].ms === ms,
-	);
-	if (named !== undefined) {
-		return { step: named, hours: "3" };
+function stepsBetween(
+	first: number,
+	second: number,
+): Pick<AxisSpan, "every" | "unit">[] {
+	const steps: Pick<AxisSpan, "every" | "unit">[] = [];
+	const months = monthsApart(first, second);
+	if (months >= 1 && addMonths(first, months) === second) {
+		steps.push(
+			months % 12 === 0
+				? { every: String(months / 12), unit: "years" }
+				: { every: String(months), unit: "months" },
+		);
 	}
-	return ms > 0 && ms % HOUR === 0
-		? { step: "nh", hours: String(ms / HOUR) }
-		: undefined;
+	const ms = second - first;
+	const unit = (["days", "hours", "minutes"] as const).find(
+		(unit) => ms > 0 && ms % (FIXED_MS[unit] ?? 0) === 0,
+	);
+	if (unit !== undefined) {
+		steps.push({ every: String(ms / (FIXED_MS[unit] ?? 1)), unit });
+	}
+	return steps;
 }
 
 /** The span that generates exactly these labels, if one does. */
@@ -137,16 +239,19 @@ export function spanOf(labels: readonly string[]): AxisSpan | undefined {
 		return undefined;
 	}
 	const next = second === undefined ? start + HOUR : parseLabel(second);
-	const step = next === undefined ? undefined : stepOf(next - start);
-	if (next === undefined || step === undefined) {
+	if (next === undefined) {
 		return undefined;
 	}
-	const regular = labels.every(
-		(value, index) => value === label(start + index * (next - start)),
-	);
-	return regular
-		? { start: first, end: labels[labels.length - 1] ?? first, ...step }
-		: undefined;
+	const step = stepsBetween(start, next).find((candidate) => {
+		const at = stepper(start, candidate.every, candidate.unit)?.at;
+		return (
+			at !== undefined &&
+			labels.every((value, index) => value === label(at(index)))
+		);
+	});
+	return step === undefined
+		? undefined
+		: { start: first, end: labels[labels.length - 1] ?? first, ...step };
 }
 
 export function labelsProblem(labels: readonly string[]): string | undefined {
@@ -160,7 +265,7 @@ export function defaultSpan(): AxisSpan {
 	return {
 		start: `${year}-01-01T00:00`,
 		end: `${year}-12-31T23:00`,
-		step: "1h",
-		hours: "3",
+		every: "1",
+		unit: "hours",
 	};
 }
