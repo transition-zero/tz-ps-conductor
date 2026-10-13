@@ -28,6 +28,7 @@ import {
 } from "../grid/values";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular } from "../type-label";
+import { senseWarning } from "./sense-warning";
 import { HeldNote, NameField, SheetField, SheetSection } from "./sheet-field";
 
 export interface AddComponentProps {
@@ -160,14 +161,14 @@ function AddComponentForm({
 		.filter(
 			(field) => !heldSeries.includes(field) && !heldCurves.includes(field),
 		);
+	const isUsual = (field: FieldDescription) =>
+		field.default_rank !== null || shownColumns.has(field.name);
 	const [initial] = useState<Texts>(() => sourceTexts(inputs, source));
 	const [texts, setTexts] = useState<Texts>(initial);
 	const [showAll, setShowAll] = useState(() =>
 		fields.some(
 			(field) =>
-				field.required !== true &&
-				!shownColumns.has(field.name) &&
-				field.name in texts,
+				field.required !== true && !isUsual(field) && field.name in texts,
 		),
 	);
 	const [attempted, setAttempted] = useState(false);
@@ -177,10 +178,10 @@ function AddComponentForm({
 
 	const required = inputs.filter((field) => field.required === true);
 	const usual = inputs.filter(
-		(field) => field.required !== true && shownColumns.has(field.name),
+		(field) => field.required !== true && isUsual(field),
 	);
 	const others = inputs.filter(
-		(field) => field.required !== true && !shownColumns.has(field.name),
+		(field) => field.required !== true && !isUsual(field),
 	);
 
 	const trimmed = name.trim();
@@ -261,6 +262,8 @@ function AddComponentForm({
 		onDone();
 	};
 
+	const sense = senseWarning(componentType, fields, texts);
+
 	const setText = (field: string, text: string) =>
 		setTexts((current) => ({ ...current, [field]: text }));
 
@@ -272,7 +275,9 @@ function AddComponentForm({
 			targets={targetsOf(field)}
 			text={texts[field.name] ?? ""}
 			error={attempted ? errorOf(field) : undefined}
-			warning={warnings[field.name]}
+			warning={
+				warnings[field.name] ?? (field.name === "sense" ? sense : undefined)
+			}
 			onText={(text) => setText(field.name, text)}
 			onWarning={(warning) =>
 				setWarnings((current) => withMessage(current, field.name, warning))

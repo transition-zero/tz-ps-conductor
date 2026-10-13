@@ -459,6 +459,155 @@ test("the default columns are the name, the required fields and any field a row 
 	expect(screen.getByRole("button", { name: "Columns 3 / 7" })).toBeVisible();
 });
 
+const RANKED = componentTypeDescription("Generator", "generators", {
+	fields: [
+		field("location", { display_name: "Location", value_type: "string" }),
+		field("marginal_cost", {
+			display_name: "Marginal Cost",
+			default: 0,
+			default_rank: 3,
+		}),
+		field("efficiency", { display_name: "Efficiency", default: 1 }),
+		field("p_nom", { display_name: "P Nom", default: 0, default_rank: 2 }),
+		field("bus", {
+			display_name: "Bus",
+			value_type: "string",
+			required: true,
+			references: fieldReference("Bus"),
+			default_rank: 1,
+		}),
+		field("committable", {
+			display_name: "Committable",
+			value_type: "bool",
+			default: false,
+		}),
+		field("min_up_time", {
+			display_name: "Min Up Time",
+			value_type: "int",
+			default: 0,
+		}),
+		field("start_up_cost", { display_name: "Start Up Cost", default: 0 }),
+		field("ramp_limit_up", { display_name: "Ramp Limit Up", default: "NaN" }),
+	],
+});
+
+test("the default columns are the ranked fields in rank order, then any other field a row sets", async () => {
+	// Arrange
+	arrange({
+		description: RANKED,
+		rows: [
+			component("Generator", "ES1-ccgt", { bus: "ES1", location: "Iberia" }),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("marginal_cost"));
+	const column = (id: string) =>
+		Number(
+			screen
+				.getByTestId(gridTestId.headerCell(id))
+				.getAttribute("aria-colindex"),
+		);
+	const order = ["name", "bus", "p_nom", "marginal_cost", "location"];
+	expect(order.map(column)).toEqual(order.map(column).sort((a, b) => a - b));
+	for (const hidden of [
+		"efficiency",
+		"committable",
+		"min_up_time",
+		"start_up_cost",
+		"ramp_limit_up",
+	]) {
+		expect(
+			screen.queryByTestId(gridTestId.headerCell(hidden)),
+		).not.toBeInTheDocument();
+	}
+});
+
+test("the column chooser lists the ranked fields in rank order, then the rest in declared order", async () => {
+	// Arrange
+	arrange({ description: RANKED, series: {} });
+	await renderComponentGrid();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: /^Columns/ }),
+	);
+
+	// Assert
+	await screen.findByRole("group", { name: "Required" });
+	expect(
+		screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent),
+	).toEqual([
+		"Bus",
+		"P Nom",
+		"Marginal Cost",
+		"Location",
+		"Efficiency",
+		"Committable",
+		"Min Up Time",
+		"Start Up Cost",
+		"Ramp Limit Up",
+	]);
+});
+
+test("the unit-commitment fields are default columns once a row is committable", async () => {
+	// Arrange
+	arrange({
+		description: RANKED,
+		rows: [
+			component("Generator", "ES1-ccgt", { bus: "ES1", committable: true }),
+			component("Generator", "ES1-solar", { bus: "ES1" }),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	for (const shown of [
+		"committable",
+		"min_up_time",
+		"start_up_cost",
+		"ramp_limit_up",
+	]) {
+		expect(
+			await screen.findByTestId(gridTestId.headerCell(shown)),
+		).toBeVisible();
+	}
+	expect(
+		screen.queryByTestId(gridTestId.headerCell("efficiency")),
+	).not.toBeInTheDocument();
+});
+
+test("a row that sets committable false brings no unit-commitment column but its own", async () => {
+	// Arrange
+	arrange({
+		description: RANKED,
+		rows: [
+			component("Generator", "ES1-ccgt", { bus: "ES1", committable: false }),
+		],
+		series: {},
+	});
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.headerCell("committable")),
+	).toBeVisible();
+	for (const hidden of ["min_up_time", "start_up_cost", "ramp_limit_up"]) {
+		expect(
+			screen.queryByTestId(gridTestId.headerCell(hidden)),
+		).not.toBeInTheDocument();
+	}
+});
+
 test("the column chooser lists the required fields first, under their own heading", async () => {
 	// Arrange
 	arrange({
