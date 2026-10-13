@@ -46,6 +46,7 @@ class VersionFields:
     authoring_attempt_id: str | None = None
     restored_from: VersionId | None = None
     copied_from: CopiedFrom | None = None
+    authoring_import_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,7 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "authoring_attempt_id": fields.authoring_attempt_id,
         "restored_from": fields.restored_from,
         **_serialize_copied_from(fields.copied_from),
+        "authoring_import_id": fields.authoring_import_id,
     }
 
 

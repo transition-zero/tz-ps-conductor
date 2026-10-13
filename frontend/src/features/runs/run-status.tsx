@@ -12,6 +12,7 @@ import {
 } from "./run-format";
 
 export const RUN_POLL_MS = 5_000;
+export const LOG_POLL_MS = 2_000;
 
 const TONE: Record<RunStatus, Tone> = {
 	queued: "neutral",

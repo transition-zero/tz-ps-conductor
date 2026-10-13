@@ -53,6 +53,7 @@
  */
 import {
   queryOptions as queryOptionsBuilder,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useSuspenseQuery
@@ -60,12 +61,16 @@ import {
 import type {
   DataTag,
   DefinedInitialDataOptions,
+  DefinedUseInfiniteQueryResult,
   DefinedUseQueryResult,
+  InfiniteData,
   MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseInfiniteQueryOptions,
+  UseInfiniteQueryResult,
   UseMutationOptions,
   UseMutationResult,
   UseQueryOptions,
@@ -76,8 +81,10 @@ import type {
 
 import type {
   Error,
+  GetRunLogParams,
   ListRunsParams,
   Run,
+  RunLogPage,
   RunPage,
   RunResults
 } from '../model';
@@ -503,6 +510,264 @@ export function useGetRunSuspense<TData = Awaited<ReturnType<typeof getRun>>, TE
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetRunSuspenseQueryOptions(id,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetRunLogUrl = (id: string,
+    params?: GetRunLogParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/runs/${encodeURIComponent(String(id))}/log?${stringifiedParams}` : `/runs/${encodeURIComponent(String(id))}/log`
+}
+
+/**
+ * The lines the latest attempt at the run has written, oldest first, while it runs
+ * and after it ends. With `after`, the first `limit` lines past that cursor; with
+ * no `after`, the last `limit` lines, so a first read shows the newest output.
+ * Poll with `after` set to the page's `next_after` until `complete` is true.
+ * @summary Read the solver's output for a run, from a cursor.
+ */
+export const getRunLog = async (id: string,
+    params?: GetRunLogParams, options?: Parameters<typeof customFetch>[1]): Promise<RunLogPage> => {
+
+  return customFetch<RunLogPage>(getGetRunLogUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetRunLogInfiniteQueryKey = (id: string,
+    params?: GetRunLogParams,) => {
+    return [
+    'infinite', `/runs/${id}/log`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+export const getGetRunLogQueryKey = (id: string,
+    params?: GetRunLogParams,) => {
+    return [
+    `/runs/${id}/log`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetRunLogInfiniteQueryOptions = <TData = InfiniteData<Awaited<ReturnType<typeof getRunLog>>, GetRunLogParams['after']>, TError = ErrorType<Error>>(id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData, QueryKey, GetRunLogParams['after']>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetRunLogInfiniteQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunLog>>, QueryKey, GetRunLogParams['after']> = ({ signal, pageParam }) => getRunLog(id,{...params, 'after': pageParam ?? params?.['after']}, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseInfiniteQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData, QueryKey, GetRunLogParams['after']> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetRunLogInfiniteQueryResult = NonNullable<Awaited<ReturnType<typeof getRunLog>>>
+export type GetRunLogInfiniteQueryError = ErrorType<Error>
+
+
+export function useGetRunLogInfinite<TData = InfiniteData<Awaited<ReturnType<typeof getRunLog>>, GetRunLogParams['after']>, TError = ErrorType<Error>>(
+ id: string,
+    params: undefined |  GetRunLogParams, options: { query:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData, QueryKey, GetRunLogParams['after']>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRunLog>>,
+          TError,
+          Awaited<ReturnType<typeof getRunLog>>, QueryKey
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetRunLogInfinite<TData = InfiniteData<Awaited<ReturnType<typeof getRunLog>>, GetRunLogParams['after']>, TError = ErrorType<Error>>(
+ id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData, QueryKey, GetRunLogParams['after']>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRunLog>>,
+          TError,
+          Awaited<ReturnType<typeof getRunLog>>, QueryKey
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetRunLogInfinite<TData = InfiniteData<Awaited<ReturnType<typeof getRunLog>>, GetRunLogParams['after']>, TError = ErrorType<Error>>(
+ id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData, QueryKey, GetRunLogParams['after']>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the solver's output for a run, from a cursor.
+ */
+
+export function useGetRunLogInfinite<TData = InfiniteData<Awaited<ReturnType<typeof getRunLog>>, GetRunLogParams['after']>, TError = ErrorType<Error>>(
+ id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseInfiniteQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData, QueryKey, GetRunLogParams['after']>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetRunLogInfiniteQueryOptions(id,params,options)
+
+  const query = useInfiniteQuery(queryOptions, queryClient) as  UseInfiniteQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetRunLogQueryOptions = <TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetRunLogQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunLog>>> = ({ signal }) => getRunLog(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetRunLogQueryResult = NonNullable<Awaited<ReturnType<typeof getRunLog>>>
+export type GetRunLogQueryError = ErrorType<Error>
+
+
+export function useGetRunLog<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
+ id: string,
+    params: undefined |  GetRunLogParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRunLog>>,
+          TError,
+          Awaited<ReturnType<typeof getRunLog>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetRunLog<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
+ id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRunLog>>,
+          TError,
+          Awaited<ReturnType<typeof getRunLog>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetRunLog<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
+ id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the solver's output for a run, from a cursor.
+ */
+
+export function useGetRunLog<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
+ id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetRunLogQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetRunLogSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetRunLogQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunLog>>> = ({ signal }) => getRunLog(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetRunLogSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getRunLog>>>
+export type GetRunLogSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetRunLogSuspense<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
+ id: string,
+    params: undefined |  GetRunLogParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetRunLogSuspense<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
+ id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetRunLogSuspense<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
+ id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the solver's output for a run, from a cursor.
+ */
+
+export function useGetRunLogSuspense<TData = Awaited<ReturnType<typeof getRunLog>>, TError = ErrorType<Error>>(
+ id: string,
+    params?: GetRunLogParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunLog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetRunLogSuspenseQueryOptions(id,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

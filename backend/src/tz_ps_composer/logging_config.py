@@ -12,6 +12,8 @@ import importlib.metadata
 import logging
 import logging.handlers
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
@@ -26,20 +28,22 @@ _OWN_LOGGER_NAMES = (
     "tz_ps_http",
 )
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
+SOLVER_ENTRY_POINT_GROUP = "tz_ps_runner.solvers"
 
 
 def _list_logger_names() -> tuple[str, ...]:
     """The packages whose logs this configures.
 
-    A framework package is found through its entry point rather than named here:
-    nothing above the framework layer may name one, and reading the entry point
-    metadata does not import it.
+    A framework or solver package is found through its entry point rather than named
+    here: nothing above that layer may name one, and reading the entry point metadata
+    does not import it.
     """
-    frameworks = {
+    plugins = {
         entry_point.value.partition(":")[0].partition(".")[0]
-        for entry_point in importlib.metadata.entry_points(group=FRAMEWORK_ENTRY_POINT_GROUP)
+        for group in (FRAMEWORK_ENTRY_POINT_GROUP, SOLVER_ENTRY_POINT_GROUP)
+        for entry_point in importlib.metadata.entry_points(group=group)
     }
-    return (*_OWN_LOGGER_NAMES, *sorted(frameworks))
+    return (*_OWN_LOGGER_NAMES, *sorted(plugins))
 
 
 _FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
@@ -118,7 +122,9 @@ def configure_logging(config: LoggingConfig) -> None:
             file_handler.setFormatter(formatter)
             handlers.append(file_handler)
 
-        lowest_level = min(handler.level for handler in handlers)
+        # Never above WARNING: an import's warning capture needs the record made even when
+        # every handler here drops it.
+        lowest_level = min(*(handler.level for handler in handlers), logging.WARNING)
         for name in _list_logger_names():
             logger = logging.getLogger(name)
             for handler in list(logger.handlers):
@@ -130,6 +136,23 @@ def configure_logging(config: LoggingConfig) -> None:
                 logger.addHandler(handler)
 
         _last_applied = effective
+
+
+@contextmanager
+def add_log_handler(handler: logging.Handler) -> Iterator[None]:
+    """Hands ``handler`` every record once, for as long as the block runs: through the root,
+    and directly from each package logger ``configure_logging`` stopped propagating."""
+    loggers = [logging.getLogger()]
+    loggers += [
+        logger for logger in map(logging.getLogger, _list_logger_names()) if not logger.propagate
+    ]
+    for logger in loggers:
+        logger.addHandler(handler)
+    try:
+        yield
+    finally:
+        for logger in loggers:
+            logger.removeHandler(handler)
 
 
 def clear_logging_handlers() -> None:

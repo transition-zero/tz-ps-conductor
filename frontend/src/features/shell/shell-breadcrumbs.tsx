@@ -24,7 +24,9 @@ import { SECTIONS, sectionOf } from "./section";
 import { SectionSwitcher } from "./section-switcher";
 
 export function ShellBreadcrumbs() {
-	const { project, name, framework, type, id } = useParams({ strict: false });
+	const { project, name, framework, type, attribute, id } = useParams({
+		strict: false,
+	});
 	const pathname = useLocation({ select: (l) => l.pathname });
 	const section = sectionOf(pathname);
 	const matchRoute = useMatchRoute();
@@ -142,13 +144,35 @@ export function ShellBreadcrumbs() {
 				)}
 				{project !== undefined && name !== undefined && type !== undefined && (
 					<Crumb>
-						<CrumbPage>
-							<NetworkTypeLabel
-								project={project}
-								network={name}
-								urlToken={type}
-							/>
-						</CrumbPage>
+						{attribute === undefined ? (
+							<CrumbPage>
+								<NetworkTypeLabel
+									project={project}
+									network={name}
+									urlToken={type}
+								/>
+							</CrumbPage>
+						) : (
+							<BreadcrumbLink
+								render={
+									<Link
+										to="/projects/$project/networks/$name/components/$type"
+										params={{ project, name, type }}
+									/>
+								}
+							>
+								<NetworkTypeLabel
+									project={project}
+									network={name}
+									urlToken={type}
+								/>
+							</BreadcrumbLink>
+						)}
+					</Crumb>
+				)}
+				{attribute !== undefined && (
+					<Crumb>
+						<CrumbPage>{attribute} series</CrumbPage>
 					</Crumb>
 				)}
 			</BreadcrumbList>

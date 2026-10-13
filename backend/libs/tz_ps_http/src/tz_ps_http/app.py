@@ -17,6 +17,7 @@ from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
     CorruptRecordError,
     IdempotencyConflictError,
+    ImportNotFoundError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
@@ -42,6 +43,7 @@ from tz_ps_composer import (
     ComponentNotFoundError,
     CurrentVersionCannotBeDeletedError,
     DuplicateComponentError,
+    FileTooLargeError,
     InvalidComponentAttributesError,
     LastVersionError,
     MalformedSeriesChangeError,
@@ -55,6 +57,7 @@ from tz_ps_composer import (
     VersionNotFoundError,
     clear_runner,
     get_config,
+    get_import_store,
     get_runner,
     get_warehouse,
     stop_warehouse,
@@ -321,6 +324,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ComponentNotFoundError: Problem(404, "component-not-found", "Component not found"),
     SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
+    ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
         404, "component-type-not-found", "Component type not found"
@@ -425,6 +429,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         422, "component-name-reserved", "Component name is reserved"
     ),
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
+    FileTooLargeError: Problem(413, "file-too-large", "File too large"),
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"
     ),
@@ -538,6 +543,7 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # A versioned backend opens its storage here, so an unusable root stops
         # startup before the runner recovers jobs against it.
         get_warehouse()
+        get_import_store()
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
         # Also what registers the frameworks: discovering a solver imports its

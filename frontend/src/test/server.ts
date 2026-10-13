@@ -10,6 +10,7 @@ import {
 	getRegistryMock,
 } from "#/sdk/generated/registry/registry.msw";
 import {
+	getGetRunLogMockHandler,
 	getListRunsMockHandler,
 	getRunsMock,
 } from "#/sdk/generated/runs/runs.msw";
@@ -31,6 +32,14 @@ export const server = setupServer(
 	// The generated runs have random statuses, and a network page polls while its
 	// latest run is in progress; the API starts with none.
 	getListRunsMockHandler(runPage([])),
+	// The generated log has random lines and cursors, and the Log tab polls it until
+	// it is complete; a run here has written nothing.
+	getGetRunLogMockHandler({
+		lines: [],
+		next_after: null,
+		complete: true,
+		attempt: null,
+	}),
 	...getProjectsMock(),
 	...getNetworksMock(),
 	...getComponentsMock(),

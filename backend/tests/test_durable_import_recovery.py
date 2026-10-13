@@ -1,0 +1,209 @@
+"""The child is killed outright while its import is mid-step, and a second runtime is then
+launched in this process against the same SQLite files and staged file.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_import_store
+from tz_ps_durable_runner import (
+    DurableConfig,
+    DurableRuntime,
+    build_workflows_url,
+    start_durable_runtime,
+    stop_durable_runtime,
+)
+from tz_ps_models import ImportOutcome, ImportStatus, NetworkImport, NetworkKey, NetworkModel
+
+from tests.support.durable_import_child import (
+    AFTER_SAVE,
+    ATTEMPTS,
+    FIXTURE,
+    IMPORT_ID,
+    NETWORK,
+    PROJECT,
+    SENTINEL,
+    build_network_imports,
+    build_runner,
+)
+from tz_ps_composer import NetworkImports, Project
+from tz_ps_composer.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
+    get_series_staging_space,
+    get_warehouse,
+)
+
+_CHILD = Path(__file__).parent / "support" / "durable_import_child.py"
+_TIMEOUT_SECONDS = 60.0
+
+pytestmark = pytest.mark.slow
+
+
+class RecordingImportSteps:
+    def __init__(self, imports: NetworkImports, state_dir: Path) -> None:
+        self._imports = imports
+        self._state_dir = state_dir
+
+    def mark_running(self, import_id: str) -> None:
+        self._imports.mark_running(import_id)
+
+    def import_staged_file(self, import_id: str) -> ImportOutcome:
+        with (self._state_dir / ATTEMPTS).open("a") as log:
+            log.write("recovered\n")
+        return self._imports.import_staged_file(import_id)
+
+    def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
+        self._imports.record_outcome(import_id, outcome)
+
+
+@pytest.fixture
+def relaunch(tmp_path: Path) -> Iterator[Callable[[], NetworkImports]]:
+    def _relaunch() -> NetworkImports:
+        storage = StorageConfig(root_path=str(tmp_path))
+        imports = build_network_imports(storage)
+        start_durable_runtime(
+            DurableRuntime(
+                system_database_url=build_workflows_url(storage),
+                work=build_runner(storage).worker,
+                config=DurableConfig(),
+                imports=RecordingImportSteps(imports, tmp_path),
+            )
+        )
+        return imports
+
+    yield _relaunch
+    stop_durable_runtime()
+
+
+def _wait_until(predicate: Callable[[], bool], waiting_for: str) -> None:
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"timed out waiting for {waiting_for}")
+
+
+def _kill_child_mid_import(state_dir: Path, *arguments: str) -> str:
+    child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir), *arguments])
+    try:
+        _wait_until((state_dir / SENTINEL).exists, "the child to start importing")
+    finally:
+        # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
+        child.kill()
+    child.wait(timeout=_TIMEOUT_SECONDS)
+    return (state_dir / IMPORT_ID).read_text()
+
+
+def _wait_for_the_outcome(imports: NetworkImports, import_id: str) -> NetworkImport:
+    _wait_until(lambda: imports.get(import_id).outcome is not None, "the import's outcome")
+    return imports.get(import_id)
+
+
+def test_an_import_killed_mid_flight_completes_from_its_staged_file(
+    tmp_path: Path, relaunch: Callable[[], NetworkImports]
+) -> None:
+    # Arrange
+    import_id = _kill_child_mid_import(tmp_path)
+    interrupted = build_import_store(StorageConfig(root_path=str(tmp_path))).get(import_id)
+    assert interrupted.status is ImportStatus.RUNNING, interrupted
+    staged = tmp_path / "imports" / interrupted.request.staged_file
+    assert staged.is_file()
+
+    # Act
+    imports = relaunch()
+
+    # Assert
+    imported = _wait_for_the_outcome(imports, import_id)
+    assert imported.status is ImportStatus.SUCCEEDED, imported
+    network = imports.projects.get(PROJECT).get_network_record(NETWORK)
+    assert imported.outcome is not None
+    assert network.version.version_id == imported.outcome.version_id
+    _wait_until(lambda: not staged.exists(), "the staged file to be discarded")
+    # Two entries means the import step itself ran again, not that a record was re-read.
+    assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
+
+
+def _use_warehouse(monkeypatch: pytest.MonkeyPatch, root: Path, kind: WarehouseKind) -> None:
+    storage = {"root_path": str(root), "warehouse_kind": kind.value}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+    clear_dependencies()
+
+
+@pytest.mark.parametrize(
+    ("saved_under", "replayed_under"),
+    [
+        (WarehouseKind.GIT, WarehouseKind.GIT),
+        (WarehouseKind.NON_VERSIONED, WarehouseKind.NON_VERSIONED),
+        (WarehouseKind.GIT, WarehouseKind.NON_VERSIONED),
+        (WarehouseKind.NON_VERSIONED, WarehouseKind.GIT),
+    ],
+)
+def test_an_import_killed_after_its_save_succeeds_with_the_version_it_saved(
+    tmp_path: Path,
+    relaunch: Callable[[], NetworkImports],
+    monkeypatch: pytest.MonkeyPatch,
+    saved_under: WarehouseKind,
+    replayed_under: WarehouseKind,
+) -> None:
+    # Arrange
+    _use_warehouse(monkeypatch, tmp_path, saved_under)
+    import_id = _kill_child_mid_import(tmp_path, AFTER_SAVE)
+    _use_warehouse(monkeypatch, tmp_path, replayed_under)
+
+    # Act
+    imports = relaunch()
+
+    # Assert
+    imported = _wait_for_the_outcome(imports, import_id)
+    assert imported.status is ImportStatus.SUCCEEDED, imported
+    assert imported.outcome is not None
+    versions = imports.projects.get(PROJECT).list_versions(NETWORK)
+    assert [version.version_id for version in versions] == [imported.outcome.version_id]
+    assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
+
+
+def _create_the_earlier_network(*, same_content: bool) -> None:
+    project = Project.build_factory(get_warehouse(), get_series_staging_space()).create(PROJECT)
+    if same_content:
+        project.import_network(
+            NETWORK, FIXTURE, framework="pypsa", title="earlier", import_id="earlier-import"
+        )
+    else:
+        get_warehouse().networks.add(
+            NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa"), "earlier"
+        )
+
+
+@pytest.mark.parametrize("same_content", [True, False], ids=["same-content", "other-content"])
+def test_an_import_of_a_network_recreated_under_non_versioned_succeeds_under_git(
+    tmp_path: Path,
+    relaunch: Callable[[], NetworkImports],
+    monkeypatch: pytest.MonkeyPatch,
+    same_content: bool,
+) -> None:
+    # Arrange
+    _use_warehouse(monkeypatch, tmp_path, WarehouseKind.GIT)
+    _create_the_earlier_network(same_content=same_content)
+    _use_warehouse(monkeypatch, tmp_path, WarehouseKind.NON_VERSIONED)
+    get_warehouse().networks.delete(NetworkKey(project=PROJECT, name=NETWORK))
+    import_id = _kill_child_mid_import(tmp_path, AFTER_SAVE)
+    _use_warehouse(monkeypatch, tmp_path, WarehouseKind.GIT)
+
+    # Act
+    imports = relaunch()
+
+    # Assert
+    imported = _wait_for_the_outcome(imports, import_id)
+    assert imported.status is ImportStatus.SUCCEEDED, imported
+    assert imported.outcome is not None
+    versions = imports.projects.get(PROJECT).list_versions(NETWORK)
+    assert [version.version_id for version in versions] == [imported.outcome.version_id]

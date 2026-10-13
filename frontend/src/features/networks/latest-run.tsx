@@ -6,7 +6,8 @@ import {
 	formatObjective,
 	isInFlight,
 } from "#/features/runs/run-format";
-import { RUN_POLL_MS, RunPill } from "#/features/runs/run-status";
+import { PreviewedRunPill } from "#/features/runs/run-log-preview";
+import { RUN_POLL_MS } from "#/features/runs/run-status";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 import { getListRunsQueryOptions } from "#/sdk/generated/runs/runs";
@@ -76,7 +77,9 @@ export function LatestRunPill({
 			</StatusPill>
 		);
 	}
-	return <RunPill run={run} className="hover:bg-muted" render={link} />;
+	return (
+		<PreviewedRunPill run={run} className="hover:bg-muted" render={link} />
+	);
 }
 
 // A finished run becomes the network's current version, whatever its outcome, so

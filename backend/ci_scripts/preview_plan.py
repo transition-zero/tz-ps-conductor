@@ -1,10 +1,15 @@
 """Plan a PR's Cloud Run preview from its event and the repository variables, as ``key=value``.
 
-    python ci_scripts/preview_plan.py --event labeled --pr 354 --sha "$SHA" \\
-        --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \\
+    python ci_scripts/preview_plan.py --event issue_comment --comment="$COMMENT" \\
+        --pr 354 --sha "$SHA" --state open --head-repository "$HEAD_REPOSITORY" \\
+        --repository "$REPOSITORY" --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \\
         --workload-identity-provider "$GCP_WORKLOAD_IDENTITY_PROVIDER" \\
         --service-account "$GCP_SERVICE_ACCOUNT" \\
         --access-domain "$PREVIEW_ACCESS_DOMAIN"
+
+The action is ``none`` for a comment that is not exactly a command. ``refusal`` is set
+only for a deploy: ``closed`` for a PR that is not open, ``fork`` for a head repository
+other than ``--repository`` (or none, a deleted fork).
 
 An empty variable leaves the preview unconfigured, and ``missing`` names each one. The IAP
 service agent is named from the project number in the provider's resource name.
@@ -20,13 +25,10 @@ from dataclasses import dataclass
 REPOSITORY = "tz-ps-composer"
 RUNTIME_ACCOUNT_NAME = "tz-ps-composer-preview"
 
-_ACTIONS = {
-    "labeled": "deploy",
-    "synchronize": "deploy",
-    "ready_for_review": "deploy",
-    "unlabeled": "teardown",
-    "closed": "teardown",
-}
+_EVENTS = ("issue_comment", "pull_request_target")
+_COMMANDS = {"/preview": "deploy", "/preview stop": "teardown"}
+# ASCII only, so the bash output check in preview.yml strips the same characters.
+_WHITESPACE = " \t\n\r\f\v"
 _VARIABLES = {
     "project": "GCP_PROJECT_ID",
     "region": "GCP_REGION",
@@ -44,6 +46,7 @@ _PROVIDER = re.compile(
 @dataclass(frozen=True)
 class PreviewPlan:
     action: str
+    refusal: str
     configured: bool
     missing: list[str]
     service: str
@@ -60,7 +63,11 @@ class PreviewPlan:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--event", required=True, choices=sorted(_ACTIONS))
+    parser.add_argument("--event", required=True, choices=_EVENTS)
+    parser.add_argument("--comment", default="")
+    parser.add_argument("--state", default="")
+    parser.add_argument("--head-repository", default="")
+    parser.add_argument("--repository", default="")
     parser.add_argument("--pr", required=True, type=_matching(_PR, "a positive integer"))
     parser.add_argument("--sha", required=True, type=_matching(_SHA, "a full lowercase commit id"))
     for option in _VARIABLES:
@@ -74,8 +81,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     plan = build_preview_plan(
         event=args.event,
+        comment=args.comment,
         pr=args.pr,
         sha=args.sha,
+        state=args.state,
+        head_repository=args.head_repository,
+        repository=args.repository,
         variables={option: getattr(args, option) for option in _VARIABLES},
     )
     for key, value in vars(plan).items():
@@ -83,14 +94,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
-def build_preview_plan(*, event: str, pr: str, sha: str, variables: dict[str, str]) -> PreviewPlan:
+def build_preview_plan(
+    *,
+    event: str,
+    comment: str,
+    pr: str,
+    sha: str,
+    state: str,
+    head_repository: str,
+    repository: str,
+    variables: dict[str, str],
+) -> PreviewPlan:
     missing = [_VARIABLES[option] for option, value in variables.items() if not value]
     project, region = variables["project"], variables["region"]
     name = f"tz-ps-composer-pr-{pr}"
     configured = not missing
     provider = _PROVIDER.fullmatch(variables["workload_identity_provider"])
+    action = "teardown" if event == "pull_request_target" else _plan_command(comment)
     return PreviewPlan(
-        action=_ACTIONS[event],
+        action=action,
+        refusal=_refuse_deploy(action, state, head_repository, repository),
         configured=configured,
         missing=missing,
         service=name,
@@ -110,6 +133,20 @@ def build_preview_plan(*, event: str, pr: str, sha: str, variables: dict[str, st
         ),
         access_member=f"domain:{variables['access_domain']}" if configured else "",
     )
+
+
+def _plan_command(comment: str) -> str:
+    return _COMMANDS.get(comment.strip(_WHITESPACE), "none")
+
+
+def _refuse_deploy(action: str, state: str, head_repository: str, repository: str) -> str:
+    if action != "deploy":
+        return ""
+    if state != "open":
+        return "closed"
+    if not head_repository or head_repository != repository:
+        return "fork"
+    return ""
 
 
 def _matching(pattern: re.Pattern[str], meaning: str) -> Callable[[str], str]:

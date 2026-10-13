@@ -15,6 +15,7 @@ from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
+    ImportNotFoundError,
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -35,9 +36,12 @@ from tz_ps_datawarehouse.errors import (
 from tz_ps_datawarehouse.factories import (
     build_async_run_store,
     build_async_warehouse,
+    build_import_store,
     build_run_store,
     build_warehouse,
 )
+from tz_ps_datawarehouse.import_store import ImportStore
+from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.run_store import (
     AsyncDurableRunStore,
     AsyncRunStore,
@@ -70,6 +74,7 @@ __all__ = [
     "StorageConfig",
     "WarehouseKind",
     "DuckdbLimits",
+    "LogCap",
     # contracts
     "AsyncDurableRunStore",
     "AsyncNetworkWarehouse",
@@ -77,6 +82,7 @@ __all__ = [
     "AsyncRunStore",
     "AsyncWarehouse",
     "DurableRunStore",
+    "ImportStore",
     "NetworkWarehouse",
     "ProjectWarehouse",
     "RunFilter",
@@ -92,6 +98,7 @@ __all__ = [
     "CurrentVersionCannotBeDeletedError",
     "EmptyIdempotencyKeyError",
     "IdempotencyConflictError",
+    "ImportNotFoundError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
     "ProjectAlreadyExistsError",
@@ -111,6 +118,7 @@ __all__ = [
     # factories
     "build_async_run_store",
     "build_async_warehouse",
+    "build_import_store",
     "build_run_store",
     "build_warehouse",
 ]
