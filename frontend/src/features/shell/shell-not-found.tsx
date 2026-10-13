@@ -33,7 +33,7 @@ function isMissingRecord(data: unknown): data is MissingRecord {
 }
 
 type RecordNames =
-	| { project: string; network?: string }
+	| { project: string; network?: string; componentType?: string }
 	| { framework: string; componentType?: string }
 	| { run: string };
 
@@ -68,6 +68,12 @@ function missingFrom(
 	}
 	if (slug === "network-not-found" && names.network !== undefined) {
 		return { kind: "network", name: names.network };
+	}
+	if (
+		slug === "component-type-not-found" &&
+		names.componentType !== undefined
+	) {
+		return { kind: "component-type", name: names.componentType };
 	}
 	return slug === "project-not-found"
 		? { kind: "project", name: names.project }

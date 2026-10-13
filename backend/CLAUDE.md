@@ -608,12 +608,12 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
-- **A framework or component type missing from a `/frameworks/…` path is 404; one named
-  anywhere else (a body, a filter, or a `/projects/…` path) stays 422.** The framework
-  reads turn `UnknownFrameworkError` and `UnknownComponentTypeError` into
-  `FrameworkNotFoundError` (`framework-not-found`) and `ComponentTypeNotFoundError`
+- **A framework or component type missing from a path is 404; one named in a body or a
+  filter stays 422.** The framework reads turn `UnknownFrameworkError` into
+  `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path
+  segment turns `UnknownComponentTypeError` into `ComponentTypeNotFoundError`
   (`component-type-not-found`), since there the path names the resource being read.
-  Elsewhere it is a parameter of another resource, so `unknown-framework` and
+  In a body or a filter it is a parameter of another resource, so `unknown-framework` and
   `unknown-component-type` stay 422.
 - **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
   A series the body does not name is carried forward; `PUT` on a network is a replace, so
@@ -769,7 +769,7 @@ repeated here.
   same statement; an empty `values` is refused, because removing is `DELETE`'s. `DELETE`
   writes the removal and leaves the attribute unset. Both writes answer `NetworkVersion`,
   take `If-Match`, and save a version even when nothing changed. A url token the framework
-  does not declare is 422 `unknown-component-type`; an absent component is 404
+  does not declare is 404 `component-type-not-found`; an absent component is 404
   `component-not-found` and an absent series 404 `series-not-found`. **Whether a series is
   held is read off the index, never by loading the network:** only an absence, or a `PUT`
   the warehouse refused, loads it, to tell a missing component from a missing series.
