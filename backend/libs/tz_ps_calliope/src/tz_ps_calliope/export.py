@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 import pandas as pd
-from tz_ps_models import ComponentModel, NetworkModel
+from tz_ps_models import ComponentModel, NetworkModel, ValueKind
 
 from tz_ps_calliope.attribute_names import parse_attribute_name
 from tz_ps_calliope.component_types import FREE_TEXT, GLOBAL, NODE, TECH, TECH_NODE
@@ -136,7 +136,7 @@ def _collect_inputs(
     series: Mapping[SeriesKey, pd.DataFrame],
 ) -> dict[tuple[str, str], dict[str, Any]]:
     """Every input value held, by (type, component name) then attribute: a constant from
-    the component or its ``unmapped``, a series from its frame column."""
+    the component, its parameters or its ``unmapped``, a series from its frame column."""
     held: defaultdict[tuple[str, str], dict[str, Any]] = defaultdict(dict)
     for component_type, components in by_type.items():
         declared = model.find_component_type(component_type)
@@ -149,6 +149,11 @@ def _collect_inputs(
                     continue
                 values[attribute] = value
             values |= {k: v for k, v in component.unmapped.items() if k not in FREE_TEXT}
+            for parameter in component.parameters:
+                if parameter.value_kind is ValueKind.CONSTANT and not (
+                    declared and declared.is_output_attribute(parameter.attribute)
+                ):
+                    values[parameter.attribute] = parameter.values[0]
     for (component_type, attribute), frame in series.items():
         for name in frame.columns:
             held[(component_type, str(name))][attribute] = frame[name].tolist()
