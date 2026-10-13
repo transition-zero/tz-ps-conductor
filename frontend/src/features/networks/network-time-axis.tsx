@@ -5,6 +5,7 @@ import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesInde
 import { getGetNetworkSeriesIndexQueryOptions } from "#/sdk/generated/networks/networks";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
+import { EditTimeAxisButton } from "./edit-time-axis-dialog";
 
 function seriesCount(index: NetworkSeriesIndex): number {
 	let count = 0;
@@ -23,7 +24,10 @@ export function NetworkTimeAxis({ network }: { network: Network }) {
 	);
 
 	return (
-		<PageSection title="Time axis">
+		<PageSection
+			title="Time axis"
+			actions={<EditTimeAxisButton network={network} />}
+		>
 			{timesteps.length === 0 && (
 				<p className="text-muted-foreground text-sm">
 					No time axis. A solve uses the one its framework sets.

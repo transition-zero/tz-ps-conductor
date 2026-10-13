@@ -119,9 +119,14 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         description: str = "",
         copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo:
         document = network.model_dump(mode="json")
-        fields = replace(_build_fields(document, title, description), copied_from=copied_from)
+        fields = replace(
+            _build_fields(document, title, description),
+            copied_from=copied_from,
+            authoring_import_id=authoring_import_id,
+        )
         async with self._engine.begin() as connection:
             project_id = await share_project_row(connection, network.project_name)
             if project_id is None:

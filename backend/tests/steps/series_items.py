@@ -45,9 +45,11 @@ def _send(
     body: bytes | None = None,
     media_type: str = JSON_MEDIA_TYPE,
     if_match: str | None = None,
+    query: str | None = None,
 ) -> None:
+    url = _item_url(path) if not query else f"{_item_url(path)}?{query}"
     response: Response = _client(context).request(
-        method, _item_url(path), content=body, headers=_build_headers(media_type, if_match)
+        method, url, content=body, headers=_build_headers(media_type, if_match)
     )
     context.response = response
 
@@ -118,6 +120,7 @@ def _(
 @when(
     parsers.re(
         r'the series item "(?P<path>[^"]+)" is put as (?P<values>\[.*\])'
+        r'(?: with "(?P<query>[^"]*)")?'
         r'(?: in "(?P<media_type>[^"]+)")?'
         r'(?: if the network is still at version "(?P<label>[^"]+)")?$'
     )
@@ -127,6 +130,7 @@ def _(
     versions_context: VersionsContext,
     path: str,
     values: str,
+    query: str | None,
     media_type: str | None,
     label: str | None,
 ) -> None:
@@ -138,6 +142,7 @@ def _(
         body,
         media_type or JSON_MEDIA_TYPE,
         _find_label(versions_context, label),
+        query,
     )
 
 
@@ -166,6 +171,11 @@ def _(lifecycle_context: LifecycleContext, path: str) -> None:
 @when(parsers.parse('the series item "{path}" is deleted'))
 def _(lifecycle_context: LifecycleContext, path: str) -> None:
     _send(lifecycle_context, "DELETE", path)
+
+
+@when(parsers.re(r'the series item "(?P<path>[^"]+)" is deleted with "(?P<query>[^"]*)"$'))
+def _(lifecycle_context: LifecycleContext, path: str, query: str) -> None:
+    _send(lifecycle_context, "DELETE", path, query=query)
 
 
 @when(

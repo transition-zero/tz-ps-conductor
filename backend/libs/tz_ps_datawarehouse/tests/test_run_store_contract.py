@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -20,10 +21,14 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     FailureReason,
+    JobAttempt,
     JobStatus,
+    LogLine,
+    LogSource,
     NetworkRef,
     Outcome,
     RecordResult,
+    RunLog,
     RunMeasurements,
     UnpinnedNetworkError,
     VersionId,
@@ -548,3 +553,220 @@ def test_an_attempt_that_authored_nothing_drops_the_earlier_attempts_version(
     run_store.record_outcome(retry, Outcome.build_success())
 
     assert run_store.get(submission.run_id).output_version_id is None
+
+
+_AT = datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
+
+
+def _build_lines(*texts: str, source: LogSource = LogSource.SOLVER) -> list[LogLine]:
+    return [LogLine(at=_AT, source=source, text=text) for text in texts]
+
+
+def _read_texts(log: RunLog) -> list[str]:
+    return [line.text for line in log.lines]
+
+
+def test_a_logged_line_keeps_its_time_source_and_text(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+
+    # Act
+    run_store.append_log(
+        submission.job_id, 1, _build_lines("Solve problem using Highs", source=LogSource.LINOPY)
+    )
+
+    # Assert
+    [line] = run_store.read_log(submission.run_id, limit=10).lines
+    assert (line.at, line.source, line.text) == (_AT, LogSource.LINOPY, "Solve problem using Highs")
+
+
+def test_a_cursor_read_returns_only_newer_lines_in_order(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    run_store.append_log(submission.job_id, 1, _build_lines("one", "two"))
+    cursor = run_store.read_log(submission.run_id, limit=10).lines[-1].seq
+    run_store.append_log(submission.job_id, 1, _build_lines("three", "four", "five"))
+
+    # Act
+    log = run_store.read_log(submission.run_id, after=cursor, limit=2)
+
+    # Assert
+    assert _read_texts(log) == ["three", "four"]
+
+
+def test_a_read_without_a_cursor_answers_the_last_lines(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    run_store.append_log(submission.job_id, 1, _build_lines("one", "two", "three", "four"))
+
+    # Act
+    log = run_store.read_log(submission.run_id, limit=2)
+
+    # Assert
+    assert _read_texts(log) == ["three", "four"]
+
+
+def test_a_read_is_of_the_attempt_that_wrote_last(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    retry = run_store.create_job(submission.run_id)
+    run_store.append_log(submission.job_id, 1, _build_lines("first job"))
+    run_store.append_log(retry, 1, _build_lines("retry, first attempt"))
+    run_store.append_log(retry, 2, _build_lines("retry, second attempt"))
+
+    # Act
+    log = run_store.read_log(submission.run_id, limit=10)
+
+    # Assert
+    assert log.attempt == JobAttempt(job_id=retry, attempt=2)
+    assert _read_texts(log) == ["retry, second attempt"]
+
+
+def test_a_read_naming_an_attempt_reads_that_attempt_only(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    run_store.append_log(submission.job_id, 1, _build_lines("first attempt"))
+    run_store.append_log(submission.job_id, 2, _build_lines("second attempt"))
+    first = JobAttempt(job_id=submission.job_id, attempt=1)
+
+    # Act
+    log = run_store.read_log(submission.run_id, limit=10, attempt=first)
+
+    # Assert
+    assert (log.attempt, _read_texts(log)) == (first, ["first attempt"])
+
+
+def test_a_read_naming_another_run_s_attempt_reads_no_line(run_store: RunStore) -> None:
+    # Arrange
+    ours = run_store.submit(RunRequest())
+    theirs = run_store.submit(RunRequest())
+    run_store.append_log(theirs.job_id, 1, _build_lines("theirs"))
+
+    # Act
+    log = run_store.read_log(
+        ours.run_id, limit=10, attempt=JobAttempt(job_id=theirs.job_id, attempt=1)
+    )
+
+    # Assert
+    assert log.lines == []
+
+
+def test_a_run_that_has_logged_nothing_reads_no_attempt(run_store: RunStore) -> None:
+    submission = run_store.submit(RunRequest())
+
+    assert run_store.read_log(submission.run_id, limit=10) == RunLog(attempt=None, lines=[])
+
+
+def test_reading_the_log_of_an_unknown_run_raises(run_store: RunStore) -> None:
+    with pytest.raises(RunNotFoundError):
+        run_store.read_log("no-such-run", limit=10)
+
+
+def test_appending_to_an_unknown_job_raises(run_store: RunStore) -> None:
+    with pytest.raises(UnknownJobError):
+        run_store.append_log("no-such-job", 1, _build_lines("lost"))
+
+
+def test_restarting_an_unknown_job_raises(run_store: RunStore) -> None:
+    with pytest.raises(UnknownJobError):
+        run_store.restart_log("no-such-job", 1)
+
+
+def test_the_cap_keeps_the_head_and_the_tail(capped_run_store: RunStore) -> None:
+    # Arrange
+    submission = capped_run_store.submit(RunRequest())
+    texts = [f"line {number}" for number in range(1, 11)]
+
+    # Act
+    capped_run_store.append_log(submission.job_id, 1, _build_lines(*texts))
+
+    # Assert
+    log = capped_run_store.read_log(submission.run_id, limit=100)
+    head, marker, tail = log.lines[:2], log.lines[2], log.lines[3:]
+    assert [line.text for line in head] == ["line 1", "line 2"]
+    assert [line.text for line in tail] == ["line 8", "line 9", "line 10"]
+    assert marker.source is LogSource.COMPOSER
+    assert "5 lines dropped" in marker.text
+
+
+def test_the_cap_counts_the_lines_every_append_dropped(capped_run_store: RunStore) -> None:
+    # Arrange
+    submission = capped_run_store.submit(RunRequest())
+
+    # Act
+    for number in range(1, 11):
+        capped_run_store.append_log(submission.job_id, 1, _build_lines(f"line {number}"))
+
+    # Assert
+    log = capped_run_store.read_log(submission.run_id, limit=100)
+    assert _read_texts(log)[:2] + _read_texts(log)[3:] == [
+        "line 1",
+        "line 2",
+        "line 8",
+        "line 9",
+        "line 10",
+    ]
+    assert "5 lines dropped" in log.lines[2].text
+
+
+def test_the_cap_applies_to_each_attempt_alone(capped_run_store: RunStore) -> None:
+    # Arrange
+    submission = capped_run_store.submit(RunRequest())
+    capped_run_store.append_log(submission.job_id, 1, _build_lines("a", "b", "c", "d"))
+    first = JobAttempt(job_id=submission.job_id, attempt=1)
+
+    # Act
+    capped_run_store.append_log(submission.job_id, 2, _build_lines("e", "f", "g", "h"))
+
+    # Assert
+    log = capped_run_store.read_log(submission.run_id, limit=100, attempt=first)
+    assert _read_texts(log) == ["a", "b", "c", "d"]
+
+
+def test_a_restart_clears_one_attempt_only(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    retry = run_store.create_job(submission.run_id)
+    run_store.append_log(submission.job_id, 1, _build_lines("partial"))
+    run_store.append_log(submission.job_id, 2, _build_lines("second attempt"))
+    run_store.append_log(retry, 1, _build_lines("another job"))
+
+    # Act
+    run_store.restart_log(submission.job_id, 1)
+
+    # Assert
+    def read(job_id: str, attempt: int) -> RunLog:
+        return run_store.read_log(
+            submission.run_id, limit=10, attempt=JobAttempt(job_id=job_id, attempt=attempt)
+        )
+
+    [marker] = read(submission.job_id, 1).lines
+    assert marker.source is LogSource.COMPOSER
+    assert _read_texts(read(submission.job_id, 2)) == ["second attempt"]
+    assert _read_texts(read(retry, 1)) == ["another job"]
+
+
+def test_restarting_an_attempt_that_logged_nothing_writes_nothing(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+
+    # Act
+    run_store.restart_log(submission.job_id, 1)
+
+    # Assert
+    assert run_store.read_log(submission.run_id, limit=10).lines == []
+
+
+def test_a_line_written_after_a_restart_is_past_every_earlier_cursor(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    run_store.append_log(submission.job_id, 1, _build_lines("one", "two", "three"))
+    cursor = run_store.read_log(submission.run_id, limit=10).lines[-1].seq
+    run_store.restart_log(submission.job_id, 1)
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines("again"))
+
+    # Assert
+    log = run_store.read_log(submission.run_id, after=cursor, limit=10)
+    assert _read_texts(log)[-1] == "again"

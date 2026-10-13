@@ -7,7 +7,8 @@ and receives a reply event via that seam; it never invokes this worker.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Protocol
@@ -22,6 +23,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     FailureReason,
     JobStatus,
+    LogLine,
     NetworkKey,
     NetworkRecord,
     NetworkRef,
@@ -146,6 +148,43 @@ class JobLifecycle(Protocol):
     ) -> RecordResult: ...
 
 
+class RunLogWriter(Protocol):
+    """Where the worker keeps a solve's output; ``RunStore`` satisfies it."""
+
+    def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None: ...
+
+    def restart_log(self, job_id: str, attempt: int) -> None: ...
+
+
+class _AttemptLog:
+    """Swallows a failed write, because a solve must not fail for want of its log."""
+
+    def __init__(self, writer: RunLogWriter, job_id: str, attempt: int) -> None:
+        self._writer = writer
+        self._job_id = job_id
+        self._attempt = attempt
+        self._lock = threading.Lock()
+
+    def restart(self) -> None:
+        with self._lock:
+            self._keep_going(self._writer.restart_log, self._job_id, self._attempt)
+
+    def write(self, lines: Sequence[LogLine]) -> None:
+        with self._lock:
+            self._keep_going(self._writer.append_log, self._job_id, self._attempt, lines)
+
+    def _keep_going(self, call: Callable[..., None], *args: object) -> None:
+        try:
+            call(*args)
+        except Exception:
+            logger.warning(
+                "could not store the log of job %r attempt %d",
+                self._job_id,
+                self._attempt,
+                exc_info=True,
+            )
+
+
 class LocalSolveWorker:
     def __init__(
         self,
@@ -154,12 +193,14 @@ class LocalSolveWorker:
         projects: ProjectWarehouse,
         lifecycle: JobLifecycle,
         handover: HandoverSpace,
+        log: RunLogWriter,
     ) -> None:
         self._solvers = solvers
         self._networks = networks
         self._projects = projects
         self._lifecycle = lifecycle
         self._handover = handover
+        self._log = log
 
     def solve(self, task: SolveTask) -> SolveAttempt:
         """Do not narrow the guard below to the failures a conforming solver raises. Only
@@ -213,11 +254,15 @@ class LocalSolveWorker:
         with _report_a_storage_failure():
             self._networks.write_handover(key, input_handover, version_id)
             solve_id = self._lifecycle.get_run_of_job(task.job_id).run_id
+        log = _AttemptLog(self._log, task.job_id, task.attempt)
+        # A recovered step repeats its attempt, so the lines its first run wrote go.
+        log.restart()
         return SolveRequest(
             solve_id=solve_id,
             params=task.params,
             input_handover=input_handover,
             output_handover=self._handover.build_output_handover(task.job_id, task.attempt),
+            log=log,
         )
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
