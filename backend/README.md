@@ -156,6 +156,17 @@ solve flow is:
 - `GET /api/runs?project=&network=&limit=&offset=` — one page of runs, newest first.
 - `GET /api/runs/{id}/results` — a completed run's results.
 
+A network file is imported the same way, as a job:
+
+- `POST /api/projects/{project}/networks:import?name=&framework=` — a `multipart/form-data`
+  body whose `file` part is the `.nc` file; returns 202 and the import's id.
+- `GET /api/imports/{id}` — the import's status, and on success the new network and the
+  reader's warnings.
+
+`http_server.max_import_bytes` (default 1 GiB) is the largest file the import takes; a
+larger one is refused with 413. See
+[Import a network file](../README.md#import-a-network-file).
+
 ### Run it locally (no Docker)
 
 ```bash
@@ -241,7 +252,7 @@ backend/
 - `tz_ps_models` — the base layer: network, component, framework, and run/job/result models; imports no sibling package.
 - `tz_ps_ports` — the plug-in contracts (`Solver`, `Executor`) and the exceptions they raise.
 - `tz_ps_pypsa` — the PyPSA framework package: component models generated from the pinned component registry.
-- `tz_ps_datawarehouse` — persistence for networks, projects, runs and jobs: the `NetworkWarehouse`, `ProjectWarehouse` and `RunStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
+- `tz_ps_datawarehouse` — persistence for networks, projects, runs, jobs and imports: the `NetworkWarehouse`, `ProjectWarehouse`, `RunStore` and `ImportStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
 - `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to an `Executor`, and records the outcome. It ships no `Executor`; `tz_ps_durable_runner` holds the only one.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
@@ -254,9 +265,9 @@ backend/
 
 ## Durable jobs
 
-Every solve runs through DBOS. It queues the work, caps how much of it runs at once,
-re-runs a solve interrupted by a crash, and counts retry attempts in a way that
-survives a restart. There is no non-durable path and no flag to set: `dbos` is a core
+Every solve, and every network file import, runs through DBOS. It queues the work,
+caps how much of it runs at once, re-runs a solve or an import interrupted by a crash,
+and counts a solve's retry attempts in a way that survives a restart. There is no non-durable path and no flag to set: `dbos` is a core
 dependency.
 
 Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
@@ -267,24 +278,47 @@ Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `worker_concurrency` | `4` | How many solves run at once in this process; the rest queue. |
+| `worker_concurrency` | `4` | How many solves run at once in this process; the rest queue. Imports have a queue of their own with the same limit. |
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
 | `backoff_rate` | `2.0` | Multiplier applied to the wait after each further attempt. |
+| `log_head_lines` | `1000` | How many of an attempt's first solver log lines are kept. See [The solver log](#the-solver-log). |
+| `log_tail_lines` | `9000` | How many of an attempt's last solver log lines are kept. |
+| `log_poll_seconds` | `1.0` | How often a running solve's log file is read into the run store. |
 
 The three retry fields are read when a job is submitted and travel with it. Changing
 them affects jobs submitted afterwards; a job already in flight keeps the policy it
 started with, including across a restart.
 
-`worker_concurrency` is fixed when the process launches and cannot be changed without
-restarting it.
+`worker_concurrency` and the three log fields are fixed when the process launches and
+cannot be changed without restarting it.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
-checkpoints) and `jobs.sqlite` (the run and job records), and the object store at
+checkpoints) and `jobs.sqlite` (the run, job and import records), an `imports` directory
+holding each uploaded file until its import ends, and the object store at
 `objects`, which holds an attempt's input and output until the attempt is recorded,
 and a series upload until it is stored. Results are not kept there: a solve writes them
 as a version of the network it read, in the warehouse.
+
+### The solver log
+
+While a solve runs, the solver's output (HiGHS, through linopy's `log_fn`) and the
+`pypsa` and `linopy` log records are written to `jobs.sqlite`, in the `run_log_lines`
+table, kept per attempt. `GET /api/runs/{id}/log` reads the latest attempt's lines, and
+the run page's Log tab shows them as they arrive.
+
+- **The cap.** Each attempt keeps its first `log_head_lines` and its last
+  `log_tail_lines` lines. The lines between them are dropped, and one line from the
+  source `composer` says how many. When DBOS recovers an attempt after a crash, the
+  lines that attempt wrote before are dropped, and a `composer` line says so.
+- **The file.** HiGHS writes to a file under `<storage.root_path>/solve-spill/solver-logs/`,
+  which is read every `log_poll_seconds` and deleted when the solve ends. A process
+  killed part way through a solve leaves its file there, and so can a solve on Windows.
+  At start-up, before any solve runs, the service deletes every file in that directory.
+  A file it cannot delete is logged as a warning and left.
+- **The console.** HiGHS still writes to the server's console too, so the terminal or
+  `docker logs` shows every solve's output, interleaved when solves run at once.
 
 ### Retrying a transient failure
 
@@ -320,4 +354,6 @@ reason `retries_exhausted`.
   it to a constant. Bump that constant whenever a step is added, removed or
   reordered in the solve workflow, because recovery replays by step position.
   Bumping it does strand whatever was in flight; the start-up sweep fails those
-  jobs with a reason rather than leaving them in `RUNNING` for good.
+  jobs with a reason rather than leaving them in `RUNNING` for good. An import it
+  strands is run again at start-up from its staged file, under a new workflow, so it
+  needs no second upload.

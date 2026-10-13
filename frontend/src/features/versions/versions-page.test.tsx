@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
+	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
+	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
-import { network, version } from "#/test/fixtures";
+import { network, networkPage, version } from "#/test/fixtures";
 import {
 	renderWithRouter,
 	screen,
@@ -353,4 +355,65 @@ test("a restored version names the version it restored", async () => {
 		within(rowOf(items, "v-4")).getByText("restored from 01234567"),
 	).toBeVisible();
 	expect(within(rowOf(items, "v-2")).queryByText(/restored from/)).toBeNull();
+});
+
+test("save as new network on a row opens the dialog on that version and copies it", async () => {
+	// Arrange
+	serveHistory();
+	const sent: { version_id?: string } = {};
+	server.use(
+		getListNetworksMockHandler(
+			networkPage([network("Iberia 2035", "iberia-base")]),
+		),
+		getCopyNetworkMockHandler(async ({ request }) => {
+			const body = (await request.json()) as {
+				name: string;
+				project: string;
+				version_id?: string;
+			};
+			sent.version_id = body.version_id;
+			return network(body.project, body.name);
+		}),
+	);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+	const items = await rows();
+
+	// Act
+	await userEvent.click(
+		within(rowOf(items, "v-3")).getByRole("button", {
+			name: "Save as new network…",
+		}),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save as new network",
+	});
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
+			"v3 Edit 3 generators",
+		),
+	);
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 2"),
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await waitFor(() => expect(sent.version_id).toBe("v-3"));
+});
+
+test("a storage that keeps only the current version offers save as new network on that row alone", async () => {
+	// Arrange
+	serveHistory([HISTORY[4] as NetworkVersion], "v-4", false);
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Assert
+	const items = await rows();
+	expect(items).toHaveLength(1);
+	expect(
+		within(items[0] as HTMLElement).getByRole("button", {
+			name: "Save as new network…",
+		}),
+	).toBeVisible();
 });

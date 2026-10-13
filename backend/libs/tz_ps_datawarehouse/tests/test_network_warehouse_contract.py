@@ -1494,3 +1494,47 @@ class TestACopyNamesItsSource:
 
     def test_a_network_created_without_a_source_names_none(self, stored: NetworkWarehouse) -> None:
         assert stored.get_version(KEY).version.copied_from is None
+
+
+class TestAnImportNamesItself:
+    """Every backend keeps it: a replayed import reads it to find the network it saved."""
+
+    IMPORTED = NetworkKey(project=KEY.project, name="imported")
+
+    def _imported(self, stored: NetworkWarehouse) -> VersionInfo:
+        network = NetworkModel(
+            project_name=self.IMPORTED.project, name=self.IMPORTED.name, framework_name="pypsa"
+        )
+        return stored.add(network, "Import iberia.nc", authoring_import_id="import-1")
+
+    def test_every_read_of_the_first_version_names_the_import(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        info = self._imported(stored)
+
+        # Act
+        read = (
+            info,
+            stored.get_version(self.IMPORTED).version,
+            stored.get_version(self.IMPORTED, version_id=info.version_id).version,
+            stored.get_record(self.IMPORTED).version,
+            stored.list_versions(self.IMPORTED)[0],
+        )
+
+        # Assert
+        assert [version.authoring_import_id for version in read] == ["import-1"] * 5
+
+    def test_a_later_version_names_no_import(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        self._imported(stored)
+
+        # Act
+        later = stored.update(self.IMPORTED, stored.get_version(self.IMPORTED).network, "edit")
+
+        # Assert
+        assert later.authoring_import_id is None
+        assert stored.list_versions(self.IMPORTED)[-1].authoring_import_id is None
+
+    def test_a_network_created_without_an_import_names_none(self, stored: NetworkWarehouse) -> None:
+        assert stored.get_version(KEY).version.authoring_import_id is None

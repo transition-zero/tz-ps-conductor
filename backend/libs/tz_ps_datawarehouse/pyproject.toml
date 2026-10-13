@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-datawarehouse"
 version = "0.1.0"
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.12,<3.14"
 # filelock: the JSON adapters guard a read-modify-write with a cross-process lock, and
 # a correct one needs both a POSIX and a Windows code path.
 # tz-ps-duckdb-filesystem: DuckDB reads and writes a handover's parquet through it, so

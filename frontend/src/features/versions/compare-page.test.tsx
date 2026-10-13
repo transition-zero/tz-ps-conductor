@@ -4,7 +4,9 @@ import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTy
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { NetworkVersionComparison } from "#/sdk/generated/model/networkVersionComparison";
 import {
+	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
+	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
@@ -14,6 +16,7 @@ import {
 	componentTypeSummaryPage,
 	field,
 	network,
+	networkPage,
 	version,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -483,3 +486,71 @@ test.each([
 		expect(asked).toEqual([{ from: NANOSECONDS, to: V4.version_id }]);
 	},
 );
+
+async function openSaveAs(button: string) {
+	const sent: { version_id?: string } = {};
+	server.use(
+		getListNetworksMockHandler(
+			networkPage([network("Iberia 2035", "iberia-base")]),
+		),
+		getCopyNetworkMockHandler(async ({ request }) => {
+			const body = (await request.json()) as {
+				name: string;
+				project: string;
+				version_id?: string;
+			};
+			sent.version_id = body.version_id;
+			return network(body.project, body.name);
+		}),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: button }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save as new network",
+	});
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 2"),
+	);
+	return { dialog, sent };
+}
+
+test("save as new network beside restore copies the version compared from", async () => {
+	// Arrange
+	serve(() => COMPARISON);
+	await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
+
+	// Act
+	const { dialog, sent } = await openSaveAs("Save v2 as new network…");
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
+			"v2 Solar profiles refreshed",
+		),
+	);
+	expect(
+		screen.queryByRole("button", { name: "Save v4 as new network…" }),
+	).toBeNull();
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await waitFor(() => expect(sent.version_id).toBe(V2.version_id));
+});
+
+test("save as new network also copies the version compared to when it is not the current one", async () => {
+	// Arrange
+	serve(() => swapped(COMPARISON));
+	await renderWithRouter({
+		initialLocation: compareAt(V4.version_id, V2.version_id),
+	});
+
+	expect(
+		await screen.findByRole("button", { name: "Save v4 as new network…" }),
+	).toBeVisible();
+
+	// Act
+	const { sent, dialog } = await openSaveAs("Save v2 as new network…");
+
+	// Assert
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await waitFor(() => expect(sent.version_id).toBe(V2.version_id));
+});

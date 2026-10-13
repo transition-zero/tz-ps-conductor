@@ -80,6 +80,7 @@ def _create_version() -> None:
         sa.Column("copied_from_project", sa.Text(), nullable=True),
         sa.Column("copied_from_network", sa.Text(), nullable=True),
         sa.Column("copied_from_version_id", sa.Text(), nullable=True),
+        sa.Column("authoring_import_id", sa.Text(), nullable=True),
         sa.Column("status", sa.Text(), nullable=False),
         sa.Column("framework_name", sa.Text(), nullable=False),
         sa.Column("network_description", sa.Text(), nullable=False),

@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-runner"
 version = "0.1.0"
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.12,<3.14"
 dependencies = ["pydantic>=2.7", "tz-ps-models", "tz-ps-ports", "tz-ps-datawarehouse"]
 
 [dependency-groups]

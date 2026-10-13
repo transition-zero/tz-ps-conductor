@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -225,6 +226,45 @@ class TestTheRoundTripAnAdapterMakes:
         }
         assert by_attribute["p"] == list(_long())
         assert by_attribute["p_max_pu"] == [0.1, 0.2, 0.3]
+
+    def test_every_row_of_several_series_is_written_as_given(self, dataset: StoredSeries) -> None:
+        # Arrange
+        rows: list[Row] = [
+            (component_type, component_name, attribute, index, (index + 1) / 7 - offset)
+            for offset, (component_type, component_name, attribute) in enumerate(
+                [
+                    ("Generator", "gas", "p_max_pu"),
+                    ("Generator", "wind", "p_max_pu"),
+                    ("Generator", "gas", "marginal_cost"),
+                    ("Load", "city", "p_set"),
+                ]
+            )
+            for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        ]
+
+        # Act
+        written = _write_then_read(dataset, rows)
+
+        # Assert
+        assert sorted(written) == sorted(rows)
+
+    def test_nan_infinity_and_negative_zero_survive_a_write_and_read(
+        self, dataset: StoredSeries
+    ) -> None:
+        # Arrange
+        values = (math.nan, math.inf, -math.inf, -0.0, 0.0, 1.5)
+        rows: list[Row] = [
+            ("Generator", "gas", "p_max_pu", index, value) for index, value in enumerate(values)
+        ]
+
+        # Act
+        written = sorted(_write_then_read(dataset, rows), key=lambda row: row[3])
+
+        # Assert
+        read = [row[4] for row in written]
+        assert math.isnan(read[0])
+        assert read[1:] == list(values[1:])
+        assert [math.copysign(1.0, value) for value in read[3:5]] == [-1.0, 1.0]
 
     def test_a_read_longer_than_one_chunk_comes_back_whole(self, dataset: StoredSeries) -> None:
         """The read fetches a chunk at a time rather than the whole result, so nothing
