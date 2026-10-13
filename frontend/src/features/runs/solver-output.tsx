@@ -74,32 +74,24 @@ export function useFollowRunLog({
 }
 
 function attemptKey(attempt: RunLogAttempt | null): string {
-	return attempt === null ? "" : `${attempt.job_id}/${attempt.attempt}`;
+	return attempt === null
+		? ""
+		: `${attempt.job_id}/${attempt.attempt}/${attempt.restart}`;
 }
 
-// The run store's restart line: it names no attempt of its own, because a restart
-// repeats the attempt it was on and drops that attempt's earlier lines.
-const RESTART_PREFIX = "The attempt restarted after a recovery";
-
-// Only the latest attempt's lines are shown, and only those from its last restart on:
-// when the attempt changes between pages, or restarts, the lines read before are gone.
+// Only the latest attempt's lines are shown: when the attempt changes between pages, or
+// restarts, the lines read before are gone.
 export function latestAttemptLines(pages: RunLogPage[]) {
 	const attempt =
 		pages.filter((page) => page.attempt !== null).at(-1)?.attempt ?? null;
 	const current = attemptKey(attempt);
-	const ofAttempt = pages
+	const lines = pages
 		.filter((page) => attemptKey(page.attempt) === current)
 		.flatMap((page) => page.lines);
-	const restarts = ofAttempt
-		.map((line, index) =>
-			line.source === "composer" && line.text.startsWith(RESTART_PREFIX)
-				? index
-				: -1,
-		)
-		.filter((index) => index >= 0);
-	const lines = ofAttempt.slice(restarts.at(-1) ?? 0);
 	const seen = new Set(
-		pages.map((page) => attemptKey(page.attempt)).filter((key) => key !== ""),
+		pages.flatMap(({ attempt }) =>
+			attempt === null ? [] : [`${attempt.job_id}/${attempt.attempt}`],
+		),
 	);
 	return { attempt, lines, attempts: seen.size };
 }

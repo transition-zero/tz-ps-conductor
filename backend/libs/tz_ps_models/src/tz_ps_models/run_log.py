@@ -19,10 +19,12 @@ class LogSource(StrEnum):
 
 class JobAttempt(NamedTuple):
     """``attempt`` counts from 1 within one job: a transient retry is the next attempt at
-    the same job, and a recovered step repeats the attempt it was on."""
+    the same job, and a recovered step repeats the attempt it was on. ``restart`` counts
+    those repeats."""
 
     job_id: str
     attempt: int
+    restart: int = 0
 
 
 class LogLine(BaseModel):

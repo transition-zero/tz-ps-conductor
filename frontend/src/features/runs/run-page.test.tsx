@@ -693,6 +693,28 @@ test("a running run's status pill previews the log on hover and on keyboard focu
 	);
 });
 
+test("the preview drops the lines read before a restart of the attempt", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeNetwork();
+	arrangeRun(RUNNING);
+	const log = new FakeLog().serve();
+	log.write(["first try"]);
+	await renderRun();
+	await userEvent.hover(statusPill(/^Running · /));
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await waitFor(() => expect(preview()).toHaveTextContent("first try"));
+
+	// Act
+	log.restart("Starting over.");
+	log.write(["second try"]);
+	await act(() => vi.advanceTimersByTimeAsync(2_000));
+
+	// Assert
+	await waitFor(() => expect(preview()).toHaveTextContent("second try"));
+	expect(preview()).not.toHaveTextContent("first try");
+});
+
 test("a finished run's status pill shows no preview and takes no focus", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });

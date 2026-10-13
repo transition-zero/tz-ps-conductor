@@ -2484,7 +2484,9 @@ _ENDED_STATUSES = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED})
 def _build_log_attempt(attempt: JobAttempt | None) -> schemas.RunLogAttempt | None:
     if attempt is None:
         return None
-    return schemas.RunLogAttempt(job_id=attempt.job_id, attempt=attempt.attempt)
+    return schemas.RunLogAttempt(
+        job_id=attempt.job_id, attempt=attempt.attempt, restart=attempt.restart
+    )
 
 
 @router.get(
