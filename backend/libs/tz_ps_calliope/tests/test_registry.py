@@ -7,7 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tz_ps_calliope.math_yaml import hash_math_content, load_calliope_yaml
+import yaml
+from tz_ps_calliope.math_yaml import (
+    MathContentError,
+    hash_math_content,
+    load_calliope_yaml,
+)
 from tz_ps_calliope.registry import (
     EntryKind,
     RegistryParseError,
@@ -73,6 +78,15 @@ def test_an_entry_missing_a_key_fails_to_load() -> None:
     del document["entries"]["base_tech"]["foreach"]
 
     with pytest.raises(RegistryParseError, match=r"'base_tech'.*'foreach'"):
+        parse_registry(document)
+
+
+@pytest.mark.parametrize("series", ["false", 0, None])
+def test_a_series_flag_that_is_not_a_boolean_fails_to_load(series: object) -> None:
+    document = copy.deepcopy(_read_artefact())
+    document["entries"]["base_tech"]["series"] = series
+
+    with pytest.raises(RegistryParseError, match=r"'base_tech'.*series"):
         parse_registry(document)
 
 
@@ -207,6 +221,24 @@ def test_a_dotted_key_hashes_as_the_nested_mapping_calliope_expands_it_to() -> N
     nested = {"variables": {"flow_cap": {"title": "x", "active": False}}}
 
     assert hash_math_content(dotted) == hash_math_content(nested)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["a: 1\na: 2\n", "outer:\n  inner: 1\n  inner: 2\n", "- x: 1\n  x: 2\n"],
+)
+def test_a_repeated_mapping_key_is_refused_at_any_depth(text: str) -> None:
+    with pytest.raises(yaml.constructor.ConstructorError, match=r"duplicate key '(a|inner|x)'"):
+        load_calliope_yaml(text)
+
+
+def test_a_dotted_key_through_a_scalar_is_refused() -> None:
+    with pytest.raises(MathContentError, match=r"'a\.b'.*'a'"):
+        hash_math_content({"a": 1, "a.b": 2})
+
+
+def test_a_dotted_key_through_null_or_a_missing_key_is_expanded() -> None:
+    assert hash_math_content({"a": None, "a.b": 2}) == hash_math_content({"a": {"b": 2}})
 
 
 @requires_calliope
