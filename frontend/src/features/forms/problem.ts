@@ -47,6 +47,7 @@ const FIELD_BY_SLUG: Record<string, string> = {
 	"project-exists": "name",
 	"network-exists": "name",
 	"unknown-framework": "framework",
+	"file-too-large": "file",
 };
 
 /**
@@ -66,7 +67,7 @@ export function mapProblem<TField extends string>(
 	if (problem.errors?.length) {
 		const mapping: ProblemMapping<TField> = { fields: {} };
 		for (const { location, message } of problem.errors) {
-			const name = location.replace(/^body\./, "");
+			const name = location.replace(/^(body|query)\./, "");
 			if (isField(name)) {
 				mapping.fields[name] ??= message;
 			} else {

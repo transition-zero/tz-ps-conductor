@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.import_store import ImportStore
+from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
@@ -33,16 +35,24 @@ def _build_threaded_warehouse(storage: StorageConfig) -> AsyncWarehouse:
     )
 
 
-def build_run_store(storage: StorageConfig) -> DurableRunStore:
+def build_run_store(storage: StorageConfig, log_cap: LogCap | None = None) -> DurableRunStore:
     from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 
-    return SqliteRunStore(storage.jobs_url)
+    return SqliteRunStore(storage.jobs_url, log_cap if log_cap is not None else LogCap())
 
 
-def build_async_run_store(storage: StorageConfig) -> AsyncDurableRunStore:
+def build_import_store(storage: StorageConfig) -> ImportStore:
+    from tz_ps_datawarehouse.adapters.outbound.sqlite_import_store import SqliteImportStore
+
+    return SqliteImportStore(storage.jobs_url)
+
+
+def build_async_run_store(
+    storage: StorageConfig, log_cap: LogCap | None = None
+) -> AsyncDurableRunStore:
     from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedDurableRunStore
 
-    return ThreadedDurableRunStore(build_run_store(storage))
+    return ThreadedDurableRunStore(build_run_store(storage, log_cap))
 
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:

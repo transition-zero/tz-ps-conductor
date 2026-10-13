@@ -69,14 +69,18 @@ jobs:
           # back to test on macOS again.
           # - macos-latest
         python-version: ${{ fromJSON(needs.versions.outputs.all) }}
+        # Every leg's suite is split in three, which run side by side and cost the
+        # same minutes as one: serially, Linux on 3.13 outgrew its 30 minutes and
+        # Windows runs four times as long. test_features.py is about half of
+        # `tests`' time, so it is a shard of its own. The last shard must --ignore
+        # every file another shard names, or that file runs twice.
+        suite:
+          - libs
+          - tests/test_features.py
+          - tests --ignore=tests/test_features.py
         # A Windows runner minute costs twice a Linux one, so Windows gets one
         # Python version rather than the full fan-out. `latest`, not a version
         # literal, so requires-python stays the only place a version is named.
-        # Its suite is split in three because serially it runs four times as long
-        # as Linux's; the shards run side by side and cost the same minutes.
-        # test_features.py is about half of `tests`' time, so it is a shard of
-        # its own. The last shard must --ignore every file another shard names,
-        # or that file runs twice.
         include:
           - os: windows-latest
             python-version: ${{ needs.versions.outputs.latest }}
@@ -106,8 +110,8 @@ jobs:
         # GNU make is not on PATH on the Windows runner image, so call pytest
         # through uv directly rather than `make coverage`. `logical`, not
         # `auto`: auto counts physical cores, one on a two-vCPU runner.
-        # Coverage is measured on Linux only, which already reports it.
-        # `matrix.suite` is empty on Linux, so pytest runs every testpath.
+        # Coverage is measured on Linux only, and each shard reports only its own
+        # part of it.
         # `--durations` names the slowest tests, so a slowdown is traced from the log.
         run: uv run pytest ${{ matrix.suite }} -n logical --durations=30 ${{ runner.os != 'Windows' && '--cov' || '' }}
 

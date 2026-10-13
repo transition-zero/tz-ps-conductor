@@ -377,17 +377,18 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         """Every ref the project and its networks hold, and every attempt ref naming one of
         their versions."""
         segment = encode_project_segment(name)
-        held = [
-            *_git.list_refs(
-                self._root, f"{GitJsonProjectWarehouse.build_projects_ref()}{segment}/"
-            ),
-            *_git.list_refs(
-                self._root, f"{GitJsonNetworkWarehouse.build_networks_ref()}{segment}/"
-            ),
-        ]
+        attempts_prefix = GitJsonNetworkWarehouse.build_attempt_refs_prefix()
+        listed = _git.list_refs(
+            self._root,
+            f"{GitJsonProjectWarehouse.build_projects_ref()}{segment}/",
+            f"{GitJsonNetworkWarehouse.build_networks_ref()}{segment}/",
+            attempts_prefix,
+        )
+        held = [(ref, sha) for ref, sha in listed if not ref.startswith(attempts_prefix)]
         shas = {sha for _, sha in held}
-        attempts = _git.list_refs(self._root, GitJsonNetworkWarehouse.build_attempt_refs_prefix())
-        return [ref for ref, _ in held] + [ref for ref, sha in attempts if sha in shas]
+        return [ref for ref, _ in held] + [
+            ref for ref, sha in listed if ref.startswith(attempts_prefix) and sha in shas
+        ]
 
     def exists(self, name: str) -> bool:
         if name == RESERVED_PROJECT:

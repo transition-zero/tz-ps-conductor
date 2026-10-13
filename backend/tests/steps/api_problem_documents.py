@@ -140,6 +140,10 @@ def _unknown_run(client: TestClient) -> Response:
     return get(client, "/api/runs/does-not-exist")
 
 
+def _unknown_run_log(client: TestClient) -> Response:
+    return get(client, "/api/runs/does-not-exist/log")
+
+
 def _unregistered_framework(client: TestClient) -> Response:
     create_project(client)
     return create_network(client, framework="acme-fw")
@@ -407,6 +411,7 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "an unknown project": _unknown_project,
     "an unknown network": _unknown_network,
     "an unknown run": _unknown_run,
+    "the log of an unknown run": _unknown_run_log,
     "a framework this deployment lacks": _unregistered_framework,
     "a component type nothing declares": _undeclared_component_type,
     "a body naming a different type": _mismatched_discriminator,
