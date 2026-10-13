@@ -7,7 +7,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from alembic import command
 from alembic.config import Config
@@ -40,14 +40,18 @@ class LoopBoundEngine(NamedTuple):
 
 
 def build_engine(url: str, limits: PostgresqlLimits) -> AsyncEngine:
-    _validate_driver_installed()
-    return create_async_engine(
+    return _create_engine(
         url,
         pool_pre_ping=True,
         pool_size=limits.pool_size,
         max_overflow=limits.max_overflow,
         connect_args=_build_connect_arguments(limits),
     )
+
+
+def _create_engine(url: str, **options: Any) -> AsyncEngine:
+    _validate_driver_installed()
+    return create_async_engine(url, **options)
 
 
 def _validate_driver_installed() -> None:
@@ -109,7 +113,7 @@ def _dispose_on_the_loop_thread(engine: AsyncEngine, loop_thread: EventLoopThrea
 
 
 async def _migrate(url: str, limits: PostgresqlLimits) -> None:
-    engine = create_async_engine(
+    engine = _create_engine(
         url, poolclass=NullPool, connect_args={"timeout": limits.connect_timeout_seconds}
     )
     try:
