@@ -1,0 +1,244 @@
+"""The PostgreSQL warehouse's tables, as the adapters query them. Only the revisions in
+``postgresql/_migrations`` create or change them."""
+
+from __future__ import annotations
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    Double,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Identity,
+    Index,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+
+METADATA = MetaData(
+    naming_convention={
+        "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+        "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_N_name)s",
+        "pk": "pk_%(table_name)s",
+    }
+)
+
+
+def _point_at_own_snapshot(column: str) -> ForeignKeyConstraint:
+    # Checked at commit: a network delete drops a snapshot and its pointer together.
+    return ForeignKeyConstraint(
+        [column, "network_id"],
+        ["snapshot.snapshot_id", "snapshot.network_id"],
+        deferrable=True,
+        initially="DEFERRED",
+    )
+
+
+PROJECT = Table(
+    "project",
+    METADATA,
+    Column("project_id", BigInteger, Identity(always=True), primary_key=True),
+    # The empty name is the reserved unassigned project, which the first revision writes.
+    Column("name", Text, nullable=False, unique=True),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+PROJECT_ALIAS = Table(
+    "project_alias",
+    METADATA,
+    Column("old_name", Text, primary_key=True),
+    Column("renamed_at", DateTime(timezone=True), primary_key=True),
+    Column("new_name", Text, nullable=False),
+)
+
+NETWORK = Table(
+    "network",
+    METADATA,
+    Column("network_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
+    Column("name", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("current_version_number", Integer, nullable=True),
+    # The number the last save took; a save takes the next, so a deleted number stays unused.
+    Column("last_version_number", Integer, nullable=False),
+    # Null only inside the transaction that adds the network.
+    UniqueConstraint("project_id", "name"),
+)
+
+VERSION = Table(
+    "version",
+    METADATA,
+    Column(
+        "network_id",
+        BigInteger,
+        ForeignKey("network.network_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("version_number", Integer, primary_key=True),
+    Column("parent_version_number", Integer, nullable=True),
+    Column("ancestors", ARRAY(Integer), nullable=False),
+    Column("title", Text, nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("last_accessed_at", DateTime(timezone=True), nullable=False),
+    Column("authoring_run_id", Text, nullable=True),
+    Column("authoring_attempt_id", Text, nullable=True),
+    Column("restored_from", Text, nullable=True),
+    Column("copied_from_project", Text, nullable=True),
+    Column("copied_from_network", Text, nullable=True),
+    Column("copied_from_version_id", Text, nullable=True),
+    Column("authoring_import_id", Text, nullable=True),
+    Column("status", Text, nullable=False),
+    Column("framework_name", Text, nullable=False),
+    Column("network_description", Text, nullable=False),
+    Column("metadata", JSONB, nullable=False),
+    Column("timesteps", ARRAY(Text), nullable=False),
+    Column("keyframe_snapshot_id", BigInteger, nullable=False),
+    Column("changes_since_keyframe", Integer, nullable=False),
+    ForeignKeyConstraint(
+        ["network_id", "parent_version_number"],
+        ["version.network_id", "version.version_number"],
+        ondelete="RESTRICT",
+    ),
+    _point_at_own_snapshot("keyframe_snapshot_id"),
+    UniqueConstraint("network_id", "authoring_attempt_id"),
+    Index(None, "ancestors", postgresql_using="gin"),
+)
+
+
+def _added_in_a_version() -> tuple[Column[int], ForeignKeyConstraint, Index]:
+    return (
+        Column("added_in", Integer, nullable=False),
+        ForeignKeyConstraint(
+            ["network_id", "added_in"],
+            ["version.network_id", "version.version_number"],
+            ondelete="CASCADE",
+        ),
+        Index(None, "network_id", "added_in"),
+    )
+
+
+def _removal(name: str, removed: str) -> Table:
+    """A removal is a row of its own, because two branches can remove one row."""
+    return Table(
+        name,
+        METADATA,
+        Column(
+            "row_id",
+            BigInteger,
+            ForeignKey(f"{removed}.row_id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        Column("removed_in", Integer, primary_key=True),
+        Column("network_id", BigInteger, nullable=False),
+        ForeignKeyConstraint(
+            ["network_id", "removed_in"],
+            ["version.network_id", "version.version_number"],
+            ondelete="CASCADE",
+        ),
+        Index(None, "network_id", "removed_in"),
+    )
+
+
+COMPONENT = Table(
+    "component",
+    METADATA,
+    Column("row_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("network_id", BigInteger, nullable=False),
+    Column("component_type", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    *_added_in_a_version(),
+    Index(None, "network_id", "component_type", "name"),
+)
+
+COMPONENT_REMOVAL = _removal("component_removal", "component")
+
+VALUE = Table(
+    "value",
+    METADATA,
+    Column("row_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("network_id", BigInteger, nullable=False),
+    Column("component_type", Text, nullable=False),
+    Column("component_name", Text, nullable=False),
+    Column("attribute", Text, nullable=False),
+    # An entry of the component's ``unmapped``, which the framework declares nothing about.
+    Column("is_unmapped", Boolean, nullable=False),
+    Column("is_output", Boolean, nullable=False),
+    Column("value_kind", Text, nullable=False),
+    Column("number_value", Double, nullable=True),
+    # Beside ``number_value`` for an integer, which a float would round past 2**53.
+    Column("integer_value", BigInteger, nullable=True),
+    Column("text_value", Text, nullable=True),
+    Column("boolean_value", Boolean, nullable=True),
+    Column("curve_x", ARRAY(Double), nullable=True),
+    Column("values", ARRAY(Double), nullable=True),
+    *_added_in_a_version(),
+    Index(None, "network_id", "component_type", "component_name", "attribute"),
+    Index(None, "attribute", "number_value"),
+)
+
+VALUE_REMOVAL = _removal("value_removal", "value")
+
+SNAPSHOT = Table(
+    "snapshot",
+    METADATA,
+    Column("snapshot_id", BigInteger, Identity(always=True), primary_key=True),
+    Column(
+        "network_id",
+        BigInteger,
+        ForeignKey("network.network_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    # No foreign key: the first version's keyframe is written before its version row.
+    Column("version_number", Integer, nullable=False),
+    UniqueConstraint("snapshot_id", "network_id"),
+)
+
+
+def _snapshot_rows(name: str, listed: str) -> Table:
+    return Table(
+        name,
+        METADATA,
+        Column(
+            "snapshot_id",
+            BigInteger,
+            ForeignKey("snapshot.snapshot_id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        Column(
+            "row_id",
+            BigInteger,
+            ForeignKey(f"{listed}.row_id", ondelete="CASCADE"),
+            primary_key=True,
+            index=True,
+        ),
+    )
+
+
+SNAPSHOT_COMPONENT = _snapshot_rows("snapshot_component", "component")
+
+SNAPSHOT_VALUE = _snapshot_rows("snapshot_value", "value")
+
+# Rows a DuckDB session wrote through its own connection, for the application's
+# transaction to move into ``value``; a killed process can leave its rows here.
+STAGING_VALUE = Table(
+    "staging_value",
+    METADATA,
+    Column("staging_key", Text, primary_key=True),
+    Column("component_type", Text, primary_key=True),
+    Column("component_name", Text, primary_key=True),
+    Column("attribute", Text, primary_key=True),
+    Column("values", ARRAY(Double), nullable=False),
+    Column("staged_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)

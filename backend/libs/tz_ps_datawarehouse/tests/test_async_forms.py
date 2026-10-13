@@ -25,15 +25,15 @@ from tz_ps_datawarehouse import (
     build_async_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound import event_loop_thread as event_loop_thread_module
-from tz_ps_datawarehouse.adapters.outbound import (
-    postgresql_warehouse as postgresql_warehouse_module,
-)
-from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
-from tz_ps_datawarehouse.adapters.outbound.postgresql_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql import (
+    warehouse as postgresql_warehouse_module,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine
+from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.postgresql_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (

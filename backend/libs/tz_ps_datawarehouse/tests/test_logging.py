@@ -21,10 +21,14 @@ from tz_ps_datawarehouse import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import UnusableSqliteUrlError
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import UnusableSqliteUrlError
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,
     NetworkKey,
@@ -36,9 +40,9 @@ from tz_ps_models import (
 
 RUN = "run-1"
 
-_NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_network_warehouse"
-_PROJECT_LOGGER = "tz_ps_datawarehouse.adapters.outbound.json_project_warehouse"
-_RUN_STORE_LOGGER = "tz_ps_datawarehouse.adapters.outbound.sqlite_run_store"
+_NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse"
+_PROJECT_LOGGER = "tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse"
+_RUN_STORE_LOGGER = "tz_ps_datawarehouse.adapters.outbound.sqlite.run_store"
 
 
 KEY = NetworkKey(project="acme", name="baseline")
