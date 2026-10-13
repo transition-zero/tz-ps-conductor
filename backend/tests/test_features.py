@@ -8,6 +8,7 @@ from tests.steps.api_contract_conformance import *  # noqa: F401, F403
 from tests.steps.api_lifecycle import *  # noqa: F401, F403
 from tests.steps.api_problem_documents import *  # noqa: F401, F403
 from tests.steps.calliope_components import *  # noqa: F401, F403
+from tests.steps.calliope_file_import import *  # noqa: F401, F403
 from tests.steps.calliope_validation import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403

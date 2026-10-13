@@ -1,0 +1,31 @@
+[project]
+name = "tz-ps-reader-support"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"
+# What every NetCDF reader does before it knows which framework wrote the file: refuse a
+# URL or a directory, open the file with xarray, and turn a failure into a typed reason.
+# It names no framework, so each framework's reader depends on it.
+# netcdf4 is the backend xarray opens these files with, declared rather than hoped for:
+# without it xarray reports the bytes as unreadable, which reads as a corrupt file.
+# validators decides whether a path is a URL a reader would fetch, which this refuses
+# before anything is opened.
+dependencies = [
+    "tz-ps-ports",
+    "xarray>=2023.1",
+    "netcdf4>=1.6",
+    "validators>=0.20",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_reader_support"]
+
+[tool.uv.sources]
+tz-ps-ports = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
