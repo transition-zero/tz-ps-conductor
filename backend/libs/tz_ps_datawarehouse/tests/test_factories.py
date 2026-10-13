@@ -16,8 +16,10 @@ from tz_ps_datawarehouse import (
     RunRequest,
     StorageConfig,
     WarehouseKind,
+    build_async_import_store,
     build_async_run_store,
     build_async_warehouse,
+    build_import_store,
     build_run_store,
     build_warehouse,
 )
@@ -37,7 +39,14 @@ def _postgresql_storage(url: str) -> StorageConfig:
 
 @pytest.mark.parametrize(
     "build",
-    [build_warehouse, build_async_warehouse, build_run_store, build_async_run_store],
+    [
+        build_warehouse,
+        build_async_warehouse,
+        build_run_store,
+        build_async_run_store,
+        build_import_store,
+        build_async_import_store,
+    ],
 )
 def test_a_postgresql_store_without_its_driver_names_the_extra_to_install(
     build: Callable[[StorageConfig], object], monkeypatch: pytest.MonkeyPatch
