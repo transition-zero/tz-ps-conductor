@@ -176,9 +176,15 @@ def _(lifecycle_context: LifecycleContext) -> None:
     _send_raw_body(lifecycle_context, b"")
 
 
-def _send_raw_body(context: LifecycleContext, body: bytes) -> None:
+@when(parsers.re(r'the series change (?P<body>.+) is sent with "(?P<query>[^"]*)"$'))
+def _(lifecycle_context: LifecycleContext, body: str, query: str) -> None:
+    _send_raw_body(lifecycle_context, body.encode("utf-8"), query)
+
+
+def _send_raw_body(context: LifecycleContext, body: bytes, query: str = "") -> None:
+    url = f"{network_url('acme', 'baseline')}/series"
     context.response = patch_bytes(
-        _client(context), f"{network_url('acme', 'baseline')}/series", body, JSON_MEDIA_TYPE
+        _client(context), f"{url}?{query}" if query else url, body, JSON_MEDIA_TYPE
     )
 
 

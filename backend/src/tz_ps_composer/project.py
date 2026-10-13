@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from pathlib import Path
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
@@ -158,6 +159,9 @@ class Project:
         return self._warehouse.networks.get_record(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
+
+    def has_network(self, name: str) -> bool:
+        return self._warehouse.networks.exists(NetworkKey(project=self.name, name=name))
 
     def list_network_records(self) -> list[NetworkRecord]:
         return self._warehouse.projects.list_network_records(self.name)
@@ -688,6 +692,25 @@ class Project:
             description=description,
             parent_version_id=network.version,
             expected_version_id=expected_version_id,
+        )
+
+    def import_network(
+        self,
+        name: str,
+        path: Path,
+        *,
+        framework: str,
+        title: str,
+        description: str = "",
+        import_id: str,
+    ) -> VersionInfo:
+        """Saves the file as version 1 of a new network called ``name``, whatever name the
+        file itself holds, naming ``import_id`` as the version's ``authoring_import_id``."""
+        network = Network.load_network_file(framework, path)
+        network.name = name
+        network.project_name = self.name
+        return self._warehouse.networks.add(
+            network.model, title, description=description, authoring_import_id=import_id
         )
 
     def _write_the_saved_version(

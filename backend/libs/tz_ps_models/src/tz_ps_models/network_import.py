@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict
+
+from tz_ps_models.version import VersionId
+
+
+class ImportStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class ImportFailureReason(StrEnum):
+    """Spelled as the problem slugs a refusal at submit uses, so a client matches one word
+    whichever side of the job the import was refused on."""
+
+    NETWORK_FILE_UNREADABLE = "network-file-unreadable"
+    NETWORK_EXISTS = "network-exists"
+    PROJECT_NOT_FOUND = "project-not-found"
+    INVALID_NETWORK_VALUES = "invalid-network-values"
+    DISPATCH_ERROR = "dispatch-error"
+    UNKNOWN = "unknown"
+
+
+_LOCATION_KEY = "tz_ps_network_file_location"
+
+
+class NetworkFileWarning(BaseModel):
+    """What a file reader could not carry into the network. A reader reports one by logging
+    at WARNING or above with ``extra=NetworkFileWarning.build_log_extra(...)``; a record
+    logged without it is not reported to the import."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    message: str
+    component_type: str
+    name: str | None = None
+    attribute: str | None = None
+
+    @property
+    def location(self) -> str:
+        # An attribute without a name keeps the empty name part, so `Carrier..co2` does
+        # not read as a component called `co2`.
+        if self.attribute is not None:
+            return ".".join((self.component_type, self.name or "", self.attribute))
+        parts = (self.component_type, self.name)
+        return ".".join(part for part in parts if part is not None)
+
+    @staticmethod
+    def build_log_extra(
+        component_type: str, name: str | None = None, attribute: str | None = None
+    ) -> dict[str, object]:
+        # One key holding a tuple, because LogRecord refuses an extra called ``name``.
+        return {_LOCATION_KEY: (component_type, name, attribute)}
+
+    @classmethod
+    def find_in_log_record(cls, record: logging.LogRecord) -> NetworkFileWarning | None:
+        located = getattr(record, _LOCATION_KEY, None)
+        if located is None:
+            return None
+        component_type, name, attribute = located
+        return cls(
+            message=record.getMessage(),
+            component_type=component_type,
+            name=name,
+            attribute=attribute,
+        )
+
+
+class ImportOutcome(BaseModel):
+    """``load_failure_reason`` holds a ``tz_ps_ports.LoadFailureReason`` value, as text
+    because that vocabulary sits above this package."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    version_id: VersionId | None = None
+    failure_reason: ImportFailureReason | None = None
+    detail: str | None = None
+    load_failure_reason: str | None = None
+    warnings: tuple[NetworkFileWarning, ...] = ()
+
+    @classmethod
+    def build_success(
+        cls, version_id: VersionId, *, warnings: tuple[NetworkFileWarning, ...] = ()
+    ) -> ImportOutcome:
+        return cls(version_id=version_id, warnings=warnings)
+
+    @classmethod
+    def build_failure(
+        cls,
+        failure_reason: ImportFailureReason,
+        detail: str,
+        *,
+        load_failure_reason: str | None = None,
+        warnings: tuple[NetworkFileWarning, ...] = (),
+    ) -> ImportOutcome:
+        return cls(
+            failure_reason=failure_reason,
+            detail=detail,
+            load_failure_reason=load_failure_reason,
+            warnings=warnings,
+        )
+
+    @property
+    def status(self) -> ImportStatus:
+        return ImportStatus.FAILED if self.failure_reason is not None else ImportStatus.SUCCEEDED
+
+
+class ImportRequest(BaseModel):
+    """``file_name`` is the name the file was uploaded under, which only titles the
+    version; ``staged_file`` is the name it waits under in the import staging directory."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    name: str
+    framework: str
+    file_name: str
+    staged_file: str
+    title: str | None = None
+    description: str | None = None
+
+
+class NetworkImport(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    import_id: str
+    request: ImportRequest
+    status: ImportStatus
+    created_at: datetime
+    workflow_id: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    outcome: ImportOutcome | None = None

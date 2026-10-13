@@ -181,6 +181,7 @@ def build_version_info(row: Row[Any]) -> VersionInfo:
         authoring_run_id=row.authoring_run_id,
         restored_from=None if row.restored_from is None else VersionId(row.restored_from),
         copied_from=_build_copied_from(row),
+        authoring_import_id=row.authoring_import_id,
         status=NetworkStatus(row.status),
     )
 

@@ -2,7 +2,7 @@
 name = "tz-ps-composer-backend"
 version = "0.1.0"
 description = "Backend for the TZ Power System Composer."
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.12,<3.14"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
     "pydantic>=2.7",
@@ -95,10 +95,14 @@ markers = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+# These rewrite a `TypeAlias` or `Generic` into a `type` statement or type
+# parameters. A `type` alias is a `TypeAliasType` at runtime, not the union it
+# names, so pydantic and every `isinstance` reading `ExtendedFloat` would change.
+ignore = ["UP040", "UP046", "UP047"]
 
 [tool.mypy]
 strict = true
@@ -126,8 +130,9 @@ mypy_path = [
     "libs/tz_ps_durable_runner/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
-# matrix job (3.11/3.12/3.13) type-checks against its own version. Pinning to
-# 3.11 broke on 3.12+ because numpy 2.5.1's stubs use the 3.12 `type` statement.
+# matrix job (3.12/3.13) type-checks against its own version, so a stub that
+# needs a newer Python than the floor (numpy 2.5.1's use the 3.12 `type`
+# statement) is caught on the job that runs it.
 
 # The notebook-execution libs used only by the e2e notebook test ship no types.
 [[tool.mypy.overrides]]
