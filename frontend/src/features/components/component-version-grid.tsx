@@ -1,9 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { SeriesSheet } from "#/features/series/series-sheet";
 import { DataGrid } from "#/lib/data-grid";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { NetworkResults } from "#/sdk/generated/model/networkResults";
 import {
+	getGetNetworkQueryOptions,
 	getGetNetworkResultsQueryOptions,
 	getGetNetworkSeriesIndexQueryOptions,
 } from "#/sdk/generated/networks/networks";
@@ -138,6 +141,16 @@ export function ComponentVersionGrid({
 		defaults,
 		"solved",
 	);
+	const networkRead = useQuery(
+		getGetNetworkQueryOptions(project, network, { version }),
+	);
+	const [seriesOf, setSeriesOf] = useState<{ field: string; key: string }>();
+	const openSeries = useCallback(
+		(field: FieldDescription, row: DraftRow) =>
+			setSeriesOf({ field: field.name, key: row.key }),
+		[],
+	);
+	const seriesField = fields.find((field) => field.name === seriesOf?.field);
 	const { tokens } = useMemo(
 		() => typeMaps(types.data?.items ?? []),
 		[types.data],
@@ -150,8 +163,9 @@ export function ComponentVersionGrid({
 				type,
 				tokens,
 				series,
+				openSeries,
 			}),
-		[fields, visible, project, network, type, tokens, series],
+		[fields, visible, project, network, type, tokens, series, openSeries],
 	);
 
 	if (description.isError || components.isError) {
@@ -165,21 +179,48 @@ export function ComponentVersionGrid({
 		return <Skeleton className="m-4 h-40" />;
 	}
 	return (
-		<DataGrid
-			columns={columns}
-			rows={rows}
-			rowId={rowId}
-			filterPlaceholder="Filter rows…"
-			exportFileName={`${network}-${type}.csv`}
-			summary={summary}
-			actions={
-				<ColumnChooser fields={fields} visible={visible} onChange={choose} />
-			}
-			empty={
-				<p className="text-muted-foreground text-sm">
-					No {typeLabel(type)} in this version.
-				</p>
-			}
-		/>
+		<>
+			<DataGrid
+				columns={columns}
+				rows={rows}
+				rowId={rowId}
+				filterPlaceholder="Filter rows…"
+				exportFileName={`${network}-${type}.csv`}
+				summary={summary}
+				actions={
+					<ColumnChooser fields={fields} visible={visible} onChange={choose} />
+				}
+				empty={
+					<p className="text-muted-foreground text-sm">
+						No {typeLabel(type)} in this version.
+					</p>
+				}
+			/>
+			{networkRead.data !== undefined && description.data !== undefined && (
+				<SeriesSheet
+					network={networkRead.data}
+					type={type}
+					componentType={description.data.component_type}
+					target={
+						seriesField &&
+						seriesOf && {
+							field: seriesField,
+							component: seriesOf.key,
+							value: rows.find((row) => row.key === seriesOf.key)?.body[
+								seriesField.name
+							],
+						}
+					}
+					held={
+						seriesField && seriesOf && series[seriesField.name]?.[seriesOf.key]
+					}
+					onOpenChange={(open) => {
+						if (!open) {
+							setSeriesOf(undefined);
+						}
+					}}
+				/>
+			)}
+		</>
 	);
 }

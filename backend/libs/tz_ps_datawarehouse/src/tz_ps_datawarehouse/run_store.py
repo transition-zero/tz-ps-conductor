@@ -243,3 +243,63 @@ class DurableRunStore(RunStore, Protocol):
         fail, so this must not filter on the workflow id being set.
         """
         ...
+
+
+class AsyncRunStore(Protocol):
+    """Each method keeps the contract that ``RunStore`` documents for its namesake."""
+
+    async def submit(
+        self, request: RunRequest, *, idempotency_key: str | None = None
+    ) -> RunSubmission: ...
+
+    async def get(self, run_id: str) -> Run: ...
+
+    async def exists(self, run_id: str) -> bool: ...
+
+    async def create_job(self, run_id: str) -> str: ...
+
+    async def get_job(self, job_id: str) -> Job: ...
+
+    async def has_job(self, job_id: str) -> bool: ...
+
+    async def get_latest_job(self, run_id: str) -> Job: ...
+
+    async def mark_running(self, job_id: str) -> JobStatus: ...
+
+    async def record_outcome(
+        self,
+        job_id: str,
+        outcome: Outcome,
+        *,
+        output_version_id: VersionId | None = None,
+        measurements: RunMeasurements | None = None,
+    ) -> RecordResult: ...
+
+    async def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None: ...
+
+    async def restart_log(self, job_id: str, attempt: int) -> None: ...
+
+    async def read_log(
+        self,
+        run_id: str,
+        *,
+        after: int | None = None,
+        limit: int,
+        attempt: JobAttempt | None = None,
+    ) -> RunLog: ...
+
+    async def list_jobs(self, run_id: str | None = None) -> list[Job]: ...
+
+    async def list(
+        self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[RunView]: ...
+
+    async def read_count(self, filter: RunFilter | None = None) -> int: ...
+
+
+class AsyncDurableRunStore(AsyncRunStore, Protocol):
+    """Each method keeps the contract that ``DurableRunStore`` documents for its namesake."""
+
+    async def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult: ...
+
+    async def list_pending_dispatches(self) -> list[Job]: ...

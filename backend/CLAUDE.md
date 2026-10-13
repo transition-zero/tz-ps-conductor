@@ -257,7 +257,8 @@ repeated here.
   a consumer.
 - **Contracts at the package root, adapters behind a factory.** The root
   `tz_ps_datawarehouse` re-exports contracts, config, errors a caller can act on, and
-  `build_warehouse`/`build_run_store`; it exports no adapter. The `WarehouseKind` branch
+  `build_warehouse`/`build_run_store` with their async forms; it exports no adapter, and
+  no wrapper. The `WarehouseKind` branch
   lives in `tz_ps_datawarehouse.factories`. The factories import their adapters inside
   the function bodies, because importing a contract must not pull sqlalchemy in; that is
   the one place an adapter is imported late, and there is no lazy attribute machinery.
@@ -618,12 +619,12 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
-- **A framework or component type missing from a `/frameworks/…` path is 404; one named
-  anywhere else (a body, a filter, or a `/projects/…` path) stays 422.** The framework
-  reads turn `UnknownFrameworkError` and `UnknownComponentTypeError` into
-  `FrameworkNotFoundError` (`framework-not-found`) and `ComponentTypeNotFoundError`
+- **A framework or component type missing from a path is 404; one named in a body or a
+  filter stays 422.** The framework reads turn `UnknownFrameworkError` into
+  `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path
+  segment turns `UnknownComponentTypeError` into `ComponentTypeNotFoundError`
   (`component-type-not-found`), since there the path names the resource being read.
-  Elsewhere it is a parameter of another resource, so `unknown-framework` and
+  In a body or a filter it is a parameter of another resource, so `unknown-framework` and
   `unknown-component-type` stay 422.
 - **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
   A series the body does not name is carried forward; `PUT` on a network is a replace, so
@@ -779,7 +780,7 @@ repeated here.
   same statement; an empty `values` is refused, because removing is `DELETE`'s. `DELETE`
   writes the removal and leaves the attribute unset. Both writes answer `NetworkVersion`,
   take `If-Match`, and save a version even when nothing changed. A url token the framework
-  does not declare is 422 `unknown-component-type`; an absent component is 404
+  does not declare is 404 `component-type-not-found`; an absent component is 404
   `component-not-found` and an absent series 404 `series-not-found`. **Whether a series is
   held is read off the index, never by loading the network:** only an absence, or a `PUT`
   the warehouse refused, loads it, to tell a missing component from a missing series.
@@ -1188,6 +1189,25 @@ repeated here.
 - **`ProjectWarehouse.update` is deliberately unguarded on both adapters:** it writes in
   place and carries no version, so the last writer wins; guarding it in git alone would
   fail a write the JSON adapter accepts.
+- **Each port has an async form beside it, with the same methods as coroutines.**
+  `AsyncNetworkWarehouse`, `AsyncProjectWarehouse` and `AsyncDurableRunStore` keep the
+  contract their sync namesakes document, so a rule is written once, on the sync form.
+  `build_async_warehouse` and `build_async_run_store` answer the async form.
+  - **The git, JSON and SQLite adapters are sync.** `build_warehouse` and
+    `build_run_store` answer them unwrapped, and the async form wraps them in a
+    `Threaded…` class, which runs each call whole in one worker thread, so the per-record
+    locks hold.
+  - **A `Sync…` class is the sync form of an async adapter.** It runs every call on one
+    `EventLoopThread`, a loop in a daemon thread that runs for one `with` block, because a
+    driver's connection pool binds to the loop that opened it. It has no `start` or `stop`.
+    Never run a call with `asyncio.run`: that makes a loop for each call and fails inside a
+    running loop.
+    `run_until_complete` keeps asyncio's own name. A call from the loop's own thread
+    raises `RuntimeError`, because it would wait forever. Closing the block cancels each
+    call still running on the loop thread, and its caller gets `CancelledError`.
+  - The contract suites run each backend directly and through both wrappers
+    (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
+    `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
 
 ### Storage: versions and the current version
 
