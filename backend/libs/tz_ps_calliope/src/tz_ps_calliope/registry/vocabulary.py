@@ -101,6 +101,9 @@ def _parse_entry(name: str, row: Mapping[str, Any]) -> Entry:
     missing = [key for key in ENTRY_KEYS if key not in row]
     if missing:
         raise RegistryParseError(f"entry {name!r} has no {missing[0]!r}")
+    series = row["series"]
+    if not isinstance(series, bool):
+        raise RegistryParseError(f"entry {name!r} has a series {series!r} that is not a boolean")
     dtype = row["dtype"]
     return Entry(
         name=name,
@@ -115,7 +118,7 @@ def _parse_entry(name: str, row: Mapping[str, Any]) -> Entry:
         one_of=tuple(row["one_of"]),
         pivot_values_to_dim=row["pivot_values_to_dim"],
         foreach=tuple(row["foreach"]),
-        series=bool(row["series"]),
+        series=series,
     )
 
 
