@@ -10,7 +10,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
-_MIGRATIONS = "_postgresql_migrations"
+_MIGRATIONS = "_migrations"
 
 MIGRATION_LOCK_KEY = 7_302_918_464
 """An arbitrary advisory lock key, held for the whole of a migration so that processes

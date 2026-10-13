@@ -8,12 +8,12 @@ from functools import partial
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine, migrate_to_head
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import STOP_SECONDS, EventLoopThread
-from tz_ps_datawarehouse.adapters.outbound.postgresql_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
+from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.postgresql_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (

@@ -1,5 +1,5 @@
 """The PostgreSQL warehouse's tables, as the adapters query them. Only the revisions in
-``_postgresql_migrations`` create or change them."""
+``postgresql/_migrations`` create or change them."""
 
 from __future__ import annotations
 

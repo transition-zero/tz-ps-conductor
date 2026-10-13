@@ -16,16 +16,23 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import SolveResult
-from tz_ps_datawarehouse.adapters.outbound import _git, git_json_network_warehouse
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
-from tz_ps_datawarehouse.adapters.outbound._paths import build_network_record_path
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    git_json_network_warehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_network_record_path,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import GitCommandError, NetworkNotFoundError, VersionNotFoundError
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem

@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._paths import get_project_name
-from tz_ps_datawarehouse.adapters.outbound._postgresql_records import (
+from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
     PROJECT_COLUMNS,
     UNIQUE_VIOLATION,
@@ -23,7 +23,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_records import (
     lock_project_row,
     select_projects,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     NETWORK,
     PROJECT,
     PROJECT_ALIAS,

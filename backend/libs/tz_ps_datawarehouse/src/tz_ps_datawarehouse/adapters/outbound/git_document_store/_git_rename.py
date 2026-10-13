@@ -17,10 +17,10 @@ from pydantic import TypeAdapter, ValidationError
 from tz_ps_models import ProjectAlias, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound import _git, _json_rename
-from tz_ps_datawarehouse.adapters.outbound._json_mirror import ProjectMirror
-from tz_ps_datawarehouse.adapters.outbound._json_rename import RenameIntent
-from tz_ps_datawarehouse.adapters.outbound._paths import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _json_rename
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import ProjectMirror
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename import RenameIntent
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     PROJECTS_DIRECTORY,
     build_network_record_path_from_segments,
     build_project_aliases_path,
@@ -29,7 +29,9 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     list_network_record_paths,
     record_lock,
 )
-from tz_ps_datawarehouse.adapters.outbound._project_gate import build_project_current_ref
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    build_project_current_ref,
+)
 from tz_ps_datawarehouse.errors import CorruptRecordError, ProjectNotFoundError
 
 logger = logging.getLogger(__name__)

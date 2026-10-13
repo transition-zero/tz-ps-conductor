@@ -25,6 +25,7 @@ from filelock import FileLock
 from tz_ps_models import ProjectModel
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.errors import StorageUnwritableError
 
 logger = logging.getLogger(__name__)
@@ -57,8 +58,8 @@ _write_locks: dict[Path, threading.RLock] = {}
 _file_locks: dict[Path, FileLock] = {}
 
 _REPLACE_RETRY_SECONDS = 5.0
-"""How long a rename refused by Windows is waited out. The same window _sqlite_engine
-gives the jobs database for the same class of refusal.
+"""How long a rename refused by Windows is waited out. The same window
+`sqlite._engine` gives the jobs database for the same class of refusal.
 """
 
 _REPLACE_POLL_SECONDS = 0.05
@@ -230,15 +231,6 @@ _UNASSIGNED_PROJECT_SEGMENT = "_unassigned"
 Unreachable by the encoder, which always ends a segment with "-" followed by
 _HASH_LENGTH hex characters.
 """
-
-
-def get_project_name(project: str | ProjectModel) -> str:
-    """The project name, whether given as a str or a ProjectModel."""
-    if isinstance(project, str):
-        return project
-    if isinstance(project, ProjectModel):
-        return project.name
-    raise TypeError(f"project must be a str or ProjectModel, not {type(project)}")
 
 
 def encode_segment(name: str) -> str:

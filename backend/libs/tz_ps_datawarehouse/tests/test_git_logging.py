@@ -24,21 +24,25 @@ from tz_ps_datawarehouse import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.adapters.outbound import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     git_json_network_warehouse,
     git_json_project_warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionId
 
-_NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse"
-_PROJECT_LOGGER = "tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse"
+_NETWORK_LOGGER = (
+    "tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse"
+)
+_PROJECT_LOGGER = (
+    "tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse"
+)
 
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -220,7 +224,7 @@ class TestGitNotInstalledLogsWarning:
     ) -> None:
         import shutil as shutil_module
 
-        from tz_ps_datawarehouse.adapters.outbound import _git
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 
         monkeypatch.setattr(shutil_module, "which", lambda _name: None)
         with (

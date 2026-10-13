@@ -11,13 +11,13 @@ from sqlalchemy import Table, insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import ComponentKey, CopiedFrom, NetworkStatus, VersionId
 
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     COMPONENT,
     COMPONENT_REMOVAL,
     VALUE,
     VALUE_REMOVAL,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_values import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     StoredValue,
     ValueKey,
     is_output,

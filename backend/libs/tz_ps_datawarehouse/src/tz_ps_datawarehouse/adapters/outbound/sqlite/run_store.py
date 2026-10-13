@@ -36,12 +36,12 @@ from tz_ps_models.run import validate_a_pinned_version
 from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_engine, migrate
-from tz_ps_datawarehouse.adapters.outbound._sqlite_records import (
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_engine, migrate
+from tz_ps_datawarehouse.adapters.outbound.sqlite._records import (
     parse_model_or_none,
     serialize_model,
 )
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, RUN_LOG_LINES, RUNS
+from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import JOBS, RUN_LOG_LINES, RUNS
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,

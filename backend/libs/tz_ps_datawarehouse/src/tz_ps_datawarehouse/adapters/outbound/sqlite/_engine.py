@@ -18,7 +18,7 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError, OperationalError
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
+from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import JOBS
 
 logger = logging.getLogger(__name__)
 

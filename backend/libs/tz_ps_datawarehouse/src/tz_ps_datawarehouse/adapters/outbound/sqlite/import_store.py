@@ -19,8 +19,8 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_engine, migrate
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import IMPORTS
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_engine, migrate
+from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import IMPORTS
 from tz_ps_datawarehouse.errors import ImportNotFoundError
 from tz_ps_datawarehouse.import_store import ImportStore
 
