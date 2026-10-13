@@ -1174,3 +1174,101 @@ test("Save and run… posts the run with the options chosen in its dialog", asyn
 	expect(await pill()).toHaveTextContent("Queued");
 	expect(sentParams(bodies)).toEqual([{ solve_params: { method: "hipo" } }]);
 });
+
+test("a retry after a post with no answer sends a new key when the options changed", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const bodies: string[] = [];
+	const keys: (string | null)[] = [];
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/runs",
+			async ({ request }) => {
+				bodies.push(await request.text());
+				keys.push(request.headers.get("Idempotency-Key"));
+				if (bodies.length === 1) {
+					return new HttpResponse(null, { status: 502 });
+				}
+				return HttpResponse.json(QUEUED, { status: 202 });
+			},
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Advanced" }),
+	);
+	await userEvent.type(dialog.getByLabelText("Threads"), "4");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+	// Act
+	await confirmRun();
+
+	// Assert
+	expect(sentParams(bodies)).toEqual([
+		{ solve_params: { threads: 4 } },
+		undefined,
+	]);
+	expect(keys[1]).toMatch(/.+/);
+	expect(keys[1]).not.toBe(keys[0]);
+});
+
+test("Save and run… toasts every solve option the server refuses", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/components\\:batch", () =>
+			HttpResponse.json({
+				version_id: "v-9",
+				components: [],
+				warnings: [],
+				removed: [],
+			}),
+		),
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/invalid-solve-params",
+					title: "Invalid solve params",
+					status: 422,
+					detail: "the solve params hold 2 problem(s)",
+					errors: [
+						{
+							location: "body.solve_params.threads",
+							message: "at most 64 threads",
+						},
+						{
+							location: "body.solve_params.method",
+							message: "not a method of this solver",
+						},
+					],
+				},
+				{
+					status: 422,
+					headers: { "Content-Type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	storeDraft([EDIT]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and run" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and run" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Threads: at most 64 threads; Method: not a method of this solver",
+		),
+	).toBeInTheDocument();
+});

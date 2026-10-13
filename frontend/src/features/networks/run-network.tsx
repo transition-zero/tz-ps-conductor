@@ -69,8 +69,10 @@ export function RunNetworkButton({
 	// One post per confirmation: a second click can land before the dialog closes,
 	// even after the first post has returned. The key outlives a post that got no
 	// answer (a timeout or a 5xx), so a retry reuses it and the server de-duplicates
-	// a run it may have queued.
+	// a run it may have queued. A retry with a different choice gets a new key, since the
+	// server answers 409 to a reused key with a different body.
 	const idempotencyKey = useRef<string>(undefined);
+	const keyedBody = useRef<string>(undefined);
 	const posted = useRef(false);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
@@ -132,6 +134,11 @@ export function RunNetworkButton({
 			options === undefined
 				? undefined
 				: solveParams(options, form.state.values.solve);
+		const body = JSON.stringify(solve_params ?? null);
+		if (keyedBody.current !== undefined && keyedBody.current !== body) {
+			idempotencyKey.current = crypto.randomUUID();
+		}
+		keyedBody.current = body;
 		try {
 			const run = await create.mutateAsync({
 				project,
@@ -139,12 +146,14 @@ export function RunNetworkButton({
 				data: solve_params === undefined ? undefined : { solve_params },
 			});
 			idempotencyKey.current = undefined;
+			keyedBody.current = undefined;
 			onStarted(run);
 			return true;
 		} catch (error) {
 			const problem = readProblem(error);
 			if (problem !== undefined && problem.status < 500) {
 				idempotencyKey.current = undefined;
+				keyedBody.current = undefined;
 			}
 			void queryClient.invalidateQueries({
 				queryKey: latestRunQueryOptions(project, network.name).queryKey,
@@ -161,9 +170,15 @@ export function RunNetworkButton({
 				showRefusal(refused);
 				return false;
 			}
-			const [name, message] = Object.entries(refused.fields)[0] ?? [];
 			toast.error(
-				name === undefined ? refused.form : `${optionLabel(name)}: ${message}`,
+				[
+					refused.form,
+					...Object.entries(refused.fields).map(
+						([name, message]) => `${optionLabel(name)}: ${message}`,
+					),
+				]
+					.filter((line) => line !== undefined)
+					.join("; "),
 			);
 			return true;
 		}

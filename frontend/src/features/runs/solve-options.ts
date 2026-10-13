@@ -121,7 +121,6 @@ function currentValue(option: SolveOption, choice: SolveChoice): unknown {
 	);
 }
 
-/** The condition that keeps the option from being chosen now, if any. */
 export function blockedBy(
 	option: SolveOption,
 	options: readonly SolveOption[],
