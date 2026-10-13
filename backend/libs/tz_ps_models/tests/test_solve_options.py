@@ -68,8 +68,17 @@ def _refused_locations(params: dict[str, Any]) -> list[str]:
         {"time_limit": 3600, "solver_options": {"presolve": "off", "mip_rel_gap": 0.01}},
         {"time_limit": 0.5, "solver_options": {"parallel": True}},
         {"method": None, "threads": None},
+        {"threads": 10**400},
     ],
-    ids=["nothing", "another-solver", "highs-choices", "whole-seconds", "fraction", "nulls"],
+    ids=[
+        "nothing",
+        "another-solver",
+        "highs-choices",
+        "whole-seconds",
+        "fraction",
+        "nulls",
+        "whole-number-beyond-a-float",
+    ],
 )
 def test_params_the_options_offer_are_accepted(params: dict[str, Any]) -> None:
     _OPTIONS.validate_params(params)
@@ -87,6 +96,8 @@ def test_params_the_options_offer_are_accepted(params: dict[str, Any]) -> None:
         ({"time_limit": -1}, "time_limit"),
         ({"time_limit": False}, "time_limit"),
         ({"time_limit": "1h"}, "time_limit"),
+        ({"time_limit": 10**400}, "time_limit"),
+        ({"crossover": 10**400}, "crossover"),
         ({"crossover": "on"}, "crossover"),
         ({"solver_options": "presolve=off"}, "solver_options"),
         ({"solver_options": {"presolve": ["off"]}}, "solver_options.presolve"),

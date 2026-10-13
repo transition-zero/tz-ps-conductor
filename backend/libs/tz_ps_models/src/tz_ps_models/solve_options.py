@@ -145,10 +145,17 @@ def _find_type_failure(value_type: SolveOptionType, value: JsonValue) -> str | N
     matches = {
         SolveOptionType.BOOLEAN: isinstance(value, bool),
         SolveOptionType.INTEGER: is_number and isinstance(value, int),
-        SolveOptionType.NUMBER: is_number and math.isfinite(float(value)),  # type: ignore[arg-type]
+        SolveOptionType.NUMBER: is_number and _is_finite(value),  # type: ignore[arg-type]
         SolveOptionType.STRING: isinstance(value, str),
     }
     return None if matches[value_type] else f"must be a {_NOUN_BY_TYPE[value_type]}"
+
+
+def _is_finite(value: float) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 _NOUN_BY_TYPE = {

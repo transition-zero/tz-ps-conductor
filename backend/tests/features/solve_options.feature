@@ -78,6 +78,7 @@ Feature: Choosing how a run is solved
       | {"threads": true}                    | body.solve_params.threads                 |
       | {"time_limit": "an hour"}            | body.solve_params.time_limit              |
       | {"assign_all_duals": "yes"}          | body.solve_params.assign_all_duals        |
+      | {"time_limit": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000} | body.solve_params.time_limit |
       | {"multi_investment_periods": true}   | body.solve_params.multi_investment_periods |
       | {"solver_options": {"presolve": []}} | body.solve_params.solver_options.presolve |
 
