@@ -838,7 +838,7 @@ class TestImportRefusesAComponentWithoutItsRequiredValue:
         generators = _mock_components(
             "Generator",
             defaults={"bus": "", "p_nom": 0.0},
-            rows={"gen_1": {"bus": 5, "p_nom": 10.0}},
+            rows={"gen_1": {"bus": 5, "p_nom": "lots"}},
         )
         network = SimpleNamespace(name="n", components=[generators], snapshots=None)
 
@@ -848,3 +848,37 @@ class TestImportRefusesAComponentWithoutItsRequiredValue:
 
         # Assert
         assert [problem.location for problem in refused.value.problems] == ["Generator.gen_1.bus"]
+
+
+class TestImportLeavesOutEveryInvalidPortValue:
+    def test_two_invalid_port_values_are_both_left_unset(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Arrange
+        links = _mock_components(
+            "Link",
+            defaults={"bus0": "", "bus1": "", "p_nom": 0.0, "efficiency2": 1.0, "efficiency3": 1.0},
+            rows={
+                "l1": {
+                    "bus0": "a",
+                    "bus1": "b",
+                    "p_nom": 5.0,
+                    "efficiency2": "x",
+                    "efficiency3": "y",
+                }
+            },
+        )
+        network = SimpleNamespace(name="n", components=[links], snapshots=None)
+
+        # Act
+        with caplog.at_level("WARNING"):
+            model = _import(network)
+
+        # Assert
+        link = model.find_component(ComponentKey("l1", "Link"))
+        assert type(link).__name__ == "Link"
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert sorted(warning.location for warning in located if warning is not None) == [
+            "Link.l1.efficiency2",
+            "Link.l1.efficiency3",
+        ]

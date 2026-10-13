@@ -15,7 +15,7 @@ from tz_ps_models import (
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.invalid_values import (
     find_invalid_fields,
-    is_missing_any,
+    find_missing_fields,
     log_value_left_out,
     show_value,
 )
@@ -344,27 +344,38 @@ def _build_without_invalid_values(
 ) -> ComponentModel:
     """The component with each value the framework refused left unset, so a person can put
     it right in the editor. A component that cannot be built without one fails the import,
-    since the network could not hold it."""
+    since the network could not hold it.
+
+    A refusal can name only some of the bad values, since a model validator runs once
+    every field has passed and a port check stops at its first, so it rebuilds until no
+    new field is refused."""
     name = str(metadata["name"])
-    invalid = find_invalid_fields(refused, component_type, metadata)
-    if not invalid:
-        return _build_generic_component(metadata, refused, component_type)
-    kept = {field: value for field, value in metadata.items() if field not in invalid}
-    try:
-        component = parse_component(kept)
-    except ValidationError as still_refused:
-        if not is_missing_any(still_refused, component_type, invalid):
+    invalid: dict[str, str] = {}
+    latest = refused
+    while True:
+        missing = find_missing_fields(latest, component_type, invalid)
+        if missing:
+            raise InvalidNetworkValuesError(
+                Inconsistency(
+                    component_type,
+                    name,
+                    field,
+                    f"{show_value(metadata[field])} is not valid, and the {component_type} "
+                    f"needs one: {invalid[field]}",
+                )
+                for field in missing
+            ) from latest
+        found = find_invalid_fields(latest, component_type, metadata)
+        if found.keys() <= invalid.keys():
             return _build_generic_component(metadata, refused, component_type)
-        raise InvalidNetworkValuesError(
-            Inconsistency(
-                component_type,
-                name,
-                field,
-                f"{show_value(metadata[field])} is not valid, and the {component_type} "
-                f"needs one: {reason}",
+        invalid = found | invalid
+        try:
+            component = parse_component(
+                {field: value for field, value in metadata.items() if field not in invalid}
             )
-            for field, reason in invalid.items()
-        ) from still_refused
+            break
+        except ValidationError as again:
+            latest = again
     for field, reason in invalid.items():
         log_value_left_out(component_type, name, field, metadata[field], reason)
     return component

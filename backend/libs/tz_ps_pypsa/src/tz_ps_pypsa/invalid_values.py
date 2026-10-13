@@ -33,14 +33,18 @@ def find_invalid_fields(
     return invalid
 
 
-def is_missing_any(
+def find_missing_fields(
     refused: ValidationError, component_type: str, fields: Mapping[str, Any]
-) -> bool:
-    return any(
-        error["type"] == "missing" and tuple(error["loc"][:2]) == (component_type, field)
-        for error in refused.errors()
+) -> list[str]:
+    """Those of ``fields`` the component cannot be built without."""
+    return [
+        field
         for field in fields
-    )
+        if any(
+            error["type"] == "missing" and tuple(error["loc"][:2]) == (component_type, field)
+            for error in refused.errors()
+        )
+    ]
 
 
 def show_value(value: Any) -> str:

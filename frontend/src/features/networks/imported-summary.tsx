@@ -77,9 +77,10 @@ export function ImportedSummary({ network }: { network: Network }) {
 				<div>{axisLine(imported.network.timesteps ?? [])}</div>
 				{leftOut > 0 && (
 					<div className="text-foreground">
+						{plural(leftOut, "value")}{" "}
 						{leftOut === 1
-							? "1 value was left unset because it was not valid. Put it right in the grid."
-							: `${formatCount(leftOut)} values were left unset because they were not valid. Put them right in the grid.`}{" "}
+							? "was left unset because it was not valid. Put it right in the grid."
+							: "were left unset because they were not valid. Put them right in the grid."}{" "}
 						<button
 							type="button"
 							className="text-link"
