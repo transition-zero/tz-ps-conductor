@@ -308,6 +308,53 @@ test("the header names both versions, marks the current one and offers to restor
 	expect(screen.getByRole("button", { name: "Restore v2…" })).toBeVisible();
 });
 
+test("the header shows both versions' summaries side by side, so a changed axis or count shows", async () => {
+	// Arrange
+	serve(() => COMPARISON);
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) => {
+			const asking = new URL(request.url).searchParams.get("version");
+			return HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: asking ?? V4.version_id,
+					...(asking === V2.version_id
+						? {
+								timesteps: ["2035-01-01T00:00", "2035-01-01T01:00"],
+								component_counts: { generators: 3, loads: 1 },
+							}
+						: {
+								timesteps: ["2035-01-01T00:00", "2035-01-02T00:00"],
+								component_counts: { generators: 4, links: 1, loads: 1 },
+							}),
+				}),
+			);
+		}),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
+
+	// Assert
+	const from = await screen.findByRole("article", { name: "From" });
+	expect(
+		await within(from).findByText(
+			"2 timesteps, 2035-01-01T00:00 to 2035-01-01T01:00, hourly",
+		),
+	).toBeVisible();
+	expect(await within(from).findByText("3 generators, 1 load")).toBeVisible();
+	const to = screen.getByRole("article", { name: "To" });
+	expect(
+		await within(to).findByText(
+			"2 timesteps, 2035-01-01T00:00 to 2035-01-02T00:00, daily",
+		),
+	).toBeVisible();
+	expect(
+		await within(to).findByText("4 generators, 1 link, 1 load"),
+	).toBeVisible();
+});
+
 test("swap compares the other way round and offers no restore of the current version", async () => {
 	// Arrange
 	const asked = serve((from) =>

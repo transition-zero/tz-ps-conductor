@@ -1,7 +1,12 @@
-import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { XIcon } from "@phosphor-icons/react";
+import {
+	type QueryClient,
+	useQuery,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { NetworkStatus } from "#/features/networks/network-status";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
@@ -24,11 +29,13 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { Skeleton } from "#/ui/components/skeleton";
 import { compareLink } from "./compare-sections";
 import { buildHistory, type HistoryRow } from "./history";
 import { HistoryGutter } from "./history-gutter";
 import { RestoreVersionDialog } from "./restore-dialog";
 import { versionLabel } from "./version-label";
+import { VersionSummary, versionBodyQueryOptions } from "./version-summary";
 
 export async function loadVersionsPage(
 	queryClient: QueryClient,
@@ -65,8 +72,10 @@ export function VersionsPage({
 	const navigate = useNavigate();
 	const [selected, setSelected] = useState<string[]>([]);
 	const [restoring, setRestoring] = useState<NetworkVersion>();
+	const [shownId, setShownId] = useState<string>();
 	const history = buildHistory(versions.items, network.version_id);
 	const current = history.rows.find((row) => row.current);
+	const shown = history.rows.find((row) => row.version.version_id === shownId);
 
 	const compare = (from: string, to: string) =>
 		void navigate(compareLink(project, name, { from, to }));
@@ -78,6 +87,13 @@ export function VersionsPage({
 			compare(older, newer);
 		}
 	};
+	const actionsOf = (row: HistoryRow) => ({
+		onCompareWithCurrent:
+			current === undefined || row.current
+				? undefined
+				: () => compare(row.version.version_id, current.version.version_id),
+		onRestore: row.current ? undefined : () => setRestoring(row.version),
+	});
 	const toggle = (id: string, checked: boolean) =>
 		setSelected((previous) =>
 			checked
@@ -119,30 +135,51 @@ export function VersionsPage({
 					This storage keeps only the current version.
 				</p>
 			)}
-			<ul aria-label="Versions" className="rounded-lg border bg-card">
-				{history.rows.map((row) => (
-					<VersionRow
-						key={row.version.version_id}
+			<div className="flex items-start gap-4">
+				<ul
+					aria-label="Versions"
+					className="min-w-0 flex-1 rounded-lg border bg-card"
+				>
+					{history.rows.map((row) => (
+						<VersionRow
+							key={row.version.version_id}
+							project={project}
+							name={name}
+							row={row}
+							laneCount={history.laneCount}
+							checked={selected.includes(row.version.version_id)}
+							onCheckedChange={(checked) =>
+								toggle(row.version.version_id, checked)
+							}
+							{...actionsOf(row)}
+							shown={row.version.version_id === shownId}
+							compact={shown !== undefined}
+							onShow={() =>
+								setShownId(
+									row.version.version_id === shownId
+										? undefined
+										: row.version.version_id,
+								)
+							}
+						/>
+					))}
+				</ul>
+				{shown !== undefined && (
+					<VersionPanel
 						project={project}
 						name={name}
-						row={row}
-						laneCount={history.laneCount}
-						checked={selected.includes(row.version.version_id)}
-						onCheckedChange={(checked) =>
-							toggle(row.version.version_id, checked)
-						}
-						onCompareWithCurrent={
-							current === undefined || row.current
-								? undefined
-								: () =>
-										compare(row.version.version_id, current.version.version_id)
-						}
-						onRestore={
-							row.current ? undefined : () => setRestoring(row.version)
-						}
-					/>
-				))}
-			</ul>
+						version={shown.version}
+						onClose={() => setShownId(undefined)}
+					>
+						<VersionActions
+							project={project}
+							name={name}
+							versionId={shown.version.version_id}
+							{...actionsOf(shown)}
+						/>
+					</VersionPanel>
+				)}
+			</div>
 			{restoring !== undefined && (
 				<RestoreVersionDialog
 					project={project}
@@ -169,6 +206,9 @@ function VersionRow({
 	onCheckedChange,
 	onCompareWithCurrent,
 	onRestore,
+	shown,
+	compact,
+	onShow,
 }: {
 	project: string;
 	name: string;
@@ -178,6 +218,9 @@ function VersionRow({
 	onCheckedChange: (checked: boolean) => void;
 	onCompareWithCurrent: (() => void) | undefined;
 	onRestore: (() => void) | undefined;
+	shown: boolean;
+	compact: boolean;
+	onShow: () => void;
 }) {
 	const { version } = row;
 	const runId = version.authoring_run_id;
@@ -190,6 +233,7 @@ function VersionRow({
 			className={cn(
 				"group flex h-14 items-center gap-3 pl-4 first:rounded-t-lg last:rounded-b-lg",
 				row.current && "bg-primary/5",
+				shown && "bg-muted",
 			)}
 		>
 			<Checkbox
@@ -204,7 +248,17 @@ function VersionRow({
 				</span>
 				<div className="flex min-w-0 flex-1 flex-col">
 					<span className="flex min-w-0 items-center gap-2">
-						<span className="truncate">{version.title}</span>
+						<button
+							type="button"
+							aria-pressed={shown}
+							onClick={onShow}
+							className={cn(
+								"truncate text-start hover:underline",
+								shown && "font-medium",
+							)}
+						>
+							{version.title}
+						</button>
 						{row.current && <Badge variant="secondary">current</Badge>}
 					</span>
 					{(runId != null || row.overtaken) && (
@@ -235,27 +289,102 @@ function VersionRow({
 				<span className="w-36 shrink-0 text-muted-foreground text-xs tabular-nums">
 					{formatMoment(version.created_at)}
 				</span>
-				<span className="flex w-96 shrink-0 justify-end gap-2">
-					{onCompareWithCurrent !== undefined && (
-						<Button variant="outline" size="sm" onClick={onCompareWithCurrent}>
-							Compare with current
-						</Button>
-					)}
-					<SaveAsNetworkButton
+				{!compact && (
+					<VersionActions
 						project={project}
 						name={name}
 						versionId={version.version_id}
-						size="sm"
-					>
-						Save as new network…
-					</SaveAsNetworkButton>
-					{onRestore !== undefined && (
-						<Button variant="outline" size="sm" onClick={onRestore}>
-							Restore…
-						</Button>
-					)}
-				</span>
+						onCompareWithCurrent={onCompareWithCurrent}
+						onRestore={onRestore}
+						className="w-96 justify-end"
+					/>
+				)}
 			</div>
 		</li>
+	);
+}
+
+function VersionActions({
+	project,
+	name,
+	versionId,
+	onCompareWithCurrent,
+	onRestore,
+	className,
+}: {
+	project: string;
+	name: string;
+	versionId: string;
+	onCompareWithCurrent: (() => void) | undefined;
+	onRestore: (() => void) | undefined;
+	className?: string;
+}) {
+	return (
+		<span className={cn("flex shrink-0 flex-wrap gap-2", className)}>
+			{onCompareWithCurrent !== undefined && (
+				<Button variant="outline" size="sm" onClick={onCompareWithCurrent}>
+					Compare with current
+				</Button>
+			)}
+			<SaveAsNetworkButton
+				project={project}
+				name={name}
+				versionId={versionId}
+				size="sm"
+			>
+				Save as new network…
+			</SaveAsNetworkButton>
+			{onRestore !== undefined && (
+				<Button variant="outline" size="sm" onClick={onRestore}>
+					Restore…
+				</Button>
+			)}
+		</span>
+	);
+}
+
+function VersionPanel({
+	project,
+	name,
+	version,
+	onClose,
+	children,
+}: {
+	project: string;
+	name: string;
+	version: NetworkVersion;
+	onClose: () => void;
+	children: ReactNode;
+}) {
+	const body = useQuery(
+		versionBodyQueryOptions(project, name, version.version_id),
+	);
+	return (
+		<aside
+			aria-label="Version summary"
+			className="sticky top-0 flex w-96 shrink-0 flex-col gap-3 rounded-lg border bg-card p-4"
+		>
+			<div className="flex items-start justify-between gap-2">
+				<h2 className="min-w-0 font-medium">{versionLabel(version)}</h2>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					aria-label="Close"
+					onClick={onClose}
+				>
+					<XIcon />
+				</Button>
+			</div>
+			{body.isPending ? (
+				<Skeleton className="h-16 w-full" />
+			) : body.isError ? (
+				<p className="text-muted-foreground text-sm">
+					Could not read this version.
+				</p>
+			) : (
+				<VersionSummary network={body.data} runId={version.authoring_run_id} />
+			)}
+			{children}
+		</aside>
 	);
 }

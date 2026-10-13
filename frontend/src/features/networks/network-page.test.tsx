@@ -81,6 +81,37 @@ test("the network page shows its name, framework and version", async () => {
 	expect(await screen.findByText("Battery cost -18%")).toBeInTheDocument();
 });
 
+test("the network page's header summarises the current version's time axis and components", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				timesteps: ["2030-01-01T00:00", "2030-02-01T00:00", "2030-03-01T00:00"],
+				component_counts: { generators: 32, buses: 2 },
+			}),
+		),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"3 timesteps, 2030-01-01T00:00 to 2030-03-01T00:00, monthly",
+		),
+	).toBeVisible();
+	expect(await screen.findByText("2 buses, 32 generators")).toBeVisible();
+});
+
 test("the network page's framework links to that framework's component types", async () => {
 	// Arrange
 	server.use(getGetNetworkMockHandler(network("Iberia 2035", "iberia-base")));
