@@ -59,6 +59,7 @@ class _Save(NamedTuple):
     description: str
     created_at: datetime
     copied_from: CopiedFrom | None = None
+    authoring_import_id: str | None = None
 
 
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
@@ -76,8 +77,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         description: str = "",
         copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo:
-        save = _Save(title, description, datetime.now(UTC), copied_from)
+        save = _Save(title, description, datetime.now(UTC), copied_from, authoring_import_id)
         async with self._engine.begin() as connection:
             project_id = await share_project_row(connection, network.project_name)
             if project_id is None:
@@ -243,6 +245,7 @@ async def _create_first_version(
         .values(metadata=network.metadata, timesteps=list(network.timesteps))
         .values(created_at=save.created_at, last_accessed_at=save.created_at)
         .values(_build_copied_from_columns(save.copied_from))
+        .values(authoring_import_id=save.authoring_import_id)
         .returning(*VERSION.c)
     )
     return (await connection.execute(statement)).one()

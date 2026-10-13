@@ -7,8 +7,11 @@ from a non-tip ancestor, and history surviving that).
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +50,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkStatus,
+    Parameter,
     ProjectModel,
     RunAttempt,
     VersionId,
@@ -534,6 +538,105 @@ class TestAWarehouseSeesAnotherWritersVersion:
         assert warehouse.get_version(KEY).network == changed
         assert warehouse.get_record(KEY).version == written
         assert warehouse.list_versions(KEY)[-1] == written
+
+
+def _count_ref_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    read: list[str] = []
+    real = subprocess.run
+
+    def _counting(args: list[str], *rest: Any, **kwargs: Any) -> Any:
+        if args[:2] in (["git", "rev-parse"], ["git", "for-each-ref"]):
+            read.append(args[1])
+        return real(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", _counting)
+    return read
+
+
+class TestASaveReadsItsRefsOncePerStep:
+    """Once to prepare the save and once under the network lock, however many refs each
+    step checks."""
+
+    def test_an_update_naming_its_parent(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        v1 = warehouse._create_the_first_version(_network(), title="v1")
+        changed = _network().model_copy(update={"components": [_component("bus0")]})
+        read = _count_ref_reads(monkeypatch)
+
+        # Act
+        warehouse.update(
+            KEY,
+            changed,
+            "v2",
+            parent_version_id=v1.version_id,
+            expected_version_id=v1.version_id,
+        )
+
+        # Assert
+        assert len(read) == 2
+
+    def test_a_first_version(
+        self, tmp_path: Path, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        GitJsonProjectWarehouse(tmp_path, warehouse).create(_project())
+        read = _count_ref_reads(monkeypatch)
+
+        # Act
+        warehouse.add(_network(), "v1")
+
+        # Assert
+        assert len(read) == 2
+
+
+def _record_ref_patterns(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    patterns: list[str] = []
+    real = subprocess.run
+
+    def _recording(args: list[str], *rest: Any, **kwargs: Any) -> Any:
+        if args[:2] == ["git", "for-each-ref"]:
+            patterns.extend(arg for arg in args[2:] if not arg.startswith("--"))
+        return real(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", _recording)
+    return patterns
+
+
+class TestAReadNamesTheRefsItNeeds:
+    """A read of the current version must not list the network's version refs, whose
+    number grows with its history."""
+
+    def test_a_read_of_the_current_version(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        warehouse.update(KEY, _network(), "v2")
+        patterns = _record_ref_patterns(monkeypatch)
+
+        # Act
+        warehouse.get_version(KEY)
+
+        # Assert
+        assert patterns
+        assert not [pattern for pattern in patterns if pattern.endswith("/")]
+
+    def test_an_update_naming_its_parent(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        v1 = warehouse._create_the_first_version(_network(), title="v1")
+        warehouse.update(KEY, _network(), "v2")
+        patterns = _record_ref_patterns(monkeypatch)
+
+        # Act
+        warehouse.update(KEY, _network(), "v3", parent_version_id=v1.version_id)
+
+        # Assert
+        assert not [pattern for pattern in patterns if pattern.endswith("/")]
+        assert any(pattern.endswith(f"/versions/{v1.version_id}") for pattern in patterns)
 
 
 class TestRecords:
@@ -1059,6 +1162,79 @@ class TestAVersionIsStoredDeterministically:
         )
 
         assert first == second
+
+
+def _run_git(root: Path, *args: str, environment: dict[str, str] | None = None) -> str:
+    return subprocess.run(
+        ["git", *args],
+        cwd=root,
+        env=None if environment is None else {**os.environ, **environment},
+        capture_output=True,
+        check=True,
+    ).stdout.decode()
+
+
+def _write_tree_entry_by_entry(root: Path, entries: Mapping[str, str]) -> str:
+    with tempfile.TemporaryDirectory() as scratch:
+        environment = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
+        for name, blob_sha in sorted(entries.items()):
+            _run_git(
+                root,
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"100644,{blob_sha},{name}",
+                environment=environment,
+            )
+        return _run_git(root, "write-tree", environment=environment).strip()
+
+
+def _write_objects_one_by_one(root: Path, paths: Sequence[Path]) -> list[str]:
+    return [_run_git(root, "hash-object", "-w", "--", str(path)).strip() for path in paths]
+
+
+class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
+    """A different tree for the same content would read as a new version's change and
+    store every partition again."""
+
+    @staticmethod
+    def _network_with_partitions() -> NetworkModel:
+        network = _network()
+        network.timesteps = ("t1", "t2", "t3")
+        for component_type in ("Generator", "Load", "StorageUnit"):
+            component = _component("c", component_type)
+            network.add_or_replace(component)
+            for offset, attribute in enumerate(("p", "q", "p_set")):
+                component.set_parameter(
+                    Parameter(attribute=attribute, values=(1.0, 2.0, float(offset))),
+                    check_capability=False,
+                )
+        return network
+
+    @staticmethod
+    def _stored_tree(root: Path, network: NetworkModel) -> str:
+        warehouse = GitJsonNetworkWarehouse(root, max_inline_length=2)
+        GitJsonProjectWarehouse(root, warehouse).create(ProjectModel(name=network.project_name))
+        written = warehouse.add(network, title="first")
+        return _run_git(root, "rev-parse", f"{written.version_id}^{{tree}}").strip()
+
+    def test_the_same_network_stores_the_same_tree(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        network = self._network_with_partitions()
+        with monkeypatch.context() as entry_by_entry:
+            entry_by_entry.setattr(_git, "write_tree", _write_tree_entry_by_entry)
+            entry_by_entry.setattr(_git, "write_objects_from_files", _write_objects_one_by_one)
+            expected = self._stored_tree(tmp_path / "entry-by-entry", network)
+
+        # Act
+        batched = self._stored_tree(tmp_path / "batched", network)
+
+        # Assert
+        assert batched == expected
+        held = _run_git(tmp_path / "batched", "ls-tree", "-r", "--name-only", batched)
+        assert len(held.splitlines()) == 1 + 9
 
 
 def test_a_project_record_takes_both_stamps_from_its_commits(tmp_path: Path) -> None:

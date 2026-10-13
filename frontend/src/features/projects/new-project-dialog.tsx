@@ -1,9 +1,9 @@
 import { PlusIcon } from "@phosphor-icons/react";
-import { useForm } from "@tanstack/react-form";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
 import {
 	nameRefusal,
@@ -109,7 +109,7 @@ function NewProjectForm({
 	const suggestion = nextNewName("New project", names);
 	const [defaultName] = useState(suggestion);
 
-	const form = useForm({
+	const form = useAppForm({
 		defaultValues: { name: defaultName, description: "" },
 		onSubmit: async ({ value }) => {
 			reset();

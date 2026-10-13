@@ -1,16 +1,42 @@
-"""mark_stranded_jobs_failed: the only jobs it touches are the ones no workflow will run."""
+"""The sweeps: the only jobs and imports they touch are the ones no workflow will run."""
 
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
-from tz_ps_datawarehouse import StorageConfig
+from dbos import DBOS, SetEnqueueOptions, SetWorkflowID, WorkflowStatusString
+from tz_ps_datawarehouse import ImportStore, StorageConfig, build_import_store
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_durable_runner import mark_stranded_jobs_failed
-from tz_ps_models import FailureReason, JobStatus, Outcome, RecordResult
+from tz_ps_durable_runner import (
+    DbosImportExecutor,
+    DurableRuntime,
+    mark_stranded_jobs_failed,
+    start_durable_runtime,
+    stop_durable_runtime,
+    submit_stranded_imports,
+)
+from tz_ps_durable_runner.runtime import IMPORT_QUEUE_NAME, import_durably
+from tz_ps_models import (
+    FailureReason,
+    ImportFailureReason,
+    ImportOutcome,
+    ImportRequest,
+    ImportStatus,
+    JobStatus,
+    Outcome,
+    RecordResult,
+    VersionId,
+)
 
 RUN = "run-1"
+_TIMEOUT_SECONDS = 30.0
+_OLDER_VERSION = "0"
 
 
 class RecordingCompletion:
@@ -58,3 +84,206 @@ def test_a_finished_job_is_left_alone(store: SqliteRunStore) -> None:
 
 def test_nothing_pending_means_nothing_failed(store: SqliteRunStore) -> None:
     assert mark_stranded_jobs_failed(store, RecordingCompletion(store)) == []
+
+
+class ImportSteps:
+    """Blocks in the import step until released, so a test can look at a live workflow."""
+
+    def __init__(self, store: ImportStore) -> None:
+        self._store = store
+        self.imported: list[str] = []
+        self.recorded: list[str] = []
+        self.fails = False
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def mark_running(self, import_id: str) -> None:
+        self._store.mark_running(import_id)
+
+    def import_staged_file(self, import_id: str) -> ImportOutcome:
+        self.imported.append(import_id)
+        self.started.set()
+        self.release.wait(timeout=_TIMEOUT_SECONDS)
+        if self.fails:
+            raise RuntimeError("the import step broke")
+        return ImportOutcome.build_success(VersionId("v1"))
+
+    def record_outcome(self, import_id: str, outcome: ImportOutcome) -> None:
+        self.recorded.append(import_id)
+        self._store.record_outcome(import_id, outcome)
+
+
+@pytest.fixture
+def imports(tmp_path: Path) -> ImportStore:
+    return build_import_store(StorageConfig(root_path=str(tmp_path)))
+
+
+@pytest.fixture
+def import_steps(
+    imports: ImportStore, runtime_for: Callable[..., DurableRuntime], recording_work: Any
+) -> Iterator[ImportSteps]:
+    steps = ImportSteps(imports)
+    start_durable_runtime(replace(runtime_for(recording_work()), imports=steps))
+    yield steps
+    steps.release.set()
+    stop_durable_runtime()
+
+
+def _submit_import(store: ImportStore) -> str:
+    request = ImportRequest(
+        project="acme",
+        name="iberia",
+        framework="pypsa",
+        file_name="iberia.nc",
+        staged_file="0123.nc",
+    )
+    return store.submit(request).import_id
+
+
+def _wait_for_the_outcome(store: ImportStore, import_id: str) -> None:
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    while store.get(import_id).outcome is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert store.get(import_id).outcome is not None, f"import {import_id!r} has no outcome"
+
+
+def test_an_import_claimed_but_never_enqueued_runs_under_its_claimed_workflow(
+    imports: ImportStore, import_steps: ImportSteps
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    workflow_id = f"{import_id}:00000000"
+    imports.record_dispatch(import_id, workflow_id)
+    import_steps.release.set()
+
+    # Act
+    submitted = submit_stranded_imports(imports, import_steps)
+
+    # Assert
+    assert submitted == [import_id]
+    _wait_for_the_outcome(imports, import_id)
+    assert imports.get(import_id).status is ImportStatus.SUCCEEDED
+    assert imports.get(import_id).workflow_id == workflow_id
+    assert DBOS.get_workflow_status(workflow_id) is not None
+
+
+def test_an_import_nothing_claimed_is_claimed_and_run(
+    imports: ImportStore, import_steps: ImportSteps
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    import_steps.release.set()
+
+    # Act
+    submitted = submit_stranded_imports(imports, import_steps)
+
+    # Assert
+    assert submitted == [import_id]
+    _wait_for_the_outcome(imports, import_id)
+    assert imports.get(import_id).status is ImportStatus.SUCCEEDED
+    assert imports.get(import_id).workflow_id is not None
+
+
+def test_an_import_whose_workflow_is_running_is_left_alone(
+    imports: ImportStore, import_steps: ImportSteps
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    DbosImportExecutor(imports).submit_import(import_id)
+    assert import_steps.started.wait(timeout=_TIMEOUT_SECONDS)
+    workflow_id = imports.get(import_id).workflow_id
+
+    # Act
+    submitted = submit_stranded_imports(imports, import_steps)
+
+    # Assert
+    assert (submitted, imports.get(import_id).workflow_id) == ([], workflow_id)
+
+
+def test_an_import_whose_workflow_an_older_version_wrote_runs_again_under_a_new_one(
+    imports: ImportStore, import_steps: ImportSteps
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    stranded = f"{import_id}:00000000"
+    imports.record_dispatch(import_id, stranded)
+    with SetWorkflowID(stranded), SetEnqueueOptions(app_version=_OLDER_VERSION):
+        DBOS.enqueue_workflow(IMPORT_QUEUE_NAME, import_durably, import_id)
+    import_steps.release.set()
+
+    # Act
+    submitted = submit_stranded_imports(imports, import_steps)
+
+    # Assert
+    assert submitted == [import_id]
+    _wait_for_the_outcome(imports, import_id)
+    rerun = imports.get(import_id)
+    assert rerun.status is ImportStatus.SUCCEEDED
+    assert rerun.workflow_id not in (None, stranded)
+    old = DBOS.get_workflow_status(stranded)
+    assert old is not None and old.status == WorkflowStatusString.CANCELLED.value
+
+
+class _RefusingStore:
+    def __init__(self, store: ImportStore, refused: str) -> None:
+        self._store = store
+        self._refused = refused
+
+    def record_dispatch(self, import_id: str, workflow_id: str) -> RecordResult:
+        if import_id == self._refused:
+            raise RuntimeError("the store is unwell")
+        return self._store.record_dispatch(import_id, workflow_id)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
+
+
+def _wait_for_the_workflow_to_fail(workflow_id: str) -> None:
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        status = DBOS.get_workflow_status(workflow_id)
+        if status is not None and status.status == WorkflowStatusString.ERROR.value:
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"workflow {workflow_id!r} did not end in ERROR")
+
+
+def test_an_import_whose_workflow_ended_without_an_outcome_is_failed(
+    imports: ImportStore, import_steps: ImportSteps
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    import_steps.fails = True
+    import_steps.release.set()
+    DbosImportExecutor(imports).submit_import(import_id)
+    workflow_id = imports.get(import_id).workflow_id
+    assert workflow_id is not None
+    _wait_for_the_workflow_to_fail(workflow_id)
+
+    # Act
+    submitted = submit_stranded_imports(imports, import_steps)
+
+    # Assert
+    failed = imports.get(import_id)
+    assert submitted == []
+    assert failed.status is ImportStatus.FAILED
+    assert failed.outcome is not None
+    assert failed.outcome.failure_reason is ImportFailureReason.UNKNOWN
+    assert import_steps.recorded == [import_id]
+
+
+def test_an_import_the_sweep_cannot_settle_leaves_the_rest_swept(
+    imports: ImportStore, import_steps: ImportSteps
+) -> None:
+    # Arrange
+    refused = _submit_import(imports)
+    swept = _submit_import(imports)
+    import_steps.release.set()
+
+    # Act
+    submitted = submit_stranded_imports(_RefusingStore(imports, refused), import_steps)
+
+    # Assert
+    assert submitted == [swept]
+    _wait_for_the_outcome(imports, swept)
+    assert imports.get(refused).outcome is None

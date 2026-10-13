@@ -20,11 +20,13 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse import build_warehouse as build_real_warehouse
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
+from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
 from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectModel
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 from tz_ps_runner import Runner
 
 from tz_ps_composer import dependencies
+from tz_ps_composer.compute_config import SPILL_DIRECTORY
 from tz_ps_composer.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     ENV_VAR,
@@ -353,6 +355,28 @@ class TestGetRunner:
 
     def test_stop_runner_is_harmless_before_anything_is_built(self) -> None:
         clear_runner()
+
+    def test_start_up_deletes_left_solver_logs_before_the_durable_runtime_launches(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        root = get_config(StorageConfig).resolved_root_path
+        left = root / SPILL_DIRECTORY / "solver-logs" / "left.log"
+        left.parent.mkdir(parents=True)
+        left.write_text("a killed solve's output")
+        left_at_launch: list[bool] = []
+
+        def record_then_launch(runtime: DurableRuntime) -> None:
+            left_at_launch.append(left.exists())
+            start_durable_runtime(runtime)
+
+        monkeypatch.setattr("tz_ps_composer.durability.start_durable_runtime", record_then_launch)
+
+        # Act
+        build_runner()
+
+        # Assert
+        assert left_at_launch == [False]
 
     def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
         before = get_runner()
@@ -714,6 +738,19 @@ class TestTheSolverDependencies:
 
         assert limits is not None
         assert limits.spill_directory.parent == tmp_path
+
+    def test_a_solver_passes_on_its_output_as_often_as_the_durable_section_says(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        _use_config(monkeypatch, write_config, tmp_path, {"durable": {"log_poll_seconds": 0.25}})
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        dependencies = build_solver_dependencies(storage, build_object_store(storage))
+
+        # Assert
+        assert dependencies.log_poll_seconds == 0.25
 
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(
