@@ -12,6 +12,7 @@ from typing import Any
 from tz_ps_pypsa.solve_options import (
     CROSSOVER,
     HIGHS,
+    HIGHS_SOLVER_OPTIONS,
     INCLUDE_OBJECTIVE_CONSTANT,
     METHOD,
     MIP_GAP,
@@ -28,7 +29,7 @@ def build_optimize_arguments(params: Mapping[str, object]) -> dict[str, Any]:
     solver = params.get(SOLVER)
     if solver is not None:
         arguments["solver_name"] = solver
-    solver_options = _build_solver_options(params, is_highs=solver in (None, HIGHS))
+    solver_options = _build_highs_options(params) if solver in (None, HIGHS) else {}
     if solver_options:
         arguments["solver_options"] = solver_options
     arguments[INCLUDE_OBJECTIVE_CONSTANT] = False
@@ -43,14 +44,6 @@ def describe_optimize_call(arguments: Mapping[str, object]) -> str:
     return f"Solving with optimize({listed})"
 
 
-def _build_solver_options(params: Mapping[str, object], *, is_highs: bool) -> dict[str, object]:
-    raw = params.get(SOLVER_OPTIONS)
-    options: dict[str, object] = dict(raw) if isinstance(raw, Mapping) else {}
-    if is_highs:
-        options.update(_build_highs_options(params))
-    return options
-
-
 _HIGHS_NAMES = {
     METHOD: "solver",
     THREADS: "threads",
@@ -60,7 +53,13 @@ _HIGHS_NAMES = {
 
 
 def _build_highs_options(params: Mapping[str, object]) -> dict[str, object]:
-    chosen = {
+    raw = params.get(SOLVER_OPTIONS)
+    chosen: dict[str, object] = (
+        {key: value for key, value in raw.items() if key in HIGHS_SOLVER_OPTIONS}
+        if isinstance(raw, Mapping)
+        else {}
+    )
+    chosen |= {
         highs_name: params[name]
         for name, highs_name in _HIGHS_NAMES.items()
         if params.get(name) is not None

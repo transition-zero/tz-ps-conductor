@@ -2,6 +2,8 @@ import { queryOptions } from "@tanstack/react-query";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
 import {
+	getGetNetworkResultsQueryKey,
+	getGetNetworkResultsQueryOptions,
 	getGetNetworkSeriesItemQueryKey,
 	getGetNetworkSeriesQueryKey,
 	getNetworkSeries,
@@ -12,13 +14,18 @@ import {
 // 1 MB of JSON, take a year of quarter-hours (35,040) in one read.
 export const SERIES_WINDOW = 50_000;
 
+// Without `version`, the latest version.
 export interface SeriesAddress {
 	project: string;
 	network: string;
 	type: string;
 	attribute: string;
 	component: string;
+	version?: string;
 }
+
+export const versionParams = (version: string | undefined) =>
+	version === undefined ? undefined : { version };
 
 // Every window after the first is read at the first's version, so a write between
 // two windows cannot splice two versions together.
@@ -28,6 +35,7 @@ export async function readSeries({
 	type,
 	attribute,
 	component,
+	version: pinned,
 }: SeriesAddress): Promise<NetworkSeriesItem> {
 	const read = (offset: number, version?: string) =>
 		getNetworkSeriesItem(project, network, type, attribute, component, {
@@ -35,7 +43,7 @@ export async function readSeries({
 			limit: SERIES_WINDOW,
 			...(version === undefined ? {} : { version }),
 		});
-	const first = await read(0);
+	const first = await read(0, pinned);
 	const timesteps = [...first.timesteps];
 	const values = [...first.values];
 	let last = first;
@@ -47,8 +55,46 @@ export async function readSeries({
 	return { version_id: first.version_id, timesteps, values };
 }
 
-export function seriesQueryOptions(address: SeriesAddress) {
-	const { project, network, type, attribute, component } = address;
+// A solve's output series are not in the series reads; they come from the results
+// of the version it wrote, read whole and shared with the solved grid.
+function resultsQueryOptions(
+	project: string,
+	network: string,
+	version?: string,
+) {
+	return getGetNetworkResultsQueryOptions(
+		project,
+		network,
+		versionParams(version),
+	);
+}
+
+export function seriesQueryOptions(address: SeriesAddress, output = false) {
+	const { project, network, type, attribute, component, version } = address;
+	if (output) {
+		return queryOptions({
+			queryKey: [
+				...getGetNetworkResultsQueryKey(
+					project,
+					network,
+					versionParams(version),
+				),
+				type,
+				attribute,
+				component,
+			],
+			queryFn: async ({ client }): Promise<NetworkSeriesItem> => {
+				const results = await client.fetchQuery(
+					resultsQueryOptions(project, network, version),
+				);
+				return {
+					version_id: results.version_id ?? version ?? "",
+					timesteps: results.snapshots,
+					values: results.outputs[type]?.[attribute]?.[component] ?? [],
+				};
+			},
+		});
+	}
 	return queryOptions({
 		queryKey: [
 			...getGetNetworkSeriesItemQueryKey(
@@ -57,6 +103,7 @@ export function seriesQueryOptions(address: SeriesAddress) {
 				type,
 				attribute,
 				component,
+				versionParams(version),
 			),
 			"windows",
 		],
@@ -69,6 +116,7 @@ export interface AttributeAddress {
 	network: string;
 	type: string;
 	attribute: string;
+	version?: string;
 }
 
 export interface AttributeSeries {
@@ -81,7 +129,7 @@ export interface AttributeSeries {
 // One attribute's series across a type, every window at the first's version. A
 // window holds SERIES_WINDOW values in all, shared between the type's components.
 export async function readAttributeSeries(
-	{ project, network, type, attribute }: AttributeAddress,
+	{ project, network, type, attribute, version: pinned }: AttributeAddress,
 	components: number,
 ): Promise<AttributeSeries> {
 	const limit = Math.max(
@@ -96,7 +144,7 @@ export async function readAttributeSeries(
 			limit,
 			...(version === undefined ? {} : { version }),
 		});
-	const first = await read(0);
+	const first = await read(0, pinned);
 	const timesteps = [...first.timesteps];
 	const series: Record<string, ExtendedFloat[]> = {};
 	const add = (window: typeof first) => {
@@ -121,13 +169,38 @@ export async function readAttributeSeries(
 export function attributeSeriesQueryOptions(
 	address: AttributeAddress,
 	components: number,
+	output = false,
 ) {
-	const { project, network, type, attribute } = address;
+	const { project, network, type, attribute, version } = address;
+	if (output) {
+		return queryOptions({
+			queryKey: [
+				...getGetNetworkResultsQueryKey(
+					project,
+					network,
+					versionParams(version),
+				),
+				type,
+				attribute,
+			],
+			queryFn: async ({ client }): Promise<AttributeSeries> => {
+				const results = await client.fetchQuery(
+					resultsQueryOptions(project, network, version),
+				);
+				return {
+					version_id: results.version_id ?? version ?? "",
+					timesteps: results.snapshots,
+					series: results.outputs[type]?.[attribute] ?? {},
+				};
+			},
+		});
+	}
 	return queryOptions({
 		queryKey: [
 			...getGetNetworkSeriesQueryKey(project, network, {
 				type: [type],
 				attribute: [attribute],
+				...versionParams(version),
 			}),
 			"windows",
 		],

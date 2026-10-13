@@ -48,6 +48,8 @@ _OPTIONS = SolveOptions(
             name="solver_options",
             value_type=SolveOptionType.MAPPING,
             description="Raw options.",
+            allowed_keys=("presolve", "parallel"),
+            applies_when=(SolveOptionCondition(option="solver", values=("highs",)),),
         ),
     )
 )
@@ -65,10 +67,11 @@ def _refused_locations(params: dict[str, Any]) -> list[str]:
         {},
         {"solver": "gurobi"},
         {"solver": "highs", "method": "ipm", "threads": 8, "crossover": False},
-        {"time_limit": 3600, "solver_options": {"presolve": "off", "mip_rel_gap": 0.01}},
+        {"time_limit": 3600, "solver_options": {"presolve": "off", "parallel": "on"}},
         {"time_limit": 0.5, "solver_options": {"parallel": True}},
         {"method": None, "threads": None},
         {"threads": 10**400},
+        {"solver": "gurobi", "solver_options": {}},
     ],
     ids=[
         "nothing",
@@ -78,6 +81,7 @@ def _refused_locations(params: dict[str, Any]) -> list[str]:
         "fraction",
         "nulls",
         "whole-number-beyond-a-float",
+        "no-raw-option-for-another-solver",
     ],
 )
 def test_params_the_options_offer_are_accepted(params: dict[str, Any]) -> None:
@@ -103,6 +107,8 @@ def test_params_the_options_offer_are_accepted(params: dict[str, Any]) -> None:
         ({"solver_options": {"presolve": ["off"]}}, "solver_options.presolve"),
         ({"solver_options": {"presolve": None}}, "solver_options.presolve"),
         ({"solver": "gurobi", "method": "ipm"}, "method"),
+        ({"solver_options": {"solution_file": "/tmp/x"}}, "solver_options.solution_file"),
+        ({"solver": "gurobi", "solver_options": {"presolve": "off"}}, "solver_options.presolve"),
     ],
 )
 def test_a_param_the_options_do_not_offer_is_refused_at_its_location(
@@ -117,6 +123,12 @@ def test_every_refused_param_is_reported_in_location_order() -> None:
         "method",
         "threads",
     ]
+
+
+def test_a_raw_option_outside_the_allowed_keys_is_refused_under_its_own_key() -> None:
+    assert _refused_locations(
+        {"solver_options": {"write_solution_to_file": True, "solution_file": "/tmp/x"}}
+    ) == ["solver_options.solution_file", "solver_options.write_solution_to_file"]
 
 
 def test_a_condition_is_judged_on_the_default_when_its_option_is_not_chosen() -> None:

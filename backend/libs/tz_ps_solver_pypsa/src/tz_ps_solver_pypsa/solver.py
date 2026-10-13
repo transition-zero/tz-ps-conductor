@@ -19,7 +19,7 @@ from tz_ps_ports import (
     SolveRequest,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_pypsa.solve_options import SOLVER
+from tz_ps_pypsa.solve_options import HIGHS, METHOD, PYPSA_SOLVE_OPTIONS, SOLVER
 
 from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, describe_optimize_call
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
@@ -38,27 +38,51 @@ def _is_pypsa_importable() -> bool:
     return importlib.util.find_spec("pypsa") is not None
 
 
-def _read_installed_solvers() -> tuple[str, ...]:
-    """linopy reads which solvers are installed and licensed when it is imported."""
+def _read_licensed_solvers() -> tuple[str, ...]:
+    """``linopy.available_solvers`` is only what is installed; a commercial solver there
+    may have no licence and fail at the solve."""
     if importlib.util.find_spec("linopy") is None:
         return ()
     import linopy
 
-    return tuple(linopy.available_solvers)
+    return tuple(linopy.licensed_solvers)
+
+
+def _read_accepted_highs_methods() -> tuple[str, ...]:
+    """A HiGHS built without a method's features refuses it, and linopy ignores the
+    refusal and solves with the default, so only a method a throwaway instance accepts
+    is offered."""
+    if importlib.util.find_spec("highspy") is None:
+        return ()
+    import highspy
+
+    highs = highspy.Highs()  # type: ignore[no-untyped-call]
+    highs.setOptionValue("output_flag", False)
+    declared = PYPSA_SOLVE_OPTIONS.get_option(METHOD).allowed_values or ()
+    return tuple(
+        method
+        for method in declared
+        if highs.setOptionValue("solver", method) == highspy.HighsStatus.kOk
+    )
 
 
 def _as_failure_reason(condition: str) -> FailureReason:
     # Covers "infeasible_or_unbounded": HiGHS presolve cannot always split the two.
     if condition.startswith("infeasible"):
         return FailureReason.INFEASIBLE
+    if condition == "time_limit":
+        return FailureReason.TIMED_OUT
     return FailureReason.SOLVER_ERROR
 
 
-def _clear_highs_log_file(linopy_model: linopy.Model | None) -> None:
+def _clear_highs_log_file(linopy_model: linopy.Model | None, solver_name: object) -> None:
     """HiGHS holds ``log_fn`` open for the life of its instance, which linopy keeps. An
     empty ``log_file`` closes it, so the file can be deleted on Windows. pypsa has no
-    model when ``optimize`` raised before building one."""
-    highs = linopy_model.solver_model if linopy_model is not None else None
+    model when ``optimize`` raised before building one, and another solver's model has
+    no ``setOptionValue``."""
+    if solver_name != HIGHS or linopy_model is None:
+        return
+    highs = linopy_model.solver_model
     if highs is not None:
         highs.setOptionValue("log_file", "")
 
@@ -76,10 +100,13 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
         # processes share, so nothing is swept there.
         if self._limits is not None:
             discard_left_scratch_files(self._limits.spill_directory)
-        self._installed_solvers = _read_installed_solvers()
+        self._licensed_solvers = _read_licensed_solvers()
+        self._highs_methods = _read_accepted_highs_methods()
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
-        return declared.build_with_allowed_values(SOLVER, self._installed_solvers)
+        return declared.build_with_allowed_values(
+            SOLVER, self._licensed_solvers
+        ).build_with_allowed_values(METHOD, self._highs_methods)
 
     def is_provisioned(self) -> bool:
         return _is_pypsa_importable()
@@ -143,7 +170,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
         try:
             status, condition = pypsa_network.optimize(**arguments, log_fn=str(log_file))
         finally:
-            _clear_highs_log_file(pypsa_network.model)
+            _clear_highs_log_file(pypsa_network.model, arguments.get("solver_name", HIGHS))
         if status != _OPTIMAL_STATUS:
             raise SolveError(
                 _as_failure_reason(condition), detail=f"pypsa solve {status}: {condition}"

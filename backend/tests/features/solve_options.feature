@@ -11,8 +11,20 @@ Feature: Choosing how a run is solved
     Given a running API against an empty warehouse
     When the solve options of framework "pypsa" are read
     Then the API answers 200
-    And option "solver" is a string defaulting to "highs", offering the solvers installed here
-    And option "method" offers simplex, ipm, hipo and pdlp, and applies only when "solver" is "highs"
+    And option "solver" is a string defaulting to "highs", offering the solvers licensed here
+    And option "method" offers simplex, ipm and pdlp, the methods the locked HiGHS accepts, and applies only when "solver" is "highs"
+    And option "solver_options" accepts only these keys, and applies only when "solver" is "highs"
+      | key                          |
+      | presolve                     |
+      | parallel                     |
+      | simplex_strategy             |
+      | simplex_scale_strategy       |
+      | primal_feasibility_tolerance |
+      | dual_feasibility_tolerance   |
+      | ipm_optimality_tolerance     |
+      | mip_feasibility_tolerance    |
+      | mip_abs_gap                  |
+      | random_seed                  |
     And option "include_objective_constant" is a boolean defaulting to false
     And the options are listed in this order
       | name                       |
@@ -89,3 +101,12 @@ Feature: Choosing how a run is solved
     Then the API answers 422
     And the problem is a "invalid-solve-params"
     And the refusal locates "body.solve_params.colour", "body.solve_params.method", "body.solve_params.threads" in that order
+
+  Scenario: A raw solver option that could write to the server's disk is refused, and no run starts
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline" with solve params '{"solver_options": {"write_solution_to_file": true, "solution_file": "/tmp/tz-ps-composer-solution.txt"}}'
+    Then the API answers 422
+    And the problem is a "invalid-solve-params"
+    And the refusal locates "body.solve_params.solver_options.solution_file", "body.solve_params.solver_options.write_solution_to_file" in that order
+    And no run is listed

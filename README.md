@@ -106,7 +106,7 @@ TruffleHog, the HiGHS solver) is fetched by `make install` or on first use.
   (for example `winget install ezwinports.make`) and run `make` from Git Bash, or work
   in WSL.
 - [**uv**](https://docs.astral.sh/uv/) — manages the backend's Python version, virtual
-  environment, and dependencies. It installs a suitable Python itself (3.11 to 3.13),
+  environment, and dependencies. It installs a suitable Python itself (3.12 to 3.13),
   so no separate Python is needed. Install it via uv's
   [installation instructions](https://docs.astral.sh/uv/getting-started/installation/).
 - [**Node.js**](https://nodejs.org/) 22.18 or later (23.6 or later on the 23 line; CI
@@ -255,8 +255,9 @@ while the PR carries the `preview` label, which the workflow sets when a deploy 
 The workflow reacts to the comment: eyes when it accepts the command, a rocket when it
 finishes, and a thumbs-down when it refuses, with the reason in the run's summary. If the
 PR closes before the deploy starts, nothing is deployed, the comment gets a confused
-reaction, and the workflow posts a comment saying so. A
-draft is deployed like any other open PR, and a PR from a fork is not.
+reaction, and the workflow posts a comment saying so. If a run fails, the workflow posts a
+comment linking to it. A draft is deployed like any other open PR, and a PR from a fork is
+not.
 
 Open the URL in a browser and sign in with your TZ Google account. No other account can
 open a preview.

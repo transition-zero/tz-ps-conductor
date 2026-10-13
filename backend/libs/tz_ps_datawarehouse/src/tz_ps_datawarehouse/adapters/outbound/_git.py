@@ -30,7 +30,7 @@ import subprocess
 import tempfile
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -197,13 +197,34 @@ def commit_tree(
     )
 
 
-def list_refs(root: Path, prefix: str) -> list[tuple[str, str]]:
-    """(ref, sha) pairs for every ref under `prefix`."""
+def list_refs(root: Path, *patterns: str) -> list[tuple[str, str]]:
+    """(ref, sha) pairs for every ref a pattern names, in one ``for-each-ref``. A pattern
+    is a whole ref name or a prefix ending in ``/``; git reads one holding ``*``, ``?``
+    or ``[`` as a glob."""
     output = _run_git(
-        ["for-each-ref", "--format=%(refname) %(objectname)", prefix], cwd=root
+        ["for-each-ref", "--format=%(refname) %(objectname)", *patterns], cwd=root
     ).decode("utf-8")
 
     return [_parse_ref_sha(line) for line in output.splitlines() if line]
+
+
+class RefSnapshot:
+    """The refs one operation read together. Never keep one past that operation: another
+    process may move any of them the moment after the read."""
+
+    def __init__(self, held: list[tuple[str, str]]) -> None:
+        self._held = dict(held)
+
+    def find(self, ref: str) -> str | None:
+        return self._held.get(ref)
+
+    def list_under(self, prefix: str) -> list[tuple[str, str]]:
+        return [(ref, sha) for ref, sha in self._held.items() if ref.startswith(prefix)]
+
+
+def read_refs(root: Path, *patterns: str) -> RefSnapshot:
+    """See ``list_refs`` for what a pattern may be."""
+    return RefSnapshot(list_refs(root, *patterns))
 
 
 def find_ref_sha(root: Path, ref: str) -> str | None:
@@ -331,8 +352,19 @@ def write_object(root: Path, data: bytes) -> str:
     return _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
 
 
-def write_object_from_file(root: Path, path: Path) -> str:
-    return _run_git(["hash-object", "-w", "--", str(path)], cwd=root).decode().strip()
+def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
+    """One ``hash-object`` for every path, answering in the order given. ``--no-filters``
+    stores each file's own bytes whatever ``core.autocrlf`` says."""
+    for path in paths:
+        if not path.is_absolute() or any(character in str(path) for character in "\n\r"):
+            raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
+    listing = "".join(f"{path}\n" for path in paths)
+    output = _run_git(
+        ["hash-object", "-w", "--no-filters", "--stdin-paths"],
+        cwd=root,
+        input_bytes=listing.encode("utf-8"),
+    )
+    return output.decode().split()
 
 
 def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
@@ -365,8 +397,9 @@ def write_network_tree(
     why `NetworkModel` orders its components and `indent=2` stays.
     """
     content = json.dumps(version_to_write.document, indent=2) + "\n"
-    entries = {f"{name_segment}.json": write_object(root, content.encode("utf-8"))}
     with tempfile.TemporaryDirectory() as scratch:
+        document = Path(scratch) / f"{name_segment}.json"
+        document.write_bytes(content.encode("utf-8"))
         dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
         dataset.write(
             version_to_write.rows,
@@ -377,31 +410,30 @@ def write_network_tree(
                 kept_timesteps,
             ),
         )
-        entries.update(
-            {
-                f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}": write_object_from_file(
-                    root, file
-                )
-                for file in dataset.list_files()
-            }
-        )
-        return write_tree(root, entries)
+        partitions = dataset.list_files()
+        names = [
+            f"{name_segment}.json",
+            *(f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions),
+        ]
+        blobs = write_objects_from_files(root, [document, *partitions])
+        return write_tree(root, dict(zip(names, blobs, strict=True)))
 
 
 def write_tree(root: Path, entries: Mapping[str, str]) -> str:
     """The scratch ``GIT_INDEX_FILE`` is what keeps the repository's real index
     untouched."""
     for name in entries:
-        if any(character in name for character in ("\n", "\r", "\t")):
+        if any(character in name for character in ("\n", "\r", "\t", "\0")):
             raise ValueError(f"{name!r} is not a valid git tree entry name")
+    listing = "".join(f"100644 {blob_sha}\t{name}\0" for name, blob_sha in sorted(entries.items()))
     with tempfile.TemporaryDirectory() as scratch:
         environment = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
-        for name, blob_sha in sorted(entries.items()):
-            _run_git(
-                ["update-index", "--add", "--cacheinfo", f"100644,{blob_sha},{name}"],
-                cwd=root,
-                environment=environment,
-            )
+        _run_git(
+            ["update-index", "-z", "--index-info"],
+            cwd=root,
+            input_bytes=listing.encode("utf-8"),
+            environment=environment,
+        )
         return _run_git(["write-tree"], cwd=root, environment=environment).decode().strip()
 
 

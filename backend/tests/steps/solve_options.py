@@ -64,24 +64,41 @@ def _(
 
 @then(
     parsers.parse(
-        'option "{name}" is a string defaulting to "{default}", offering the solvers installed here'
+        'option "{name}" is a string defaulting to "{default}", offering the solvers licensed here'
     )
 )
 def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
     option = _find_option(lifecycle_context, name)
     assert (option["value_type"], option["default"]) == ("string", default), option
-    assert option["allowed_values"] == list(linopy.available_solvers), option
+    assert option["allowed_values"] == list(linopy.licensed_solvers), option
 
 
 @then(
     parsers.parse(
-        'option "{name}" offers simplex, ipm, hipo and pdlp, and applies only when '
-        '"{condition}" is "{value}"'
+        'option "{name}" offers simplex, ipm and pdlp, the methods the locked HiGHS accepts, '
+        'and applies only when "{condition}" is "{value}"'
     )
 )
 def _(lifecycle_context: LifecycleContext, name: str, condition: str, value: str) -> None:
     option = _find_option(lifecycle_context, name)
-    assert option["allowed_values"] == ["simplex", "ipm", "hipo", "pdlp"], option
+    assert option["allowed_values"] == ["simplex", "ipm", "pdlp"], option
+    assert option["applies_when"] == [{"option": condition, "values": [value]}], option
+
+
+@then(
+    parsers.parse(
+        'option "{name}" accepts only these keys, and applies only when "{condition}" is "{value}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    datatable: list[list[str]],
+    name: str,
+    condition: str,
+    value: str,
+) -> None:
+    option = _find_option(lifecycle_context, name)
+    assert option["allowed_keys"] == [row[0] for row in datatable[1:]], option
     assert option["applies_when"] == [{"option": condition, "values": [value]}], option
 
 
