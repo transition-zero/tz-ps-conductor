@@ -607,3 +607,25 @@ test.each([
 		expect("rows" in read && read.rows[0]?.cells).toEqual(first);
 	},
 );
+
+test.each([
+	[
+		"a trailing semicolon",
+		"Jan, week 1;\nFeb, week 2;\n",
+		["Jan, week 1", "Feb, week 2"],
+	],
+	[
+		"a second column of text",
+		"Jan, week 1;winter\nFeb, week 2;spring\n",
+		["Jan, week 1", "Feb, week 2"],
+	],
+])(
+	"labels holding commas, in a file delimited by semicolons with %s, are read on semicolons",
+	(_, text, labels) => {
+		// Act
+		const read = labelsOf(text);
+
+		// Assert
+		expect(read).toEqual({ labels, header: undefined });
+	},
+);

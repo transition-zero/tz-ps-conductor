@@ -32,25 +32,42 @@ function isBlank(cells: readonly string[]): boolean {
 	return cells.every((cell) => cell.trim() === "");
 }
 
+function holdsValue(rows: readonly string[][], delimiter: string): boolean {
+	return rows.some((cells) =>
+		cells.some((cell) => readValue(cell, delimiter) !== undefined),
+	);
+}
+
 // Papaparse guesses `,` for a file whose every cell holds a decimal comma, such as
 // `2030-01-01T00:00;1,5`, or whose labels hold commas, such as `Jan, week 1;5`, so a
-// file whose every row splits into the same number of cells, two or more, on `;`, one
-// of which reads as a value there, is read as `;`. A comma file whose text cells hold
-// semicolons splits evenly on `;` too, but into cells that are not values.
+// file whose every row splits into the same number of cells, two or more, on `;` is
+// read as `;` when one of them reads as a value there, or, at two cells a row, when
+// no cell read on `,` is a value. A comma file whose text cells hold semicolons splits
+// evenly on `;` too, but its values are read on `,`.
 function isEvenOnSemicolon(text: string): boolean {
 	const { data, errors } = Papa.parse<string[]>(text, {
 		delimiter: ";",
 		skipEmptyLines: "greedy",
 	});
 	const count = data[0]?.length ?? 0;
-	return (
-		count >= 2 &&
-		errors.length === 0 &&
-		data.every((cells) => cells.length === count) &&
-		data.some((cells) =>
-			cells.some((cell) => readValue(cell, ";") !== undefined),
-		)
-	);
+	if (
+		count < 2 ||
+		errors.length > 0 ||
+		data.some((cells) => cells.length !== count)
+	) {
+		return false;
+	}
+	if (holdsValue(data, ";")) {
+		return true;
+	}
+	if (count !== 2) {
+		return false;
+	}
+	const onComma = Papa.parse<string[]>(text, {
+		delimiter: ",",
+		skipEmptyLines: "greedy",
+	}).data;
+	return !holdsValue(onComma, ",");
 }
 
 /**
