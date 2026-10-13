@@ -7,7 +7,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from alembic import command
 from alembic.config import Config
@@ -38,8 +38,12 @@ class LoopBoundEngine(NamedTuple):
 
 
 def build_engine(url: str) -> AsyncEngine:
+    return _create_engine(url)
+
+
+def _create_engine(url: str, **options: Any) -> AsyncEngine:
     _validate_driver_installed()
-    return create_async_engine(url)
+    return create_async_engine(url, **options)
 
 
 def _validate_driver_installed() -> None:
@@ -83,7 +87,7 @@ def _dispose_on_the_loop_thread(engine: AsyncEngine, loop_thread: EventLoopThrea
 
 
 async def _migrate(url: str) -> None:
-    engine = create_async_engine(url, poolclass=NullPool)
+    engine = _create_engine(url, poolclass=NullPool)
     try:
         async with engine.begin() as connection:
             await connection.execute(
