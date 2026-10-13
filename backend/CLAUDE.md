@@ -940,6 +940,13 @@ repeated here.
   on a `model_copy` first. When any is refused, it raises one `ValueShapeError` naming
   each refusal, and nothing is written. Do not swap the copy in: the identity check would
   then fail. Series and curve writes go through `Network.set_parameter`.
+- **A boolean in an `INT` or `FLOAT` attribute is refused for every Python caller.**
+  Pydantic reads `True` as `1.0`. `numeric_attributes.py` checks around
+  `Network.add_component`, `add_or_replace_component`, `update_component`, and the
+  handle's `set` and `set_curve`, and lists the booleans after the framework's own failures
+  in one error. Each of these builds first and writes after the check, so a refused call
+  changes nothing. The component routes check the whole body as well, because a refused
+  build of the values never reaches a curve's breakpoints.
 - **A piecewise linear curve is a third `ValueKind`, written through `set_curve`.**
   `get_component_handle("Link", "ccgt").set_curve(efficiency={0.0: 0.0, 1.0: 0.6})`
   stores a `Parameter` with `ValueKind.CURVE`, `x_values` and `values`, and clears the

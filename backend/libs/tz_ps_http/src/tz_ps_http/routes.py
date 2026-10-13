@@ -6,7 +6,7 @@ import itertools
 import math
 import unicodedata
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
 
@@ -54,7 +54,6 @@ from tz_ps_models import (
     UnknownFrameworkError,
     ValueKind,
     ValueShapeError,
-    ValueType,
     VersionId,
     VersionInfo,
     list_incoming_references,
@@ -86,6 +85,7 @@ from tz_ps_composer import (
 from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -2122,68 +2122,34 @@ def _validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
         )
 
 
-@contextmanager
 def _validate_numeric_attributes(
     network: Network, declared: ComponentType, name: str, attributes: Mapping[str, Any]
-) -> Iterator[None]:
+) -> AbstractContextManager[None]:
     """Wraps the model's build of the same attributes, so one error carries every refusal:
     the model's first, in its order, then these, in the body's order. An attribute the
-    model refuses keeps the model's entry alone.
-
-    A JSON body can carry a raw ``NaN`` or ``Infinity`` token, which the models read as
-    unset or unbounded; a client sends those as the strings ``"NaN"``, ``"Infinity"`` and
-    ``"-Infinity"``."""
-    numeric = {
-        parameter_type.name
-        for parameter_type in network.framework.list_parameter_types(declared)
-        if parameter_type.value_type in (ValueType.INT, ValueType.FLOAT)
+    model refuses keeps the model's entry alone."""
+    # The composer refuses a boolean too, but a refused build of the values never reaches
+    # a curve's breakpoints, so the whole body is checked here.
+    booleans = {
+        failure.attribute: failure
+        for failure in list_boolean_failures(network.model, declared.name, attributes)
     }
     refused = [
-        AttributeFailure(attribute, reason)
+        failure
         for attribute, value in attributes.items()
-        if (reason := _find_refusal_of_number(value, is_numeric=attribute in numeric))
+        if (failure := booleans.get(attribute) or _find_non_finite_failure(attribute, value))
     ]
-    try:
-        yield
-    except (InvalidComponentAttributesError, ValueShapeError) as refusal:
-        if not refused:
-            raise
-        named = {failure.attribute.split(".")[0] for failure in refusal.failures}
-        failures = [
-            *refusal.failures,
-            *(failure for failure in refused if failure.attribute not in named),
-        ]
-        raise _build_attributes_error(declared.name, name, failures) from refusal
-    if refused:
-        raise _build_attributes_error(declared.name, name, refused)
+    return validate_numeric_attributes(declared.name, name, refused)
 
 
-def _build_attributes_error(
-    component_type: str, name: str, failures: list[AttributeFailure]
-) -> InvalidComponentAttributesError:
-    return InvalidComponentAttributesError(
-        f"invalid attributes for {component_type} {name!r}: "
-        + ", ".join(f"{failure.attribute} - {failure.message}" for failure in failures),
-        tuple(failures),
-    )
-
-
-def _find_refusal_of_number(value: object, *, is_numeric: bool) -> str | None:
-    # JSON object keys are strings, so only a curve's values can be booleans. A non-finite
-    # value in a curve is left to the model, which refuses it.
-    if is_numeric and is_curve_value(value):
-        return next(
-            (
-                f"breakpoint {breakpoint}: a boolean is not a number"
-                for breakpoint, level in value.items()
-                if isinstance(level, bool)
-            ),
-            None,
-        )
-    if isinstance(value, bool):
-        return "a boolean is not a number" if is_numeric else None
+def _find_non_finite_failure(attribute: str, value: object) -> AttributeFailure | None:
+    """A JSON body can carry a raw ``NaN`` or ``Infinity`` token, which the models read as
+    unset or unbounded; a client sends those as the strings ``"NaN"``, ``"Infinity"`` and
+    ``"-Infinity"``. A non-finite value in a curve is left to the model, which refuses it."""
     if isinstance(value, float) and not math.isfinite(value):
-        return "a number is finite; NaN and the infinities are sent as strings"
+        return AttributeFailure(
+            attribute, "a number is finite; NaN and the infinities are sent as strings"
+        )
     return None
 
 
