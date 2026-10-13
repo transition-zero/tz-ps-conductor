@@ -592,3 +592,27 @@ test("a comma file whose text cells hold semicolons is read as comma-delimited",
 	// Assert
 	expect(read).toMatchObject({ delimiter: "," });
 });
+
+test.each([
+	["a signed decimal comma", "a;+1,5\n", ["a", "+1,5"]],
+	[
+		"a decimal comma with an exponent",
+		"2030-01-01T00:00;1,5E+03\n",
+		["2030-01-01T00:00", "1,5E+03"],
+	],
+	[
+		"commas in its text cells",
+		"Jan, week 1;5\nFeb, week 2;6\n",
+		["Jan, week 1", "5"],
+	],
+])(
+	"a two-column file delimited by semicolons with %s is read on semicolons",
+	(_, text, first) => {
+		// Act
+		const read = parseCsv(text);
+
+		// Assert
+		expect(read).toMatchObject({ delimiter: ";" });
+		expect("rows" in read && read.rows[0]?.cells).toEqual(first);
+	},
+);
