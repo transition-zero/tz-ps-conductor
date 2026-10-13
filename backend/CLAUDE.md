@@ -1,7 +1,7 @@
 # Backend
 
 Python backend for the TZ Power System Composer. Managed with **uv** and built
-with **hatchling**. Requires Python >=3.11,<3.14.
+with **hatchling**. Requires Python >=3.12,<3.14.
 
 ## Layout (src layout)
 
@@ -92,7 +92,7 @@ repeated here.
 
 ### Tooling
 
-- **Linting:** ruff with rules `E, F, I, UP, B, SIM`, line length 100, target py311.
+- **Linting:** ruff with rules `E, F, I, UP, B, SIM`, line length 100, target py312.
   Format with `ruff format`.
 - **Typing:** mypy `strict = true`. New code must type-check clean.
 - **Maintainability:** keep functions small and simple; every source file must stay
@@ -363,6 +363,18 @@ repeated here.
 - **Nothing below the composition root reads config.** The root reads it and hands
   values down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
   `SolverDependencies`.
+- **The solver log's settings are in `durable`** (`DurableConfig`): `log_head_lines`
+  (1,000) and `log_tail_lines` (9,000) reach the run store as one `LogCap`
+  (`tz_ps_datawarehouse`), through `DurableConfig.log_cap` and
+  `build_run_store(storage, log_cap)`; `log_poll_seconds` (1.0) reaches the solver as
+  `SolverDependencies.log_poll_seconds`, because it is fixed at creation as `SolveLimits`
+  is. Neither goes on `StorageConfig`, `SolveRequest` or the sink.
+- **`http_server.max_import_bytes`** (default 1 GiB, at least 1) is the largest file
+  `POST …/networks:import` takes. The route reads it through the FastAPI dependency
+  `read_max_import_bytes` and passes it to `NetworkImports.submit` as `max_bytes`;
+  `ImportStagingSpace` counts the bytes as it writes them. The
+  frontend's `MAX_IMPORT_BYTES` repeats the default, so a raised limit reaches only an
+  API client.
 - **DuckDB always gets a memory cap.** Left alone its `memory_limit` is about 80% of the
   machine, so a query over a year of hourly results grows until the OS kills the
   process. The warehouse's cap is `StorageConfig.duckdb_memory_limit_bytes`, travelling
@@ -602,12 +614,12 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
-- **A framework or component type missing from a `/frameworks/…` path is 404; one named
-  anywhere else (a body, a filter, or a `/projects/…` path) stays 422.** The framework
-  reads turn `UnknownFrameworkError` and `UnknownComponentTypeError` into
-  `FrameworkNotFoundError` (`framework-not-found`) and `ComponentTypeNotFoundError`
+- **A framework or component type missing from a path is 404; one named in a body or a
+  filter stays 422.** The framework reads turn `UnknownFrameworkError` into
+  `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path
+  segment turns `UnknownComponentTypeError` into `ComponentTypeNotFoundError`
   (`component-type-not-found`), since there the path names the resource being read.
-  Elsewhere it is a parameter of another resource, so `unknown-framework` and
+  In a body or a filter it is a parameter of another resource, so `unknown-framework` and
   `unknown-component-type` stay 422.
 - **`PATCH .../series` changes a network's per-timestep series, and the verb says so.**
   A series the body does not name is carried forward; `PUT` on a network is a replace, so
@@ -763,10 +775,17 @@ repeated here.
   same statement; an empty `values` is refused, because removing is `DELETE`'s. `DELETE`
   writes the removal and leaves the attribute unset. Both writes answer `NetworkVersion`,
   take `If-Match`, and save a version even when nothing changed. A url token the framework
-  does not declare is 422 `unknown-component-type`; an absent component is 404
+  does not declare is 404 `component-type-not-found`; an absent component is 404
   `component-not-found` and an absent series 404 `series-not-found`. **Whether a series is
   held is read off the index, never by loading the network:** only an absence, or a `PUT`
   the warehouse refused, loads it, to tell a missing component from a missing series.
+- **Every series write takes an optional `title` and `description` in the query**
+  (`PATCH …/series`, and an item's `PUT` and `DELETE`), so a client can record how a
+  series was made. The title follows the batch's rules (`VersionTitle`, 422 at
+  `query.title`); left out it is the server's, `update series`, `update series <url
+  token> <component> <attribute>` or `delete series …`, and a description left out or
+  blank is the request note. **They stay out of the body:** the route never parses it,
+  and a patch's top-level keys are url tokens, so a `title` member would read as one.
 - **Every output series is aligned to `snapshots`.** `results.py` projects a
   `RunResult`'s result parameters into `OutputSeries` values and nests them into the
   wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
@@ -775,6 +794,44 @@ repeated here.
   string, because the sentinel is another package's guarantee. Component types are read
   through the framework the `RunResult` names, so a deployment no longer registering it
   still reports the objective and snapshots. The outputs mapping is keyed by url token.
+- **`GET /runs/{id}/log` pages by a cursor, not an offset.** `after` (from 0) is the `seq`
+  of the last line read and answers the first `limit` lines past it; with no `after` it
+  answers the last `limit` lines. `limit` is 1 to 10,000, default 1,000, not `PageLimit`:
+  10,000 is the default cap of one attempt, so a download takes about one read. The
+  `RunLogPage` answers `lines`, `next_after` (the last line's `seq`, else the `after`
+  sent, else `null`), `complete` (the run has ended and the page reaches its last line,
+  so a full page read from a cursor is never complete) and `attempt` (`{job_id,
+  attempt}`, or `null` before the first line). A client that sees `attempt` change drops
+  the lines it read. **The route reads the run's status before the log**, because an
+  attempt writes its last line before it ends; read after, a line could slip between.
+  The route calls `runner.runs.read_log` directly. The line's wire schema is the domain
+  `RunLogLine`, so a change to that model changes the body. An unknown
+  run is 404 `run-not-found`.
+- **`POST /projects/{project}/networks:import` takes a network file as a job and answers
+  202 `NetworkImport` with a `Location` of `/api/imports/{id}`.** The body is
+  `multipart/form-data` with one file part, `file`, which must carry a `filename`; any
+  other part is skipped. `name`, `framework`, `title` and `description` travel in the
+  query, and a description left out or blank is the request note. Before a byte is
+  staged, `NetworkImports.submit` refuses an unregistered framework or one with no file
+  reader (422 `unknown-framework`), a missing project (404 `project-not-found`) and a name
+  the project holds (409 `network-exists`). A file over `max_import_bytes` is 413
+  `file-too-large` and leaves nothing staged; a body that is not a form is 415
+  `unsupported-media-type`; a missing `file` part is 422 at `body.file`. A file the
+  framework cannot read is not refused here: the import fails in the job.
+  - **The route parses the form itself** (`tz_ps_http.multipart.open_file_part`, over
+    `python_multipart.MultipartParser`) rather than through `UploadFile`.
+    Starlette's parser spools the whole file to the system temp directory before
+    the route runs, so the size limit could not stop it and the file would land outside
+    the storage root. `open_file_part` reads the body up to the file part's headers, so
+    the project, name and framework are checked after those headers arrive, and the limit
+    counts the file's bytes, not `Content-Length`. The request body is declared by hand
+    in `openapi_extra`, as `update_network_series`' is.
+  - **`GET /imports/{id}`** answers the record: `status` (`queued`, `running`,
+    `succeeded`, `failed`), the request's fields, `submitted_at`, `started_at`,
+    `finished_at`, `error`, `failure_reason`, `load_failure_reason`, `warnings` (always a
+    list) and `network`. `network` is the `Network` at the version the import wrote, and
+    `null` until it succeeds, or once that version or network is renamed or deleted. An
+    unknown id is 404 `import-not-found`.
 
 ### Domain model
 
@@ -1071,13 +1128,14 @@ repeated here.
     Never run a call with `asyncio.run`: that makes a loop for each call and fails inside a
     running loop.
     `run_until_complete` keeps asyncio's own name. A call from the loop's own thread
-    raises `RuntimeError`, because it would wait forever.
+    raises `RuntimeError`, because it would wait forever. Closing the block cancels each
+    call still running on the loop thread, and its caller gets `CancelledError`.
   - **The PostgreSQL warehouse is the one async adapter.** `build_warehouse` wraps it in
     the `Sync…` classes on one `EventLoopThread` of its own, held open on an `ExitStack`,
     and its `Warehouse.stop` closes that stack: it disposes of the engine on that loop, then
     ends the loop's block. `build_async_warehouse` answers it unwrapped, with its own engine,
     whose connections open on the caller's loop. The end of the block waits `STOP_SECONDS`
-    for a call still on the loop, then leaves the daemon thread to end with the process.
+    for a call that blocks the loop, then leaves the daemon thread to end with the process.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
@@ -1117,12 +1175,17 @@ repeated here.
   built from a commit, so a later version of the copy names none. It is not rewritten
   when the source's project is renamed or the source deleted, so it can name a version
   no read reaches.
+- **An imported network's first version names its import,**
+  `VersionInfo.authoring_import_id`, passed to `NetworkWarehouse.add` as
+  `authoring_import_id`. Git writes it as an `Authoring-Import` trailer
+  on that commit alone.
 - **A `NON_VERSIONED` backend keeps one version and no genealogy,** and
   `NetworkWarehouse.keeps_history` says so (git True, JSON False), which the versions
   listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
   `title`, `description`, `restored_from` and `copied_from` because the Protocol requires
   them, and stores none; its answer names no run and no parent, a replay
-  rewrites the one version, and `update()` is last-write-wins: a solve that raced an
+  rewrites the one version, an `authoring_import_id` is kept until the next write so a
+  replayed import finds the network it saved, and `update()` is last-write-wins: a solve that raced an
   edit overwrites it. A person's save that names an `expected_version_id` is checked
   against the record's `version_id` under the record lock, and refused when another
   write landed first. A run version is authored onto whatever is stored when the publish
@@ -1217,8 +1280,8 @@ repeated here.
 
 The git adapter commits the `NetworkModel` document alone, split by the same series
 codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`,
-`description`, `version_number`, `parent_version_id`, `copied_from`) lives in commit
-trailers and the commit graph.
+`description`, `version_number`, `parent_version_id`, `copied_from`,
+`authoring_import_id`) lives in commit trailers and the commit graph.
 
 - **A write guards on the old value, not on a read.** It passes the expected old sha to
   `git update-ref --stdin`, then re-reads the ref to tell a lost update from git
@@ -1319,7 +1382,12 @@ lost.
   completed-once marker: a root can move to `NON_VERSIONED`, gain or change records, and
   move back. `_git._migrate_network_file` skips a record whose mtime matches its marker
   (one `stat`, no lock, no git call); a mismatch reads the key, then the document, and
-  commits it off the tip titled `"Imported an update made outside git"`. An unparseable
+  commits it off the tip titled `"Imported an update made outside git"`. A record whose
+  `authoring_import_id` is not the one on current's first commit was deleted and
+  imported again under `NON_VERSIONED`: it is committed with no parent, and its old
+  version and attempt refs are deleted in the same ref transaction, as a delete then
+  create would leave them. A record with no import id cannot be told apart from an
+  edit. An unparseable
   file raises `CorruptRecordError`, as the JSON adapter does; `_git._validate_string`
   checks each extracted name is a `str` before `encode_segment`, because `NetworkKey`
   validates nothing and the encoder fails with different builtin errors per type.
@@ -1441,6 +1509,30 @@ lost.
   `_sqlite_records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
   it absent. The status column is authoritative: a FAILED row still reports a failure
   (`UNKNOWN`, fixed wording) and a SUCCEEDED row reports no outcome.
+- **The solver log is rows of `run_log_lines`, written by `RunStore.append_log(job_id,
+  attempt, lines)` and read by `RunStore.read_log(run_id, *, after=, limit, attempt=)`.**
+  Its line types (`LogLine`, `RunLogLine`, `LogSource`, `JobAttempt`, `RunLog`) live in
+  `tz_ps_models.run_log`, because the solver sink in `tz_ps_ports` needs `LogLine` too.
+  - `seq` is one sequence over the whole table, never per attempt, so a cursor runs on
+    across a restart and a new attempt without meeting a number it already passed.
+  - `read_log` with no `attempt` reads the attempt that wrote the run's most recent line,
+    so a retry shows the previous attempt until its own first line. An unknown run raises
+    `RunNotFoundError`; an unknown job on a write, `UnknownJobError`.
+  - A marker is a line with the source `composer`, not a field: one where the cap
+    dropped lines (counting them in its `dropped` column), and one when `restart_log`
+    dropped a recovered attempt's lines. `restart_log` writes nothing for an attempt with
+    no lines, so a caller may call it before every attempt's first write. The cap counts
+    every line except the drop marker.
+- **An import's record is the `imports` table in `jobs.sqlite`, behind its own
+  `ImportStore` port** in `tz_ps_datawarehouse`, with
+  `SqliteImportStore` built by `build_import_store(storage)` and reached through
+  `get_import_store()`. It is not a run: a run solves a stored version, and an import has
+  none until it ends. Revisions 0006 (the table), 0007 (dispatch, times and outcome) and
+  0008 (`warnings`, JSON text) are its migrations, and 0006 revises the solver log's
+  0005. Its writes are guarded as the run store's are: `record_dispatch` claims with
+  `workflow_id IS NULL`,
+  `mark_running` keeps the first `started_at` and never reopens a finished import, and
+  `record_outcome` never replaces an outcome.
 
 ### Runs & durability
 
@@ -1522,8 +1614,12 @@ lost.
   recovers a workflow only when its application version matches; `runtime.py` pins it so
   an unrelated edit does not strand in-flight jobs. Recovery replays by step position and
   deserializes the recorded arguments, so adding, removing or reordering a step or a
-  parameter of `solve_durably` without a bump replays into the wrong step or raises
-  `TypeError`. `mark_stranded_jobs_failed` fails whatever a bump strands.
+  parameter of `solve_durably` or `import_durably` without a bump replays into the wrong
+  step or raises `TypeError`. A change to a type a step returns needs one too, because
+  DBOS replays the recorded value: `ImportOutcome` gaining `warnings` was the bump to 8.
+  `mark_stranded_jobs_failed` fails whatever a bump strands of the solves.
+  `submit_stranded_imports` runs again whatever it strands of the imports, under a new
+  workflow, from the staged file (owner, 2026-10-10).
 - **The retry loop lives in the workflow body, not in the step.** Each attempt is a
   separate step, so the attempt count survives a restart. **Do not turn on
   `retries_allowed`:** it is an in-process count that neither survives a restart nor
@@ -1535,6 +1631,88 @@ lost.
   worker reads it through `JobLifecycle.get_run_of_job`.
 - **The worker picks its solver from `get_record`, never from `get_version`,** so no
   input number becomes a Python object in this process.
+- **The worker keeps a solve's output through `RunLogWriter`** (`tz_ps_runner.worker`:
+  `append_log`, `restart_log`), which `RunStore` satisfies: `Runner` hands the worker its
+  own `run_store`. The log methods are not on `JobLifecycle`. Per
+  attempt it calls `restart_log` before the solve, every time, so a recovered attempt that
+  writes nothing still loses its stale lines, and it hands the solver a `SolverLog` that
+  writes to that (job, attempt). A failed log write is a warning, never a failed solve.
+  The capture sits inside `_solve_once`, so it changed no step and needs no
+  `APPLICATION_VERSION` bump.
+
+### Network file imports
+
+- **An import is a durable job of its own, not a run.** `NetworkImports`
+  (`tz_ps_composer.network_imports`) stages the file, records the request with the
+  `ImportStore`, and hands the id to an `ImportExecutor`. `ImportExecutor.submit_import`
+  is a port of its own in `tz_ps_ports`, beside `Executor`, because a
+  solve-only executor owes an import nothing; `DbosImportExecutor` claims the import with
+  `record_dispatch` and enqueues `import_durably` on the `tz-ps-import` queue, whose
+  `worker_concurrency` is the solve queue's, so an import never waits behind a long
+  solve. An executor that raises fails the import at once with `dispatch-error`, so the
+  POST can answer 202 already `failed`.
+- **`import_durably(import_id)` is three steps: `_mark_import_running`,
+  `_import_staged_file`, `_record_import_outcome`.** It takes the id alone, so a replay
+  reads the request and the staged file again. The steps call an `ImportSteps`
+  (`tz_ps_ports`), which `NetworkImports` satisfies;
+  `_build_import_steps()` in `dependencies.py` builds it, importing `NetworkImports` inside
+  the function because `project.py` imports `dependencies.py`. `DurableRuntime.imports` is
+  optional, and an import recovered into a runtime without one raises
+  `ImportStepsNotBoundError`.
+- **The staged file waits under `<root>/imports/<uuid>.nc`** (`ImportStagingSpace`,
+  `IMPORT_STAGING_DIRECTORY`), not the object store, because the reader opens a path,
+  and not the system temp directory, which may be small or the container layer.
+  `record_outcome` records first and then discards the file, success or failure. Nothing
+  yet sweeps a file whose request was never recorded (a kill between the two).
+- **Start-up submits again every import with no outcome that no workflow will run.**
+  `submit_stranded_imports` (`tz_ps_durable_runner.sweep`), called by
+  `start_durable_runner` right after `mark_stranded_jobs_failed`, reads
+  `ImportStore.list_pending_dispatches()`. An import claimed under a
+  `NetworkImport.workflow_id` that DBOS does not know is submitted under that same id
+  through `submit_import_workflow`, so DBOS starts one workflow however many submit it; an
+  unclaimed one goes through `DbosImportExecutor.submit_import`. It checks for an outcome
+  first, because the listing is a snapshot.
+  An import whose workflow is live but not recoverable here, because another application
+  version or executor wrote it (the predicate `mark_stranded_jobs_failed` uses), is run
+  again under a new workflow id: `ImportStore.record_redispatch(import_id, held_by,
+  workflow_id)` moves the claim in one write guarded on the old id and on no outcome, so
+  it stays the guard as `record_dispatch` is; then the old workflow is cancelled and
+  `import_durably` is enqueued under the new id. **Claim before you cancel:** a stop
+  between the two leaves a claim DBOS does not know, which the next start-up submits; a
+  cancelled workflow is not live, so no sweep would take it. A save that landed before the
+  bump is answered by its `authoring_import_id`, as the next bullet says, so in the git
+  warehouse the re-run succeeds without a second version. A live, current workflow is
+  left alone. `record_redispatch` is a delegated convention (spec decision 23).
+- **A replayed save answers the network it saved, not `network-exists`**.
+  `Project.import_network` takes the `import_id` and passes it to
+  `NetworkWarehouse.add` as `authoring_import_id`. `NetworkImports._save_network` treats
+  `NetworkAlreadyExistsError` as success when the network's first version carries this
+  import's id, and re-raises otherwise. A `NON_VERSIONED` backend keeps the id only until the
+  network's next write, so a replay before then finds the saved network; after a later write
+  it reads `network-exists`.
+- **`import_staged_file` reports a failure, never raises it,** or the import would stay
+  `running`. `Project.import_network` loads the file, sets the network's name to the
+  requested one (never the name inside the file) and saves version 1, titled
+  `Import <file_name>` unless the request has a title. `_REASON_BY_ERROR` maps the error,
+  first match winning: `NetworkLoadError` is `network-file-unreadable` with its
+  `LoadFailureReason` as `load_failure_reason`; `NetworkAlreadyExistsError`
+  `network-exists` (another write took the name while the import waited, not a replay of this import's own save);
+  `ProjectNotFoundError` `project-not-found`; `InvalidNetworkValuesError`
+  `invalid-network-values`; a leftover `ValueError` or `TypeError`
+  `network-file-unreadable` (a file that reads but cannot be modelled). Anything else is
+  `unknown` with a fixed detail, and the log holds the cause. `ImportFailureReason`
+  spells each as the problem slug a refusal at submit uses. The `error` text is the
+  reader's own, with the staged path replaced by the uploaded file name.
+- **A reader reports what it could not carry over by logging, with a location.** It logs
+  at WARNING or above with `extra=NetworkFileWarning.build_log_extra(component_type,
+  name, attribute)`; a record without that extra is not reported.
+  `import_staged_file` captures those records on its own thread, through
+  `logging_config.add_log_handler`, which attaches a handler to the root
+  and to each package logger `configure_logging` stopped propagating; a root-only handler
+  would see nothing from `tz_ps_pypsa`. Each becomes a `WriteWarning` of type
+  `network-file-warning`, located as `Type.name.attribute` with the framework's type
+  name, on a failed import too. An INFO record, such as an empty unnamed row, is not
+  reported. A new reader warning must pass the extra, or the import does not report it.
 
 ### Results
 
@@ -1681,6 +1859,26 @@ DuckDB binds that solver alone.
   of `tz_ps_runner` must never need a solver's memory limit. `SolveLimits` names a
   memory budget and a spill directory, not DuckDB; `spill_directory` is local scratch,
   never a storage address.
+- **A solver reports its output to `SolveRequest.log`, a `SolverLog`,** whose default
+  discards. An implementer of `SolverLog.write` must accept a call from any thread and
+  must not raise; a solver may ignore the sink. The PyPSA solver passes `log_fn` a file
+  under `<spill_directory>/solver-logs/` (the system temp directory with no
+  `SolveLimits`), reads it every `log_poll_seconds` on a thread, and routes the `pypsa`
+  and `linopy` records to the solve that made them through a contextvar, not a thread
+  filter, lowering those loggers to INFO while any solve runs. **Do not
+  pass `log_to_console=False`:** the owner chose to keep HiGHS on the server's console.
+  HiGHS writes from C to file descriptor 1, so never redirect it to capture the output;
+  that would take every concurrent solve's and the server's own.
+- **The PyPSA solver deletes every file in `<spill_directory>/solver-logs/` when it is
+  created** (owner, 2026-10-10). A file is left there by a process killed mid-solve, or
+  on Windows when HiGHS still held it as the solve ended; the delete at the solve's end is
+  best effort and logs a warning. The composition root creates the solver once, in
+  `build_runner`, before `start_durable_runtime` launches DBOS, so no solve of this
+  process is running yet; a file that cannot be deleted logs a warning and is skipped.
+  **Never create a second solver with the same `SolveLimits` while the first can be
+  solving:** its sweep would delete the running solve's file. With no `SolveLimits`
+  nothing is swept, because the system temp directory is shared.
+  `tests/test_dependencies.py` checks that the files are gone when DBOS launches.
 - **A solver writes status `succeeded` and no other.** A failed solve raises and writes
   no handover (`SolveAttempt.handover = None`); the runner then writes the failed
   attempt's version as `update` with content None and a status. The runner must not
@@ -1826,12 +2024,14 @@ JSON key all stay until a decision moves them.
 | `save_` | Write the whole current state of a record | creates it | a change to one field, which is `update_` |
 | `write_` | Persist bytes or an object to a named place | no absent case | an in-memory change, which is `set_` |
 | `add_` | Attach a new member to a container that exists | raises on duplicate | creating the container |
+| `append_` | Write new members after the last one of an ordered, stored sequence | raises when the sequence's owner is absent | a member that must be unique, which is `add_` |
 | `set_` | Replace the value of a named slot, in memory | writes it anyway | storage |
 | `clear_` | Empty a named slot, in memory | returns, never raises | storage |
 | `update_` | Change something that already exists | raises when absent | creating |
 | `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 | `copy_` | Write a new record from an existing one, under a new identity | raises when the source is absent or the target exists | moving a record, which is `rename_` |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
+| `restart_` | Drop what a stored sequence holds so far, so that its writer can write it again from the start | raises when the sequence's owner is absent; an empty sequence stays empty | removing the owner, which is `delete_` |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |
 | `record_` | Write a fact about work that already ran | reports a disposition | a path where a repeat is a fault |

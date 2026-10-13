@@ -43,6 +43,8 @@ VERSION_KEY = "version_id"
 """The record key holding the token each write mints. A record written before it
 existed has none."""
 
+AUTHORING_IMPORT_KEY = "authoring_import_id"
+
 
 @dataclass(frozen=True)
 class SplitRecord:

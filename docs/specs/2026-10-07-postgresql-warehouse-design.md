@@ -127,6 +127,7 @@ erDiagram
         text copied_from_project "with the two below, the source of a copy"
         text copied_from_network
         text copied_from_version_id
+        text authoring_import_id "the import that wrote a first version"
         text status
         text framework_name
         text network_description
@@ -224,6 +225,7 @@ CREATE TABLE version (
   copied_from_project          text,
   copied_from_network          text,
   copied_from_version_id       text,
+  authoring_import_id          text,
   status                       text NOT NULL,
   framework_name               text NOT NULL,
   network_description          text NOT NULL,
