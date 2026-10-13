@@ -286,7 +286,9 @@ export function pypsaSolveOptions(
 				applies_when: WITH_HIGHS,
 			}),
 			solveOption("solver_options", "mapping", {
-				description: "Options passed to the solver as given.",
+				description: "Further HiGHS options, passed on as given.",
+				allowed_keys: ["presolve", "random_seed"],
+				applies_when: WITH_HIGHS,
 			}),
 			solveOption("include_objective_constant", "boolean", {
 				default: false,

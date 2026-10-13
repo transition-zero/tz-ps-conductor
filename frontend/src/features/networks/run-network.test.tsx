@@ -1009,6 +1009,29 @@ test("a raw solver option row and a framework flag are posted, and a value put b
 	]);
 });
 
+test("a raw solver option's name offers the keys the framework accepts", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Advanced" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Add option" }));
+
+	// Assert
+	const name = dialog.getByLabelText("Option name 1");
+	const offered = document.getElementById(name.getAttribute("list") ?? "");
+	expect(
+		[...(offered?.querySelectorAll("option") ?? [])].map(
+			(option) => option.value,
+		),
+	).toEqual(["presolve", "random_seed"]);
+});
+
 test("HiGHS-only options are unavailable for another solver, and are not posted for it", async () => {
 	// Arrange
 	arrangeNetwork();
@@ -1032,9 +1055,10 @@ test("HiGHS-only options are unavailable for another solver, and are not posted 
 	// Assert
 	expect(dialog.getByLabelText("Method")).toBeDisabled();
 	expect(dialog.getByLabelText("Threads")).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Add option" })).toBeDisabled();
 	expect(
 		dialog.getAllByText("Applies only when the solver is highs."),
-	).toHaveLength(5);
+	).toHaveLength(6);
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Run" }));

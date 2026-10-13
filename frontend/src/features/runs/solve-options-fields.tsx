@@ -151,7 +151,9 @@ function OptionField(props: OptionProps) {
 	const off = disabled || blocked !== undefined;
 
 	if (kind === "rows") {
-		return <RowsField {...props} label={label} message={message} />;
+		return (
+			<RowsField {...props} disabled={off} label={label} message={message} />
+		);
 	}
 	if (kind === "checkbox") {
 		return (
@@ -219,6 +221,7 @@ function OptionField(props: OptionProps) {
 }
 
 function RowsField({
+	option,
 	value,
 	disabled,
 	onChange,
@@ -229,6 +232,7 @@ function RowsField({
 	message: ReactNode;
 }) {
 	const rows = Array.isArray(value) ? value : [];
+	const keysId = useId();
 	const edit = (index: number, row: RawRow) =>
 		onChange(rows.map((each, at) => (at === index ? row : each)));
 	return (
@@ -245,6 +249,7 @@ function RowsField({
 							aria-label={`Option name ${number}`}
 							placeholder="Name"
 							className="font-mono"
+							list={keysId}
 							value={row.key}
 							disabled={disabled}
 							onChange={(event) =>
@@ -274,6 +279,11 @@ function RowsField({
 					</div>
 				);
 			})}
+			<datalist id={keysId}>
+				{(option.allowed_keys ?? []).map((key) => (
+					<option key={key} value={key} />
+				))}
+			</datalist>
 			<Button
 				type="button"
 				variant="outline"
