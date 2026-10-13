@@ -1573,3 +1573,22 @@ def test_update_component_refuses_a_boolean_and_keeps_the_held_value() -> None:
 
     held = network.find_component("Generator", "gas")
     assert held is not None and held.model_dump()["p_nom"] == 50.0
+
+
+def test_add_component_lists_a_boolean_after_the_framework_refusals() -> None:
+    network = _bus_network()
+
+    with pytest.raises(InvalidComponentAttributesError) as refused:
+        network.add_component("Generator", "gas", foo=1, p_nom=True)
+
+    assert [failure.attribute for failure in refused.value.failures] == ["bus", "foo", "p_nom"]
+
+
+def test_add_component_keeps_the_framework_entry_alone_for_an_attribute_it_refuses() -> None:
+    network = _bus_network()
+
+    with pytest.raises(InvalidComponentAttributesError) as refused:
+        network.add_component("Generator", "gas", bus="b", capital_cost={0: True, 1: 2.0})
+
+    assert [failure.attribute for failure in refused.value.failures] == ["capital_cost"]
+    assert "boolean" not in refused.value.failures[0].message

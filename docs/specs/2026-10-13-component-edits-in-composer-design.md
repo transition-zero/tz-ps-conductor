@@ -1,102 +1,71 @@
-# Component edits in the composer design
+# Component edit rules in the composer design
 
 ## Goal and scope
 
-**Goal.** The rules for an edit to a component live in `tz_ps_composer`, not in the HTTP
-routes. A Python caller of `Network` and the HTTP API get the same result for the same
-edit, and a test reaches the rules with no HTTP request.
-
-Issue #819 holds the problem statement and the table of what `routes.py` held. The
-architecture assessment in #645 records the same problem as ARCH-002.
+**Goal.** A Python caller of `Network` and the HTTP API get the same result for the same
+edit to a component. Issue #819 holds the problem statement and the table of what
+`routes.py` held. The architecture assessment in #645 records the same problem as
+ARCH-002.
 
 **Scope rules:**
-- The HTTP behaviour does not change. Every scenario in `backend/tests/features` passes with
-  no edit.
-- The composer module uses no HTTP schema from `tz_ps_http/schemas.py` and no URL token.
+- The HTTP behaviour does not change, except in the one case under "One change on the wire".
+- Every scenario in `backend/tests/features` passes with no edit.
+- Python has one way to edit a network: the fluent methods of `Network` and
+  `ComponentHandle`. The composer gets no second entry point for a batch.
 
 ## Decisions
 
 The owner settled these on 2026-10-13.
 
-1. **Interface. Decided:** one function, `edit_components(network, edits)`, takes a list of
-   operations. Each operation is a frozen dataclass.
+1. **Interface. Decided:** only the fluent API. A first design added
+   `edit_components(network, edits)`, a batch function. It was dropped, because Python then
+   had two ways to edit, with two sets of rules. A Python caller has no batch, so the rules
+   that exist only for a batch stay with the HTTP batch route.
 2. **A boolean in a numeric attribute. Decided:** the composer refuses it for every Python
    caller: `Network.add_component`, `Network.add_or_replace_component`,
-   `Network.update_component`, `ComponentHandle.set`, `ComponentHandle.set_curve`, and the
-   batch. Before this change, `p_nom=True` stored `1.0`.
-3. **A series in a component body. Decided:** the batch refuses, for every caller, a series
-   value in an addition or a change, and a change that names an attribute that holds a
-   series. A Python caller changes a series through the series API or through `Network`.
-4. **Save. Decided:** the caller saves. `edit_components` does not call `Network.save`. The
-   version titles, the `If-Match` rules and the `operations[i]` path stay in HTTP.
+   `Network.update_component`, `ComponentHandle.set` and `ComponentHandle.set_curve`.
+   Before this change, `p_nom=True` stored `1.0`.
+3. **A series in a component body. Decided:** the refusal stays in HTTP. Its reason is a
+   wire reason: a component body never shows a series. The fluent API keeps accepting a
+   series.
+4. **Version titles. Decided:** they stay in HTTP, with the save, which the caller makes.
+5. **A curve in `add_component`. Decided:** `add_component` keeps refusing a curve mapping
+   and names `set_curve`. Six library scenarios record that contract. The curve split, which
+   writes the curves of an HTTP body through `set_curve` and reports refused values and
+   refused curves in one error, stays in `routes.py`.
 
-## Interface
+## What changes
 
-```python
-from tz_ps_composer import (
-    ComponentAddition,
-    ComponentChange,
-    ComponentRemoval,
-    edit_components,
-)
+- `src/tz_ps_composer/numeric_attributes.py` holds the boolean rule:
+  `list_boolean_failures` and the `validate_numeric_attributes` context manager. The
+  context manager lists the booleans after the framework's own failures in one error, and
+  an attribute that the framework refuses keeps the framework's entry alone.
+- Each fluent write method builds first and writes after the check, so a refused call
+  changes nothing.
+- The HTTP routes use the composer's `list_boolean_failures` and
+  `validate_numeric_attributes`. They still check the whole body, because a refused build of
+  the values never reaches a curve's breakpoints. They add the raw `NaN` and `Infinity`
+  tokens, which are a JSON rule: in Python, `NaN` means unset.
 
-outcome = edit_components(network, [
-    ComponentAddition("Generator", "g", {"bus": "b", "p_nom": 10.0}),
-    ComponentChange("Generator", "gas", set={"p_nom": 20.0}, clear=("marginal_cost",)),
-    ComponentRemoval("Bus", "old", cascade=True),
-])
-outcome.components   # one per operation: the component as it left it, or None for a removal
-outcome.removed      # every component a removal took out, cascades included
-outcome.written_by   # (component type, name) -> index of the last operation that wrote it
-outcome.has_changed  # the end state differs from the start state
-network.save(title="edit 3 components")
-```
+## What stays in HTTP, and why
 
-- The operations apply in order. A later operation reads the network that the earlier
-  operations left.
-- A refusal raises `ComponentEditRefusedError`. It holds `index`, the position of the
-  refused operation, and `cause`, the error that the operation raised.
-- A required referrer is checked against the end state. A batch that removes a bus and every
-  component that requires it passes.
-- `edit_components` reads its operations one at a time. HTTP resolves each URL token just
-  before its operation runs, so the first refused operation gives the error.
-
-## All or nothing
-
-A refused call leaves the caller's network as it was.
-
-1. The first pass applies the operations to a copy of the network. A refusal raises here.
-2. The second pass applies the same operations to the caller's network.
-
-The copy shares each series value, so its cost is one shallow copy for each component. A
-`ComponentHandle` checks its component by identity, so every handle that the caller holds
-stays valid after a refusal and after a success.
-
-## Refusals that the caller found first
-
-`ComponentAddition` and `ComponentChange` have a field `refused`, which holds the
-`AttributeFailure` entries that the caller found before the call. HTTP puts the raw `NaN`
-and `Infinity` tokens there, because they are JSON rules: in Python, `NaN` means unset.
-
-One error holds every refusal of one operation, in this order:
-
-1. the model's failures, in the model's order;
-2. the boolean failures and the caller's failures, in the order of their attributes in the
-   operation.
-
-An attribute that the model refuses keeps the model's entry alone.
-
-## What stays in HTTP
-
-- the body parse, and `_split_merge_patch`, where `null` clears an attribute;
-- `.` and `..` as a component name, and a body type that differs from the path type;
-- the raw `NaN` and `Infinity` tokens;
-- the `If-Match` order rules;
-- the version titles;
-- the map from an operation index to `operations[i]`, and from an error to its field.
+| Rule | Why it stays |
+| --- | --- |
+| The batch loop, the operation index, `written_by` | Only a batch has operations. |
+| The referrer check against the end state of a batch | Only a batch has an end state other than the last call. `Network.save` still refuses a required reference that names nothing. |
+| The test that a batch changed anything | A comparison of the whole document takes 15.5 s on a network of 3,000 generators with 8,760 values each. A comparison by component misses a `ComponentHandle.set`, which changes a component in place. |
+| The curve split | See decision 5. |
+| The series refusals, the merge patch, a reserved name, a type mismatch, `If-Match` | They are wire rules. |
 
 ## One change on the wire
 
-The refusal of a change that names a held series lists the attributes that the change sets,
-then the attributes that it clears. Before, it listed them in body order. Only a merge patch
-that clears one held series and then sets another shows the change.
+A body that holds a boolean in a value that the framework would otherwise accept, and a
+refused curve, lists the boolean first. Before, it listed the curve first: the framework
+stored `1.0`, the curve write failed, and the route added the boolean after it.
+
+```text
+before: capital_cost - 'capital_cost' is a curve whose x coordinates are not all numbers: ['zero']., p_nom - a boolean is not a number
+after:  p_nom - a boolean is not a number, capital_cost - 'capital_cost' is a curve whose x coordinates are not all numbers: ['zero'].
+```
+
+No scenario covers this case.

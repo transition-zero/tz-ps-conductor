@@ -20,14 +20,6 @@ from tz_ps_models import (
     InvalidNetworkValuesError,
 )
 
-from tz_ps_composer.component_edits import (
-    ComponentAddition,
-    ComponentChange,
-    ComponentEdit,
-    ComponentEditsOutcome,
-    ComponentRemoval,
-    edit_components,
-)
 from tz_ps_composer.component_handle import ComponentHandle
 from tz_ps_composer.dependencies import (
     clear_runner,
@@ -41,7 +33,6 @@ from tz_ps_composer.dependencies import (
     get_warehouse,
 )
 from tz_ps_composer.errors import (
-    ComponentEditRefusedError,
     ComponentHasReferrersError,
     ComponentNotFoundError,
     ComposerError,
@@ -69,12 +60,6 @@ __version__ = "0.1.0"
 __all__ = [
     "Network",
     "ComponentHandle",
-    "ComponentAddition",
-    "ComponentChange",
-    "ComponentEdit",
-    "ComponentEditsOutcome",
-    "ComponentRemoval",
-    "edit_components",
     "Project",
     "ProjectFactory",
     "SeriesItem",
@@ -104,7 +89,6 @@ __all__ = [
     "MalformedSeriesChangeError",
     "NetworkNotSolvedError",
     "ProjectMismatchError",
-    "ComponentEditRefusedError",
     "ComponentHasReferrersError",
     "ComponentNotFoundError",
     "SeriesNotFoundError",

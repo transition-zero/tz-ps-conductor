@@ -9,11 +9,7 @@ from typing import Any, Literal
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
-from tz_ps_models.errors import (
-    AttachedComponentRenameError,
-    MalformedParameterError,
-    UnknownFrameworkError,
-)
+from tz_ps_models.errors import MalformedParameterError, UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
 from tz_ps_models.network import (
@@ -1639,37 +1635,3 @@ def test_an_objective_that_is_not_a_number_or_a_sentinel_is_refused(value: Any) 
         network.metadata = {"objective": value}
 
     assert network.metadata == {"objective": 1.0}
-
-
-def test_an_edit_to_a_built_copy_leaves_the_network_as_it_was() -> None:
-    network = NetworkModel(name="n", framework_name="test_fw")
-    network.add_or_replace(_component("b", region="north"))
-
-    copied = network.build_copy()
-    held = copied.find_component(_key("b"))
-    assert held is not None
-    held.region = "south"
-
-    assert network.find_component(_key("b")) == _component("b", region="north")
-
-
-@pytest.mark.usefixtures("solving_framework")
-def test_a_built_copy_keeps_the_status_and_the_outputs() -> None:
-    network = _solved_network()
-
-    copied = network.build_copy()
-
-    assert copied.status is NetworkStatus.SUCCEEDED
-    assert _attributes_of(copied) == {"p", "p_max_pu"}
-
-
-def test_a_built_copy_leaves_the_network_components_attached() -> None:
-    network = NetworkModel(name="n", framework_name="test_fw")
-    network.add_or_replace(_component("b"))
-
-    network.build_copy()
-
-    held = network.find_component(_key("b"))
-    assert held is not None
-    with pytest.raises(AttachedComponentRenameError):
-        held.name = "c"

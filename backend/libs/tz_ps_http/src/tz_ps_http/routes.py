@@ -6,7 +6,7 @@ import itertools
 import math
 import unicodedata
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
 
@@ -52,22 +52,19 @@ from tz_ps_models import (
     Run,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    ValueKind,
+    ValueShapeError,
     VersionId,
     VersionInfo,
     list_incoming_references,
 )
+from tz_ps_models.values import CurvePoints, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 
 from tz_ps_composer import (
-    ComponentAddition,
-    ComponentChange,
-    ComponentEdit,
-    ComponentEditRefusedError,
-    ComponentEditsOutcome,
     ComponentNotFoundError,
-    ComponentRemoval,
     DuplicateComponentError,
     ImportStagingSpace,
     InvalidComponentAttributesError,
@@ -77,7 +74,6 @@ from tz_ps_composer import (
     ProjectFactory,
     SeriesItem,
     SeriesStagingSpace,
-    component_edits,
     get_config,
     get_import_executor,
     get_import_staging_space,
@@ -86,8 +82,10 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
+from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -1181,6 +1179,51 @@ def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:
 # -- components --------------------------------------------------------------
 
 
+def _add_component_from_body(
+    network: Network, component_type: str, name: str, attributes: dict[str, object]
+) -> ComponentModel:
+    curves = {k: v for k, v in attributes.items() if is_curve_value(v)}
+    scalars = {k: v for k, v in attributes.items() if k not in curves}
+    try:
+        network.add_component(component_type, name, **scalars)
+    except InvalidComponentAttributesError as refusal:
+        failures = (
+            *refusal.failures,
+            *_find_curve_failures(network, component_type, name, scalars, curves, refusal),
+        )
+        raise build_value_shape_error(component_type, name, failures) from refusal
+    handle = network.get_component_handle(component_type, name)
+    if curves:
+        handle.set_curve(**curves)
+    return handle.component
+
+
+def _find_curve_failures(
+    network: Network,
+    component_type: str,
+    name: str,
+    scalars: dict[str, object],
+    curves: dict[str, CurvePoints],
+    scalar_refusal: InvalidComponentAttributesError,
+) -> tuple[AttributeFailure, ...]:
+    # A curve is written to a built component, and the scalar refusal means none was built,
+    # so the curves are checked on a scratch network holding the scalars that were accepted.
+    # When a refused scalar was required the scratch build fails too, and the curves are
+    # left unchecked.
+    refused = {failure.attribute.split(".")[0] for failure in scalar_refusal.failures}
+    scratch = Network(name=network.name, framework=network.framework_name)
+    try:
+        scratch.add_component(
+            component_type, name, **{k: v for k, v in scalars.items() if k not in refused}
+        )
+        scratch.get_component_handle(component_type, name).set_curve(**curves)
+    except InvalidComponentAttributesError:
+        return ()
+    except ValueShapeError as curve_refusal:
+        return curve_refusal.failures
+    return ()
+
+
 @router.post(
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="create_component",
@@ -1201,20 +1244,13 @@ def create_component(
     if_match: IfMatch = None,
 ) -> schemas.ComponentWrite:
     _validate_component_name(body.name)
-    component_edits.validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
+    _validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = _get_path_component_type(spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
-    addition = ComponentAddition(
-        declared.name,
-        body.name,
-        body.attributes,
-        refused=_list_raw_non_finite_numbers(body.attributes),
-    )
-    with _raise_the_refused_cause():
-        outcome = component_edits.edit_components(network, [addition])
-    component = _get_edited_component(outcome)
+    with _validate_numeric_attributes(network, declared, body.name, body.attributes):
+        component = _add_component_from_body(network, declared.name, body.name, body.attributes)
     with _validate_if_match(if_match):
         info = network.save(
             title=f"add {component_type} {body.name}",
@@ -1261,7 +1297,7 @@ def get_component(
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = _get_path_component_type(spellings, component_type)
-    component = component_edits.get_component(network, declared.name, component_name)
+    component = _get_component(network, declared, component_name)
     version_id = _get_version_id(network)
     _set_etag(response, version_id)
     return schemas.VersionedComponent(
@@ -1297,20 +1333,21 @@ def update_component(
 ) -> schemas.ComponentWrite:
     if patch.name is not None:
         _validate_component_name(patch.name)
-    component_edits.validate_no_series(patch.attributes, f"{component_type} {component_name!r}")
+    _validate_no_series(patch.attributes, f"{component_type} {component_name!r}")
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = _get_path_component_type(spellings, component_type)
     if "component_type" in patch.model_fields_set:
         _validate_component_type_matches(declared, patch.component_type)
-    held = component_edits.get_component(network, declared.name, component_name)
-    with _raise_the_refused_cause():
-        outcome = component_edits.edit_components(
-            network, [_build_component_change(declared, held.name, patch)]
+    held = _get_component(network, declared, component_name)
+    _validate_no_held_series_named(held, patch.attributes)
+    changed, cleared = _split_merge_patch(patch, held)
+    with _validate_numeric_attributes(network, declared, held.name, patch.attributes):
+        updated = network.update_component(
+            held.component_type, held.name, set=changed, clear=cleared
         )
-    updated = _get_edited_component(outcome)
     version_id = _get_version_id(network)
-    if outcome.has_changed:
+    if updated != held:
         with _validate_if_match(if_match):
             version_id = network.save(
                 title=_build_update_title(component_type, held, updated),
@@ -1352,12 +1389,15 @@ def delete_component(
 ) -> schemas.ComponentWrite:
     network = _get_network(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    declared = _get_path_component_type(spellings, component_type)
-    held = component_edits.get_component(network, declared.name, component_name)
+    held = _get_component(
+        network, _get_path_component_type(spellings, component_type), component_name
+    )
     _refuse_a_stale_if_match(network, if_match)
-    removal = ComponentRemoval(declared.name, held.name, cascade=cascade)
-    with _raise_the_refused_cause():
-        removed = component_edits.edit_components(network, [removal]).removed
+    if cascade:
+        removed = network.remove_component_and_dependents(held.component_type, held.name)
+    else:
+        network.validate_no_required_referrers(held.component_type, held.name)
+        removed = [network.remove_component(held.component_type, held.name)]
     with _validate_if_match(if_match):
         info = network.save(
             title=_build_delete_title(component_type, held.name, len(removed) - 1),
@@ -1427,8 +1467,8 @@ def get_component_referrers(
 ) -> schemas.ComponentReferrers:
     network = _get_network(project, name, projects, version)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    held = component_edits.get_component(
-        network, spellings.get_component_type_by_url_token(component_type).name, component_name
+    held = _get_component(
+        network, spellings.get_component_type_by_url_token(component_type), component_name
     )
     referrers = [
         (
@@ -1479,14 +1519,15 @@ def edit_components(
         with _locate_operation(index):
             _validate_operation_body(operation)
     network = _get_network(project, name, projects)
-    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    with _refuse_a_stale_read_before_a_refusal(network, if_match), _locate_refused_edit():
-        outcome = component_edits.edit_components(
-            network, _iterate_component_edits(batch, spellings)
-        )
+    edits = _ComponentEdits(network)
+    with _refuse_a_stale_read_before_a_refusal(network, if_match):
+        for index, operation in enumerate(batch.operations):
+            with _locate_operation(index):
+                edits.apply(index, operation)
+        edits.validate_no_required_referrers()
     version_id = _get_version_id(network)
-    if outcome.has_changed:
-        with _validate_if_match(if_match), _locate_network_values_problems(outcome.written_by):
+    if edits.has_changed:
+        with _validate_if_match(if_match), _locate_network_values_problems(edits.written_by):
             version_id = network.save(
                 title=_build_batch_title(batch),
                 description=_build_version_description(batch.description, request),
@@ -1495,15 +1536,9 @@ def edit_components(
     _set_etag(response, version_id)
     return schemas.ComponentBatchWrite(
         version_id=version_id,
-        components=[
-            None if component is None else _build_component_body(component, spellings)
-            for component in outcome.components
-        ],
+        components=edits.components,
         warnings=_list_reference_warnings(network),
-        removed=[
-            _build_removed_component(component.component_type, component.name, spellings)
-            for component in outcome.removed
-        ],
+        removed=edits.removed,
     )
 
 
@@ -1520,64 +1555,91 @@ def _build_version_description(description: str | None, request: Request) -> str
     return _build_request_note(request)
 
 
-def _iterate_component_edits(
-    batch: schemas.ComponentBatch, spellings: ComponentTypeSpellings
-) -> Iterator[ComponentEdit]:
-    """One edit at a time, so a refusal of an operation comes before any refusal that
-    reading a later operation raises."""
-    for index, operation in enumerate(batch.operations):
-        with _locate_operation(index):
-            edit = _build_component_edit(operation, spellings)
-        yield edit
+class _ComponentEdits:
+    """Applies a batch's operations to a network held in memory, which nothing saves
+    until every operation has applied."""
+
+    def __init__(self, network: Network) -> None:
+        self._network = network
+        self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+        self._deleted: list[tuple[int, str, str]] = []
+        self.components: list[schemas.ComponentBody | None] = []
+        self.removed: list[schemas.RemovedComponent] = []
+        self.written_by: dict[tuple[str, str], int] = {}
+        self._loaded = _index_components(network)
+
+    @property
+    def has_changed(self) -> bool:
+        """Against the end state, so operations that undo each other change nothing."""
+        return _index_components(self._network) != self._loaded
+
+    def apply(self, index: int, operation: schemas.ComponentOperation) -> None:
+        declared = self._spellings.get_component_type_by_url_token(operation.type)
+        body = operation.body or schemas.ComponentUpdate()
+        if "component_type" in body.model_fields_set:
+            _validate_component_type_matches(declared, body.component_type)
+        if operation.op is schemas.ComponentOperationKind.DELETE:
+            self._delete(index, declared, operation.name, cascade=operation.cascade)
+            self.components.append(None)
+            return
+        if operation.op is schemas.ComponentOperationKind.CREATE:
+            component = self._create(declared, operation.name, body)
+        else:
+            component = self._update(declared, operation.name, body)
+        self.written_by[(component.component_type, component.name)] = index
+        self.components.append(_build_component_body(component, self._spellings))
+
+    def validate_no_required_referrers(self) -> None:
+        """Against the batch's end state, so a bus deleted with what requires it passes."""
+        for index, component_type, component_name in self._deleted:
+            if self._network.find_component(component_type, component_name) is None:
+                with _locate_operation(index):
+                    self._network.validate_no_required_referrers(component_type, component_name)
+
+    def _create(
+        self, declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
+    ) -> ComponentModel:
+        if "name" in body.model_fields_set and body.name != component_name:
+            failure = AttributeFailure("name", "a create takes its name from the operation")
+            raise InvalidComponentAttributesError(
+                f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
+            )
+        with _validate_numeric_attributes(self._network, declared, component_name, body.attributes):
+            return _add_component_from_body(
+                self._network, declared.name, component_name, body.attributes
+            )
+
+    def _update(
+        self, declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
+    ) -> ComponentModel:
+        held = _get_component(self._network, declared, component_name)
+        _validate_no_held_series_named(held, body.attributes)
+        changed, cleared = _split_merge_patch(body, held)
+        with _validate_numeric_attributes(self._network, declared, held.name, body.attributes):
+            return self._network.update_component(
+                held.component_type, held.name, set=changed, clear=cleared
+            )
+
+    def _delete(
+        self, index: int, declared: ComponentType, component_name: str, *, cascade: bool
+    ) -> None:
+        held = _get_component(self._network, declared, component_name)
+        if cascade:
+            removed = self._network.remove_component_and_dependents(held.component_type, held.name)
+        else:
+            removed = [self._network.remove_component(held.component_type, held.name)]
+        for component in removed:
+            self.written_by.pop((component.component_type, component.name), None)
+            self._deleted.append((index, component.component_type, component.name))
+            self.removed.append(
+                _build_removed_component(component.component_type, component.name, self._spellings)
+            )
 
 
-def _build_component_edit(
-    operation: schemas.ComponentOperation, spellings: ComponentTypeSpellings
-) -> ComponentEdit:
-    declared = spellings.get_component_type_by_url_token(operation.type)
-    body = operation.body or schemas.ComponentUpdate()
-    if "component_type" in body.model_fields_set:
-        _validate_component_type_matches(declared, body.component_type)
-    if operation.op is schemas.ComponentOperationKind.DELETE:
-        return ComponentRemoval(declared.name, operation.name, cascade=operation.cascade)
-    if operation.op is schemas.ComponentOperationKind.UPDATE:
-        return _build_component_change(declared, operation.name, body)
-    _validate_create_name(declared, operation.name, body)
-    return ComponentAddition(
-        declared.name,
-        operation.name,
-        body.attributes,
-        refused=_list_raw_non_finite_numbers(body.attributes),
-    )
-
-
-def _build_component_change(
-    declared: ComponentType, component_name: str, patch: schemas.ComponentUpdate
-) -> ComponentChange:
-    changed, cleared = _split_merge_patch(patch)
-    return ComponentChange(
-        declared.name,
-        component_name,
-        set=changed,
-        clear=cleared,
-        refused=_list_raw_non_finite_numbers(patch.attributes),
-    )
-
-
-def _validate_create_name(
-    declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
-) -> None:
-    if "name" in body.model_fields_set and body.name != component_name:
-        failure = AttributeFailure("name", "a create takes its name from the operation")
-        raise InvalidComponentAttributesError(
-            f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
-        )
-
-
-def _get_edited_component(outcome: ComponentEditsOutcome) -> ComponentModel:
-    component = outcome.components[0]
-    assert component is not None  # an addition or a change, never a removal
-    return component
+def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
+    return {
+        (component.component_type, component.name): component for component in network.components
+    }
 
 
 def _validate_operation_body(operation: schemas.ComponentOperation) -> None:
@@ -1589,7 +1651,7 @@ def _validate_operation_body(operation: schemas.ComponentOperation) -> None:
         return
     if body.name is not None:
         _validate_component_name(body.name)
-    component_edits.validate_no_series(body.attributes, f"{operation.type} {operation.name!r}")
+    _validate_no_series(body.attributes, f"{operation.type} {operation.name!r}")
 
 
 _FIELD_BY_ERROR: tuple[tuple[type[Exception], str], ...] = (
@@ -1610,24 +1672,6 @@ def _locate_operation(index: int) -> Iterator[None]:
             (field for error_type, field in _FIELD_BY_ERROR if isinstance(cause, error_type)), None
         )
         raise BatchRefusedError(cause, operation=f"operations[{index}]", field=field) from cause
-
-
-@contextmanager
-def _locate_refused_edit() -> Iterator[None]:
-    try:
-        yield
-    except ComponentEditRefusedError as refusal:
-        with _locate_operation(refusal.index):
-            raise refusal.cause from refusal.cause.__cause__
-
-
-@contextmanager
-def _raise_the_refused_cause() -> Iterator[None]:
-    """An item route reports a refusal as the edit's own error."""
-    try:
-        yield
-    except ComponentEditRefusedError as refusal:
-        raise refusal.cause from refusal.cause.__cause__
 
 
 @contextmanager
@@ -2038,17 +2082,72 @@ def _validate_component_name(component_name: str) -> None:
         raise ComponentNameReservedError(component_name)
 
 
-def _list_raw_non_finite_numbers(attributes: Mapping[str, Any]) -> tuple[AttributeFailure, ...]:
+def _validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
+    failures = tuple(
+        AttributeFailure(
+            attribute, "a series is not sent in a component body; PATCH the network's series"
+        )
+        for attribute, value in attributes.items()
+        if isinstance(value, list)
+    )
+    if failures:
+        raise InvalidComponentAttributesError(
+            f"invalid attributes for {described}: "
+            + ", ".join(failure.attribute for failure in failures)
+            + " hold a series",
+            failures,
+        )
+
+
+def _validate_numeric_attributes(
+    network: Network, declared: ComponentType, name: str, attributes: Mapping[str, Any]
+) -> AbstractContextManager[None]:
+    """Wraps the model's build of the same attributes, so one error carries every refusal:
+    the model's first, in its order, then these, in the body's order. An attribute the
+    model refuses keeps the model's entry alone."""
+    # The composer refuses a boolean too, but a refused build of the values never reaches
+    # a curve's breakpoints, so the whole body is checked here.
+    booleans = {
+        failure.attribute: failure
+        for failure in list_boolean_failures(network.model, declared.name, attributes)
+    }
+    refused = [
+        failure
+        for attribute, value in attributes.items()
+        if (failure := booleans.get(attribute) or _find_non_finite_failure(attribute, value))
+    ]
+    return validate_numeric_attributes(declared.name, name, refused)
+
+
+def _find_non_finite_failure(attribute: str, value: object) -> AttributeFailure | None:
     """A JSON body can carry a raw ``NaN`` or ``Infinity`` token, which the models read as
     unset or unbounded; a client sends those as the strings ``"NaN"``, ``"Infinity"`` and
     ``"-Infinity"``. A non-finite value in a curve is left to the model, which refuses it."""
-    return tuple(
-        AttributeFailure(
+    if isinstance(value, float) and not math.isfinite(value):
+        return AttributeFailure(
             attribute, "a number is finite; NaN and the infinities are sent as strings"
         )
-        for attribute, value in attributes.items()
-        if isinstance(value, float) and not math.isfinite(value)
+    return None
+
+
+def _validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> None:
+    """A component body never shows a series, so a client naming an attribute that
+    holds one cannot know it would replace or clear it."""
+    failures = tuple(
+        AttributeFailure(
+            attribute, "holds a series; change or remove it with PATCH on the network's series"
+        )
+        for attribute in attributes
+        if (parameter := held.find_parameter(attribute)) is not None
+        and parameter.value_kind is ValueKind.SERIES
     )
+    if failures:
+        raise InvalidComponentAttributesError(
+            f"invalid attributes for {held.component_type} {held.name!r}: "
+            + ", ".join(failure.attribute for failure in failures)
+            + " hold a series",
+            failures,
+        )
 
 
 def _build_update_title(component_type: str, held: ComponentModel, updated: ComponentModel) -> str:
@@ -2060,14 +2159,29 @@ def _build_update_title(component_type: str, held: ComponentModel, updated: Comp
     return title
 
 
-def _split_merge_patch(patch: schemas.ComponentUpdate) -> tuple[dict[str, Any], list[str]]:
-    """A ``name`` is passed on as a change, which renames unless it is the held name."""
+def _split_merge_patch(
+    patch: schemas.ComponentUpdate, held: ComponentModel
+) -> tuple[dict[str, Any], list[str]]:
+    """A ``name`` other than the held one is passed on as a change, which renames."""
     named = dict(patch.attributes)
-    if "name" in patch.model_fields_set:
+    if "name" in patch.model_fields_set and patch.name != held.name:
         named["name"] = patch.name
     changed = {attribute: value for attribute, value in named.items() if value is not None}
     cleared = [attribute for attribute, value in named.items() if value is None]
     return changed, cleared
+
+
+def _get_component(
+    network: Network, declared: ComponentType, component_name: str
+) -> ComponentModel:
+    """Matched among the type's components rather than by key, so a component stored
+    under another casing of the type is found, as the listing finds it."""
+    for component in network.list_components(declared.name):
+        if component.name == component_name:
+            return component
+    raise ComponentNotFoundError(
+        f"network {network.name!r} holds no {declared.name} {component_name!r}"
+    )
 
 
 def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> None:

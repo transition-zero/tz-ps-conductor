@@ -35,15 +35,6 @@ class TelemetryConfigConflictError(ComposerError): ...
 class ComponentNotFoundError(ComposerError): ...
 
 
-class ComponentEditRefusedError(ComposerError):
-    """``index`` is the position of the refused edit, and ``cause`` the error it raised."""
-
-    def __init__(self, index: int, cause: ValueError) -> None:
-        super().__init__(f"edit {index}: {cause}")
-        self.index = index
-        self.cause = cause
-
-
 class SeriesNotFoundError(ComposerError): ...
 
 

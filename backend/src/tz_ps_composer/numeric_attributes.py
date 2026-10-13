@@ -55,15 +55,6 @@ def _find_boolean_reason(value: object) -> str | None:
     return _BOOLEAN_REASON if isinstance(value, bool) else None
 
 
-def sort_failures_by_attribute(
-    failures: Sequence[AttributeFailure], attributes: Mapping[str, object]
-) -> list[AttributeFailure]:
-    """In the order of ``attributes``; a failure for an attribute it does not hold goes
-    last."""
-    positions = {attribute: position for position, attribute in enumerate(attributes)}
-    return sorted(failures, key=lambda failure: positions.get(failure.attribute, len(positions)))
-
-
 @contextmanager
 def validate_numeric_attributes(
     component_type: str,
