@@ -13,7 +13,8 @@ class LogSource(StrEnum):
     SOLVER = "solver"
     PYPSA = "pypsa"
     LINOPY = "linopy"
-    # A line the run store writes itself: a restart, or the lines the cap dropped.
+    # A line Composer writes itself: the solve call a solver makes, a restart, or the
+    # lines the cap dropped.
     COMPOSER = "composer"
 
 

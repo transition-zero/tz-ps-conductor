@@ -67,7 +67,7 @@ export function RunNetworkButton({
 	const create = useCreateRun({
 		mutation: {
 			mutationFn: ({ project, name }) =>
-				createRun(project, name, {
+				createRun(project, name, undefined, {
 					headers: { "Idempotency-Key": idempotencyKey.current ?? "" },
 				}),
 		},

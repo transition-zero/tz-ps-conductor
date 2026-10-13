@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    JsonValue,
     RootModel,
     ValidationError,
     model_validator,
@@ -27,6 +28,7 @@ from tz_ps_models import (
     ReferenceStrength,
     RunLogLine,
     SeriesSupport,
+    SolveOption,
     ValueType,
     validate_addressable_name,
 )
@@ -471,6 +473,10 @@ class StandardTypePage(BaseModel):
     items: list[StandardType]
 
 
+class SolveOptionPage(BaseModel):
+    items: list[SolveOption]
+
+
 class CurveSupport(BaseModel):
     x: str
     scaled_by: str | None
@@ -522,6 +528,12 @@ class ComponentTypeDescription(BaseModel):
     referenced_by: list[IncomingReference]
 
 
+class RunCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    solve_params: dict[str, JsonValue] = {}
+
+
 class Run(BaseModel):
     id: str
     status: RunStatus
@@ -534,6 +546,7 @@ class Run(BaseModel):
     finished_at: datetime | None = None
     objective: ExtendedFloat | None = None
     solve_seconds: float | None = None
+    solve_params: dict[str, JsonValue]
 
 
 class RunPage(BaseModel):

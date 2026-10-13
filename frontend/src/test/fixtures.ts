@@ -194,6 +194,7 @@ export function run(id: string, overrides: Partial<Run> = {}): Run {
 		solve_seconds: null,
 		network: null,
 		output_version_id: null,
+		solve_params: {},
 		...overrides,
 	};
 }
