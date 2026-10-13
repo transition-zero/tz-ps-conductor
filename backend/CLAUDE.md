@@ -1084,21 +1084,21 @@ repeated here.
     (`Tech` only), `latitude` and `longitude` (`Node` only) and the inputs Calliope works
     out itself (on none). `UNNAMEABLE_DIMENSIONS` says which dimensions a type may not
     name, because the component already is that node or tech.
-  - **R1 to R4 run when a component is written**, in the class's validator: a value's
-    kind (R1), a series only where the base takes one (R2), the name's grammar, family
-    and order (R3), scalars only in `unmapped` (R4). Each refusal is 422
+  - **The component checks run when a component is written**, in the class's validator: a
+    value's kind, a series only where the base takes one, the name's grammar, family
+    and order, scalars only in `unmapped`. Each refusal is 422
     `invalid-component-attributes` naming the attribute.
-  - **R5 to R10 run in `validate()`, and so at every save and solve**, through
-    `CalliopeFramework.list_network_problems` (`rules.py`): one `Global`, named `global`
-    (R5); a `TechNode` named `{tech}@{node}` and not of a transmission tech (R6); links
+  - **The whole-network checks run in `validate()`, and so at every save and solve**, through
+    `CalliopeFramework.list_network_problems` (`rules.py`): one `Global`, named `global`;
+    a `TechNode` named `{tech}@{node}` and not of a transmission tech; links
     set on a transmission tech alone, to two different nodes, and no `Tech` input naming
-    `nodes` (R7); the shape of `Global.math` and only declared dimensions (R8); one set
-    of dimensions per family per tech (R9); one level per family (R10). A problem about
+    `nodes`; the shape of `Global.math` and only declared dimensions; one set
+    of dimensions per family per tech; one level per family. A problem about
     a component as a whole is located at its `name`. The rules read every value as held,
     because a component that failed to build its class can hold any kind, and they must
     not raise.
   - **Renaming a `Tech` or `Node` does not rename its `TechNode`s.** The references
-    follow, the name does not, and R6 refuses the save; rename both in one
+    follow, the name does not, and the `TechNode` naming check refuses the save; rename both in one
     `components:batch`.
   - **A file becomes a network in two steps.** `tz_ps_reader_calliope` reads a NetCDF
     file with xarray, no Calliope, into a `ReadModel`, refusing what Composer cannot
@@ -1119,7 +1119,7 @@ repeated here.
     writes no file: `math_files` carries each custom maths file for the solver to write.
     Calliope resolves `math_paths` against `definition_path` itself unless that path is
     an existing file, so pass the directory the files are in.
-  - **`tz_ps_solver_calliope` checks R5 to R10 again before it builds anything**, because
+  - **`tz_ps_solver_calliope` runs the whole-network checks again before it builds anything**, because
     a handover may come from a client that never called `validate()`. It places each
     result by its dimensions: over `nodes` on the `Node`, over `techs` on the `Tech`, over
     both on the `TechNode`, or on a transmission `Tech` with `nodes=` in the name, and

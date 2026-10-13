@@ -1,8 +1,5 @@
 """Calliope's whole-network rules, which ``validate()`` runs at every save.
 
-R5 to R10 are named as in docs/specs/2026-10-01-calliope-framework-design.md, "Rules the
-framework enforces".
-
 A component that failed to build its class is a generic ``ComponentModel`` holding any
 value of any kind, and these rules must not raise for it, so every value is read as held
 and checked for its kind before use.
@@ -35,7 +32,8 @@ _MATH_NAME: Final = re.compile(r"[^_^\d]\w*")
 
 _Components = Mapping[str, Sequence[ComponentModel]]
 # (type, name, attribute, dimension names) of one held family member. A tuple, so holders
-# sort by type, name and attribute, which is where R9 and R10 locate a problem.
+# sort by type, name and attribute, which is where the dimension-set and level checks
+# locate a problem.
 _Holder = tuple[str, str, str, frozenset[str]]
 
 
@@ -60,8 +58,8 @@ def _group_by_type(model: NetworkModel) -> _Components:
 
 def _list_inputs(model: NetworkModel, component: ComponentModel) -> list[tuple[str, AttributeName]]:
     """Every input the component holds, as a constant or a series, parsed, custom inputs in
-    ``unmapped`` included. A name that does not parse is R3's to refuse at write, so it is
-    left out here."""
+    ``unmapped`` included. A name that does not parse is refused when the component is
+    written, so it is left out here."""
     declared = model.find_component_type(component.component_type)
     held = dict.fromkeys(
         [

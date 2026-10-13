@@ -145,7 +145,7 @@ def _(validation_context: ValidationContext, family: str, first: str, second: st
     validation_context.network = network
 
 
-@given("a Calliope network that breaks R5, R6, R7, R9 and R10 once each")
+@given("a Calliope network that breaks five whole-network checks once each")
 def _(validation_context: ValidationContext) -> None:
     network = _build_network()
     network.add_component("Global", "settings")

@@ -123,7 +123,7 @@ def _as_solve_error(error: Exception) -> SolveError:
 
 
 def _write_math_files(directory: Path, math_files: Mapping[str, Mapping[str, Any]]) -> None:
-    """Each path is built from a maths name that R8 has already checked is one
+    """Each path is built from a maths name that the `Global.math` check has already shown to be one
     snake_case word, so none leaves ``directory``."""
     for relative, content in math_files.items():
         path = directory / relative
