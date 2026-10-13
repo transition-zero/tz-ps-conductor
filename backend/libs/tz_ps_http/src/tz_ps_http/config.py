@@ -7,6 +7,7 @@ from tz_ps_models import Config
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
+DEFAULT_MAX_IMPORT_BYTES = 1 << 30
 
 
 class HttpServerConfig(Config):
@@ -15,3 +16,4 @@ class HttpServerConfig(Config):
     host: str = DEFAULT_HOST
     port: int = Field(default=DEFAULT_PORT, ge=1)
     allowed_origins: list[str] = Field(default_factory=list)
+    max_import_bytes: int = Field(default=DEFAULT_MAX_IMPORT_BYTES, ge=1)

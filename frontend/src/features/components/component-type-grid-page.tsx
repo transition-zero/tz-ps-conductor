@@ -4,10 +4,12 @@ import {
 	useQuery,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, notFound, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
+import { SeriesSheet } from "#/features/series/series-sheet";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
+import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import {
 	getGetNetworkSeriesIndexQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
@@ -68,12 +70,9 @@ export async function loadComponentTypeGridPage(
 		void queryClient.prefetchQuery(
 			getGetNetworkSeriesIndexQueryOptions(project, network),
 		);
-		const types = await queryClient.ensureQueryData(
+		await queryClient.ensureQueryData(
 			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 		);
-		if (!types.items.some((item) => item.url_token === type)) {
-			throw notFound();
-		}
 		await Promise.all([
 			queryClient.ensureQueryData(
 				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
@@ -83,7 +82,7 @@ export async function loadComponentTypeGridPage(
 			),
 		]);
 	} catch (error) {
-		throw notFoundFrom(error, { project, network });
+		throw notFoundFrom(error, { project, network, componentType: type });
 	}
 }
 
@@ -111,9 +110,10 @@ export function ComponentTypeGridPage({
 	add?: boolean;
 }) {
 	const navigate = useNavigate();
-	const {
-		data: { framework, version_id: versionId },
-	} = useSuspenseQuery(getGetNetworkSuspenseQueryOptions(project, network));
+	const { data: networkRead } = useSuspenseQuery(
+		getGetNetworkSuspenseQueryOptions(project, network),
+	);
+	const { framework, version_id: versionId } = networkRead;
 	const base = versionId ?? "";
 	const { data: description } = useSuspenseQuery(
 		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
@@ -160,6 +160,14 @@ export function ComponentTypeGridPage({
 	);
 	const [adding, setAdding] = useState(add);
 	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
+	const [seriesOf, setSeriesOf] = useState<{ field: string; key: string }>();
+	const openSeries = useCallback(
+		(field: FieldDescription, row: DraftRow) =>
+			setSeriesOf({ field: field.name, key: row.key }),
+		[],
+	);
+	const seriesField = fields.find((field) => field.name === seriesOf?.field);
+	const seriesRow = rows.find((row) => row.key === seriesOf?.key);
 	const [selection, setSelection] = useState({ type, ids: NONE });
 	const selected = selection.type === type ? selection.ids : NONE;
 	const select = useCallback(
@@ -204,6 +212,7 @@ export function ComponentTypeGridPage({
 				componentType: description.component_type,
 				tokens,
 				series,
+				openSeries,
 				...draftEdits({ project, network, base, type, incoming, clearRefusal }),
 				duplicate: (row) => setSourced({ mode: "duplicate", row }),
 				editRow: (row) => setSourced({ mode: "edit", row }),
@@ -219,6 +228,7 @@ export function ComponentTypeGridPage({
 			description,
 			tokens,
 			series,
+			openSeries,
 			base,
 			incoming,
 			clearRefusal,
@@ -298,6 +308,27 @@ export function ComponentTypeGridPage({
 						No {typeLabel(type)} yet.
 					</p>
 				}
+			/>
+			<SeriesSheet
+				network={networkRead}
+				type={type}
+				componentType={description.component_type}
+				target={
+					seriesField &&
+					seriesRow && {
+						field: seriesField,
+						component: seriesRow.key,
+						value: seriesRow.body[seriesField.name],
+					}
+				}
+				held={
+					seriesField && seriesRow && series[seriesField.name]?.[seriesRow.key]
+				}
+				onOpenChange={(open) => {
+					if (!open) {
+						setSeriesOf(undefined);
+					}
+				}}
 			/>
 			<DeleteComponentsDialog
 				plan={deletes.plan}

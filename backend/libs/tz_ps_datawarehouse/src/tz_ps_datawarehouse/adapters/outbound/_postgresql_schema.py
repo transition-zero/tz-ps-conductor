@@ -94,6 +94,7 @@ VERSION = Table(
     Column("copied_from_project", Text, nullable=True),
     Column("copied_from_network", Text, nullable=True),
     Column("copied_from_version_id", Text, nullable=True),
+    Column("authoring_import_id", Text, nullable=True),
     Column("status", Text, nullable=False),
     Column("framework_name", Text, nullable=False),
     Column("network_description", Text, nullable=False),

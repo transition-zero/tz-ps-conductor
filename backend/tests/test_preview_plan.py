@@ -8,6 +8,7 @@ import pytest
 
 _SCRIPT = Path(__file__).parents[1] / "ci_scripts" / "preview_plan.py"
 _SHA = "0123456789abcdef0123456789abcdef01234567"
+_REPOSITORY = "transition-zero/tz-ps-composer"
 _PROVIDER = "projects/1/locations/global/workloadIdentityPools/p/providers/gh"
 _CONFIGURED = {
     "--project": "tz-previews",
@@ -19,11 +20,21 @@ _CONFIGURED = {
 
 
 def _run(
-    event: str = "labeled", *, pr: str = "354", sha: str = _SHA, **overrides: str
+    event: str = "issue_comment",
+    *,
+    comment: str = "/preview",
+    pr: str = "354",
+    sha: str = _SHA,
+    **overrides: str,
 ) -> subprocess.CompletedProcess[str]:
-    options = dict(_CONFIGURED)
+    options = {
+        "--state": "open",
+        "--head-repository": _REPOSITORY,
+        "--repository": _REPOSITORY,
+        **_CONFIGURED,
+    }
     options.update({f"--{name.replace('_', '-')}": value for name, value in overrides.items()})
-    argv = ["--event", event, "--pr", pr, "--sha", sha]
+    argv = ["--event", event, f"--comment={comment}", "--pr", pr, "--sha", sha]
     for option, value in options.items():
         argv += [option, value]
     return subprocess.run(
@@ -31,27 +42,100 @@ def _run(
     )
 
 
-def _plan(event: str = "labeled", **overrides: str) -> dict[str, str]:
+def _plan(event: str = "issue_comment", **overrides: str) -> dict[str, str]:
     completed = _run(event, **overrides)
     assert completed.returncode == 0, completed.stderr
     return dict(line.split("=", 1) for line in completed.stdout.splitlines())
 
 
-@pytest.mark.parametrize("event", ["labeled", "synchronize", "ready_for_review"])
-def test_a_label_a_push_or_a_ready_draft_deploys(event: str) -> None:
-    assert _plan(event)["action"] == "deploy"
+@pytest.mark.parametrize(
+    ("comment", "action"),
+    [
+        ("/preview", "deploy"),
+        ("/preview\n", "deploy"),
+        ("\t/preview\r\n", "deploy"),
+        ("  /preview stop  ", "teardown"),
+        ("/preview stop", "teardown"),
+    ],
+)
+def test_a_comment_that_is_exactly_a_command_plans_its_action(comment: str, action: str) -> None:
+    assert _plan(comment=comment)["action"] == action
 
 
-@pytest.mark.parametrize("event", ["unlabeled", "closed"])
-def test_removing_the_label_or_closing_the_pr_tears_the_preview_down(event: str) -> None:
-    assert _plan(event)["action"] == "teardown"
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "",
+        "Can someone /preview this?",
+        "> /preview",
+        "```\n/preview\n```",
+        "/preview now",
+        "/preview stop please",
+        "/previews",
+        "/Preview",
+        "/preview  stop",
+        "/preview $(echo injected)",
+        "/preview`echo injected`",
+        '/preview"; echo injected; "',
+        "${{ secrets.GITHUB_TOKEN }}",
+        "/preview\necho injected",
+        "\u00a0/preview",
+        "--event",
+    ],
+)
+def test_a_comment_that_is_not_exactly_a_command_plans_no_action(comment: str) -> None:
+    assert _plan(comment=comment)["action"] == "none"
 
 
-def test_an_event_the_workflow_does_not_handle_is_refused() -> None:
-    completed = _run("edited")
+@pytest.mark.parametrize("state", ["open", "closed"])
+def test_a_closed_pr_plans_a_teardown(state: str) -> None:
+    plan = _plan("pull_request_target", comment="", state=state)
+
+    assert plan["action"] == "teardown"
+    assert plan["refusal"] == ""
+
+
+@pytest.mark.parametrize("event", ["edited", "pull_request", "labeled"])
+def test_an_event_the_workflow_does_not_handle_is_refused(event: str) -> None:
+    completed = _run(event)
 
     assert completed.returncode == 2
-    assert "edited" in completed.stderr
+    assert event in completed.stderr
+
+
+def test_a_command_to_deploy_a_closed_pr_is_refused_as_closed() -> None:
+    plan = _plan(state="closed")
+
+    assert plan["action"] == "deploy"
+    assert plan["refusal"] == "closed"
+
+
+@pytest.mark.parametrize("head_repository", ["someone/tz-ps-composer", ""])
+def test_a_command_to_deploy_a_pr_from_a_fork_is_refused_as_from_a_fork(
+    head_repository: str,
+) -> None:
+    plan = _plan(head_repository=head_repository)
+
+    assert plan["action"] == "deploy"
+    assert plan["refusal"] == "fork"
+
+
+def test_a_deploy_refusal_names_a_closed_pr_before_a_fork() -> None:
+    assert _plan(state="closed", head_repository="someone/tz-ps-composer")["refusal"] == "closed"
+
+
+def test_a_deploy_of_an_open_pr_in_this_repository_is_not_refused() -> None:
+    assert _plan()["refusal"] == ""
+
+
+@pytest.mark.parametrize(
+    "overrides", [{"state": "closed"}, {"head_repository": "someone/tz-ps-composer"}, {"state": ""}]
+)
+def test_a_stop_command_is_not_refused_on_a_closed_or_fork_pr(overrides: dict[str, str]) -> None:
+    plan = _plan(comment="/preview stop", **overrides)
+
+    assert plan["action"] == "teardown"
+    assert plan["refusal"] == ""
 
 
 def test_the_service_and_the_image_are_named_for_the_pr() -> None:

@@ -16,23 +16,11 @@ import {
 	AlertDialogTitle,
 } from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
+import { saveFile } from "./save-file";
 import { type Solved, solvedNetworkQueryOptions } from "./solved";
 
 // Above this many values (timesteps × components) the download asks first.
 const LARGE_DOWNLOAD = 5_000_000;
-
-function saveJson(fileName: string, value: unknown) {
-	const url = URL.createObjectURL(
-		new Blob([JSON.stringify(value)], { type: "application/json" }),
-	);
-	const link = document.createElement("a");
-	link.href = url;
-	link.download = fileName;
-	document.body.append(link);
-	link.click();
-	link.remove();
-	URL.revokeObjectURL(url);
-}
 
 export function DownloadResults({ run, solved }: { run: Run; solved: Solved }) {
 	const network = useQuery(solvedNetworkQueryOptions(solved));
@@ -51,7 +39,12 @@ export function DownloadResults({ run, solved }: { run: Run; solved: Solved }) {
 		setAsking(false);
 		setBusy(true);
 		try {
-			saveJson(`run-${run.id}-results.json`, await getRunResults(run.id));
+			saveFile(
+				`run-${run.id}-results.json`,
+				new Blob([JSON.stringify(await getRunResults(run.id))], {
+					type: "application/json",
+				}),
+			);
 		} catch (error) {
 			toast.error(
 				readProblem(error)?.detail ?? "Could not download the results.",

@@ -76,6 +76,7 @@ class NetworkMirror:
         carried_from: StoredSeries | None = None,
         removed_series: frozenset[SeriesIdentity] = frozenset(),
         kept_timesteps: tuple[int, ...] | None = None,
+        authoring_import_id: str | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``created_at`` is the record's own creation time (its
         root commit's date on the git side), used only if this write turns out to be a
@@ -94,7 +95,14 @@ class NetworkMirror:
         with record_lock(path):
             held = StoredNetwork.created_at_in(path) if path.exists() else created_at
             self._warehouse._write_document(
-                path, document, held, reader, carried_from, removed_series, kept_timesteps
+                path,
+                document,
+                held,
+                reader,
+                carried_from,
+                removed_series,
+                kept_timesteps,
+                authoring_import_id,
             )
             return int(path.stat().st_mtime_ns)
 
