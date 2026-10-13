@@ -37,17 +37,24 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound._json_mirror import NetworkMirror
-from tz_ps_datawarehouse.adapters.outbound._paths import encode_project_segment, encode_segment
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import NetworkMirror
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    encode_project_segment,
+    encode_segment,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
 from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
     ComponentModel,
@@ -1324,7 +1331,7 @@ def _read_until_the_writer_is_done(
 _A_SECOND_PROCESS_HOLDING_THE_LOCK = """
 import sys, time
 from pathlib import Path
-from tz_ps_datawarehouse.adapters.outbound._paths import record_lock
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import record_lock
 
 with record_lock(Path(sys.argv[1])):
     print("hold", flush=True)

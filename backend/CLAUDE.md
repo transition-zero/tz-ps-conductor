@@ -260,7 +260,12 @@ repeated here.
   the one place an adapter is imported late, and there is no lazy attribute machinery.
   The `only the warehouse library names a storage adapter` import contract holds this. A
   test whose subject *is* a backend reaches it at its full path
-  (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`); shipped code does not.
+  (`tz_ps_datawarehouse.adapters.outbound.sqlite.run_store`); shipped code does not.
+- **`adapters/outbound/` has one folder for each database kind.** `git_document_store/`
+  holds the `GIT` and `NON_VERSIONED` adapters, `postgresql/` the PostgreSQL adapters and
+  `sqlite/` the SQLite stores. Each kind keeps its Alembic revisions in its own
+  `_migrations/`. A module that more than one kind imports stays in `adapters/outbound/`.
+  A module in a kind folder does not repeat the kind in its name.
 - **Only the composition root names an object store adapter.**
   `tz_ps_composer.dependencies.build_object_store(storage)` answers a `LocalObjectStore`
   rooted at `StorageConfig.object_store_path`; every other package holds the port. The
@@ -1362,7 +1367,7 @@ codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`
 #### The JSON mirror
 
 `GIT` keeps a live mirror of every record's *current* version in the layout
-`NON_VERSIONED` reads (`adapters.outbound._json_mirror`), so **switching back is a
+`NON_VERSIONED` reads (`adapters.outbound.git_document_store._json_mirror`), so **switching back is a
 setting, not a conversion**: flip `warehouse_kind` and run nothing. Only history is
 lost.
 
@@ -1436,11 +1441,11 @@ lost.
 
 ### Storage: the PostgreSQL warehouse
 
-- **Only the revisions in `adapters/outbound/_postgresql_migrations` create or change the
+- **Only the revisions in `adapters/outbound/postgresql/_migrations` create or change the
   schema,** an Alembic environment of its own beside the SQLite run store's. Both factories
   migrate to head before they answer, under one transaction-level advisory lock
   (`MIGRATION_LOCK_KEY`), so processes that start together apply each revision once. Change
-  `_postgresql_schema.py` and add a revision together; `test_postgresql_migrations.py`
+  `postgresql/_schema.py` and add a revision together; `test_postgresql_migrations.py`
   fails if they disagree. Author one from `backend/` with
   `uv run alembic -n postgresql revision -m "..."`, adding
   `-x url=postgresql+asyncpg://...` and `--autogenerate` against a running database.
@@ -1458,11 +1463,11 @@ lost.
   `value` row, each component one `component` row, and a removal is a row of its own,
   because two branches can remove one row. A version's live rows are a snapshot's rows plus
   the rows its segment added, less the rows its segment removed
-  (`_postgresql_lineage.build_live_rows_query`). Every snapshot is a keyframe, and every
+  (`postgresql._lineage.build_live_rows_query`). Every snapshot is a keyframe, and every
   version, the current one included, is read from its nearest keyframe; there is no current
   snapshot (design section 4.3). The first version is its own keyframe, and nothing changes
   a keyframe once it is written. A save diffs the document against its
-  parent's live rows and writes only what changed (`_postgresql_saves.build_change`).
+  parent's live rows and writes only what changed (`postgresql._saves.build_change`).
 - **The guard moves the current version, and nothing else.** `update_current_version` runs
   the guard `UPDATE` and touches no snapshot.
 - **A version takes a keyframe when its save brings `changes_since_keyframe` to
@@ -1470,7 +1475,7 @@ lost.
   becomes current, so a run's version that lost its race gets one too. The count is the
   rows added and removed since the nearest keyframe on its ancestor list, so a read of
   any version applies at most N changes past its keyframe. The keyframe is the version's
-  lineage read (`_postgresql_snapshots.write_keyframe`), written in the save's
+  lineage read (`postgresql._snapshots.write_keyframe`), written in the save's
   transaction. `keyframe_interval` is refused for every other kind, as `warehouse_url` is.
 - **`delete_version` locks the network row,** so no save adds a child while it checks. It
   refuses, in this order, an unknown version, the last version, the current version and a
@@ -1496,7 +1501,7 @@ lost.
   The `answered_numbers` test fixture fails any of those paths whose statement answers the
   `values` column.
 - **A handover crosses through DuckDB, never through Python** (design section 8).
-  `_postgresql_crossings` opens one DuckDB session that holds the parquet object and the
+  `postgresql._crossings` opens one DuckDB session that holds the parquet object and the
   database, attached through DuckDB's `postgres` extension. That session writes through a
   connection of its own, so a solve's or a person's parquet goes to `staging_value` first,
   and the save's transaction moves the rows beside the version row. The save's `finally`
@@ -1534,7 +1539,7 @@ lost.
   PostgreSQL reads the current version under the network lock, so a save with no guard
   never conflicts, where git can.
 - **A search finds the matching value rows first and the versions that hold them second**
-  (`_postgresql_search`). Each condition reads an index whose first column is `attribute`,
+  (`postgresql._search`). Each condition reads an index whose first column is `attribute`,
   so it reads the rows that match and not the rows of every version. A row is held by each
   version of its own network whose `ancestors` hold the row's `added_in` and none of its
   removals. That join reads the network's version rows through the primary key, not
@@ -1561,8 +1566,8 @@ lost.
   pysqlite emits BEGIN before DML only, so a SELECT inside `engine.begin()` runs outside
   the transaction and a read-then-write is last-write-wins however it is locked.
 - **Schema changes are migrations.** The tables are only created or changed by the
-  alembic revisions in `tz_ps_datawarehouse/adapters/outbound/_migrations`, run to head
-  at construction; there is no `create_all`. Change `_sqlite_schema.py` and add a
+  alembic revisions in `tz_ps_datawarehouse/adapters/outbound/sqlite/_migrations`, run to head
+  at construction; there is no `create_all`. Change `sqlite/_schema.py` and add a
   revision in the same commit with `uv run alembic revision --autogenerate -m "..."` from
   `backend/`. `test_migrations.py` fails if they disagree. A database with no version
   row is refused.
@@ -1571,7 +1576,7 @@ lost.
   gets its own empty database. Opening retries a SQLite I/O error for a few seconds,
   because Windows does not release a killed process's file straight away.
 - **An unreadable row costs its own row, not the query.**
-  `_sqlite_records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
+  `sqlite._records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
   it absent. The status column is authoritative: a FAILED row still reports a failure
   (`UNKNOWN`, fixed wording) and a SUCCEEDED row reports no outcome.
 - **The solver log is rows of `run_log_lines`, written by `RunStore.append_log(job_id,
