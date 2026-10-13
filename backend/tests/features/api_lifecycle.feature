@@ -71,6 +71,15 @@ Feature: Driving a solve over the HTTP API
     And generator "gas" reports a p of 30.0 then 20.0
     And every output series has one value per snapshot
 
+  Scenario: A generator with a start-up cost per snapshot saves and solves
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series item "generators/start_up_cost/gas" is put as [100.0, 200.0]
+    Then the API answers 200
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+
   # A Location header is a URL, so a name holding a space must arrive encoded. Built by
   # f-string it arrives raw, and a client following it reads a 404 for a network that
   # was created.

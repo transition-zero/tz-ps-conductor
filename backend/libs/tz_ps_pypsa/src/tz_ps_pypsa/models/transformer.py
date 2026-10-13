@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:e7cc49663f0da40d135391bad42663130e3fb6f5e3f814d2a87fc146368df367
+# Registry source: PyPSA/PyPSA v1.4.0
+# Registry hash: sha256:bbebc6ec0f6d96aaeed32f078fb0bdfc4d51d37f7ee4c4e6dfcf9f99ace20730
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Transformer component model (input fields only)."""
@@ -254,16 +254,17 @@ class Transformer(ComponentModel):
     v_ang_min: ExtendedFloat | None = Field(
         default=None,
         description=(
-            "Minimum voltage angle difference across the transformer.Placeholder "
-            "attribute not currently used."
+            "Deprecated and ignored. `v_ang_max` applies symmetrically as an absolute "
+            "voltage angle difference limit."
         ),
         json_schema_extra={"registry_default": "-Infinity"},
     )
     v_ang_max: ExtendedFloat | None = Field(
         default=None,
         description=(
-            "Maximum voltage angle difference across the transformer.Placeholder "
-            "attribute not currently used."
+            "Maximum magnitude of the voltage angle difference across the transformer "
+            "in degrees. Enforced in the optimisation as a symmetric cap on the angle "
+            "difference including the phase shift. Ignored when inf."
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )
