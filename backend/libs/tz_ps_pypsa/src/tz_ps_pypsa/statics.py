@@ -344,9 +344,10 @@ def _import_statics(
 
 
 def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:
-    own_name = _get_name(pypsa_network, "PyPSA.Network")
+    if name is None:
+        name = _get_name(pypsa_network, "PyPSA.Network")
     base_model = NetworkModel(
-        name=own_name if name is None else name,
+        name=name,
         framework_name=FRAMEWORK_NAME,
     )
 
