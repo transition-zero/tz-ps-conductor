@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -12,10 +13,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     Job,
+    JobAttempt,
     JobStatus,
+    LogLine,
     Outcome,
     RecordResult,
     Run,
+    RunLog,
     RunMeasurements,
     RunView,
     VersionId,
@@ -28,9 +32,15 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
     migrate_to_head,
     start_migrated_engine,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import JOBS, RUNS
+from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import JOBS, RUN_LOG_LINES, RUNS
+from tz_ps_datawarehouse.adapters.outbound._run_log_statements import (
+    LoggedAttempt,
+    RunLogStatements,
+)
 from tz_ps_datawarehouse.adapters.outbound._run_records import (
     build_job,
+    build_job_attempt,
+    build_log_line,
     build_run,
     build_run_request,
     build_run_view,
@@ -50,6 +60,7 @@ from tz_ps_datawarehouse.errors import (
     RunNotFoundError,
     UnknownJobError,
 )
+from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.run_store import (
     AsyncDurableRunStore,
     DurableRunStore,
@@ -65,23 +76,35 @@ def _build_now() -> datetime:
     return datetime.now(UTC)
 
 
+def _serialize_time(at: datetime) -> datetime:
+    return at
+
+
 _STATEMENTS = RunStatements(RUNS, JOBS, _build_now)
 
+_LOG_STATEMENTS = RunLogStatements(RUN_LOG_LINES, _serialize_time)
 
-def build_postgresql_run_store(url: str) -> DurableRunStore:
+_DEFAULT_LOG_CAP = LogCap()
+
+
+def build_postgresql_run_store(url: str, log_cap: LogCap = _DEFAULT_LOG_CAP) -> DurableRunStore:
     """Every call runs on one event loop thread of its own, which ends with the process."""
     started = start_migrated_engine(url)
-    return SyncDurableRunStore(PostgresqlRunStore(started.engine), started.loop_thread)
+    store = PostgresqlRunStore(started.engine, log_cap)
+    return SyncDurableRunStore(store, started.loop_thread)
 
 
-def build_async_postgresql_run_store(url: str) -> AsyncDurableRunStore:
+def build_async_postgresql_run_store(
+    url: str, log_cap: LogCap = _DEFAULT_LOG_CAP
+) -> AsyncDurableRunStore:
     migrate_to_head(url)
-    return PostgresqlRunStore(build_engine(url))
+    return PostgresqlRunStore(build_engine(url), log_cap)
 
 
 class PostgresqlRunStore(AsyncDurableRunStore):
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, log_cap: LogCap = _DEFAULT_LOG_CAP) -> None:
         self._engine = engine
+        self._log_cap = log_cap
 
     async def submit(
         self, request: RunRequest, *, idempotency_key: str | None = None
@@ -197,6 +220,50 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED
 
+    async def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
+        async with self._engine.begin() as connection:
+            logged = await _lock_attempt(connection, job_id, attempt)
+            if lines:
+                await connection.execute(_LOG_STATEMENTS.build_lines_insert(logged, lines))
+                await _drop_the_lines_past_the_cap(connection, logged, self._log_cap)
+        logger.debug("logged %d lines for job %r attempt %d", len(lines), job_id, attempt)
+
+    async def restart_log(self, job_id: str, attempt: int) -> None:
+        async with self._engine.begin() as connection:
+            logged = await _lock_attempt(connection, job_id, attempt)
+            deleted = await connection.execute(_LOG_STATEMENTS.build_attempt_delete(logged))
+            if deleted.rowcount:
+                await connection.execute(_LOG_STATEMENTS.build_restart_marker_insert(logged))
+        logger.info(
+            "restarted the log of job %r attempt %d: %d lines dropped",
+            job_id,
+            attempt,
+            deleted.rowcount,
+        )
+
+    async def read_log(
+        self,
+        run_id: str,
+        *,
+        after: int | None = None,
+        limit: int,
+        attempt: JobAttempt | None = None,
+    ) -> RunLog:
+        async with self._engine.connect() as connection:
+            found = await connection.execute(_STATEMENTS.build_run_id_query(run_id))
+            if found.one_or_none() is None:
+                raise_logged(logger, RunNotFoundError(run_id))
+            chosen = (
+                attempt if attempt is not None else await _find_latest_attempt(connection, run_id)
+            )
+            if chosen is None:
+                return RunLog(attempt=None, lines=[])
+            window = _LOG_STATEMENTS.build_window_query(run_id, chosen, after, limit)
+            rows = (await connection.execute(window)).all()
+        lines = sorted((build_log_line(row) for row in rows), key=lambda line: line.seq)
+        logger.debug("read %d log lines of run %r", len(lines), run_id)
+        return RunLog(attempt=chosen, lines=lines)
+
     async def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
         claim = _STATEMENTS.build_dispatch_claim(job_id, workflow_id)
         async with self._engine.begin() as connection:
@@ -248,3 +315,39 @@ async def _get_job(connection: AsyncConnection, job_id: str) -> Job:
 async def _advance(connection: AsyncConnection, job_id: str, values: dict[str, Any]) -> bool:
     advanced = await connection.execute(_STATEMENTS.build_job_advance(job_id, values))
     return bool(advanced.rowcount)
+
+
+async def _lock_attempt(connection: AsyncConnection, job_id: str, attempt: int) -> LoggedAttempt:
+    """Locks the job row, so two writes to one attempt's log run one after the other."""
+    locked = await connection.execute(_STATEMENTS.build_job_query(job_id).with_for_update())
+    row = locked.one_or_none()
+    if row is None:
+        raise_logged(logger, UnknownJobError(job_id))
+    return LoggedAttempt(row.run_id, job_id, attempt)
+
+
+async def _find_latest_attempt(connection: AsyncConnection, run_id: str) -> JobAttempt | None:
+    latest = await connection.execute(_LOG_STATEMENTS.build_latest_attempt_query(run_id))
+    return build_job_attempt(latest.one_or_none())
+
+
+async def _drop_the_lines_past_the_cap(
+    connection: AsyncConnection, logged: LoggedAttempt, cap: LogCap
+) -> None:
+    """A later drop takes the lines after the marker and adds to its count."""
+    counted = await connection.execute(_LOG_STATEMENTS.build_kept_count_query(logged))
+    excess = counted.scalar_one() - cap.head_lines - cap.tail_lines
+    if excess <= 0:
+        return
+    dropped_lines = _LOG_STATEMENTS.build_dropped_lines(logged, cap.head_lines, excess)
+    first = await connection.execute(_LOG_STATEMENTS.build_first_dropped_query(dropped_lines))
+    first_dropped = first.scalar_one()
+    await connection.execute(_LOG_STATEMENTS.build_dropped_delete(dropped_lines))
+    found = await connection.execute(_LOG_STATEMENTS.build_drop_marker_query(logged))
+    marker = found.one_or_none()
+    if marker is None:
+        insert = _LOG_STATEMENTS.build_drop_marker_insert(logged, first_dropped, excess)
+        await connection.execute(insert)
+        return
+    update = _LOG_STATEMENTS.build_drop_marker_update(marker.seq, marker.dropped + excess)
+    await connection.execute(update)

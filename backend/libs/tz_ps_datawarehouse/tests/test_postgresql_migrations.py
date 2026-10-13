@@ -27,7 +27,7 @@ SPINE_TABLES = {"project", "project_alias", "network", "version"}
 LINEAGE_TABLES = {"component", "component_removal", "value", "value_removal"}
 SNAPSHOT_TABLES = {"snapshot", "snapshot_component", "snapshot_value"}
 STAGING_TABLES = {"staging_value"}
-RUN_STORE_TABLES = {"runs", "jobs"}
+RUN_STORE_TABLES = {"runs", "jobs", "run_log_lines"}
 ALEMBIC_VERSION = "alembic_version"
 EVERY_TABLE = (
     SPINE_TABLES

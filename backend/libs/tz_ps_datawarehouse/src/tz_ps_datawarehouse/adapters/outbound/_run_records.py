@@ -13,11 +13,14 @@ from tz_ps_models import (
     ExtendedFloat,
     FailureReason,
     Job,
+    JobAttempt,
     JobStatus,
+    LogSource,
     NetworkRef,
     Outcome,
     RecordResult,
     Run,
+    RunLogLine,
     RunView,
     VersionId,
 )
@@ -82,6 +85,16 @@ def build_job(row: Row[Any]) -> Job:
     return _build_attempt(row, started_at=row.started_at, finished_at=row.finished_at)
 
 
+def build_log_line(row: Row[Any]) -> RunLogLine:
+    return RunLogLine(
+        seq=row.seq, at=_parse_time(row.at), source=LogSource(row.source), text=row.text
+    )
+
+
+def build_job_attempt(row: Row[Any] | None) -> JobAttempt | None:
+    return None if row is None else JobAttempt(job_id=row.job_id, attempt=row.attempt)
+
+
 def report_refused_dispatch(job: Job) -> RecordResult:
     logger.info("job %r is already dispatched as workflow %r", job.job_id, job.workflow_id)
     return RecordResult.DUPLICATE
@@ -121,6 +134,10 @@ def _build_attempt(
 
 
 def _parse_timestamp(stored: datetime | str | None) -> datetime | None:
+    return None if stored is None else _parse_time(stored)
+
+
+def _parse_time(stored: datetime | str) -> datetime:
     """SQLite stores a time as text, and PostgreSQL answers a ``datetime``."""
     return datetime.fromisoformat(stored) if isinstance(stored, str) else stored
 

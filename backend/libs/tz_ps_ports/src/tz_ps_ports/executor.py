@@ -22,3 +22,13 @@ class Executor(Protocol):
         be written into a durable queue per job.
         """
         ...
+
+
+class ImportExecutor(Protocol):
+    """Kept apart from ``Executor`` because an import is not a solve: a solve-only
+    executor owes it nothing."""
+
+    def submit_import(self, import_id: str) -> None:
+        """Schedule the import off the caller's thread and return. The implementer reads
+        the request from the import's record, never from a queue payload."""
+        ...

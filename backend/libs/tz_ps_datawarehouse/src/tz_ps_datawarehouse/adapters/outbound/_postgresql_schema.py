@@ -104,6 +104,7 @@ VERSION = Table(
     Column("copied_from_project", Text, nullable=True),
     Column("copied_from_network", Text, nullable=True),
     Column("copied_from_version_id", Text, nullable=True),
+    Column("authoring_import_id", Text, nullable=True),
     Column("status", Text, nullable=False),
     Column("framework_name", Text, nullable=False),
     Column("network_description", Text, nullable=False),
@@ -282,4 +283,21 @@ JOBS = Table(
     Column("started_at", DateTime(timezone=True), nullable=True),
     Column("finished_at", DateTime(timezone=True), nullable=True),
     Column("workflow_id", Text, nullable=True),
+)
+
+RUN_LOG_LINES = Table(
+    "run_log_lines",
+    METADATA,
+    # BY DEFAULT, not ALWAYS: a drop marker takes the seq of the first line it drops.
+    Column("seq", BigInteger, Identity(always=False), primary_key=True),
+    Column("run_id", Text, nullable=False),
+    Column("job_id", Text, nullable=False),
+    Column("attempt", Integer, nullable=False),
+    Column("at", DateTime(timezone=True), nullable=False),
+    Column("source", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    # Set on the one line that stands for what the cap dropped, and counts them.
+    Column("dropped", Integer, nullable=True),
+    Index(None, "run_id", "seq"),
+    Index(None, "job_id", "attempt", "seq"),
 )

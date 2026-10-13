@@ -19,15 +19,19 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     ExtendedFloat,
     FailureReason,
+    ImportFailureReason,
+    ImportStatus,
     NetworkRef,
     NetworkStatus,
     ReferenceKind,
     ReferenceStrength,
+    RunLogLine,
     SeriesSupport,
     ValueType,
     validate_addressable_name,
 )
 from tz_ps_models.values import MetadataValue
+from tz_ps_ports import LoadFailureReason
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -537,6 +541,35 @@ class RunPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class RunLogAttempt(BaseModel):
+    job_id: str
+    attempt: int
+
+
+class RunLogPage(BaseModel):
+    lines: list[RunLogLine]
+    next_after: int | None
+    complete: bool
+    attempt: RunLogAttempt | None
+
+
+class NetworkImport(BaseModel):
+    id: str
+    status: ImportStatus
+    project: str
+    name: str
+    framework: str
+    file_name: str
+    submitted_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+    failure_reason: ImportFailureReason | None = None
+    load_failure_reason: LoadFailureReason | None = None
+    network: Network | None = None
+    warnings: list[WriteWarning]
 
 
 SeriesByComponent = dict[str, list[float]]

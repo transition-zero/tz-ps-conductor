@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
     DurableRunStore,
+    LogCap,
     NetworkWarehouse,
     ProjectWarehouse,
     StorageConfig,
@@ -169,12 +170,16 @@ def _sqlite_run_store_through_the_async_form(
 
 
 def _postgresql_run_store(database_url: str, request: pytest.FixtureRequest) -> DurableRunStore:
+    return _build_postgresql_run_store(request, LogCap())
+
+
+def _build_postgresql_run_store(request: pytest.FixtureRequest, log_cap: LogCap) -> DurableRunStore:
     loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
     url = request.getfixturevalue("postgresql_url")
     migrate_to_head(url)
     engine = build_engine(url)
     request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
-    return SyncDurableRunStore(PostgresqlRunStore(engine), loop_thread)
+    return SyncDurableRunStore(PostgresqlRunStore(engine, log_cap), loop_thread)
 
 
 @pytest.fixture(
@@ -183,6 +188,29 @@ def _postgresql_run_store(database_url: str, request: pytest.FixtureRequest) -> 
 )
 def run_store(request: pytest.FixtureRequest, database_url: str) -> DurableRunStore:
     """A new backend joins the contract suite by joining `params`."""
+    store: DurableRunStore = request.param(database_url, request)
+    return store
+
+
+_SMALL_LOG_CAP = LogCap(head_lines=2, tail_lines=3)
+
+
+def _capped_sqlite_run_store(database_url: str, request: pytest.FixtureRequest) -> DurableRunStore:
+    return SqliteRunStore(database_url, _SMALL_LOG_CAP)
+
+
+def _capped_postgresql_run_store(
+    database_url: str, request: pytest.FixtureRequest
+) -> DurableRunStore:
+    return _build_postgresql_run_store(request, _SMALL_LOG_CAP)
+
+
+@pytest.fixture(
+    params=[_capped_sqlite_run_store, _capped_postgresql_run_store],
+    ids=["sqlite", "postgresql"],
+)
+def capped_run_store(request: pytest.FixtureRequest, database_url: str) -> DurableRunStore:
+    """Keeps two lines at the head of an attempt and three at the tail."""
     store: DurableRunStore = request.param(database_url, request)
     return store
 

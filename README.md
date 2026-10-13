@@ -61,8 +61,10 @@ Everything is kept under `~/tz-ps-composer`:
 | --- | --- |
 | `projects/` | The current version of each project and its networks, one directory per record. |
 | `.git/` | Every version of each of them. |
-| `state/` | The run and job records, and the checkpoints that resume a solve after a restart. |
+| `state/` | The run, job and import records, each run's solver log, and the checkpoints that resume a solve or an import after a restart, when the restarted server runs the same workflow version. |
 | `objects/` | What a solve reads and writes while it runs. |
+| `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
+| `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
 | `logs/tz-ps-composer.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
 | `config.json` | Optional, and never written by Composer. See [Configuration](backend/README.md#configuration). |
 
@@ -104,7 +106,7 @@ TruffleHog, the HiGHS solver) is fetched by `make install` or on first use.
   (for example `winget install ezwinports.make`) and run `make` from Git Bash, or work
   in WSL.
 - [**uv**](https://docs.astral.sh/uv/) — manages the backend's Python version, virtual
-  environment, and dependencies. It installs a suitable Python itself (3.11 to 3.13),
+  environment, and dependencies. It installs a suitable Python itself (3.12 to 3.13),
   so no separate Python is needed. Install it via uv's
   [installation instructions](https://docs.astral.sh/uv/getting-started/installation/).
 - [**Node.js**](https://nodejs.org/) 22.18 or later (23.6 or later on the 23 line; CI
@@ -179,7 +181,8 @@ docker run --rm -p 8080:8080 -v tz-ps-data:/data -e TZ_PS_COMPOSER_SEED=1 tz-ps-
 owner (`--user "$(id -u):$(id -g)"`, which runs it as root when that owner is root);
 otherwise it stops at start with a permission error
 naming the folder. It holds the git-versioned warehouse, the run store, the
-object store and the logs (`/data/logs`), so a container can be replaced and started
+object store, the uploaded files waiting to be imported (`/data/imports`) and the logs
+(`/data/logs`), so a container can be replaced and started
 again on the same storage. Without a mount, Docker makes an anonymous volume, which
 `--rm` deletes with the container.
 
@@ -196,16 +199,65 @@ that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
 anything non-empty runs `tz-ps-composer seed` before `serve`; seeding is safe to repeat
 on the same storage. The image ships its own config, `deploy/config.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
-console and to `/data/logs/tz-ps-composer.log`. To change the config, for example to the
+console and to `/data/logs/tz-ps-composer.log`. The solver's output also reaches the
+console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
+change the config, for example to the
 non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
 
+### Import a network file
+
+To load a PyPSA NetCDF (`.nc`) file, open a project, select **New network**, then
+**Load a model**. Choose the file, set the name and the framework, and select **Import
+model**. The network opens with an **Imported** summary: the component counts, the time
+axis, and any warnings from the reader. The file becomes version 1 of a new network.
+
+An import is a job. The API accepts the file, stores it in the `imports/` directory
+under the storage root (`/data/imports/` in Docker), and answers before it reads the
+file. The import then runs in the background. If you close the dialog, the import
+continues, and a message tells you when it ends. If the server stops, the import
+starts again from the stored file when the server starts again, as long as the new
+server runs the same workflow version (`APPLICATION_VERSION`). After an upgrade that
+changes it, the import runs again from the stored file when the server starts. The file is deleted when
+the import ends, whether it succeeded or failed, unless the server stops between
+recording the outcome and deleting the file, which leaves the file in `imports/`.
+
+The server refuses a file larger than `http_server.max_import_bytes`, with 413
+`file-too-large`. The default is 1 GiB (1073741824 bytes). To change the limit, set it in
+the config, for example `{"http_server": {"max_import_bytes": 2147483648}}`. The app does
+not send a file larger than 1 GiB, whatever the server's limit is, so a larger file goes
+through the API only.
+
+The same import through the API, with the container above and its `sample` project:
+
+```bash
+curl -s -F file=@backend/tests/fixtures/example_3.nc \
+  'localhost:8080/api/projects/sample/networks:import?name=example_3&framework=pypsa'
+curl -s localhost:8080/api/imports/<id>    # repeat until "status" is "succeeded" or "failed"
+```
+
+The upload answers 202 with the import's `id`, and a `Location` header that points to
+`/api/imports/<id>`. The project, the name and the framework are checked before the file
+is stored: a missing project is 404, a name that is in use is 409, and a framework that
+cannot read files is 422. A file that the framework cannot read does not fail the
+upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
+`network-file-unreadable` with the reader's `error`. When the import succeeds,
+`network` holds the new network and `warnings` holds the reader's warnings.
+
 ## Previews
 
-Add the `preview` label to a pull request to deploy it to its own Cloud Run service. The
-PR gets one comment with the preview's URL and the commit it was built from. Each push
-redeploys it, and removing the label or closing the PR deletes it.
+A member of the `software-team` team comments exactly `/preview` on a pull request to
+deploy it to its own Cloud Run service. The PR gets one comment with the preview's URL and
+the commit it was built from. A push does not redeploy it: comment `/preview` again.
+Comment `/preview stop` to delete the preview. Closing or merging the PR also deletes it
+while the PR carries the `preview` label, which the workflow sets when a deploy starts.
+The workflow reacts to the comment: eyes when it accepts the command, a rocket when it
+finishes, and a thumbs-down when it refuses, with the reason in the run's summary. If the
+PR closes before the deploy starts, nothing is deployed, the comment gets a confused
+reaction, and the workflow posts a comment saying so. If a run fails, the workflow posts a
+comment linking to it. A draft is deployed like any other open PR, and a PR from a fork is
+not.
 
 Open the URL in a browser and sign in with your TZ Google account. No other account can
 open a preview.
@@ -213,8 +265,6 @@ open a preview.
 A preview starts with the sample project and keeps nothing. When it has no requests for
 up to 15 minutes, the instance shuts down: its data is lost, and a solve still running
 stops. The next visit starts a fresh, seeded instance.
-
-A draft PR onto a feature branch is not deployed; mark it ready, or target `main`.
 
 The one-off Google Cloud setup and the repository variables are in the header of
 `.github/workflows/preview.yml`.

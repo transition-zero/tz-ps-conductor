@@ -8,6 +8,7 @@ import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import type { Framework } from "#/sdk/generated/model/framework";
 import type { FrameworkPage } from "#/sdk/generated/model/frameworkPage";
 import type { Network } from "#/sdk/generated/model/network";
+import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import type { NetworkPage } from "#/sdk/generated/model/networkPage";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Project } from "#/sdk/generated/model/project";
@@ -202,4 +203,27 @@ export function runPage(
 	{ total = items.length }: { total?: number } = {},
 ): RunPage {
 	return { items, total, limit: 50, offset: 0 };
+}
+
+export function networkImport(
+	id: string,
+	overrides: Partial<NetworkImport> = {},
+): NetworkImport {
+	return {
+		id,
+		status: "queued",
+		project: "Sandbox",
+		name: "example_3",
+		framework: "PyPSA",
+		file_name: "example_3.nc",
+		submitted_at: "2026-10-09T09:00:00Z",
+		started_at: null,
+		finished_at: null,
+		error: null,
+		failure_reason: null,
+		load_failure_reason: null,
+		network: null,
+		warnings: [],
+		...overrides,
+	};
 }

@@ -338,11 +338,14 @@ class NetworkWarehouse(Protocol):
         *,
         description: str = "",
         copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo:
         """Create the first version of a network filed under ``network.project``.
 
-        ``copied_from`` is genealogy: a backend keeping it answers it on this version
-        alone, on every read; a ``NON_VERSIONED`` backend accepts it and stores nothing.
+        ``copied_from`` and ``authoring_import_id`` are answered on this version alone,
+        on every read. A ``NON_VERSIONED`` backend keeps no genealogy, so it stores no
+        ``copied_from``; it must keep ``authoring_import_id`` until the network's next
+        write, which is long enough for a replayed import to find the network it saved.
 
         The project-record lock is held across the project-existence check and the
         write. ``ProjectWarehouse.delete`` checks for remaining networks under that
@@ -700,6 +703,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         description: str = "",
         copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo: ...
 
     async def update(

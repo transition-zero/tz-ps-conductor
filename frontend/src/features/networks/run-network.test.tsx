@@ -37,6 +37,7 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
+import { FakeLog } from "#/test/run-log";
 import { server } from "#/test/server";
 
 const PAGE = "/projects/Iberia%202035/networks/iberia-base";
@@ -748,4 +749,124 @@ test("a run left in flight on the network page keeps polling from the tree until
 			tree().queryByRole("img", { name: "Status: running" }),
 		).not.toBeInTheDocument(),
 	);
+});
+
+function preview() {
+	return screen.queryByRole("log", { name: "Latest solver output" });
+}
+
+function previewLines() {
+	return Array.from(
+		preview()?.querySelectorAll("li") ?? [],
+		(line) => line.textContent,
+	);
+}
+
+test("hovering over a running run's pill previews its last lines, and they follow the solver", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeNetwork();
+	arrangeRuns([RUNNING]);
+	const log = new FakeLog().serve();
+	log.numbered(1, 30);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.hover(await pill());
+	await tick(1_000);
+
+	// Assert
+	await waitFor(() => expect(previewLines()).toHaveLength(20));
+	expect(previewLines()[0]).toBe("line 11");
+	expect(previewLines().at(-1)).toBe("line 30");
+	expect(preview()).toHaveAttribute("aria-live", "off");
+	log.numbered(31, 32);
+	await tick(2_000);
+	await waitFor(() => expect(previewLines().at(-1)).toBe("line 32"));
+	expect(previewLines()[0]).toBe("line 13");
+});
+
+test("focusing a running run's pill opens the preview, and says when the solver has written nothing", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeNetwork();
+	arrangeRuns([QUEUED]);
+	new FakeLog().serve();
+	await renderWithRouter({ initialLocation: PAGE });
+	const link = await pill();
+
+	// Act
+	await act(() => link.focus());
+	await tick(1_000);
+
+	// Assert
+	await waitFor(() => expect(preview()).toBeInTheDocument());
+	expect(preview()).toHaveTextContent("Waiting for the solver to start.");
+	expect(link).toHaveFocus();
+	expect(link).toHaveAccessibleName("Queued");
+});
+
+test("the preview reads the log only while it is open", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeNetwork();
+	arrangeRuns([RUNNING]);
+	const log = new FakeLog().serve();
+	log.numbered(1, 3);
+	await renderWithRouter({ initialLocation: PAGE });
+	const link = await pill();
+	await tick(10_000);
+	expect(log.reads).toHaveLength(0);
+
+	// Act
+	await userEvent.hover(link);
+	await tick(1_000);
+	await waitFor(() => expect(previewLines()).toHaveLength(3));
+	await tick(4_000);
+	const open = log.reads.length;
+	await userEvent.unhover(link);
+	await tick(1_000);
+	await waitFor(() => expect(preview()).not.toBeInTheDocument());
+	const closed = log.reads.length;
+	await tick(10_000);
+
+	// Assert
+	expect(open).toBeGreaterThan(1);
+	expect(log.reads).toHaveLength(closed);
+});
+
+test("a finished run's pill shows no preview", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeNetwork({ landed: () => true });
+	arrangeRuns([SUCCEEDED]);
+	const log = new FakeLog().serve();
+	await renderWithRouter({ initialLocation: PAGE });
+	const link = await pill();
+
+	// Act
+	await userEvent.hover(link);
+	await act(() => link.focus());
+	await tick(2_000);
+
+	// Assert
+	expect(preview()).not.toBeInTheDocument();
+	expect(log.reads).toHaveLength(0);
+});
+
+test("clicking a running run's pill opens the run", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([RUNNING]);
+	server.use(getGetRunMockHandler(RUNNING));
+	new FakeLog().serve();
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(await pill());
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Run r-1" }),
+	).toBeInTheDocument();
 });

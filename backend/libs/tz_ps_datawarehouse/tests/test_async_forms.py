@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextvars
 import inspect
 import threading
@@ -353,6 +354,39 @@ class TestTheSyncWrapper:
         running.close()
         release.set()
         assert has_returned
+
+    def test_a_call_still_running_when_the_block_closes_is_cancelled(self) -> None:
+        # Arrange
+        is_sleeping = threading.Event()
+        raised: list[BaseException] = []
+
+        class Sleeping:
+            async def exists(self, name: str) -> bool:
+                is_sleeping.set()
+                await asyncio.sleep(3600)
+                return True
+
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread())
+        projects = _sync_projects(Sleeping(), event_loop_thread)
+
+        def call() -> None:
+            try:
+                projects.exists("acme")
+            except concurrent.futures.CancelledError as error:
+                raised.append(error)
+
+        caller = threading.Thread(target=call, daemon=True)
+        caller.start()
+        is_sleeping.wait(timeout=10)
+
+        # Act
+        running.close()
+        caller.join(timeout=10)
+
+        # Assert
+        assert not caller.is_alive()
+        assert len(raised) == 1
 
 
 class _AnsweringProjects:

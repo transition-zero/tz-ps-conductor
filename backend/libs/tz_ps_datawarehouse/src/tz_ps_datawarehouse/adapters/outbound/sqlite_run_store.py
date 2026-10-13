@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,10 +15,13 @@ from sqlalchemy import Connection
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     Job,
+    JobAttempt,
     JobStatus,
+    LogLine,
     Outcome,
     RecordResult,
     Run,
+    RunLog,
     RunMeasurements,
     RunView,
     VersionId,
@@ -25,8 +29,14 @@ from tz_ps_models import (
 from tz_ps_models.run import validate_a_pinned_version
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._run_log_statements import (
+    LoggedAttempt,
+    RunLogStatements,
+)
 from tz_ps_datawarehouse.adapters.outbound._run_records import (
     build_job,
+    build_job_attempt,
+    build_log_line,
     build_run,
     build_run_request,
     build_run_view,
@@ -40,13 +50,14 @@ from tz_ps_datawarehouse.adapters.outbound._run_statements import (
     RunStatements,
 )
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_engine, migrate
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, RUNS
+from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS, RUN_LOG_LINES, RUNS
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
     RunNotFoundError,
     UnknownJobError,
 )
+from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 
 logger = logging.getLogger(__name__)
@@ -58,10 +69,15 @@ def _build_now_timestamp() -> str:
 
 _STATEMENTS = RunStatements(RUNS, JOBS, _build_now_timestamp)
 
+_DEFAULT_LOG_CAP = LogCap()
+
+_LOG_STATEMENTS = RunLogStatements(RUN_LOG_LINES, datetime.isoformat)
+
 
 class SqliteRunStore(DurableRunStore):
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, log_cap: LogCap = _DEFAULT_LOG_CAP) -> None:
         self._engine = build_engine(url)
+        self._log_cap = log_cap
         migrate(self._engine)
 
     def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
@@ -172,6 +188,43 @@ class SqliteRunStore(DurableRunStore):
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED
 
+    def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
+        with self._engine.begin() as connection:
+            logged = LoggedAttempt(self._get_job(connection, job_id).run_id, job_id, attempt)
+            if lines:
+                connection.execute(_LOG_STATEMENTS.build_lines_insert(logged, lines))
+                _drop_the_lines_past_the_cap(connection, logged, self._log_cap)
+        logger.debug("logged %d lines for job %r attempt %d", len(lines), job_id, attempt)
+
+    def restart_log(self, job_id: str, attempt: int) -> None:
+        with self._engine.begin() as connection:
+            logged = LoggedAttempt(self._get_job(connection, job_id).run_id, job_id, attempt)
+            dropped = connection.execute(_LOG_STATEMENTS.build_attempt_delete(logged)).rowcount
+            if dropped:
+                connection.execute(_LOG_STATEMENTS.build_restart_marker_insert(logged))
+        logger.info(
+            "restarted the log of job %r attempt %d: %d lines dropped", job_id, attempt, dropped
+        )
+
+    def read_log(
+        self,
+        run_id: str,
+        *,
+        after: int | None = None,
+        limit: int,
+        attempt: JobAttempt | None = None,
+    ) -> RunLog:
+        with self._engine.connect() as connection:
+            self._get_run(connection, run_id)
+            chosen = attempt if attempt is not None else _find_latest_attempt(connection, run_id)
+            if chosen is None:
+                return RunLog(attempt=None, lines=[])
+            window = _LOG_STATEMENTS.build_window_query(run_id, chosen, after, limit)
+            rows = list(connection.execute(window))
+        lines = sorted((build_log_line(row) for row in rows), key=lambda line: line.seq)
+        logger.debug("read %d log lines of run %r", len(lines), run_id)
+        return RunLog(attempt=chosen, lines=lines)
+
     def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
         with self._engine.begin() as connection:
             claim = _STATEMENTS.build_dispatch_claim(job_id, workflow_id)
@@ -227,6 +280,37 @@ class SqliteRunStore(DurableRunStore):
 
 def _create_run_row(connection: Connection, run: NewRun) -> None:
     connection.execute(_STATEMENTS.build_run_insert(run))
+
+
+def _find_latest_attempt(connection: Connection, run_id: str) -> JobAttempt | None:
+    latest = connection.execute(_LOG_STATEMENTS.build_latest_attempt_query(run_id))
+    return build_job_attempt(latest.one_or_none())
+
+
+def _drop_the_lines_past_the_cap(
+    connection: Connection, logged: LoggedAttempt, cap: LogCap
+) -> None:
+    """Runs after the append's insert, so its reads see this transaction's write lock and
+    no other writer's lines can land between them.
+
+    A later drop takes the lines after the marker and adds to its count.
+    """
+    total = connection.execute(_LOG_STATEMENTS.build_kept_count_query(logged)).scalar_one()
+    excess = total - cap.head_lines - cap.tail_lines
+    if excess <= 0:
+        return
+    dropped_lines = _LOG_STATEMENTS.build_dropped_lines(logged, cap.head_lines, excess)
+    first_dropped = connection.execute(
+        _LOG_STATEMENTS.build_first_dropped_query(dropped_lines)
+    ).scalar_one()
+    connection.execute(_LOG_STATEMENTS.build_dropped_delete(dropped_lines))
+    marker = connection.execute(_LOG_STATEMENTS.build_drop_marker_query(logged)).one_or_none()
+    if marker is None:
+        connection.execute(_LOG_STATEMENTS.build_drop_marker_insert(logged, first_dropped, excess))
+        return
+    connection.execute(
+        _LOG_STATEMENTS.build_drop_marker_update(marker.seq, marker.dropped + excess)
+    )
 
 
 def _create_job_row(connection: Connection, run_id: str, job_id: str) -> None:

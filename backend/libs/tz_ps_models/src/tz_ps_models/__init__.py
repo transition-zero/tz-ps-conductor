@@ -45,6 +45,14 @@ from tz_ps_models.network import (
     list_output_parameters,
     normalise_timesteps,
 )
+from tz_ps_models.network_import import (
+    ImportFailureReason,
+    ImportOutcome,
+    ImportRequest,
+    ImportStatus,
+    NetworkFileWarning,
+    NetworkImport,
+)
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.parameter import (
     CurveSupport,
@@ -73,6 +81,7 @@ from tz_ps_models.references import (
     list_unresolved_references,
 )
 from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunMeasurements, RunView
+from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
 from tz_ps_models.search import Comparison, ValueCondition, VersionMatch, VersionQuery
 from tz_ps_models.series_table import (
@@ -165,10 +174,21 @@ __all__ = [
     "ObjectKey",
     "Outcome",
     "Job",
+    "ImportFailureReason",
+    "ImportOutcome",
+    "ImportRequest",
+    "ImportStatus",
+    "NetworkFileWarning",
+    "NetworkImport",
     "Run",
     "RunAttempt",
     "RunMeasurements",
     "RunView",
+    "JobAttempt",
+    "LogLine",
+    "LogSource",
+    "RunLog",
+    "RunLogLine",
     "NetworkRef",
     "is_writable_outside_a_solve",
     "get_series_fields",

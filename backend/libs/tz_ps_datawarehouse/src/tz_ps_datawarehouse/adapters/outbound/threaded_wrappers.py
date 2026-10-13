@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from asyncio import to_thread
+from collections.abc import Sequence
 from datetime import datetime
 
 from tz_ps_models import (
     CopiedFrom,
     Job,
+    JobAttempt,
     JobStatus,
+    LogLine,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -19,6 +22,7 @@ from tz_ps_models import (
     ProjectRecord,
     RecordResult,
     Run,
+    RunLog,
     RunMeasurements,
     RunView,
     SeriesIndex,
@@ -87,9 +91,15 @@ class ThreadedNetworkWarehouse:
         *,
         description: str = "",
         copied_from: CopiedFrom | None = None,
+        authoring_import_id: str | None = None,
     ) -> VersionInfo:
         return await to_thread(
-            self._networks.add, network, title, description=description, copied_from=copied_from
+            self._networks.add,
+            network,
+            title,
+            description=description,
+            copied_from=copied_from,
+            authoring_import_id=authoring_import_id,
         )
 
     async def update(
@@ -240,6 +250,24 @@ class ThreadedDurableRunStore:
             outcome,
             output_version_id=output_version_id,
             measurements=measurements,
+        )
+
+    async def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
+        await to_thread(self._store.append_log, job_id, attempt, lines)
+
+    async def restart_log(self, job_id: str, attempt: int) -> None:
+        await to_thread(self._store.restart_log, job_id, attempt)
+
+    async def read_log(
+        self,
+        run_id: str,
+        *,
+        after: int | None = None,
+        limit: int,
+        attempt: JobAttempt | None = None,
+    ) -> RunLog:
+        return await to_thread(
+            self._store.read_log, run_id, after=after, limit=limit, attempt=attempt
         )
 
     async def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:

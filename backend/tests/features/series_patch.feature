@@ -75,6 +75,47 @@ Feature: Changing per-timestep series with a JSON body
     Then the API answers 415
     And the problem is a "unsupported-media-type"
 
+  Scenario: A change saves the title and description it is given
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": {"p_set": {"demand": [30.0, 20.0]}}} is sent with "title=Edit%20demand&description=Pasted%20from%20a%20sheet"
+    Then the API answers 200
+    When the version the body reports is remembered as "written"
+    And version "written" of network "baseline" of "acme" is read
+    Then the version body is titled "Edit demand"
+    And the version body is described as "Pasted from a sheet"
+
+  Scenario Outline: A change left untitled keeps the server's title and request note: "<query>"
+    Given a running API against an empty git-backed warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": {"p_set": {"demand": [30.0, 20.0]}}} is sent with "<query>"
+    Then the API answers 200
+    When the version the body reports is remembered as "written"
+    And version "written" of network "baseline" of "acme" is read
+    Then the version body is titled "<title>"
+    And the version body is described by its request note
+
+    Examples:
+      | query                      | title         |
+      |                            | update series |
+      | description=%20            | update series |
+      | title=Edit&description=    | Edit          |
+
+  Scenario Outline: A change with a blank title or one with a line break is refused: "<query>"
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When the series change {"loads": {"p_set": {"demand": [30.0, 20.0]}}} is sent with "<query>"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "query.title"
+    And the network is still at the version that was remembered
+
+    Examples:
+      | query               |
+      | title=%20           |
+      | title=one%0Atwo     |
+
   Scenario: A refused upload leaves the network as it was and no object behind
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
