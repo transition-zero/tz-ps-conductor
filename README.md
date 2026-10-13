@@ -255,8 +255,9 @@ while the PR carries the `preview` label, which the workflow sets when a deploy 
 The workflow reacts to the comment: eyes when it accepts the command, a rocket when it
 finishes, and a thumbs-down when it refuses, with the reason in the run's summary. If the
 PR closes before the deploy starts, nothing is deployed, the comment gets a confused
-reaction, and the workflow posts a comment saying so. A
-draft is deployed like any other open PR, and a PR from a fork is not.
+reaction, and the workflow posts a comment saying so. If a run fails, the workflow posts a
+comment linking to it. A draft is deployed like any other open PR, and a PR from a fork is
+not.
 
 Open the URL in a browser and sign in with your TZ Google account. No other account can
 open a preview.
