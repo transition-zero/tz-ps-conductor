@@ -64,8 +64,13 @@ def _make_a_parameter_an_output(document: dict[str, Any]) -> None:
     document["entries"]["flow_cap_max"]["kind"] = "variable"
 
 
-def _compare(tmp_path: Path, change: Callable[[dict[str, Any]], None]) -> tuple[int, list[str]]:
+def _compare(
+    tmp_path: Path,
+    change: Callable[[dict[str, Any]], None],
+    prepare: Callable[[dict[str, Any]], None] = lambda document: None,
+) -> tuple[int, list[str]]:
     before = _committed()
+    prepare(before)
     after = copy.deepcopy(before)
     change(after)
     before_path = tmp_path / "before.json"
@@ -107,6 +112,18 @@ def test_a_parameter_losing_series_capability_is_refused(tmp_path: Path) -> None
 
     assert exit_code == 1
     assert "cost_flow_out" in blocking[0]
+
+
+def test_an_output_losing_series_does_not_block(tmp_path: Path) -> None:
+    def give_series(document: dict[str, Any]) -> None:
+        document["entries"]["flow_cap"]["series"] = True
+
+    def lose_series(document: dict[str, Any]) -> None:
+        document["entries"]["flow_cap"]["series"] = False
+
+    exit_code, blocking = _compare(tmp_path, lose_series, prepare=give_series)
+
+    assert (exit_code, blocking) == (0, [])
 
 
 def test_a_widening_bump_passes(tmp_path: Path) -> None:
