@@ -20,13 +20,7 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/ui/components/popover";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "#/ui/components/select";
+import { BoolToggle } from "../bool-toggle";
 import { defaultPlaceholder } from "../grid/values";
 import {
 	listedNames,
@@ -175,7 +169,14 @@ export function SheetField({
 					onListedError={onListedError}
 				/>
 			) : field.value_type === "bool" ? (
-				<BoolInput id={id} field={field} text={text} onText={onText} />
+				<BoolToggle
+					id={id}
+					name={field.display_name}
+					value={text === "" ? null : text === "true"}
+					fallback={field.default}
+					resettable
+					onChange={(value) => onText(value === null ? "" : String(value))}
+				/>
 			) : (
 				<InputGroup>
 					<InputGroupInput
@@ -194,40 +195,6 @@ export function SheetField({
 			)}
 			<FieldMessage error={error} warning={warning} />
 		</Field>
-	);
-}
-
-const DEFAULT_CHOICE = "default";
-
-function BoolInput({
-	id,
-	field,
-	text,
-	onText,
-}: {
-	id: string;
-	field: FieldDescription;
-	text: string;
-	onText: (text: string) => void;
-}) {
-	return (
-		<Select
-			value={text === "" ? null : text}
-			onValueChange={(next) =>
-				onText(next === null || next === DEFAULT_CHOICE ? "" : String(next))
-			}
-		>
-			<SelectTrigger id={id} className="w-full">
-				<SelectValue placeholder={defaultPlaceholder(field) ?? "default"} />
-			</SelectTrigger>
-			<SelectContent>
-				<SelectItem value="true">true</SelectItem>
-				<SelectItem value="false">false</SelectItem>
-				<SelectItem value={DEFAULT_CHOICE}>
-					{defaultPlaceholder(field) ?? "default"}
-				</SelectItem>
-			</SelectContent>
-		</Select>
 	);
 }
 

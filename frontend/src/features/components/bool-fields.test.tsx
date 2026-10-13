@@ -1,0 +1,315 @@
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { storedDraft } from "#/test/draft";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	network,
+	networkPage,
+	project,
+	projectPage,
+	version,
+} from "#/test/fixtures";
+import { renderComponentGrid } from "#/test/networks";
+import { screen, userEvent, waitFor, within } from "#/test/render";
+import { server } from "#/test/server";
+
+const GENERATORS: ComponentTypeDescription = componentTypeDescription(
+	"Generator",
+	"generators",
+	{
+		fields: [
+			field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+			field("committable", {
+				display_name: "Committable",
+				value_type: "bool",
+				default: false,
+			}),
+			field("p_nom_extendable", {
+				display_name: "P Nom Extendable",
+				value_type: "bool",
+				default: false,
+			}),
+		],
+	},
+);
+
+const ROWS: ComponentBody[] = [
+	component("Generator", "solar", { p_nom: 10, p_nom_extendable: false }),
+	component("Generator", "ccgt", { p_nom: 20, committable: true }),
+];
+
+const IBERIA = network("Iberia 2035", "iberia-base", {
+	version_id: "v-8",
+	component_counts: { generators: 2 },
+});
+
+function arrange() {
+	const sent: unknown[] = [];
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getGetNetworkMockHandler(IBERIA),
+		getListNetworksMockHandler(networkPage([IBERIA])),
+		getListNetworkVersionsMockHandler({
+			items: [version(9, "Edit", { version_id: "v-9" })],
+			keeps_history: true,
+		}),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/:type", () =>
+			HttpResponse.json(GENERATORS),
+		),
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			HttpResponse.json(componentPage(ROWS)),
+		),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+		http.post(
+			"*/projects/:project/networks/:name/components\\:batch",
+			async ({ request }) => {
+				sent.push(await request.json());
+				return HttpResponse.json({
+					version_id: "v-9",
+					components: [],
+					warnings: [],
+					removed: [],
+				});
+			},
+		),
+	);
+	return sent;
+}
+
+async function cell(row: string, column: string) {
+	return screen.findByTestId(gridTestId.cell(row, column));
+}
+
+function box(name: string) {
+	return screen.getByRole("checkbox", { name });
+}
+
+async function save() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save version…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+}
+
+test("a bool cell shows its value as a checkbox, an unset one its default's value marked default", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	await renderComponentGrid();
+	await cell("ccgt", "committable");
+
+	// Assert
+	expect(box("Committable of ccgt")).toBeChecked();
+	expect(box("Committable of solar, default")).not.toBeChecked();
+	expect(box("P Nom Extendable of solar")).not.toBeChecked();
+	expect(box("P Nom Extendable of ccgt, default")).not.toBeChecked();
+	expect(
+		within(await cell("solar", "committable")).getByText("default"),
+	).toHaveClass("text-muted-foreground");
+	expect(
+		within(await cell("solar", "p_nom_extendable")).queryByText("default"),
+	).toBeNull();
+});
+
+test("one click on a bool cell flips it and marks the draft changed", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await cell("solar", "committable");
+
+	// Act
+	await userEvent.click(box("Committable of solar, default"));
+
+	// Assert
+	await waitFor(() => expect(box("Committable of solar")).toBeChecked());
+	expect(await cell("solar", "committable")).toHaveClass("bg-warning/25");
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "solar",
+			patch: { committable: true },
+			before: { committable: null },
+		},
+	]);
+});
+
+test("Space on a focused bool cell flips it", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await userEvent.click(await cell("ccgt", "committable"));
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	await waitFor(() => expect(box("Committable of ccgt")).not.toBeChecked());
+	expect(storedDraft().entries[0].patch).toEqual({ committable: false });
+});
+
+test("a flipped bool cell's Revert takes it out of the draft", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Committable of ccgt" }),
+	);
+	await waitFor(() => expect(box("Committable of ccgt")).not.toBeChecked());
+
+	// Act
+	await userEvent.click(
+		within(await cell("ccgt", "committable")).getByRole("button", {
+			name: "Revert Committable",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(box("Committable of ccgt")).toBeChecked());
+	expect(storedDraft()).toBeNull();
+});
+
+test("reset returns an explicit bool to unset, and the save sends it cleared", async () => {
+	// Arrange
+	const sent = arrange();
+	await renderComponentGrid();
+
+	// Act
+	await userEvent.click(
+		within(await cell("solar", "p_nom_extendable")).getByRole("button", {
+			name: "Reset P Nom Extendable of solar to default",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(box("P Nom Extendable of solar, default")).not.toBeChecked(),
+	);
+	expect(
+		within(await cell("ccgt", "p_nom_extendable")).queryByRole("button", {
+			name: /^Reset/,
+		}),
+	).toBeNull();
+
+	// Act
+	await save();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect((sent[0] as { operations: unknown }).operations).toEqual([
+		{
+			op: "update",
+			type: "generators",
+			name: "solar",
+			body: { p_nom_extendable: null },
+		},
+	]);
+});
+
+async function openAdd() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Add generator" }),
+	);
+	const sheet = within(
+		await screen.findByRole("dialog", { name: "Add generator" }),
+	);
+	const all = sheet.queryByRole("button", { name: /^Show all/ });
+	if (all !== null) {
+		await userEvent.click(all);
+	}
+	return sheet;
+}
+
+async function addNamed(sheet: ReturnType<typeof within>, name: string) {
+	const field = sheet.getByRole("textbox", { name: "Name" });
+	await userEvent.clear(field);
+	await userEvent.type(field, name);
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
+test("the add sheet's bool field is a checkbox showing the default, and left untouched sends nothing", async () => {
+	// Arrange
+	const sent = arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+
+	// Assert
+	expect(
+		sheet.getByRole("checkbox", { name: "Committable, default" }),
+	).not.toBeChecked();
+	expect(sheet.queryByRole("combobox", { name: /Committable/ })).toBeNull();
+
+	// Act
+	await addNamed(sheet, "wind");
+	await save();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect((sent[0] as { operations: unknown }).operations).toEqual([
+		{ op: "create", type: "generators", name: "wind", body: {} },
+	]);
+});
+
+test("a click in the add sheet sets the bool explicitly, and reset clears it again", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("checkbox", { name: "Committable, default" }),
+	);
+
+	// Assert
+	expect(sheet.getByRole("checkbox", { name: "Committable" })).toBeChecked();
+
+	// Act
+	await userEvent.click(sheet.getByRole("checkbox", { name: "Committable" }));
+	await userEvent.click(
+		sheet.getByRole("checkbox", { name: "P Nom Extendable, default" }),
+	);
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Reset P Nom Extendable to default" }),
+	);
+	await addNamed(sheet, "wind");
+
+	// Assert
+	expect(storedDraft().entries).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "wind",
+			body: { committable: false },
+		},
+	]);
+});

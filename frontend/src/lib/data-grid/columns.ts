@@ -15,6 +15,7 @@ type EditionNeutralKeys =
 	| "cellRenderer"
 	| "valueGetter"
 	| "valueFormatter"
+	| "equals"
 	| "getQuickFilterText"
 	| "sort"
 	| "sortable"
@@ -43,6 +44,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	headerSubtitle?: string;
 	editable?: boolean | ((row: TRow) => boolean);
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
+	// Space on the focused cell, with no editor open.
+	onSpace?: (row: TRow) => void;
 };
 
 const FILTERS: Record<DataGridFilter, Record<GridEditionName, string>> = {
@@ -64,6 +67,7 @@ export function toColDef<TRow>(
 		headerSubtitle,
 		editable,
 		editor,
+		onSpace,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,
@@ -88,9 +92,28 @@ export function toColDef<TRow>(
 					cellEditor: PopupEditor,
 					cellEditorParams: { editor },
 					cellEditorPopup: true,
-					// The editor commits on Enter itself; the grid would only close it.
-					suppressKeyboardEvent: ({ editing, event }) =>
-						editing && event.key === "Enter",
+				}),
+		...(editor === undefined && onSpace === undefined
+			? {}
+			: {
+					suppressKeyboardEvent: ({ editing, event, data }) => {
+						// The editor commits on Enter itself; the grid would only close it.
+						if (editing) {
+							return editor !== undefined && event.key === "Enter";
+						}
+						if (
+							onSpace === undefined ||
+							event.key !== " " ||
+							data === undefined
+						) {
+							return false;
+						}
+						if (event.type === "keydown") {
+							event.preventDefault();
+							onSpace(data);
+						}
+						return true;
+					},
 				}),
 		...(filter === undefined
 			? {}

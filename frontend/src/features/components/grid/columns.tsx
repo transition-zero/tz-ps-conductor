@@ -23,6 +23,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
+import { BoolToggle } from "../bool-toggle";
 import type { DraftRow } from "../draft/draft";
 import { refusalAt, useComponentsEditor } from "../editor-context";
 import { displayValue } from "../format-value";
@@ -314,6 +315,22 @@ function fieldCell(
 				</Badge>
 			);
 		}
+		if (isBool(field)) {
+			return (
+				<BoolToggle
+					name={`${field.display_name} of ${row.key}`}
+					value={isSet(data, field.name) ? data[field.name] : null}
+					fallback={field.default}
+					resettable={field.required !== true}
+					disabled={!isEditing(context) || !editable(row)}
+					onChange={(value) => {
+						if (isEditing(context)) {
+							context.edit(row, field.name, value);
+						}
+					}}
+				/>
+			);
+		}
 		if (!isSet(data, field.name)) {
 			return field.default === null ? (
 				<span className="text-muted-foreground">—</span>
@@ -399,6 +416,31 @@ export function referenceTargets(
 		const token = tokens.get(componentType);
 		return token === undefined ? [] : [{ componentType, token }];
 	});
+}
+
+// A bool cell is its own checkbox, so it opens no editor; Space flips it.
+function isBool(field: FieldDescription): boolean {
+	return field.value_type === "bool" && field.references === null;
+}
+
+function editing(field: FieldDescription, context: GridContext) {
+	const editable = editableIn(field, context);
+	if (!isBool(field)) {
+		return { editable, editor: fieldEditor(field, context) };
+	}
+	return {
+		// The value a bool cell sorts by is the default when unset, so a reset to
+		// unset changes no value, and the grid would keep the cell as it was.
+		equals: () => false,
+		onSpace: (row: DraftRow) => {
+			if (editable(row)) {
+				const value = isSet(row.body, field.name)
+					? row.body[field.name]
+					: field.default;
+				context.edit(row, field.name, value !== true);
+			}
+		},
+	};
 }
 
 function fieldEditor(field: FieldDescription, context: GridContext) {
@@ -573,10 +615,7 @@ export function componentColumns(
 						: field.is_output
 							? OUTPUT
 							: undefined,
-				...(isEditing(context) && {
-					editable: editableIn(field, context),
-					editor: fieldEditor(field, context),
-				}),
+				...(isEditing(context) && editing(field, context)),
 			};
 		}),
 		...(isEditing(context) ? [actionsColumn(context)] : []),

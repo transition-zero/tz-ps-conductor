@@ -327,6 +327,7 @@ finding.
 | A spreadsheet paste as cell edits, a Fill down or Set range dialog, the list of cells that are not numbers | `pastedEdits`, `RangeDialog`, `CellProblems` | `features/series/series-grid-tools` |
 | The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
+| A bool field's checkbox: the effective value, an unset one muted with "default", and a reset to unset | `BoolToggle` | `features/components/bool-toggle` |
 
 ## Grids
 
@@ -360,6 +361,10 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   of the rows shown from that cell down, in their order, so a paste can skip the rows a
   filter hides. `onCellFocused` reports the focused cell; what a paste or a range does is
   the caller's.
+- `onSpace(row)` on a column runs when Space is pressed on its focused cell with no
+  editor open, as a bool cell flips itself. `equals` decides whether a cell's value
+  changed; a renderer that shows more than its value, as a bool cell shows "default",
+  sets it so the grid redraws the cell when the row changes.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and
