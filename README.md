@@ -106,7 +106,7 @@ TruffleHog, the HiGHS solver) is fetched by `make install` or on first use.
   (for example `winget install ezwinports.make`) and run `make` from Git Bash, or work
   in WSL.
 - [**uv**](https://docs.astral.sh/uv/) — manages the backend's Python version, virtual
-  environment, and dependencies. It installs a suitable Python itself (3.11 to 3.13),
+  environment, and dependencies. It installs a suitable Python itself (3.12 to 3.13),
   so no separate Python is needed. Install it via uv's
   [installation instructions](https://docs.astral.sh/uv/getting-started/installation/).
 - [**Node.js**](https://nodejs.org/) 22.18 or later (23.6 or later on the 23 line; CI
