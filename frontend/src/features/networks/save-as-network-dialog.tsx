@@ -2,7 +2,12 @@ import { CaretUpDownIcon, WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import {
+	type ComponentProps,
+	type ReactNode,
+	useEffect,
+	useState,
+} from "react";
 import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
@@ -70,13 +75,44 @@ function suggestName(source: string, names: readonly string[]): string {
 interface SaveAsNetworkDialogProps {
 	project: string;
 	name: string;
+	versionId?: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+}
+
+export function SaveAsNetworkButton({
+	project,
+	name,
+	versionId,
+	size,
+	children,
+}: {
+	project: string;
+	name: string;
+	versionId: string;
+	children: ReactNode;
+} & Pick<ComponentProps<typeof Button>, "size">) {
+	const [open, setOpen] = useState(false);
+	return (
+		<>
+			<Button variant="outline" size={size} onClick={() => setOpen(true)}>
+				{children}
+			</Button>
+			<SaveAsNetworkDialog
+				project={project}
+				name={name}
+				versionId={versionId}
+				open={open}
+				onOpenChange={setOpen}
+			/>
+		</>
+	);
 }
 
 export function SaveAsNetworkDialog({
 	project,
 	name,
+	versionId,
 	open,
 	onOpenChange,
 }: SaveAsNetworkDialogProps) {
@@ -96,6 +132,7 @@ export function SaveAsNetworkDialog({
 					<SaveAsNetworkForm
 						project={project}
 						name={name}
+						versionId={versionId}
 						onSubmittingChange={setSubmitting}
 						onDone={() => onOpenChange(false)}
 					/>
@@ -108,11 +145,13 @@ export function SaveAsNetworkDialog({
 function SaveAsNetworkForm({
 	project,
 	name,
+	versionId,
 	onSubmittingChange,
 	onDone,
 }: {
 	project: string;
 	name: string;
+	versionId: string | undefined;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
@@ -125,6 +164,7 @@ function SaveAsNetworkForm({
 
 	const source = useQuery(getGetNetworkQueryOptions(project, name));
 	const current = source.data?.version_id ?? "";
+	const initialVersion = versionId ?? current;
 	const versions = useQuery(getListNetworkVersionsQueryOptions(project, name));
 	const versionItems = [...(versions.data?.items ?? [])]
 		.reverse()
@@ -137,7 +177,7 @@ function SaveAsNetworkForm({
 		defaultValues: {
 			project,
 			name: "",
-			versionId: current,
+			versionId: initialVersion,
 			description: "",
 		},
 		onSubmit: async ({ value }) => {
@@ -204,10 +244,10 @@ function SaveAsNetworkForm({
 	}, [form, listed.data]);
 
 	useEffect(() => {
-		if (current !== "" && !form.getFieldMeta("versionId")?.isDirty) {
-			form.setFieldValue("versionId", current, { dontUpdateMeta: true });
+		if (initialVersion !== "" && !form.getFieldMeta("versionId")?.isDirty) {
+			form.setFieldValue("versionId", initialVersion, { dontUpdateMeta: true });
 		}
-	}, [form, current]);
+	}, [form, initialVersion]);
 
 	return (
 		<form

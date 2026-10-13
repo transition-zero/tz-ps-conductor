@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import tracemalloc
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ from tz_ps_ports import ObjectStore
 
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import build_object_store, get_warehouse
+from tz_ps_composer.series_read import NetworkSeriesRead
 
 pytestmark = pytest.mark.slow
 
@@ -37,6 +39,13 @@ _GROWTH_ALLOWANCE = 2_000_000
 Holding a Python float for each number the larger read adds costs about 45 MB. Raise it
 only with a new measurement beside it.
 """
+
+_MEASURED_READS = 2
+"""The lower peak is kept, so a cost the process pays once, such as its first import,
+counts in at most one read."""
+
+_INTERNED_TABLE_GROWTH = 7_689_600
+"""What CPython allocates at once when its table of interned strings grows to 2**19 slots."""
 
 _BYTES_PER_PYTHON_FLOAT = 32
 """24 for the float object and 8 for the reference to it."""
@@ -97,6 +106,18 @@ def _build_one_series_network(name: str, timesteps: int) -> None:
 
 
 def _measure_the_series_chunks(name: str) -> int:
+    return _measure_the_lower_peak(_measure_the_series_chunks_once, name)
+
+
+def _measure_the_read(name: str) -> int:
+    return _measure_the_lower_peak(_measure_the_read_once, name)
+
+
+def _measure_the_lower_peak(measure: Callable[[str], int], name: str) -> int:
+    return min(measure(name) for _ in range(_MEASURED_READS))
+
+
+def _measure_the_series_chunks_once(name: str) -> int:
     """The peak after the opening chunk, which carries the timesteps: the axis is parsed
     whatever the series hold, and would hide what one series costs."""
     chunks = Project.get(_PROJECT).read_series(name).iterate_json()
@@ -117,7 +138,7 @@ def _read_the_series(name: str) -> int:
     return sum(len(chunk) for chunk in read.iterate_json())
 
 
-def _measure_the_read(name: str) -> int:
+def _measure_the_read_once(name: str) -> int:
     tracemalloc.start()
     try:
         _read_the_series(name)
@@ -141,13 +162,7 @@ def stored_networks() -> None:
     _write_series("large", MANY_GENERATORS)
 
 
-@pytest.fixture
-def warmed(stored_networks: None) -> None:
-    """One read before any measured one, for the import cost a server pays once."""
-    _read_the_series("small")
-
-
-def test_the_peak_does_not_grow_with_the_count_of_numbers(warmed: None) -> None:
+def test_the_peak_does_not_grow_with_the_count_of_numbers(stored_networks: None) -> None:
     small = _measure_the_read("small")
     large = _measure_the_read("large")
 
@@ -156,6 +171,28 @@ def test_the_peak_does_not_grow_with_the_count_of_numbers(warmed: None) -> None:
         f"{large}, a growth of {large - small} over "
         f"{(MANY_GENERATORS - FEW_GENERATORS) * TIMESTEP_COUNT} further numbers"
     )
+
+
+def test_a_cost_the_process_pays_once_is_not_counted(
+    stored_networks: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read interns path parts, so CPython grows its table of interned strings inside
+    whichever read crosses its threshold, and what ran before decides which read that is."""
+    held: list[bytearray] = []
+    read_series = Project.read_series
+
+    def read_series_paying_once(project: Project, name: str, **options: Any) -> NetworkSeriesRead:
+        if name == "large" and not held:
+            held.append(bytearray(_INTERNED_TABLE_GROWTH))
+        return read_series(project, name, **options)
+
+    monkeypatch.setattr(Project, "read_series", read_series_paying_once)
+
+    small = _measure_the_read("small")
+    large = _measure_the_read("large")
+
+    assert held, "the cost was never paid, so this test proves nothing"
+    assert large - small < _GROWTH_ALLOWANCE, f"a growth of {large - small}"
 
 
 def test_the_allowance_is_below_one_python_object_per_added_number() -> None:
@@ -176,7 +213,6 @@ def test_the_read_really_carries_a_year_of_values(stored_networks: None) -> None
 def test_one_series_is_never_held_as_python_numbers(stored_networks: None) -> None:
     _build_one_series_network("short", TIMESTEP_COUNT)
     _build_one_series_network("long", LONG_TIMESTEP_COUNT)
-    _measure_the_series_chunks("short")
 
     short = _measure_the_series_chunks("short")
     long = _measure_the_series_chunks("long")
