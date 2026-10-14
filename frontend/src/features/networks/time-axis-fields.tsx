@@ -364,6 +364,7 @@ export const TimeAxisFields = withFieldGroup({
 												aria-label="Step"
 												variant="outline"
 												size="sm"
+												spacing={1}
 												className="flex-wrap"
 												value={[selected]}
 												onValueChange={(next) => {
@@ -382,7 +383,11 @@ export const TimeAxisFields = withFieldGroup({
 												}}
 											>
 												{STEP_CHOICES.map((choice) => (
-													<ToggleGroupItem key={choice} value={choice}>
+													<ToggleGroupItem
+														key={choice}
+														value={choice}
+														className="px-2"
+													>
 														{choice}
 													</ToggleGroupItem>
 												))}
