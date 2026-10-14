@@ -1,11 +1,12 @@
 import { expect, test } from "./support/fixtures";
+import { uniqueName } from "./support/seed";
 
 test("New project creates once on a double Enter, toasts and selects it in the tree", async ({
 	page,
 	request,
 }, testInfo) => {
 	// Arrange
-	const name = `Sandbox ${testInfo.testId.slice(0, 8)}`;
+	const name = uniqueName(testInfo, "Sandbox");
 	const creates: string[] = [];
 	page.on("request", (sent) => {
 		if (

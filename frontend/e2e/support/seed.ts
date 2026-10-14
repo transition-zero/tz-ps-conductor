@@ -1,4 +1,8 @@
-import type { APIRequestContext, APIResponse } from "@playwright/test";
+import type {
+	APIRequestContext,
+	APIResponse,
+	TestInfo,
+} from "@playwright/test";
 import type {
 	ComponentBatch,
 	ComponentBatchWrite,
@@ -18,6 +22,12 @@ async function json<T>(response: APIResponse): Promise<T> {
 		);
 	}
 	return (await response.json()) as T;
+}
+
+// testId is "<file hash>-<test hash>"; the test half differs per test and per
+// --repeat-each pass, and is the same on every run.
+export function uniqueName(testInfo: TestInfo, prefix: string): string {
+	return `${prefix} ${testInfo.testId.split("-").at(-1)?.slice(0, 8)}`;
 }
 
 const segment = encodeURIComponent;
