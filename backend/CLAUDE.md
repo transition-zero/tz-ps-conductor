@@ -625,6 +625,17 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
+- **`GET /frameworks/{framework}/solve-options` publishes `Framework.solve_options` as the
+  framework's solver on this machine can honour them** (`Runner.build_solve_options`), in
+  declared order, as `SolveOptionPage`. Its tag digests the framework's `revision` with
+  `SolveOptions.revision`, because the solver list is a fact about the machine that
+  `revision` does not cover. `POST …/runs` takes an optional `{solve_params}` body;
+  `Network.solve` checks non-empty params against the same options before it saves, so a
+  refusal stores nothing: `InvalidSolveParamsError`, 422 `invalid-solve-params`, one
+  `errors` entry per param located as `body.solve_params.<name>` (a raw solver option as
+  `body.solve_params.solver_options.<key>`), in location order. A `null` value is the
+  option left unchosen. The run stores the params as sent and every run read answers
+  them.
 - **A framework or component type missing from a path is 404; one named in a body or a
   filter stays 422.** The framework reads turn `UnknownFrameworkError` into
   `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path
@@ -950,6 +961,13 @@ repeated here.
   on a `model_copy` first. When any is refused, it raises one `ValueShapeError` naming
   each refusal, and nothing is written. Do not swap the copy in: the identity check would
   then fail. Series and curve writes go through `Network.set_parameter`.
+- **A boolean in an `INT` or `FLOAT` attribute is refused for every Python caller.**
+  Pydantic reads `True` as `1.0`. `numeric_attributes.py` checks around
+  `Network.add_component`, `add_or_replace_component`, `update_component`, and the
+  handle's `set` and `set_curve`, and lists the booleans after the framework's own failures
+  in one error. Each of these builds first and writes after the check, so a refused call
+  changes nothing. The component routes check the whole body as well, because a refused
+  build of the values never reaches a curve's breakpoints.
 - **A piecewise linear curve is a third `ValueKind`, written through `set_curve`.**
   `get_component_handle("Link", "ccgt").set_curve(efficiency={0.0: 0.0, 1.0: 0.6})`
   stores a `Parameter` with `ValueKind.CURVE`, `x_values` and `values`, and clears the
@@ -1978,6 +1996,29 @@ DuckDB binds that solver alone.
   pass `log_to_console=False`:** the owner chose to keep HiGHS on the server's console.
   HiGHS writes from C to file descriptor 1, so never redirect it to capture the output;
   that would take every concurrent solve's and the server's own.
+- **A framework declares its solve options; its solver narrows what depends on the
+  machine.** `Framework.solve_options` (`tz_ps_models.SolveOptions`) lists each option's
+  type, default, description, allowed values, minimum and the conditions it applies
+  under; it is part of `revision`. A solver that is also a `SolveOptionsBuilder`
+  (`tz_ps_ports`) narrows it in `build_solve_options`, reading the machine once at
+  creation: `PyPSASolver` narrows `solver`, which PyPSA declares open, to
+  `linopy.licensed_solvers` (`available_solvers` is only what is installed), and `method`
+  to the values a throwaway `highspy.Highs()` accepts, because linopy ignores a refused
+  HiGHS option and solves with the default. A solver that is not one publishes the
+  declared options unchanged. The PyPSA solver maps `SolveRequest.params` onto `optimize`
+  in `_optimize_call.py`, reading only names the framework declares, so an unknown key
+  never reaches PyPSA; the HiGHS options go into `solver_options` under HiGHS's names.
+  With no params the call is `optimize(include_objective_constant=False)`. The call it
+  makes, without `log_fn`, is the solver log's first line, source `composer`.
+- **A raw solver option is accepted only by name, from an allow list** (owner,
+  2026-10-13). A `mapping` option admits only its `allowed_keys`, so a key it does not
+  list is 422 at `body.solve_params.solver_options.<key>`. A raw option reaches the
+  solver unchecked, and HiGHS's `solution_file` and `write_*` options write to the
+  server's disk. `HIGHS_SOLVER_OPTIONS` (`tz_ps_pypsa.solve_options`) is the HiGHS list,
+  and an addition must touch no file, log, clock or process and repeat no declared
+  option; another solver takes no raw option until it has a list of its own.
+  `_optimize_call.py` passes only listed keys too, so params that skipped the check
+  never reach HiGHS.
 - **The PyPSA solver deletes every file in `<spill_directory>/solver-logs/` when it is
   created** (owner, 2026-10-10). A file is left there by a process killed mid-solve, or
   on Windows when HiGHS still held it as the solve ended; the delete at the solve's end is

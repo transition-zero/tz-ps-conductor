@@ -2,7 +2,13 @@ import { CheckCircleIcon } from "@phosphor-icons/react";
 import { withFieldGroup } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
 import { shownError } from "#/features/forms/refusal";
-import { type LabelsRead, readLabels } from "#/features/series/csv";
+import { ColumnPicker } from "#/features/series/column-picker";
+import {
+	type CsvTable,
+	type LabelsRead,
+	parseCsv,
+	readLabels,
+} from "#/features/series/csv";
 import { formatCount, plural } from "#/lib/format-number";
 import {
 	Field,
@@ -38,11 +44,20 @@ export type AxisMode = "none" | "define" | "csv";
 export interface TimeAxisValues extends AxisSpan {
 	mode: AxisMode;
 	file: File | undefined;
+	table: CsvTable | undefined;
+	column: number;
 	labels: LabelsRead | undefined;
 }
 
 export function defaultTimeAxis(mode: AxisMode): TimeAxisValues {
-	return { mode, ...defaultSpan(), file: undefined, labels: undefined };
+	return {
+		mode,
+		...defaultSpan(),
+		file: undefined,
+		table: undefined,
+		column: 0,
+		labels: undefined,
+	};
 }
 
 /** The labels to send, or undefined for no time axis. */
@@ -384,20 +399,54 @@ export const TimeAxisFields = withFieldGroup({
 																onEdit();
 																const file = event.target.files?.[0];
 																fileField.handleChange(file);
+																group.setFieldValue("table", undefined);
+																group.setFieldValue("column", 0);
 																labelsField.handleChange(undefined);
 																void file?.text().then((text) => {
-																	if (group.getFieldValue("file") === file) {
-																		labelsField.handleChange(readLabels(text));
+																	if (group.getFieldValue("file") !== file) {
+																		return;
 																	}
+																	const table = parseCsv(text);
+																	group.setFieldValue(
+																		"table",
+																		"problem" in table ? undefined : table,
+																	);
+																	labelsField.handleChange(
+																		"problem" in table
+																			? table
+																			: readLabels(table, 0),
+																	);
 																});
 															}}
 															aria-invalid={message !== undefined}
 														/>
 														<FieldMessage
 															error={message}
-															description={`A one-column CSV, one label per row, in axis order. Up to ${formatCount(MAX_TIMESTEPS)} rows.`}
+															description={`A CSV of one label per row, in axis order; from several columns, pick one. Up to ${formatCount(MAX_TIMESTEPS)} rows.`}
 														/>
 													</Field>
+													<group.Subscribe
+														selector={(state) =>
+															[state.values.table, state.values.column] as const
+														}
+													>
+														{([table, column]) =>
+															table !== undefined &&
+															table.columns > 1 && (
+																<ColumnPicker
+																	table={table}
+																	roles={new Map([[column, "Timestep"]])}
+																	onPick={(next) => {
+																		onEdit();
+																		group.setFieldValue("column", next);
+																		labelsField.handleChange(
+																			readLabels(table, next),
+																		);
+																	}}
+																/>
+															)
+														}
+													</group.Subscribe>
 													{message === undefined &&
 														read !== undefined &&
 														"labels" in read && (

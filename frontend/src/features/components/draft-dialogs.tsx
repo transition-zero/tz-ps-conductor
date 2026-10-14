@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { DiscardDraftDialog } from "./discard-draft-dialog";
 import type { BatchRefusal } from "./draft/batch-problem";
 import type { Draft } from "./draft/draft";
@@ -6,6 +7,12 @@ import { SaveVersionDialog } from "./save/save-dialog";
 import type { TypeMaps } from "./type-label";
 
 export type DraftDialog = "save" | "rebase" | "discard";
+
+// Shown in Save and run; `check` says whether they may be sent, and shows why not.
+export interface RunOptions {
+	fields: ReactNode;
+	check: () => boolean;
+}
 
 export function DraftDialogs({
 	project,
@@ -18,6 +25,7 @@ export function DraftDialogs({
 	onRefused,
 	onGoTo,
 	run,
+	runOptions,
 }: {
 	project: string;
 	network: string;
@@ -29,6 +37,7 @@ export function DraftDialogs({
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;
 	run?: () => Promise<void>;
+	runOptions?: RunOptions;
 }) {
 	return (
 		<>
@@ -47,6 +56,7 @@ export function DraftDialogs({
 					}}
 					onStale={() => onOpenChange("rebase")}
 					run={run}
+					runOptions={runOptions}
 				/>
 			)}
 			{open === "rebase" && (

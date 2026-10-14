@@ -19,6 +19,7 @@ from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTa
 from tz_ps_ports.solver import (
     DEFAULT_LOG_POLL_SECONDS,
     SolveLimits,
+    SolveOptionsBuilder,
     Solver,
     SolverDependencies,
     SolveRequest,
@@ -36,6 +37,7 @@ __all__ = [
     "NetworkHandoverRecord",
     "StoredObject",
     "Solver",
+    "SolveOptionsBuilder",
     "SolverFactory",
     "SolverDependencies",
     "SolveRequest",

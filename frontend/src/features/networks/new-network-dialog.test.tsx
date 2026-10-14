@@ -872,3 +872,109 @@ test("Upload CSV with no file chosen is refused before it is sent", async () => 
 	).toBeInTheDocument();
 	expect(sent.body).toBeUndefined();
 });
+
+const WIDE_AXIS =
+	"id,timestep,load,wind,note\n1,winter peak,5,6,a\n2,winter night,4,,b\n3,spring day,3,2,\n";
+
+const columnHeader = (dialog: HTMLElement, column: number) =>
+	within(within(dialog).getByRole("table", { name: "File columns" })).getByRole(
+		"button",
+		{ name: new RegExp(`^Column ${column}\\b`) },
+	);
+
+test("a CSV of several columns previews its first rows and reads the timestep column clicked", async () => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+	await uploadLabels(dialog, WIDE_AXIS);
+	const table = await within(dialog).findByRole("table", {
+		name: "File columns",
+	});
+	expect(
+		within(table)
+			.getAllByRole("row")
+			.map((row) => row.textContent),
+	).toEqual([
+		"Column 1TimestepColumn 2Column 3Column 4Column 5",
+		"idtimesteploadwindnote",
+		"1winter peak56a",
+		"2winter night4b",
+		"3spring day32",
+	]);
+	expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1: Timestep");
+
+	// Act
+	await userEvent.click(columnHeader(dialog, 2));
+
+	// Assert
+	expect(columnHeader(dialog, 2)).toHaveAccessibleName("Column 2: Timestep");
+	expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1");
+	expect(await within(dialog).findByRole("status")).toHaveTextContent(
+		"3 timesteps · header “timestep” skipped · no repeats",
+	);
+
+	// Act
+	await create(dialog);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent.body).toMatchObject({
+		timesteps: ["winter peak", "winter night", "spring day"],
+	});
+});
+
+test("a row is refused by its number in the timestep column clicked, whatever the other columns hold", async () => {
+	// Arrange
+	createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+	await uploadLabels(dialog, "id,timestep,load\n1,t0,5\n2,t1\n3,,7\n4,t3,8\n");
+	await within(dialog).findByRole("table", { name: "File columns" });
+
+	// Act
+	await userEvent.click(columnHeader(dialog, 2));
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Row 4 has no label."),
+	).toBeInTheDocument();
+});
+
+test("another file resets the timestep column to the first, and a one-column file shows no preview", async () => {
+	// Arrange
+	createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+	await uploadLabels(dialog, WIDE_AXIS);
+	await within(dialog).findByRole("table", { name: "File columns" });
+	await userEvent.click(columnHeader(dialog, 2));
+
+	// Act
+	await userEvent.upload(
+		within(dialog).getByLabelText("Timestep labels"),
+		new File([WIDE_AXIS.replace("winter", "autumn")], "other.csv", {
+			type: "text/csv",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1: Timestep"),
+	);
+	expect(columnHeader(dialog, 2)).toHaveAccessibleName("Column 2");
+
+	// Act
+	await userEvent.upload(
+		within(dialog).getByLabelText("Timestep labels"),
+		new File(["timestep\nt0\nt1\n"], "one.csv", { type: "text/csv" }),
+	);
+
+	// Assert
+	expect(await within(dialog).findByRole("status")).toHaveTextContent(
+		"2 timesteps",
+	);
+	expect(
+		within(dialog).queryByRole("table", { name: "File columns" }),
+	).not.toBeInTheDocument();
+});
