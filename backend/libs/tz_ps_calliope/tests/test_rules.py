@@ -22,6 +22,13 @@ def test_a_dimension_the_global_math_declares_may_be_named() -> None:
     assert _locate(network) == ["Tech.wind.flow_cap_max[zone=north]"]
 
 
+def test_a_global_math_nested_too_deeply_is_reported_not_raised() -> None:
+    network = Network("model", "calliope")
+    network.add_component("Global", "global", math="[" * 5000 + "]" * 5000)
+
+    assert _locate(network) == ["Global.global.math"]
+
+
 def test_an_unmapped_value_naming_an_undeclared_dimension_is_reported() -> None:
     network = Network("model", "calliope")
     tech = CalliopeFramework().build_component(
