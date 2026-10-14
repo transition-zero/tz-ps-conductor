@@ -1074,11 +1074,13 @@ repeated here.
     as its base `bus1` is. It is generated from the same `port_expansion` block as
     `expanded_output_pattern`, which nothing derives from it, because it alone holds
     the port number pattern.
-  - **A refused port attribute reports under its own name.** The generated
-    `_raise_attribute_errors` helper raises through
+  - **A refused port attribute reports under its own name.**
+    `ComponentModel._raise_attribute_errors` raises through
     `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute
     carrying `loc`, so `invalid-component-attributes` names `body.bus02` and two strays
-    are fixed in one round trip.
+    are fixed in one round trip. The generated port validator and
+    `ComponentModel._validate_metadata` both raise through it, so a value refused for
+    the NUL character, a series, a curve or its type names `body.carrier`.
   - **mypy sees a multi-port model through a generated constructor stub.** The
     generator writes an `__init__` under `if TYPE_CHECKING:` naming every declared
     field, then `**kwargs: Any`, so `Link(..., bus2="c")` type-checks with no ignore.

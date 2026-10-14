@@ -443,14 +443,6 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
             return name
         return cls._PORT_BASE[match.group("family")]
 
-    def _raise_attribute_errors(self, errors: list[InitErrorDetails]) -> NoReturn:
-        """Raise with one error per attribute, each carrying its own location.
-
-        A model validator's own raise reports the model, not the field, so a caller
-        would be told the body is wrong and left to read the name out of the prose.
-        """
-        raise ValidationError.from_exception_data(type(self).__name__, errors)
-
     def _validate_each_port_attribute(self) -> None:
         extras = self.__pydantic_extra__
         if not extras:
@@ -641,7 +633,7 @@ def _model_module(
     ]
     if expansion is not None:
         lines.append("import re")
-        typing_import = "from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn"
+        typing_import = "from typing import TYPE_CHECKING, Any, ClassVar, Literal"
     # One import line: emitting two makes ruff's isort merge them, and the file
     # then no longer matches what the generator produces.
     abstract = [
