@@ -61,6 +61,16 @@ Feature: Changing per-timestep series with a JSON body
     And the refusal names the series "Generator.gas.p_nom"
     And the refusal says "takes no series for 'p_nom'"
 
+  Scenario: An upload naming an attribute that holds the NUL character is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the network's current version is remembered
+    And the series change {"loads": {"p_set\u0000x": {"demand": [30.0, 20.0]}}} is sent
+    Then the API answers 422
+    And the problem is a "invalid-uploaded-series"
+    And the refusal says "holds the NUL character"
+    And the network is still at the version that was remembered
+
   Scenario: An upload whose length is not the timestep count is refused, naming both
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps

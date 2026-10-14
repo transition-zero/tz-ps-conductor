@@ -17,6 +17,9 @@ from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import SeriesIdentity
 from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
+    validate_storable_series,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
     _encode_sql_literal,
@@ -63,8 +66,9 @@ def stage_series(
     """One staged row for each series of ``parquet``, in place of any rows a killed call
     left under the same key. Answers each series' length.
 
-    Raises MisindexedSeriesError before anything is staged."""
+    Raises MisindexedSeriesError or UnstorableSeriesError before anything is staged."""
     lengths = ParquetSeriesReader(parquet, attachment.limits).read_lengths()
+    validate_storable_series(lengths)
     with _open_attached(attachment, parquet) as connection:
         connection.execute("BEGIN")
         connection.execute(
