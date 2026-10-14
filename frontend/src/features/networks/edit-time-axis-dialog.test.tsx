@@ -444,3 +444,52 @@ test("a reload that fails says why and keeps the offer", async () => {
 	).toBeInTheDocument();
 	expect(within(dialog).getByRole("button", { name: "Reload" })).toBeEnabled();
 });
+
+test("Upload CSV of several columns replaces the axis with the column clicked", async () => {
+	// Arrange
+	const state = serveAxis(HOURS);
+	const dialog = await openEditor();
+	await userEvent.click(
+		within(dialog).getByRole("tab", { name: "Upload CSV" }),
+	);
+	await userEvent.upload(
+		within(dialog).getByLabelText("Timestep labels"),
+		new File(
+			["id,timestep,load\n1,winter peak,5\n2,winter night,4\n3,spring day,3\n"],
+			"axis.csv",
+			{ type: "text/csv" },
+		),
+	);
+	const table = await within(dialog).findByRole("table", {
+		name: "File columns",
+	});
+
+	// Act
+	await userEvent.click(
+		within(table).getByRole("button", { name: /^Column 2\b/ }),
+	);
+
+	// Assert
+	expect(
+		within(table).getByRole("button", { name: /^Column 2\b/ }),
+	).toHaveAccessibleName("Column 2: Timestep");
+	expect(await within(dialog).findByRole("status")).toHaveTextContent(
+		"3 timesteps · header “timestep” skipped · no repeats",
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Replace time axis" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Replaced the time axis of iberia-base."),
+	).toBeInTheDocument();
+	expect(state.written).toEqual([
+		{
+			ifMatch: '"v-7"',
+			body: { timesteps: ["winter peak", "winter night", "spring day"] },
+		},
+	]);
+});
