@@ -504,6 +504,7 @@ class FieldDescription(BaseModel):
     is_output: bool
     curve: CurveSupport | None
     references: FieldReference | None
+    default_rank: int | None
 
 
 class PortFamily(BaseModel):

@@ -2064,6 +2064,7 @@ def _build_field_description(parameter_type: ParameterType) -> schemas.FieldDesc
         is_output=parameter_type.is_output_field,
         curve=_build_curve_support(parameter_type.curve),
         references=_build_field_reference(parameter_type.references),
+        default_rank=parameter_type.default_rank,
     )
 
 

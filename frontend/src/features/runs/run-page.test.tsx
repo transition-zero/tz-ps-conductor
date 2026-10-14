@@ -588,6 +588,45 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("checkbox")).toBeNull();
 });
 
+test("the solved grid shows the ranked outputs in rank order, after the ranked inputs", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const ranks: Record<string, number> = {
+		bus: 1,
+		p_nom: 2,
+		p_max_out: 2,
+		p: 1,
+	};
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) =>
+			params.type === "buses"
+				? BUS
+				: {
+						...GENERATOR,
+						fields: GENERATOR.fields.map((described) => ({
+							...described,
+							default_rank: ranks[described.name] ?? null,
+						})),
+					},
+		),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("p_max_out"));
+	const column = (id: string) =>
+		Number(
+			screen
+				.getByTestId(gridTestId.headerCell(id))
+				.getAttribute("aria-colindex"),
+		);
+	const order = ["bus", "p_nom", "p", "p_max_out"];
+	expect(order.map(column)).toEqual(order.map(column).sort((a, b) => a - b));
+});
+
 test("a succeeded run's solved grid is read before the page shows", async () => {
 	// Arrange
 	const { componentReads } = arrangeNetwork();
