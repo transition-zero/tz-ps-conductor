@@ -339,6 +339,35 @@ test("emptying a cell resets it to the default its placeholder names", async () 
 	expect(storedDraft().entries[0].patch).toEqual({ marginal_cost: null });
 });
 
+test("emptying a cell set to its default's value shows the default again", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await editCell("ES1-ccgt", "marginal_cost", "Marginal Cost", "0");
+	await waitFor(async () =>
+		expect(
+			within(await cell("ES1-ccgt", "marginal_cost")).getByText("0"),
+		).not.toHaveClass("italic"),
+	);
+
+	// Act
+	await userEvent.dblClick(await cell("ES1-ccgt", "marginal_cost"));
+	await userEvent.clear(
+		await screen.findByRole("textbox", { name: "Marginal Cost" }),
+	);
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(storedDraft().entries[0].patch).toEqual({ marginal_cost: null }),
+	);
+	await waitFor(async () =>
+		expect(
+			within(await cell("ES1-ccgt", "marginal_cost")).getByText("0"),
+		).toHaveClass("italic"),
+	);
+});
+
 test("clicking away from a cell's editor keeps the edit", async () => {
 	// Arrange
 	arrange();
