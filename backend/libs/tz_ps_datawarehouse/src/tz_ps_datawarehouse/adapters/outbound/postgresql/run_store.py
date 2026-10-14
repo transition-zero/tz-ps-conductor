@@ -30,6 +30,7 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._run_log_statements import (
     LoggedAttempt,
     RunLogStatements,
+    RunLogTables,
 )
 from tz_ps_datawarehouse.adapters.outbound._run_records import (
     build_job,
@@ -52,7 +53,12 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     migrate_to_head,
     start_migrated_engine,
 )
-from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import JOBS, RUN_LOG_LINES, RUNS
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
+    JOBS,
+    RUN_LOG_LINES,
+    RUN_LOG_RESTARTS,
+    RUNS,
+)
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import SyncDurableRunStore
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
@@ -82,7 +88,7 @@ def _serialize_time(at: datetime) -> datetime:
 
 _STATEMENTS = RunStatements(RUNS, JOBS, _build_now)
 
-_LOG_STATEMENTS = RunLogStatements(RUN_LOG_LINES, _serialize_time)
+_LOG_STATEMENTS = RunLogStatements(RunLogTables(RUN_LOG_LINES, RUN_LOG_RESTARTS), _serialize_time)
 
 _DEFAULT_LOG_CAP = LogCap()
 
@@ -234,6 +240,7 @@ class PostgresqlRunStore(AsyncDurableRunStore):
             deleted = await connection.execute(_LOG_STATEMENTS.build_attempt_delete(logged))
             if deleted.rowcount:
                 await connection.execute(_LOG_STATEMENTS.build_restart_marker_insert(logged))
+                await _count_a_restart(connection, logged)
         logger.info(
             "restarted the log of job %r attempt %d: %d lines dropped",
             job_id,
@@ -250,6 +257,9 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         attempt: JobAttempt | None = None,
     ) -> RunLog:
         async with self._engine.connect() as connection:
+            # One snapshot for the lines and the restart count: a restart committed
+            # between the two reads would tag the lines it dropped with its new count.
+            await connection.execution_options(isolation_level="REPEATABLE READ")
             found = await connection.execute(_STATEMENTS.build_run_id_query(run_id))
             if found.one_or_none() is None:
                 raise_logged(logger, RunNotFoundError(run_id))
@@ -260,9 +270,10 @@ class PostgresqlRunStore(AsyncDurableRunStore):
                 return RunLog(attempt=None, lines=[])
             window = _LOG_STATEMENTS.build_window_query(run_id, chosen, after, limit)
             rows = (await connection.execute(window)).all()
+            restarts = await _count_the_restarts(connection, chosen)
         lines = sorted((build_log_line(row) for row in rows), key=lambda line: line.seq)
         logger.debug("read %d log lines of run %r", len(lines), run_id)
-        return RunLog(attempt=chosen, lines=lines)
+        return RunLog(attempt=chosen._replace(restart=restarts), lines=lines)
 
     async def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
         claim = _STATEMENTS.build_dispatch_claim(job_id, workflow_id)
@@ -324,6 +335,19 @@ async def _lock_attempt(connection: AsyncConnection, job_id: str, attempt: int) 
     if row is None:
         raise_logged(logger, UnknownJobError(job_id))
     return LoggedAttempt(row.run_id, job_id, attempt)
+
+
+async def _count_a_restart(connection: AsyncConnection, logged: LoggedAttempt) -> None:
+    """Call with the job row locked, so no other restart writes between the update and the
+    insert."""
+    counted = await connection.execute(_LOG_STATEMENTS.build_restart_count_update(logged))
+    if not counted.rowcount:
+        await connection.execute(_LOG_STATEMENTS.build_first_restart_insert(logged))
+
+
+async def _count_the_restarts(connection: AsyncConnection, attempt: JobAttempt) -> int:
+    count = await connection.execute(_LOG_STATEMENTS.build_restart_count_query(attempt))
+    return count.scalar() or 0
 
 
 async def _find_latest_attempt(connection: AsyncConnection, run_id: str) -> JobAttempt | None:

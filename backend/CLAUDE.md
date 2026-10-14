@@ -1487,9 +1487,9 @@ lost.
 
 - **Only the revisions in `adapters/outbound/postgresql/_migrations` create or change the
   schema,** an Alembic environment of its own beside the SQLite run store's. It holds the
-  warehouse's tables and the PostgreSQL run store's `runs` and `jobs` (revision 0006) and
-  `run_log_lines` (revision 0007), under one `alembic_version`. Every factory of either
-  migrates to head before it answers, under one transaction-level advisory lock
+  warehouse's tables and the PostgreSQL run store's `runs` and `jobs` (revision 0006),
+  `run_log_lines` (revision 0007) and `run_log_restarts` (revision 0008), under one
+  `alembic_version`. Every factory of either migrates to head before it answers, under one transaction-level advisory lock
   (`MIGRATION_LOCK_KEY`), so processes that start together apply each revision once. Change
   `postgresql/_schema.py` and add a revision together; `test_postgresql_migrations.py`
   fails if they disagree. Author one from `backend/` with

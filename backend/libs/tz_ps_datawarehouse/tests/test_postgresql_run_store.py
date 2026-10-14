@@ -4,8 +4,10 @@ lives in test_run_store_contract.py."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_datawarehouse import (
     DurableRunStore,
     RunNotFoundError,
@@ -17,7 +19,11 @@ from tz_ps_datawarehouse import (
     build_run_store,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql import run_store as postgresql_run_store
 from tz_ps_models import (
+    JobAttempt,
+    LogLine,
+    LogSource,
     NetworkKey,
     NetworkModel,
     NetworkRef,
@@ -92,3 +98,27 @@ def test_a_run_s_save_naming_a_run_the_store_does_not_hold_is_refused(
     # Assert
     assert refused.value.run_id == "run-nobody-submitted"
     assert [version.version_id for version in warehouse.networks.list_versions(KEY)] == ["1"]
+
+
+def test_a_restart_between_reading_the_lines_and_the_count_is_not_mixed_into_one_page(
+    storage: StorageConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    runs, other = build_run_store(storage), build_run_store(storage)
+    submission = runs.submit(RunRequest())
+    line = LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="first try")
+    runs.append_log(submission.job_id, 1, [line])
+    count_the_restarts = postgresql_run_store._count_the_restarts
+
+    async def restart_then_count(connection: AsyncConnection, attempt: JobAttempt) -> int:
+        other.restart_log(submission.job_id, 1)
+        return await count_the_restarts(connection, attempt)
+
+    monkeypatch.setattr(postgresql_run_store, "_count_the_restarts", restart_then_count)
+
+    # Act
+    log = runs.read_log(submission.run_id, limit=10)
+
+    # Assert
+    assert log.attempt is not None
+    assert (log.attempt.restart, [line.text for line in log.lines]) == (0, ["first try"])

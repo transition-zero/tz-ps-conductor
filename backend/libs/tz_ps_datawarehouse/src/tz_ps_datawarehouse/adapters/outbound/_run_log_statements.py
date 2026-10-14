@@ -28,11 +28,17 @@ class LoggedAttempt(NamedTuple):
     attempt: int
 
 
+class RunLogTables(NamedTuple):
+    lines: Table
+    restarts: Table
+
+
 class RunLogStatements:
     """``serialize_time`` answers a time in the form the database's ``at`` column takes."""
 
-    def __init__(self, lines: Table, serialize_time: Callable[[datetime], object]) -> None:
-        self._lines = lines
+    def __init__(self, tables: RunLogTables, serialize_time: Callable[[datetime], object]) -> None:
+        self._lines = tables.lines
+        self._restarts = tables.restarts
         self._serialize_time = serialize_time
 
     def build_lines_insert(self, logged: LoggedAttempt, lines: Sequence[LogLine]) -> Insert:
@@ -44,6 +50,27 @@ class RunLogStatements:
     def build_restart_marker_insert(self, logged: LoggedAttempt) -> Insert:
         restart = LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=RESTART_TEXT)
         return self._lines.insert().values(self._serialize_line(logged, restart))
+
+    def build_restart_count_update(self, logged: LoggedAttempt) -> Update:
+        """Changes no row before the attempt's first restart, which
+        ``build_first_restart_insert`` then writes."""
+        restarts = self._restarts
+        return (
+            restarts.update()
+            .where(restarts.c.job_id == logged.job_id, restarts.c.attempt == logged.attempt)
+            .values(restart=restarts.c.restart + 1)
+        )
+
+    def build_first_restart_insert(self, logged: LoggedAttempt) -> Insert:
+        return self._restarts.insert().values(
+            job_id=logged.job_id, attempt=logged.attempt, restart=1
+        )
+
+    def build_restart_count_query(self, attempt: JobAttempt) -> Select[Any]:
+        restarts = self._restarts
+        return select(restarts.c.restart).where(
+            restarts.c.job_id == attempt.job_id, restarts.c.attempt == attempt.attempt
+        )
 
     def build_latest_attempt_query(self, run_id: str) -> Select[Any]:
         lines = self._lines

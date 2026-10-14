@@ -301,3 +301,11 @@ RUN_LOG_LINES = Table(
     Index(None, "run_id", "seq"),
     Index(None, "job_id", "attempt", "seq"),
 )
+
+RUN_LOG_RESTARTS = Table(
+    "run_log_restarts",
+    METADATA,
+    Column("job_id", Text, primary_key=True),
+    Column("attempt", Integer, primary_key=True),
+    Column("restart", Integer, nullable=False),
+)

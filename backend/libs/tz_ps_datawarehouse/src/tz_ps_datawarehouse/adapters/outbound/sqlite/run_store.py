@@ -11,8 +11,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Connection, select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy import Connection
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     Job,
@@ -33,6 +32,7 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._run_log_statements import (
     LoggedAttempt,
     RunLogStatements,
+    RunLogTables,
 )
 from tz_ps_datawarehouse.adapters.outbound._run_records import (
     build_job,
@@ -77,7 +77,9 @@ _STATEMENTS = RunStatements(RUNS, JOBS, _build_now_timestamp)
 
 _DEFAULT_LOG_CAP = LogCap()
 
-_LOG_STATEMENTS = RunLogStatements(RUN_LOG_LINES, datetime.isoformat)
+_LOG_STATEMENTS = RunLogStatements(
+    RunLogTables(RUN_LOG_LINES, RUN_LOG_RESTARTS), datetime.isoformat
+)
 
 
 class SqliteRunStore(DurableRunStore):
@@ -208,7 +210,7 @@ class SqliteRunStore(DurableRunStore):
             dropped = connection.execute(_LOG_STATEMENTS.build_attempt_delete(logged)).rowcount
             if dropped:
                 connection.execute(_LOG_STATEMENTS.build_restart_marker_insert(logged))
-                _count_a_restart(connection, job_id, attempt)
+                _count_a_restart(connection, logged)
         logger.info(
             "restarted the log of job %r attempt %d: %d lines dropped", job_id, attempt, dropped
         )
@@ -293,23 +295,15 @@ def _create_run_row(connection: Connection, run: NewRun) -> None:
     connection.execute(_STATEMENTS.build_run_insert(run))
 
 
-def _count_a_restart(connection: Connection, job_id: str, attempt: int) -> None:
-    upsert = sqlite_insert(RUN_LOG_RESTARTS).values(job_id=job_id, attempt=attempt, restart=1)
-    connection.execute(
-        upsert.on_conflict_do_update(
-            index_elements=["job_id", "attempt"],
-            set_={"restart": RUN_LOG_RESTARTS.c.restart + 1},
-        )
-    )
+def _count_a_restart(connection: Connection, logged: LoggedAttempt) -> None:
+    """Call inside the transaction that drops the attempt's lines, which holds SQLite's one
+    write lock, so no other restart writes between the update and the insert."""
+    if not connection.execute(_LOG_STATEMENTS.build_restart_count_update(logged)).rowcount:
+        connection.execute(_LOG_STATEMENTS.build_first_restart_insert(logged))
 
 
 def _count_the_restarts(connection: Connection, attempt: JobAttempt) -> int:
-    count = connection.execute(
-        select(RUN_LOG_RESTARTS.c.restart).where(
-            RUN_LOG_RESTARTS.c.job_id == attempt.job_id,
-            RUN_LOG_RESTARTS.c.attempt == attempt.attempt,
-        )
-    ).scalar()
+    count = connection.execute(_LOG_STATEMENTS.build_restart_count_query(attempt)).scalar()
     return count or 0
 
 
