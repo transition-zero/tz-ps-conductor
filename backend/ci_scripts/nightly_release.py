@@ -1,5 +1,7 @@
 """Plan tonight's nightly pre-release from the remote's tags, as ``key=value`` lines.
 
+``previous`` is the newest nightly before ``--date``, empty when there is none.
+
     git ls-remote --tags origin 'refs/tags/v*' \\
         | python ci_scripts/nightly_release.py --base 0.1.0 --head "$GITHUB_SHA" --date 20261001
 
@@ -26,6 +28,7 @@ class NightlyPlan:
     skip: bool
     version: str
     tag: str
+    previous: str
     prune: list[str]
 
 
@@ -52,6 +55,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"skip={str(plan.skip).lower()}")
     print(f"version={plan.version}")
     print(f"tag={plan.tag}")
+    print(f"previous={plan.previous}")
     print(f"prune={' '.join(plan.prune)}")
     return 0
 
@@ -63,13 +67,15 @@ def build_nightly_plan(
         (tag for tag in commits_by_tag if _NIGHTLY_TAG.fullmatch(tag)), key=_nightly_order
     )
     version, tag = f"{base}+nightly.{date}", f"v{base}-nightly.{date}"
+    earlier = [t for t in nightlies if _nightly_order(t)[0] < date]
+    previous = earlier[-1] if earlier else ""
     if nightlies and commits_by_tag[nightlies[-1]] == head:
-        return NightlyPlan(skip=True, version=version, tag=tag, prune=[])
+        return NightlyPlan(skip=True, version=version, tag=tag, previous=previous, prune=[])
     if not dry_run:
         _validate_no_nightly_on(date, nightlies)
     kept_after_tonight = KEEP - 1
     prune = nightlies[: max(len(nightlies) - kept_after_tonight, 0)]
-    return NightlyPlan(skip=False, version=version, tag=tag, prune=prune)
+    return NightlyPlan(skip=False, version=version, tag=tag, previous=previous, prune=prune)
 
 
 def _validate_no_nightly_on(date: str, nightlies: Iterable[str]) -> None:
