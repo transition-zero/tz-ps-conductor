@@ -26,6 +26,7 @@ from tz_ps_models import (
     LogLine,
     LogSource,
     NetworkRef,
+    NulCharacterError,
     Outcome,
     RecordResult,
     RunLog,
@@ -811,3 +812,23 @@ def test_a_restart_that_drops_nothing_is_not_counted(run_store: RunStore) -> Non
     # Assert
     log = run_store.read_log(submission.run_id, limit=10)
     assert log.attempt == JobAttempt(submission.job_id, 1, restart=0)
+
+
+def test_solve_params_holding_the_nul_character_read_back_as_sent(run_store: RunStore) -> None:
+    # Arrange
+    request = RunRequest(solve_params={"label": "a\x00b", "solver_options": {"k\x00": 1}})
+
+    # Act
+    submission = run_store.submit(request)
+
+    # Assert
+    assert run_store.get(submission.run_id).solve_params == request.solve_params
+
+
+def test_an_idempotency_key_holding_the_nul_character_is_refused(run_store: RunStore) -> None:
+    # Act
+    with pytest.raises(NulCharacterError):
+        run_store.submit(RunRequest(), idempotency_key="retry\x00")
+
+    # Assert
+    assert run_store.read_count(RunFilter()) == 0

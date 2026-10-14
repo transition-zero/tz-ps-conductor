@@ -25,6 +25,7 @@ from tz_ps_models import (
     RunMeasurements,
     RunView,
     VersionId,
+    validate_storable_text,
 )
 from tz_ps_models.run import validate_a_pinned_version
 
@@ -92,6 +93,8 @@ class SqliteRunStore(DurableRunStore):
         validate_a_pinned_version(request.network)
         if idempotency_key == "":
             raise_logged(logger, EmptyIdempotencyKeyError())
+        if idempotency_key is not None:
+            validate_storable_text(idempotency_key)
         if idempotency_key is None:
             return self._create_run(request, None)
         replayed = self._replay(idempotency_key, request)

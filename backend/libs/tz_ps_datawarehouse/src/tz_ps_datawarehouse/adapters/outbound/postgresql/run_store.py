@@ -23,6 +23,7 @@ from tz_ps_models import (
     RunMeasurements,
     RunView,
     VersionId,
+    validate_storable_text,
 )
 from tz_ps_models.run import validate_a_pinned_version
 
@@ -118,6 +119,8 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         validate_a_pinned_version(request.network)
         if idempotency_key == "":
             raise_logged(logger, EmptyIdempotencyKeyError())
+        if idempotency_key is not None:
+            validate_storable_text(idempotency_key)
         if idempotency_key is None:
             return await self._create_run(NewRun(uuid.uuid4().hex, request, None))
         replayed = await self._replay(idempotency_key, request)
