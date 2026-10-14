@@ -17,6 +17,7 @@ import {
 import { isInFlight } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { VersionName } from "#/features/versions/version-name";
+import { VersionSummary } from "#/features/versions/version-summary";
 import { invalidateAll } from "#/lib/invalidate-all";
 import type { Run } from "#/sdk/generated/model/run";
 import {
@@ -217,6 +218,9 @@ export function NetworkPage({
 									}
 								/>
 							)}
+						</PageHeaderSubtitle>
+						<PageHeaderSubtitle>
+							<VersionSummary network={network} />
 						</PageHeaderSubtitle>
 						<PageHeaderSubtitle>
 							<EditableText
