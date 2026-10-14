@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { iberia } from "./support/seed";
+import { iberia, uniqueName } from "./support/seed";
 import { expectScreen } from "./support/visual";
 
 test.describe("an empty warehouse", () => {
@@ -140,10 +140,10 @@ test("the section switcher moves between Projects and Frameworks", async ({
 }) => {
 	// Arrange
 	await page.goto("/projects");
-	const switcher = page.getByRole("button", { name: "Switch section" });
+	const trail = page.getByRole("navigation", { name: "breadcrumb" });
 
 	// Act
-	await switcher.click();
+	await trail.getByRole("button", { name: "Projects" }).click();
 	await page.getByRole("option", { name: "Frameworks" }).click();
 
 	// Assert
@@ -159,7 +159,7 @@ test("the section switcher moves between Projects and Frameworks", async ({
 	await expect(page.getByRole("navigation", { name: "Projects" })).toBeHidden();
 
 	// Act
-	await switcher.click();
+	await trail.getByRole("button", { name: "Frameworks" }).click();
 	await expect(
 		page.getByRole("option", { name: "Frameworks (current)" }),
 	).toBeVisible();
@@ -181,10 +181,9 @@ test.describe("the explorer tree", () => {
 		request,
 	}, testInfo) => {
 		// Arrange
-		const id = testInfo.testId.slice(-8);
 		const { project, network } = await iberia(request, {
-			project: `Tree ${id}`,
-			network: `Iberia ${id}`,
+			project: uniqueName(testInfo, "Tree"),
+			network: uniqueName(testInfo, "Iberia"),
 		});
 		await page.goto("/projects");
 		const rail = page.getByRole("navigation", { name: "Projects" });
@@ -232,10 +231,9 @@ test.describe("the explorer tree", () => {
 		request,
 	}, testInfo) => {
 		// Arrange
-		const id = testInfo.testId.slice(-8);
 		const { project, network } = await iberia(request, {
-			project: `Follow ${id}`,
-			network: `Iberia ${id}`,
+			project: uniqueName(testInfo, "Follow"),
+			network: uniqueName(testInfo, "Iberia"),
 		});
 		const rail = page.getByRole("navigation", { name: "Projects" });
 		const projectLink = rail.getByRole("link", { name: project, exact: true });

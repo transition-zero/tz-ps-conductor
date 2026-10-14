@@ -97,7 +97,7 @@ test.describe("New project", () => {
 		request,
 	}, testInfo) => {
 		// Arrange
-		const name = `Taken ${testInfo.testId.slice(-8)}`;
+		const name = uniqueName(testInfo, "Taken");
 		const dialog = await openNewProject(page);
 		await createProject(request, { name });
 		const field = dialog.getByLabel("Name");
@@ -142,9 +142,12 @@ test.describe("New project", () => {
 		});
 	}
 
-	test("a name that needs escaping round-trips", async ({ page, request }) => {
+	test("a name that needs escaping round-trips", async ({
+		page,
+		request,
+	}, testInfo) => {
 		// Arrange
-		const name = "50% RES + Việt Nam";
+		const name = uniqueName(testInfo, "50%25 RES + Việt Nam");
 		const dialog = await openNewProject(page);
 		const field = dialog.getByLabel("Name");
 		await field.fill(name);
@@ -177,9 +180,8 @@ test.describe("the project page", () => {
 		request,
 	}, testInfo) => {
 		// Arrange
-		const id = testInfo.testId.slice(-8);
-		const before = `Draft ${id}`;
-		const after = `Final ${id}`;
+		const before = uniqueName(testInfo, "Draft");
+		const after = uniqueName(testInfo, "Final");
 		await createProject(request, { name: before });
 		await page.goto(projectUrl(before));
 		const main = page.getByRole("main");
@@ -226,9 +228,8 @@ test.describe("the project page", () => {
 		request,
 	}, testInfo) => {
 		// Arrange
-		const id = testInfo.testId.slice(-8);
-		const project = `Held ${id}`;
-		const taken = `Taken ${id}`;
+		const project = uniqueName(testInfo, "Held");
+		const taken = uniqueName(testInfo, "Taken");
 		await createProject(request, { name: project, description: "Before." });
 		await page.goto(projectUrl(project));
 		const main = page.getByRole("main");
@@ -250,7 +251,7 @@ test.describe("the project page", () => {
 		await expect(page).toHaveURL(projectUrl(project));
 
 		// Arrange
-		const moved = `Moved ${id}`;
+		const moved = uniqueName(testInfo, "Moved");
 		const renamed = await request.patch(
 			`/api/projects/${encodeURIComponent(project)}`,
 			{
@@ -318,7 +319,7 @@ test.describe("Delete project", () => {
 		request,
 	}, testInfo) => {
 		// Arrange
-		const project = `Busy ${testInfo.testId.slice(-8)}`;
+		const project = uniqueName(testInfo, "Busy");
 		await createProject(request, { name: project });
 		await createNetwork(request, project, {
 			name: "Kept",
@@ -357,7 +358,7 @@ test.describe("Delete project", () => {
 		request,
 	}, testInfo) => {
 		// Arrange
-		const project = `Empty ${testInfo.testId.slice(-8)}`;
+		const project = uniqueName(testInfo, "Empty");
 		await createProject(request, { name: project });
 		await page.goto("/projects");
 		const main = page.getByRole("main");
@@ -395,7 +396,7 @@ test.describe("Delete project", () => {
 		request,
 	}, testInfo) => {
 		// Arrange
-		const project = `Empty ${testInfo.testId.slice(-8)}`;
+		const project = uniqueName(testInfo, "Empty");
 		await createProject(request, { name: project });
 		await page.goto("/projects");
 		const main = page.getByRole("main");
