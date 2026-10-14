@@ -7,6 +7,8 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from pydantic import ValidationError
+from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import (
     ComponentKey,
     Framework,
@@ -15,7 +17,7 @@ from tz_ps_models import (
     NetworkModel,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_pypsa.models import Bus
+from tz_ps_pypsa.models import Bus, parse_component
 from tz_ps_pypsa.statics import build_type_names_to_keep
 
 # Real PyPSA v1.3.0 standard type names, named once so a version rename is a
@@ -882,3 +884,73 @@ class TestImportLeavesOutEveryInvalidPortValue:
             "Link.l1.efficiency2",
             "Link.l1.efficiency3",
         ]
+
+
+class TestTheGenericFallbackAfterAValueIsLeftOut:
+    """A rebuild without a refused value can still be refused as a whole, by a model
+    validator weighing fields together. The generic component it falls back to must not
+    take the refused value back."""
+
+    @staticmethod
+    def _refuse_a_generator_without_p_nom(monkeypatch: pytest.MonkeyPatch) -> None:
+        # No registry model refuses a combination at no single field today, so the seam
+        # stands in for one.
+        def refusing(metadata: dict[str, Any]) -> Any:
+            if metadata["component_type"] == "Generator" and "p_nom" not in metadata:
+                raise ValidationError.from_exception_data(
+                    "Generator",
+                    [
+                        InitErrorDetails(
+                            type=PydanticCustomError("combination", "these do not go together"),
+                            loc=("Generator",),
+                            input=metadata,
+                        )
+                    ],
+                )
+            return parse_component(metadata)
+
+        monkeypatch.setattr("tz_ps_pypsa.statics.parse_component", refusing)
+
+    @staticmethod
+    def _network() -> SimpleNamespace:
+        generators = _mock_components(
+            "Generator",
+            defaults={"bus": "", "p_nom": 0.0, "marginal_cost": 0.0},
+            rows={"g0": {"bus": "b", "p_nom": "lots", "marginal_cost": 7.0}},
+        )
+        return SimpleNamespace(name="n", components=[generators], snapshots=None)
+
+    def test_the_refused_value_is_left_out_and_warned(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Arrange
+        self._refuse_a_generator_without_p_nom(monkeypatch)
+
+        # Act
+        with caplog.at_level("WARNING"):
+            model = _import(self._network())
+
+        # Assert
+        generator = model.find_component(ComponentKey("g0", "Generator"))
+        assert generator is not None
+        assert "p_nom" not in generator.metadata
+        assert generator.metadata["marginal_cost"] == 7.0
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert sorted(
+            (warning.location, warning.value_left_out) for warning in located if warning
+        ) == [("Generator.g0", False), ("Generator.g0.p_nom", True)]
+
+    def test_the_fallback_reports_the_refusal_that_caused_it(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Arrange
+        self._refuse_a_generator_without_p_nom(monkeypatch)
+
+        # Act
+        with caplog.at_level("WARNING"):
+            _import(self._network())
+
+        # Assert
+        fallback = [r.getMessage() for r in caplog.records if "generic component" in r.getMessage()]
+        assert len(fallback) == 1
+        assert "these do not go together" in fallback[0]

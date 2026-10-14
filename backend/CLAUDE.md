@@ -1671,8 +1671,9 @@ lost.
   carries and the import resource reports as type `network-file-value-left-out`, for a
   person to put right in the editor. A component that cannot be built without the value
   (a required field such as `bus`) fails the import as `invalid-network-values`. An error
-  located at no single field keeps the generic-component fallback. An unreadable file and
-  a time axis the reader refuses still fail the import. Only what the framework's models
+  located at no single field keeps the generic-component fallback, which still holds
+  none of the values left out. An unreadable file and a time axis the reader refuses
+  still fail the import. Only what the framework's models
   refuse is left out: a dangling reference or a number outside its range imports as it
   stands, as before.
 

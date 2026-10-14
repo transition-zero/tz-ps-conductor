@@ -348,7 +348,8 @@ def _build_without_invalid_values(
 
     A refusal can name only some of the bad values, since a model validator runs once
     every field has passed and a port check stops at its first, so it rebuilds until no
-    new field is refused."""
+    new field is refused. A rebuild refused at no field falls back to a generic component,
+    which holds none of the values refused before it."""
     name = str(metadata["name"])
     invalid: dict[str, str] = {}
     latest = refused
@@ -366,13 +367,13 @@ def _build_without_invalid_values(
                 for field in missing
             ) from latest
         found = find_invalid_fields(latest, component_type, metadata)
+        kept = {field: value for field, value in metadata.items() if field not in found | invalid}
         if found.keys() <= invalid.keys():
-            return _build_generic_component(metadata, refused, component_type)
+            component = _build_generic_component(kept, latest, component_type)
+            break
         invalid = found | invalid
         try:
-            component = parse_component(
-                {field: value for field, value in metadata.items() if field not in invalid}
-            )
+            component = parse_component(kept)
             break
         except ValidationError as again:
             latest = again
