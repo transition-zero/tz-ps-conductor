@@ -639,7 +639,7 @@ test("Load a model imports a PyPSA file as the network's first version", async (
 	).toBeVisible();
 });
 
-test("Run solves the network, with the live log, and lands its results", async ({
+test("Run solves the network, keeps its solver log, and lands its results", async ({
 	page,
 	request,
 }, testInfo) => {
@@ -672,13 +672,16 @@ test("Run solves the network, with the live log, and lands its results", async (
 	await expect(main.getByRole("list", { name: "Timeline" })).toContainText(
 		"Submitted",
 	);
-	await expect(main.getByRole("log", { name: "Solver output" })).toContainText(
-		"HiGHS",
-		{ timeout: 60_000 },
-	);
 	await expect(main.getByText("Succeeded · objective 0")).toBeVisible({
 		timeout: 60_000,
 	});
+	await main.getByRole("tab", { name: "Log" }).click();
+	await expect(main.getByRole("log", { name: "Solver output" })).toContainText(
+		"HiGHS",
+	);
+	await expect(main.getByRole("list", { name: "Timeline" })).toContainText(
+		"Finished",
+	);
 	await main.getByRole("tab", { name: "Results" }).click();
 	await expect(
 		main.getByRole("region", { name: "Output version" }),
