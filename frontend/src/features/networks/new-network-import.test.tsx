@@ -604,3 +604,45 @@ test("switching back from Load a model with no file chosen still creates an empt
 	// Assert
 	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
 });
+
+test("an import that left invalid values out counts them and leads to its warnings", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, {
+		...SUCCEEDED,
+		warnings: [
+			...SUCCEEDED.warnings,
+			{
+				type: "network-file-value-left-out",
+				location: "Generator.g0.p_nom",
+				message: "'lots' is not a valid p_nom, so it was left unset.",
+			},
+			{
+				type: "network-file-value-left-out",
+				location: "Generator.g1.p_max_pu",
+				message: "the series holds 'a', which is not valid.",
+			},
+		],
+	});
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+	await submitImport(dialog);
+	await tick();
+	const summary = await screen.findByRole("status", {
+		name: "Imported example_3.nc",
+	});
+
+	// Act
+	await userEvent.click(
+		within(summary).getByRole("button", { name: "See the warnings" }),
+	);
+
+	// Assert
+	expect(summary).toHaveTextContent(
+		"2 values were left unset because they were not valid. Put them right in the grid.",
+	);
+	expect(
+		within(summary).getByRole("list", { name: "3 warnings" }),
+	).toHaveFocus();
+});
