@@ -7,7 +7,7 @@ from __future__ import annotations
 from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar, Literal, Self
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import Field, model_validator
 from tz_ps_models import Config
@@ -68,14 +68,13 @@ class StorageConfig(Config):
 
     @model_validator(mode="after")
     def _validate_warehouse_url(self) -> Self:
-        is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
-        if is_postgresql and self.warehouse_url is None:
-            raise ValueError("a POSTGRESQL warehouse needs a warehouse_url")
-        if self.warehouse_url is None:
-            return self
-        if not is_postgresql:
-            raise ValueError("warehouse_url is read only when warehouse_kind is POSTGRESQL")
-        _validate_postgresql_url(self.warehouse_url)
+        match self.warehouse_kind, self.warehouse_url:
+            case WarehouseKind.POSTGRESQL, None:
+                raise ValueError("a POSTGRESQL warehouse needs a warehouse_url")
+            case WarehouseKind.POSTGRESQL, str() as url:
+                _validate_postgresql_url(url)
+            case _, str():
+                raise ValueError("warehouse_url is read only when warehouse_kind is POSTGRESQL")
         return self
 
     @model_validator(mode="after")
@@ -87,7 +86,10 @@ class StorageConfig(Config):
 
     @property
     def warehouse_location(self) -> str:
-        return self.warehouse_url or str(self.resolved_root_path)
+        """For the log, so a URL loses its query string, which can carry a password."""
+        if self.warehouse_url is None:
+            return str(self.resolved_root_path)
+        return urlunsplit(urlsplit(self.warehouse_url)._replace(query=""))
 
     @property
     def duckdb_limits(self) -> DuckdbLimits:

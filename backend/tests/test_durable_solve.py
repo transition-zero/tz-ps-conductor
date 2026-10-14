@@ -31,10 +31,10 @@ from tz_ps_composer.dependencies import (
     ENV_VAR,
     build_runner,
     clear_dependencies,
-    clear_runner,
     get_runner,
     get_series_staging_space,
     get_warehouse,
+    stop_runner,
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -48,7 +48,7 @@ def durable_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
     yield build_runner()
 
-    clear_runner()
+    stop_runner()
 
 
 def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -169,13 +169,13 @@ def test_stop_runner_releases_the_durable_runtime(
     _configure_storage(monkeypatch, tmp_path)
     get_runner()
 
-    clear_runner()
+    stop_runner()
     try:
         # DBOS may be constructed only once per process, so building a second runner
         # only works if the first one's runtime was genuinely destroyed.
         assert isinstance(get_runner(), Runner)
     finally:
-        clear_runner()
+        stop_runner()
 
 
 def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -189,7 +189,7 @@ def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_pat
         assert isinstance(runner.runs, SqliteRunStore)
         assert isinstance(runner.executor, DbosExecutor)
     finally:
-        clear_runner()
+        stop_runner()
 
 
 def test_the_run_store_keeps_the_log_cap_the_durable_section_names(
@@ -222,7 +222,7 @@ def test_the_run_store_keeps_the_log_cap_the_durable_section_names(
         texts = [line.text for line in log.lines]
         assert (texts[0], texts[-1], len(texts)) == ("first", "last", 3)
     finally:
-        clear_runner()
+        stop_runner()
 
 
 class TestAFailedPublish:

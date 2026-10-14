@@ -311,10 +311,10 @@ repeated here.
   in-flight jobs against it. The start-up sweep runs while the runner is built, which is
   why the lifespan resolves it rather than the first request.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called
-  from the transport's shutdown path and from `clear_dependencies()` — `clear_runner()`,
+  from the transport's shutdown path and from `clear_dependencies()` — `stop_runner()`,
   `stop_warehouse()` and `stop_telemetry()` so far. `stop_warehouse()` calls
   `Warehouse.stop`, which a backend fills when it starts something, and runs after
-  `clear_runner()`, because the runner holds the warehouse.
+  `stop_runner()`, because the runner holds the warehouse.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and
@@ -356,6 +356,8 @@ repeated here.
   every other kind refuses it, so a misread kind cannot be ignored quietly. It starts
   `postgresql+asyncpg://` and carries no password: the driver reads `PGPASSWORD` or a
   password file, as the telemetry endpoint keeps its credentials out of the document.
+  Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
+  string, because a `password` key there reaches the driver too.
 - **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
   CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
   config, because the module-level `app` is built at import, before
@@ -472,6 +474,9 @@ repeated here.
   created and then never be readable. `tz_ps_http.schemas.AddressableName` restates the
   rule so the failure is a 422 with a field entry, and `routes._build_path`
   percent-encodes every `Location` header, because the rule still admits a space.
+  `validate_project_name` (tz_ps_models `project.py`) is the whole rule for a project
+  name, and it accepts `""`, the reserved project. `ProjectModel`, the warehouse's
+  `validate_renameable` and `tz_ps_http.schemas.ProjectName` call it; do not copy it.
 - **A component is addressed as `…/components/{type}/{component_name:path}`.** The name
   is the rest of the path, so an imported PyPSA bus named `north/south` is read with the
   slash left in or percent-encoded, and a component name is not an `AddressableName`.
@@ -857,6 +862,10 @@ repeated here.
   or trailing `/`, a backslash, a colon (`C:/x` and `C:x` make a join discard the store
   root on Windows), a `.` or `..` segment, and an empty segment. Never use a `Path` or a
   plain `str` where a key belongs.
+- **No stored text holds the NUL character, because PostgreSQL cannot store it.**
+  `validate_storable_text` / `StorableText` (tz_ps_models) is the one check; the models and
+  the HTTP request schemas apply it. The warehouse checks its own text arguments with
+  `validate_version_text` and `validate_renameable`, and each series change's attributes.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **A model serializes deterministically: equal content gives equal bytes.** A
@@ -1140,8 +1149,12 @@ repeated here.
     the `Sync…` classes on one `EventLoopThread` of its own, held open on an `ExitStack`,
     and its `Warehouse.stop` closes that stack: it disposes of the engine on that loop, then
     ends the loop's block. `build_async_warehouse` answers it unwrapped, with its own engine,
-    whose connections open on the caller's loop. The end of the block waits `STOP_SECONDS`
-    for a call that blocks the loop, then leaves the daemon thread to end with the process.
+    whose connections open on the caller's loop. The end of the block waits
+    `EventLoopThread(stop_seconds=10.0)` for a call that blocks the loop, then leaves the
+    daemon thread to end with the process. The engine close waits the same time.
+    It also cancels each call that still waits, so its caller gets `CancelledError`, and a
+    later call raises `RuntimeError`. **Do not remove the cancel:** Python does not end the
+    process while a non-daemon caller thread, such as an AnyIO worker, still waits.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
