@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Generic, Self, TypeVar
 
 from pydantic import ValidationError
@@ -28,6 +29,7 @@ from tz_ps_models.values import (
 )
 
 from tz_ps_composer.errors import ComponentNotFoundError
+from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 
 if TYPE_CHECKING:
     from tz_ps_composer.network import Network
@@ -96,7 +98,16 @@ class ComponentHandle(Generic[_ComponentT_co]):
         return self._held
 
     def set(self, **attributes: object) -> Self:
+        """A boolean in a numeric attribute is refused."""
         self._validate_component_is_held()
+        with self._validate_numeric_attributes(attributes):
+            written = self._build_set_values(attributes)
+        for attribute, value in written.items():
+            self._write(self._held, attribute, value)
+        self._network.model.clear_results_including(self._held)
+        return self
+
+    def _build_set_values(self, attributes: Mapping[str, object]) -> dict[str, object]:
         dry_run = self._held.model_copy()
         refusals: list[Refusal] = []
         written: dict[str, object] = {}
@@ -108,13 +119,17 @@ class ComponentHandle(Generic[_ComponentT_co]):
                 written[attribute] = outcome.value
         if refusals:
             raise build_refusal_error(self._held.component_type, self._held.name, refusals)
-        for attribute, value in written.items():
-            self._write(self._held, attribute, value)
-        self._network.model.clear_results_including(self._held)
-        return self
+        return written
 
     def set_curve(self, **curves: CurvePoints) -> Self:
+        """A boolean level in a numeric attribute is refused."""
         self._validate_component_is_held()
+        with self._validate_numeric_attributes(curves):
+            parameters = self._build_curve_parameters(curves)
+        self._set_curve_parameters(parameters)
+        return self
+
+    def _build_curve_parameters(self, curves: Mapping[str, object]) -> list[Parameter]:
         dry_run = self._held.model_copy()
         refusals: list[Refusal] = []
         parameters: list[Parameter] = []
@@ -126,9 +141,18 @@ class ComponentHandle(Generic[_ComponentT_co]):
                 parameters.append(built)
         if refusals:
             raise build_refusal_error(self._held.component_type, self._held.name, refusals)
+        return parameters
+
+    def _set_curve_parameters(self, parameters: Iterable[Parameter]) -> None:
         for parameter in parameters:
             self._network.set_parameter(self._held, parameter)
-        return self
+
+    def _validate_numeric_attributes(
+        self, attributes: Mapping[str, object]
+    ) -> AbstractContextManager[None]:
+        component_type, name = self._held.component_type, self._held.name
+        refused = list_boolean_failures(self._network.model, component_type, attributes)
+        return validate_numeric_attributes(component_type, name, refused, ValueShapeError)
 
     def clear(self, *attributes: str) -> Self:
         self._validate_component_is_held()

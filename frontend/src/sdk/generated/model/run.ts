@@ -54,6 +54,7 @@
 import type { ExtendedFloat } from './extendedFloat.ts';
 import type { FailureReason } from './failureReason.ts';
 import type { RunNetwork } from './runNetwork.ts';
+import type { RunSolveParams } from './runSolveParams.ts';
 import type { RunStatus } from './runStatus.ts';
 
 export interface Run {
@@ -87,6 +88,8 @@ export interface Run {
   solve_seconds?: number | null;
   /** Null for a run submitted from a network that was never saved. */
   network?: RunNetwork | null;
+  /** The solve params the run was submitted with, as sent; empty for a run solved with the framework's defaults. */
+  solve_params: RunSolveParams;
   /**
      * The network version this run wrote its results onto. Follow it to read the solved model. Null until the run reaches an outcome, and for a solve of a model that was never saved.
      * @nullable
