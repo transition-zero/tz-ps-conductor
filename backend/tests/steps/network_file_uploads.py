@@ -305,6 +305,31 @@ def _(lifecycle_context: LifecycleContext, file_name: str, project: str, network
 
 
 @when(
+    parsers.parse(
+        'a file named with the NUL character is uploaded to project "{project}" as network '
+        '"{network}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    # Built by hand, because httpx writes a NUL in a file name as %00.
+    boundary = "nul-boundary"
+    body = (
+        (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+            f'filename="example\x00.nc"\r\nContent-Type: {NETCDF_MEDIA_TYPE}\r\n\r\n'
+        ).encode()
+        + _read_upload("example_3.nc")
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
+    lifecycle_context.response = _client(lifecycle_context).post(
+        _imports_url(project),
+        params={"name": network, "framework": "pypsa"},
+        content=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+
+
+@when(
     parsers.parse('a form with no file part is sent to project "{project}" as network "{network}"')
 )
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
