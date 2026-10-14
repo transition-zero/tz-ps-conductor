@@ -17,21 +17,29 @@ const FIXED_MS: Partial<Record<Unit, number>> = {
 const MINUTE_STEPS = [1, 5, 10, 15, 20, 30];
 
 export const PRESETS = {
-	"15 min": { every: "15", unit: "minutes" },
-	"30 min": { every: "30", unit: "minutes" },
 	Hourly: { every: "1", unit: "hours" },
 	Daily: { every: "1", unit: "days" },
 	Weekly: { every: "7", unit: "days" },
 	Monthly: { every: "1", unit: "months" },
+	Quarterly: { every: "3", unit: "months" },
 	Yearly: { every: "1", unit: "years" },
 } as const satisfies Record<string, { every: string; unit: Unit }>;
 
 export type Preset = keyof typeof PRESETS;
 
-export function presetOf(every: string, unit: Unit): Preset | undefined {
-	return (Object.keys(PRESETS) as Preset[]).find(
-		(preset) =>
-			PRESETS[preset].every === every && PRESETS[preset].unit === unit,
+export type StepChoice = Preset | "Custom";
+
+export const STEP_CHOICES: readonly StepChoice[] = [
+	...(Object.keys(PRESETS) as Preset[]),
+	"Custom",
+];
+
+export function stepChoiceOf(every: string, unit: Unit): StepChoice {
+	return (
+		(Object.keys(PRESETS) as Preset[]).find(
+			(preset) =>
+				PRESETS[preset].every === every && PRESETS[preset].unit === unit,
+		) ?? "Custom"
 	);
 }
 
@@ -86,7 +94,10 @@ export function stepWords(every: string, unit: Unit): string {
 	if (n === 1) {
 		return SINGLE[unit];
 	}
-	return unit === "days" && n === 7 ? "weekly" : `every ${n} ${unit}`;
+	if (unit === "days" && n === 7) {
+		return "weekly";
+	}
+	return unit === "months" && n === 3 ? "quarterly" : `every ${n} ${unit}`;
 }
 
 function addMonths(start: number, months: number): number {
