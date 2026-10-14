@@ -483,6 +483,7 @@ class Process(ComponentModel):
         # write, and building a TypeAdapter compiles a core schema each time.
         if family not in cls._PORT_ADAPTER:
             base = cls.model_fields[cls._PORT_BASE[family]]
+            assert base.annotation is not None
             cls._PORT_ADAPTER[family] = TypeAdapter(base.annotation)
         return cls._PORT_ADAPTER[family]
 

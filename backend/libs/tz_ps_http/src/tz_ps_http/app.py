@@ -31,6 +31,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     InvalidNetworkValuesError,
+    InvalidSolveParamsError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueCountError,
@@ -268,6 +269,22 @@ def _build_network_values_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_refused_solve_params_detail(exc: Exception) -> str:
+    count = len(cast(InvalidSolveParamsError, exc).failures)
+    return f"the solve params hold {count} problem{'' if count == 1 else 's'}"
+
+
+def _build_refused_solve_params(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(
+            location=_build_location(("body", "solve_params", failure.param)),
+            message=failure.message,
+        )
+        for failure in cast(InvalidSolveParamsError, exc).failures
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 @dataclass(frozen=True)
 class Problem:
     """How one kind of error is reported to the client, as an RFC 9457 problem document.
@@ -413,6 +430,14 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "Invalid network values",
         _build_invalid_network_values_detail,
         _build_network_values_problems,
+        log_detail=str,
+    ),
+    InvalidSolveParamsError: Problem(
+        422,
+        "invalid-solve-params",
+        "Invalid solve params",
+        _build_refused_solve_params_detail,
+        _build_refused_solve_params,
         log_detail=str,
     ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),

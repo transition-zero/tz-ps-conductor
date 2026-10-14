@@ -9,6 +9,7 @@ import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
+import { Button } from "#/ui/components/button";
 import {
 	DialogDescription,
 	DialogHeader,
@@ -16,7 +17,13 @@ import {
 } from "#/ui/components/dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
+import { Label } from "#/ui/components/label";
+import { RadioGroup, RadioGroupItem } from "#/ui/components/radio-group";
+import { ColumnPicker } from "./column-picker";
 import {
+	type CsvRead,
+	defaultSeriesColumns,
+	parseCsv,
 	readSeriesCsv,
 	type SeriesCsvRead,
 	type SeriesHeaderRead,
@@ -75,13 +82,59 @@ export function UploadSeriesDialog({
 	);
 }
 
+type ColumnRole = "labels" | "values";
+
+export interface PickedColumns {
+	labels: number | undefined;
+	values: number | undefined;
+}
+
+/** A column given one role is taken from the other. */
+export function assignColumn(
+	columns: PickedColumns,
+	role: ColumnRole,
+	column: number,
+): PickedColumns {
+	const other = role === "labels" ? "values" : "labels";
+	return {
+		...columns,
+		[role]: column,
+		[other]: columns[other] === column ? undefined : columns[other],
+	};
+}
+
 interface UploadValues {
 	file: File | undefined;
-	read: SeriesCsvRead | undefined;
+	table: CsvRead | undefined;
+	columns: PickedColumns;
+	assign: ColumnRole;
 	fill: FillMethod;
 	constant: string;
 	ignoreOffAxis: boolean;
 	version: VersionText;
+}
+
+function readPicked(
+	table: CsvRead | undefined,
+	{ labels, values }: PickedColumns,
+): SeriesCsvRead | undefined {
+	if (table === undefined || "problem" in table) {
+		return table;
+	}
+	return values === undefined
+		? { problem: "Choose the values column: click its header." }
+		: readSeriesCsv(table, { labels, values });
+}
+
+function columnRoles({ labels, values }: PickedColumns): Map<number, string> {
+	const roles = new Map<number, string>();
+	if (labels !== undefined) {
+		roles.set(labels, "Labels");
+	}
+	if (values !== undefined) {
+		roles.set(values, "Values");
+	}
+	return roles;
 }
 
 function planReady(plan: UploadPlan | undefined): ExtendedFloat[] | undefined {
@@ -117,7 +170,9 @@ function UploadSeries({
 
 	const defaultValues: UploadValues = {
 		file: undefined,
-		read: undefined,
+		table: undefined,
+		columns: { labels: undefined, values: undefined },
+		assign: "values",
 		fill: "refuse",
 		constant: "0",
 		ignoreOffAxis: false,
@@ -129,10 +184,11 @@ function UploadSeries({
 	const form = useAppForm({
 		defaultValues,
 		onSubmit: async ({ value }) => {
+			const read = readPicked(value.table, value.columns);
 			const values =
-				value.read === undefined || "problem" in value.read
+				read === undefined || "problem" in read
 					? undefined
-					: planReady(planUpload(value.read, labels, value));
+					: planReady(planUpload(read, labels, value));
 			if (values === undefined) {
 				return;
 			}
@@ -156,7 +212,14 @@ function UploadSeries({
 	});
 
 	const values = useStore(form.store, (state) => state.values);
-	const { read, file, fill, constant, ignoreOffAxis } = values;
+	const { table, columns, file, fill, constant, ignoreOffAxis, assign } =
+		values;
+
+	const read = useMemo(() => readPicked(table, columns), [table, columns]);
+	const picking =
+		table !== undefined && "rows" in table && table.columns > 2
+			? table
+			: undefined;
 	const plan = useMemo(
 		() =>
 			read === undefined || "problem" in read
@@ -216,7 +279,7 @@ function UploadSeries({
 						: "grid gap-4"
 				}
 			>
-				<div className="grid gap-4">
+				<div className="grid min-w-0 gap-4">
 					<form.Field name="file">
 						{(field) => (
 							<Field data-invalid={problem !== undefined}>
@@ -230,21 +293,86 @@ function UploadSeries({
 									onChange={(event) => {
 										const chosen = event.target.files?.[0];
 										field.handleChange(chosen);
-										form.setFieldValue("read", undefined);
+										form.setFieldValue("table", undefined);
 										void chosen?.text().then((text) => {
-											if (form.getFieldValue("file") === chosen) {
-												form.setFieldValue("read", readSeriesCsv(text));
+											if (form.getFieldValue("file") !== chosen) {
+												return;
 											}
+											const parsed = parseCsv(text);
+											if ("rows" in parsed) {
+												form.setFieldValue(
+													"columns",
+													defaultSeriesColumns(parsed),
+												);
+												form.setFieldValue("assign", "values");
+											}
+											form.setFieldValue("table", parsed);
 										});
 									}}
 								/>
 								<FieldMessage
 									error={problem}
-									description="One column of values, or two: timestep and value. A first row that is not a number is read as the header."
+									description="One column of values, or two: timestep and value; from more, pick them. A first row that is not a number is read as the header."
 								/>
 							</Field>
 						)}
 					</form.Field>
+					{picking !== undefined && (
+						<div data-wide className="min-w-0">
+							<ColumnPicker
+								table={picking}
+								roles={columnRoles(columns)}
+								onPick={(column) =>
+									form.setFieldValue(
+										"columns",
+										assignColumn(columns, assign, column),
+									)
+								}
+							>
+								<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+									<RadioGroup
+										aria-label="Column role"
+										value={assign}
+										onValueChange={(next) =>
+											form.setFieldValue(
+												"assign",
+												next === "labels" ? "labels" : "values",
+											)
+										}
+										className="flex w-auto gap-4"
+									>
+										{(["labels", "values"] as const).map((role) => (
+											<Label
+												key={role}
+												htmlFor={`upload-series-assign-${role}`}
+												className="font-normal"
+											>
+												<RadioGroupItem
+													id={`upload-series-assign-${role}`}
+													value={role}
+												/>
+												{role === "labels" ? "Labels" : "Values"}
+											</Label>
+										))}
+									</RadioGroup>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										disabled={columns.labels === undefined}
+										onClick={() =>
+											form.setFieldValue("columns", {
+												...columns,
+												labels: undefined,
+											})
+										}
+									>
+										No labels
+									</Button>
+								</div>
+							</ColumnPicker>
+						</div>
+					)}
 					{plan !== undefined && "columns" in plan && plan.columns === 1 && (
 						<UploadPreview
 							column={plan.column}
