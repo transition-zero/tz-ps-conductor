@@ -92,7 +92,12 @@ _CalliopeLoader.add_constructor("tag:yaml.org,2002:int", _construct_int)
 
 
 def load_calliope_yaml(text: str) -> Any:
-    return yaml.load(text, Loader=_CalliopeLoader)
+    try:
+        return yaml.load(text, Loader=_CalliopeLoader)
+    except RecursionError as error:
+        raise yaml.constructor.ConstructorError(
+            None, None, "the YAML is nested too deeply to read", None
+        ) from error
 
 
 def _canonical(content: Any) -> Any:
