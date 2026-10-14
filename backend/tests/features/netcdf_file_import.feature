@@ -10,6 +10,11 @@ Feature: Importing a network from a NetCDF file
     Then a composer Network named "small-net" is returned
     And it holds 2 Bus components and 1 Generator component
 
+  Scenario: a file whose network has no name loads under the name the caller gives
+    Given a NetCDF file written by PyPSA whose network has no name
+    When the file is passed to the file-import entrypoint naming the network "given"
+    Then a composer Network called "given" is returned
+
   Scenario: importing a file persists nothing
     Given a NetCDF file written by PyPSA
     And a warehouse holding no stored networks
