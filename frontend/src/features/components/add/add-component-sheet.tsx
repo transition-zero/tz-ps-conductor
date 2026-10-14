@@ -287,7 +287,7 @@ function AddComponentForm({
 
 	return (
 		<form noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+			<div className="@container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
 				{source?.mode === "duplicate" && (
 					<HeldNote
 						label="Series are not copied"
@@ -296,7 +296,7 @@ function AddComponentForm({
 				)}
 				<HeldNote label="Series are not edited here" fields={heldSeries} />
 				<HeldNote label="Curves are not edited here" fields={heldCurves} />
-				<FieldGroup className="gap-1">
+				<FieldGroup className="gap-2">
 					<NameField
 						value={name}
 						error={attempted || nameTouched ? nameError : undefined}

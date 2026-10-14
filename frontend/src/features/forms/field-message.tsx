@@ -1,4 +1,5 @@
 import { InfoIcon, WarningIcon } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
 import { FieldDescription, FieldError } from "#/ui/components/field";
 import {
 	Tooltip,
@@ -7,37 +8,54 @@ import {
 } from "#/ui/components/tooltip";
 import { isUntrimmed } from "./names";
 
-// The line under a field always takes its height, so a message appearing or
-// changing does not move the rest of the form.
-export function FieldMessage({
-	error,
-	warning,
-	value,
-	description,
-}: {
+export interface FieldMessages {
 	error?: string;
 	warning?: string;
 	value?: string;
 	description?: string;
-}) {
+}
+
+// The line under a field always takes its height, so a message appearing or
+// changing does not move the rest of the form; a `compact` one takes none until it
+// has a message.
+export function FieldMessage({
+	compact = false,
+	...messages
+}: FieldMessages & { compact?: boolean }) {
+	const message = messageOf(messages);
+	if (compact && message === null) {
+		return null;
+	}
 	return (
-		<div className="min-h-5 text-sm">
-			{error !== undefined ? (
-				<FieldError className="animate-in duration-150 fade-in-0">
-					{error}
-				</FieldError>
-			) : warning !== undefined ? (
-				<p className="animate-in text-warning duration-150 fade-in-0">
-					{warning}
-				</p>
-			) : value !== undefined && isUntrimmed(value) ? (
-				<TrimWarning value={value} />
-			) : (
-				description !== undefined && (
-					<FieldDescription>{description}</FieldDescription>
-				)
-			)}
-		</div>
+		<div className={compact ? "text-sm" : "min-h-5 text-sm"}>{message}</div>
+	);
+}
+
+export function messageOf({
+	error,
+	warning,
+	value,
+	description,
+}: FieldMessages): ReactNode {
+	if (error !== undefined) {
+		return (
+			<FieldError className="animate-in duration-150 fade-in-0">
+				{error}
+			</FieldError>
+		);
+	}
+	if (warning !== undefined) {
+		return (
+			<p className="animate-in text-warning duration-150 fade-in-0">
+				{warning}
+			</p>
+		);
+	}
+	if (value !== undefined && isUntrimmed(value)) {
+		return <TrimWarning value={value} />;
+	}
+	return description === undefined ? null : (
+		<FieldDescription>{description}</FieldDescription>
 	);
 }
 
