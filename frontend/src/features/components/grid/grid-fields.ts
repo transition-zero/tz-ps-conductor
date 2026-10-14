@@ -21,6 +21,10 @@ export function isSet(row: ComponentBody, key: string): boolean {
 	return value !== undefined && value !== null;
 }
 
+export function asBool(value: unknown): boolean | null {
+	return typeof value === "boolean" ? value : null;
+}
+
 function memberField(
 	base: FieldDescription,
 	key: string,

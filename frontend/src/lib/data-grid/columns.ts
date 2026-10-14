@@ -15,6 +15,7 @@ type EditionNeutralKeys =
 	| "cellRenderer"
 	| "valueGetter"
 	| "valueFormatter"
+	| "equals"
 	| "getQuickFilterText"
 	| "sort"
 	| "sortable"
@@ -43,6 +44,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	headerSubtitle?: string;
 	editable?: boolean | ((row: TRow) => boolean);
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
+	// Answers whether it took the key; if not, the grid handles Space as usual.
+	onSpace?: (row: TRow) => boolean;
 };
 
 const FILTERS: Record<DataGridFilter, Record<GridEditionName, string>> = {
@@ -64,6 +67,7 @@ export function toColDef<TRow>(
 		headerSubtitle,
 		editable,
 		editor,
+		onSpace,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,
@@ -88,9 +92,32 @@ export function toColDef<TRow>(
 					cellEditor: PopupEditor,
 					cellEditorParams: { editor },
 					cellEditorPopup: true,
-					// The editor commits on Enter itself; the grid would only close it.
-					suppressKeyboardEvent: ({ editing, event }) =>
-						editing && event.key === "Enter",
+				}),
+		...(editor === undefined && onSpace === undefined
+			? {}
+			: {
+					suppressKeyboardEvent: ({ editing, event, data }) => {
+						// The editor commits on Enter itself; the grid would only close it.
+						if (editing) {
+							return editor !== undefined && event.key === "Enter";
+						}
+						// A control inside the cell, such as a focused checkbox, takes its own Space.
+						const onCell =
+							event.target instanceof HTMLElement &&
+							event.target.classList.contains("ag-cell");
+						if (
+							onSpace === undefined ||
+							event.key !== " " ||
+							event.type !== "keydown" ||
+							data === undefined ||
+							!onCell ||
+							!onSpace(data)
+						) {
+							return false;
+						}
+						event.preventDefault();
+						return true;
+					},
 				}),
 		...(filter === undefined
 			? {}

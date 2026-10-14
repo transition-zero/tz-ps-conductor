@@ -1183,6 +1183,13 @@ repeated here.
     It also cancels each call that still waits, so its caller gets `CancelledError`, and a
     later call raises `RuntimeError`. **Do not remove the cancel:** Python does not end the
     process while a non-daemon caller thread, such as an AnyIO worker, still waits.
+  - **The PostgreSQL engine's pool size and timeouts are constants beside `build_engine`,
+    not config.** The pool tests each connection before use, so a restart fails no
+    request. The driver limits each connect and each statement, and the sync form limits
+    each call with `EventLoopThread(call_seconds=...)`. A sync call that passes a limit
+    raises `StorageTimeoutError`; the async form still raises the builtin `TimeoutError`.
+    Section 11.1 of `docs/specs/2026-10-07-postgresql-warehouse-design.md` gives each
+    value and its reason.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
