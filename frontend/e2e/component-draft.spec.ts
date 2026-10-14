@@ -493,4 +493,47 @@ test.describe("series", () => {
 			main.getByRole("columnheader", { name: "es-coal per unit · no series" }),
 		).toBeVisible();
 	});
+
+	test("Copy from… copies another component's series into this one", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const { project, network } = await iberia(request, {
+			project: uniqueName(testInfo, "Iberia"),
+			network: "Iberia 2030",
+		});
+		await page.goto(componentsUrl(project, network, "generators"));
+		await cell(page, "es-coal", "name").click();
+		await page
+			.getByRole("button", { name: "Add a marginal_cost series for es-coal" })
+			.click();
+		await page
+			.getByRole("dialog", { name: "es-coal · marginal_cost" })
+			.getByRole("button", { name: "Copy from…" })
+			.click();
+		const dialog = page.getByRole("dialog", {
+			name: "Copy from another series",
+		});
+		await expect(
+			dialog.getByRole("combobox", { name: "Component", exact: true }),
+		).toHaveText(/es-wind/);
+		await expect(
+			dialog.getByRole("combobox", { name: "Attribute" }),
+		).toHaveText(/p_max_pu/);
+
+		// Act
+		await dialog.getByRole("button", { name: "Save as a new version" }).click();
+
+		// Assert
+		await expect(dialog).toBeHidden();
+		const sheet = page.getByRole("dialog", { name: "es-coal · marginal_cost" });
+		await expect(sheet.getByText("0.550417")).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(
+			page.getByRole("button", {
+				name: "Open the marginal_cost series of es-coal",
+			}),
+		).toHaveText("series · 24");
+	});
 });
