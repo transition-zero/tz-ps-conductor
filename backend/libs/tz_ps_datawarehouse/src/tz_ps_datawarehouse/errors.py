@@ -182,6 +182,11 @@ class StorageUnwritableError(RuntimeError):
         self.path = path
 
 
+class StorageTimeoutError(TimeoutError):
+    def __init__(self) -> None:
+        super().__init__("a warehouse call did not finish within its time limit")
+
+
 class UnknownJobError(KeyError):
     def __init__(self, job_id: str) -> None:
         super().__init__(f"no job with id {job_id!r}")
