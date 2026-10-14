@@ -551,21 +551,33 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # vocabulary exists.
         await asyncio.to_thread(get_runner)
         yield
-        await asyncio.to_thread(stop_runner)
-        await asyncio.to_thread(stop_warehouse)
     except BaseException:
-        # get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse.
-        await asyncio.to_thread(stop_runner)
-        await asyncio.to_thread(stop_warehouse)
-        # A failed stop here is logged rather than raised, so it cannot replace the
-        # startup error that is the reason the lifespan is ending.
-        try:
-            await asyncio.to_thread(stop_telemetry)
-        except Exception:
-            logger.exception("telemetry did not stop cleanly after a failed startup")
+        await _stop_dependencies_after_a_failure()
         raise
-    # A worker thread: the final flush is network I/O and must not run on the event loop.
-    await asyncio.to_thread(stop_telemetry)
+    # Outside the try, so a failed stop here does not run the stops a second time.
+    await _stop_dependencies()
+
+
+async def _stop_dependencies() -> None:
+    # A worker thread for each: the final flush is network I/O, and DBOS refuses a running loop.
+    try:
+        await asyncio.to_thread(stop_runner)
+    finally:
+        try:
+            await asyncio.to_thread(stop_warehouse)
+        finally:
+            await asyncio.to_thread(stop_telemetry)
+
+
+async def _stop_dependencies_after_a_failure() -> None:
+    """Logs a failed stop rather than raising it, so it cannot replace the error that is
+    the reason the lifespan is ending. The runner stops before the warehouse, because
+    get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse."""
+    for stop in (stop_runner, stop_warehouse, stop_telemetry):
+        try:
+            await asyncio.to_thread(stop)
+        except Exception:
+            logger.exception("%s failed after a failed startup", stop.__name__)
 
 
 def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:

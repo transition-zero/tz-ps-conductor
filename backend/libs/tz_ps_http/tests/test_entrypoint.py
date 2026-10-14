@@ -82,6 +82,62 @@ def test_a_failed_startup_stops_the_runner_before_the_warehouse(
     assert events == ["released", "stopped"]
 
 
+def test_a_failed_stop_after_a_failed_startup_keeps_the_startup_error_and_the_later_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    app_module = sys.modules["tz_ps_http.app"]
+    events: list[str] = []
+
+    def fail_after_the_durable_runtime_launched() -> None:
+        raise RuntimeError("the start-up sweep failed")
+
+    def fail_to_stop_the_runner() -> None:
+        raise RuntimeError("DBOS did not stop")
+
+    monkeypatch.setattr(app_module, "get_runner", fail_after_the_durable_runtime_launched)
+    monkeypatch.setattr(app_module, "stop_runner", fail_to_stop_the_runner)
+    monkeypatch.setattr(app_module, "stop_warehouse", lambda: events.append("stopped"))
+    monkeypatch.setattr(app_module, "stop_telemetry", lambda: events.append("flushed"))
+
+    # Act
+    with (
+        pytest.raises(RuntimeError, match="the start-up sweep failed"),
+        TestClient(app_module.build_app()),
+    ):
+        pass
+
+    # Assert
+    assert events == ["stopped", "flushed"]
+
+
+def test_a_failed_stop_at_shutdown_stops_each_dependency_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    app_module = sys.modules["tz_ps_http.app"]
+    events: list[str] = []
+
+    def fail_to_stop_the_runner() -> None:
+        events.append("released")
+        raise RuntimeError("DBOS did not stop")
+
+    monkeypatch.setattr(app_module, "get_runner", lambda: None)
+    monkeypatch.setattr(app_module, "stop_runner", fail_to_stop_the_runner)
+    monkeypatch.setattr(app_module, "stop_warehouse", lambda: events.append("stopped"))
+    monkeypatch.setattr(app_module, "stop_telemetry", lambda: events.append("flushed"))
+
+    # Act
+    with (
+        pytest.raises(RuntimeError, match="DBOS did not stop"),
+        TestClient(app_module.build_app()),
+    ):
+        pass
+
+    # Assert
+    assert events == ["released", "stopped", "flushed"]
+
+
 def test_the_runner_is_built_off_the_event_loop_thread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
