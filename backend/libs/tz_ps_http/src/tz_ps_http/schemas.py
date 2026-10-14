@@ -358,7 +358,7 @@ def _validate_not_blank(text: str) -> str:
 # Not StorableText: a validator ahead of `pattern` drops it from the published schema.
 VersionTitle = Annotated[
     str,
-    Field(pattern=r"^[^\r\n]*$"),
+    Field(min_length=1, pattern=r"^[^\r\n]*$"),
     AfterValidator(validate_storable_text),
     AfterValidator(_validate_not_blank),
 ]
