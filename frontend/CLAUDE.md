@@ -330,6 +330,7 @@ finding.
 | The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 | A bool field's checkbox: the effective value, an unset one muted with "default", and a reset to unset | `BoolToggle` | `features/components/bool-toggle` |
+| A version's summary (time axis in words, component counts in the framework's order, a run's outcome), and the query for a network's body at one version, read once | `VersionSummary`, `versionBodyQueryOptions` | `features/versions/version-summary` |
 
 ## Grids
 
