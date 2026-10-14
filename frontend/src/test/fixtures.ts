@@ -115,6 +115,7 @@ export function field(
 		is_output: false,
 		curve: null,
 		references: null,
+		default_rank: null,
 		...overrides,
 	};
 }

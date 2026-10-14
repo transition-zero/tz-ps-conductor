@@ -343,8 +343,9 @@ def _import_statics(
         base_model.add_or_replace(new_component)
 
 
-def import_pypsa_network(pypsa_network: Any) -> NetworkModel:
-    name = _get_name(pypsa_network, "PyPSA.Network")
+def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:
+    if name is None:
+        name = _get_name(pypsa_network, "PyPSA.Network")
     base_model = NetworkModel(
         name=name,
         framework_name=FRAMEWORK_NAME,

@@ -102,7 +102,7 @@ class _SolvingFramework(Framework):
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return ComponentModel(**data)
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError
 
 

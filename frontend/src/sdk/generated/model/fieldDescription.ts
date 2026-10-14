@@ -84,4 +84,10 @@ export interface FieldDescription {
   curve: CurveSupport | null;
   /** What the field's value names, or null where it names nothing. For a `component` reference the value is the target component's `name`; for an `attribute` reference it is an attribute's name, e.g. `co2_emissions`. */
   references: FieldReference | null;
+  /**
+     * Where a client shows the field by default, counting from 1 among the type's inputs or, for an output, among its outputs; null where the field is shown only on request. A framework may rank none.
+     * @minimum 1
+     * @nullable
+     */
+  default_rank: number | null;
 }
