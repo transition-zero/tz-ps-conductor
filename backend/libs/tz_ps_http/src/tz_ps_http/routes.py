@@ -154,7 +154,7 @@ def parse_if_match(
     return None if if_match is None else VersionId(if_match[1:-1])
 
 
-def parse_project_segment(project: str) -> str:
+def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
     return "" if project == UNASSIGNED_PROJECT_TOKEN else project
 
 
@@ -198,13 +198,16 @@ ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 # APIs (Stripe, Square) take this approach, and there is an IETF draft for this header.
 IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 
+NetworkNameSegment = Annotated[str, Path(min_length=1)]
+VersionIdSegment = Annotated[str, Path(min_length=1)]
+FrameworkSegment = Annotated[str, Path(min_length=1)]
 # The contract spells these path segments `type` and `id`; aliasing keeps that spelling
 # without shadowing the builtins here.
-ComponentTypeSegment = Annotated[str, Path(alias="type")]
+ComponentTypeSegment = Annotated[str, Path(alias="type", min_length=1)]
 ComponentNameSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
-SeriesAttributeSegment = Annotated[str, Path(), AfterValidator(validate_storable_text)]
-RunIdSegment = Annotated[str, Path(alias="id")]
-ImportIdSegment = Annotated[str, Path(alias="id")]
+SeriesAttributeSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
+RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
+ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]
 RunFilterQuery = Annotated[str | None, Query(min_length=1)]
@@ -398,7 +401,7 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
 )
 def get_network(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     response: Response,
     projects: ProjectsDep,
     version: VersionQuery = None,
@@ -421,7 +424,7 @@ def get_network(
 )
 def update_network(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     body: schemas.NetworkUpdate,
     request: Request,
     response: Response,
@@ -460,7 +463,7 @@ def update_network(
 )
 def write_network_timesteps(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     body: schemas.NetworkTimesteps,
     request: Request,
     response: Response,
@@ -493,7 +496,7 @@ def write_network_timesteps(
 )
 def slice_network_timesteps(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     body: schemas.TimestepsSlice,
     request: Request,
     response: Response,
@@ -524,7 +527,9 @@ def slice_network_timesteps(
         "answer 409 results-expired."
     ),
 )
-def delete_network(project: ProjectSegment, name: str, projects: ProjectsDep) -> None:
+def delete_network(
+    project: ProjectSegment, name: NetworkNameSegment, projects: ProjectsDep
+) -> None:
     projects.get(project).delete_network(name)
 
 
@@ -544,7 +549,7 @@ def delete_network(project: ProjectSegment, name: str, projects: ProjectsDep) ->
 )
 def copy_network(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     body: schemas.NetworkCopy,
     request: Request,
     response: Response,
@@ -587,7 +592,7 @@ MERGE_PATCH_MEDIA_TYPE = "application/merge-patch+json"
 )
 def get_network_series(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     request: Request,
     projects: ProjectsDep,
     version: VersionQuery = None,
@@ -635,7 +640,7 @@ def get_network_series(
 )
 def get_network_series_index(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     response: Response,
     projects: ProjectsDep,
     version: VersionQuery = None,
@@ -699,7 +704,7 @@ def _build_lengths_by_token(
 )
 async def update_network_series(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     request: Request,
     response: Response,
     projects: ProjectsDep,
@@ -750,7 +755,7 @@ SERIES_ITEM_PATH = (
 )
 def get_network_series_item(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     component_type: ComponentTypeSegment,
     attribute: SeriesAttributeSegment,
     component_name: ComponentNameSegment,
@@ -800,7 +805,7 @@ def get_network_series_item(
 )
 async def write_network_series_item(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     component_type: ComponentTypeSegment,
     attribute: SeriesAttributeSegment,
     component_name: ComponentNameSegment,
@@ -845,7 +850,7 @@ async def write_network_series_item(
 )
 def delete_network_series_item(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     component_type: ComponentTypeSegment,
     attribute: SeriesAttributeSegment,
     component_name: ComponentNameSegment,
@@ -939,7 +944,7 @@ def _write_the_version(
 )
 def list_network_versions(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     projects: ProjectsDep,
     solved: bool | None = None,
     status_filter: Annotated[NetworkStatus | None, Query(alias="status")] = None,
@@ -967,7 +972,10 @@ def list_network_versions(
     tags=["networks"],
 )
 def get_network_version(
-    project: ProjectSegment, name: str, version_id: str, projects: ProjectsDep
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    version_id: VersionIdSegment,
+    projects: ProjectsDep,
 ) -> schemas.NetworkVersion:
     holder = projects.get(project)
     record = holder.get_network_record(name, version_id=VersionId(version_id))
@@ -989,7 +997,7 @@ def get_network_version(
 )
 def compare_network_versions(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     projects: ProjectsDep,
     from_version: Annotated[str, Query(alias="from", min_length=1)],
     to_version: Annotated[str, Query(alias="to", min_length=1)],
@@ -1014,8 +1022,8 @@ def compare_network_versions(
 )
 def restore_network_version(
     project: ProjectSegment,
-    name: str,
-    version_id: str,
+    name: NetworkNameSegment,
+    version_id: VersionIdSegment,
     request: Request,
     response: Response,
     projects: ProjectsDep,
@@ -1130,7 +1138,10 @@ def _build_compared_series(compared: ComparedSeries) -> schemas.ComparedSeries:
     ),
 )
 def delete_network_version(
-    project: ProjectSegment, name: str, version_id: str, projects: ProjectsDep
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    version_id: VersionIdSegment,
+    projects: ProjectsDep,
 ) -> None:
     projects.get(project).delete_network_version(name, VersionId(version_id))
 
@@ -1239,7 +1250,7 @@ def _find_curve_failures(
 )
 def create_component(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     component_type: ComponentTypeSegment,
     body: schemas.ComponentCreate,
     request: Request,
@@ -1292,7 +1303,7 @@ def create_component(
 )
 def get_component(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     component_type: ComponentTypeSegment,
     component_name: ComponentNameSegment,
     response: Response,
@@ -1326,7 +1337,7 @@ def get_component(
 )
 def update_component(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     component_type: ComponentTypeSegment,
     component_name: ComponentNameSegment,
     patch: Annotated[schemas.ComponentUpdate, RequestBody(media_type=MERGE_PATCH_MEDIA_TYPE)],
@@ -1382,7 +1393,7 @@ def update_component(
 )
 def delete_component(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     component_type: ComponentTypeSegment,
     component_name: ComponentNameSegment,
     request: Request,
@@ -1462,7 +1473,7 @@ def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
 )
 def get_component_referrers(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     component_type: Annotated[str, Query(alias="type", min_length=1)],
     component_name: Annotated[str, Query(alias="name", min_length=1)],
     response: Response,
@@ -1512,7 +1523,7 @@ def get_component_referrers(
 )
 def edit_components(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     batch: schemas.ComponentBatch,
     request: Request,
     response: Response,
@@ -1722,7 +1733,7 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
 )
 def list_components(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     component_type: ComponentTypeSegment,
     projects: ProjectsDep,
     response: Response,
@@ -1765,7 +1776,7 @@ def list_components(
 )
 def list_all_components(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     response: Response,
     projects: ProjectsDep,
     version: VersionQuery = None,
@@ -1794,7 +1805,10 @@ def list_all_components(
     description="What the solve that wrote this version produced.",
 )
 def get_network_results(
-    project: ProjectSegment, name: str, projects: ProjectsDep, version: VersionQuery = None
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
 ) -> schemas.NetworkResults:
     """With no ``version`` this reports the most recently solved version, which is the
     current one when nothing was saved after the solve, and nothing once the axis has
@@ -1853,7 +1867,7 @@ def list_frameworks(
     tags=["registry"],
 )
 def get_framework(
-    framework: str, response: Response, if_none_match: IfNoneMatch = None
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.Framework | Response:
     body = _build_framework_resource(_get_installed_framework(framework))
     return _respond_unless_unchanged(body, _build_etag(body.revision), if_none_match, response)
@@ -1931,7 +1945,7 @@ def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
     description="The component types the framework defines, by url token.",
 )
 def list_framework_component_types(
-    framework: str, response: Response, if_none_match: IfNoneMatch = None
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
 ) -> schemas.ComponentTypeSummaryPage | Response:
     found = _get_installed_framework(framework)
     declared = sorted(found.component_types, key=lambda component_type: component_type.url_token)
@@ -1950,7 +1964,7 @@ def list_framework_component_types(
     description="One component type the framework defines, with its fields in declared order.",
 )
 def get_framework_component_type(
-    framework: str,
+    framework: FrameworkSegment,
     component_type: ComponentTypeSegment,
     response: Response,
     if_none_match: IfNoneMatch = None,
@@ -1973,7 +1987,7 @@ def get_framework_component_type(
     ),
 )
 def list_framework_standard_types(
-    framework: str,
+    framework: FrameworkSegment,
     component_type: ComponentTypeSegment,
     response: Response,
     if_none_match: IfNoneMatch = None,
@@ -2003,7 +2017,10 @@ def list_framework_standard_types(
     ),
 )
 def list_framework_solve_options(
-    framework: str, response: Response, runner: RunnerDep, if_none_match: IfNoneMatch = None
+    framework: FrameworkSegment,
+    response: Response,
+    runner: RunnerDep,
+    if_none_match: IfNoneMatch = None,
 ) -> schemas.SolveOptionPage | Response:
     found = _get_installed_framework(framework)
     options = runner.build_solve_options(found.name)
@@ -2323,6 +2340,7 @@ def get_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> schema
 
 
 _NETWORK_FILE_WARNING = "network-file-warning"
+_NETWORK_FILE_VALUE_LEFT_OUT = "network-file-value-left-out"
 
 
 def _build_import_resource(
@@ -2346,7 +2364,11 @@ def _build_import_resource(
         network=_find_imported_network(imported, projects),
         warnings=[
             schemas.WriteWarning(
-                type=_NETWORK_FILE_WARNING, location=warning.location, message=warning.message
+                type=_NETWORK_FILE_VALUE_LEFT_OUT
+                if warning.value_left_out
+                else _NETWORK_FILE_WARNING,
+                location=warning.location,
+                message=warning.message,
             )
             for warning in (outcome.warnings if outcome else ())
         ],
@@ -2393,7 +2415,7 @@ def _find_imported_network(
 )
 def create_run(
     project: ProjectSegment,
-    name: str,
+    name: NetworkNameSegment,
     response: Response,
     runner: RunnerDep,
     projects: ProjectsDep,
