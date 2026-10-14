@@ -18,7 +18,9 @@ from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
+    UnstorableSeriesError,
     build_misindexed_refusal,
+    build_unstorable_refusal,
     validate_series_lengths,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -120,6 +122,8 @@ def _stage_series_change(
         lengths = stage_series(attachment, change.series_to_write, staging_key)
     except MisindexedSeriesError as misindexed:
         raise build_misindexed_refusal(key, misindexed) from misindexed
+    except UnstorableSeriesError as unstorable:
+        raise build_unstorable_refusal(key, unstorable) from unstorable
     return Staged(staging_key, lengths)
 
 

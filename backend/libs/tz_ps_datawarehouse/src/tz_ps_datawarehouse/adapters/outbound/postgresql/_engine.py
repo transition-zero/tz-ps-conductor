@@ -14,7 +14,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import STOP_SECONDS, EventLoopThread
+from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ def build_migration_config() -> Config:
 
 def _dispose_on_the_loop_thread(engine: AsyncEngine, loop_thread: EventLoopThread) -> None:
     try:
-        loop_thread.run_until_complete(stop_engine(engine), timeout=STOP_SECONDS)
+        loop_thread.run_until_complete(stop_engine(engine), timeout=loop_thread.stop_seconds)
     except TimeoutError:
         logger.warning("the event loop is busy, so the engine's connections end with the process")
 

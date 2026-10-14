@@ -9,15 +9,17 @@ sent the wrong file, and writing part of it would leave them guessing which part
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models import (
     NetworkKey,
+    NulCharacterError,
     SeriesIdentity,
     is_writable_outside_a_solve,
     list_component_keys,
+    validate_storable_text,
 )
 from tz_ps_ports import StoredObject
 
@@ -112,6 +114,31 @@ def build_misindexed_refusal(
     )
 
 
+class UnstorableSeriesError(ValueError):
+    """Series whose identity holds the NUL character, found before a PostgreSQL backend
+    stages a row, because the database refuses the row itself."""
+
+    def __init__(self, unstorable: Sequence[RefusedSeries]) -> None:
+        super().__init__(f"{len(unstorable)} series hold the NUL character")
+        self.unstorable = tuple(unstorable)
+
+
+def validate_storable_series(identities: Iterable[SeriesIdentity]) -> None:
+    unstorable = [
+        refusal
+        for identity in sorted(identities)
+        if (refusal := _find_unstorable_refusal(identity)) is not None
+    ]
+    if unstorable:
+        raise UnstorableSeriesError(unstorable)
+
+
+def build_unstorable_refusal(
+    key: NetworkKey, unstorable: UnstorableSeriesError
+) -> SeriesChangeRefusedError:
+    return SeriesChangeRefusedError(key, list(unstorable.unstorable))
+
+
 def validate_series_lengths(
     key: NetworkKey,
     document: Mapping[str, Any],
@@ -174,6 +201,8 @@ def _build_refusal(
     component_type, component_name, attribute = identity
     if (component_type, component_name) not in facts.components:
         return _build_absent_component_refusal(identity)
+    if (unstorable := _find_unstorable_refusal(identity)) is not None:
+        return unstorable
     if not is_writable_outside_a_solve(component_type, attribute, facts.framework_name):
         return RefusedSeries(
             identity, f"a {component_type} takes no series for {attribute!r} outside a solve"
@@ -184,4 +213,13 @@ def _build_refusal(
             f"the series holds {length} value(s) and this network has "
             f"{facts.timestep_count} timestep(s)",
         )
+    return None
+
+
+def _find_unstorable_refusal(identity: SeriesIdentity) -> RefusedSeries | None:
+    try:
+        for text in identity:
+            validate_storable_text(text)
+    except NulCharacterError as refusal:
+        return RefusedSeries(identity, str(refusal))
     return None

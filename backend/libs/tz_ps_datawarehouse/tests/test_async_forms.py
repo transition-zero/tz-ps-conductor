@@ -5,8 +5,8 @@ import concurrent.futures
 import contextvars
 import inspect
 import threading
-from collections.abc import Callable
-from contextlib import ExitStack
+from collections.abc import Callable, Coroutine
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import Any, cast
 
@@ -26,7 +26,6 @@ from tz_ps_datawarehouse import (
     build_async_run_store,
     build_async_warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound import event_loop_thread as event_loop_thread_module
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _engine as postgresql_engine_module
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine
@@ -182,6 +181,16 @@ def _sync_projects(inner: object, event_loop_thread: EventLoopThread) -> SyncPro
     return SyncProjectWarehouse(cast(AsyncProjectWarehouse, inner), event_loop_thread)
 
 
+def _build_blocking_caller(
+    event_loop_thread: EventLoopThread, coroutine: Coroutine[Any, Any, None]
+) -> threading.Thread:
+    def call() -> None:
+        with suppress(concurrent.futures.CancelledError):
+            event_loop_thread.run_until_complete(coroutine)
+
+    return threading.Thread(target=call, daemon=True)
+
+
 class TestTheSyncWrapper:
     def test_every_call_of_one_warehouse_runs_on_one_event_loop(
         self, event_loop_thread: EventLoopThread
@@ -295,21 +304,16 @@ class TestTheSyncWrapper:
             "a warehouse call outside the loop's with block would never finish"
         ]
 
-    def test_the_end_of_the_block_returns_while_a_call_blocks_the_loop(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_the_end_of_the_block_returns_while_a_call_blocks_the_loop(self) -> None:
         # Arrange
-        monkeypatch.setattr(event_loop_thread_module, "STOP_SECONDS", 0.1)
         running = ExitStack()
-        event_loop_thread = running.enter_context(EventLoopThread())
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
         release = threading.Event()
 
         async def block_the_loop() -> None:
             release.wait(timeout=10)
 
-        caller = threading.Thread(
-            target=event_loop_thread.run_until_complete, args=(block_the_loop(),), daemon=True
-        )
+        caller = _build_blocking_caller(event_loop_thread, block_the_loop())
         caller.start()
         stopping = threading.Thread(target=running.close, daemon=True)
 
@@ -322,23 +326,89 @@ class TestTheSyncWrapper:
         release.set()
         assert has_returned
 
-    def test_the_postgresql_warehouse_disposes_of_its_engine_while_a_call_blocks_the_loop(
-        self, monkeypatch: pytest.MonkeyPatch
+    def test_the_caller_of_a_call_that_blocks_the_loop_is_cancelled_when_the_block_ends(
+        self,
     ) -> None:
         # Arrange
-        monkeypatch.setattr(event_loop_thread_module, "STOP_SECONDS", 0.1)
-        monkeypatch.setattr(postgresql_engine_module, "STOP_SECONDS", 0.1)
         running = ExitStack()
-        event_loop_thread = running.enter_context(EventLoopThread())
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
+        blocking, release = threading.Event(), threading.Event()
+        raised: list[BaseException] = []
+
+        async def block_the_loop() -> None:
+            blocking.set()
+            release.wait(timeout=10)
+
+        def call() -> None:
+            try:
+                event_loop_thread.run_until_complete(block_the_loop())
+            except concurrent.futures.CancelledError as error:
+                raised.append(error)
+
+        caller = threading.Thread(target=call, daemon=True)
+        caller.start()
+        assert blocking.wait(timeout=5)
+
+        # Act
+        running.close()
+        caller.join(timeout=5)
+
+        # Assert
+        has_returned = not caller.is_alive()
+        release.set()
+        assert has_returned
+        assert len(raised) == 1
+
+    def test_a_call_after_the_block_ends_while_a_call_blocks_the_loop_raises(self) -> None:
+        # Arrange
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
+        blocking, release = threading.Event(), threading.Event()
+        raised: list[BaseException] = []
+
+        async def block_the_loop() -> None:
+            blocking.set()
+            release.wait(timeout=10)
+
+        blocker = _build_blocking_caller(event_loop_thread, block_the_loop())
+        blocker.start()
+        assert blocking.wait(timeout=5)
+        running.close()
+        projects = _sync_projects(_AnsweringProjects(), event_loop_thread)
+
+        def call() -> None:
+            try:
+                projects.exists("acme")
+            except RuntimeError as error:
+                raised.append(error)
+
+        caller = threading.Thread(target=call, daemon=True)
+
+        # Act
+        caller.start()
+        caller.join(timeout=5)
+
+        # Assert
+        has_returned = not caller.is_alive()
+        release.set()
+        assert has_returned
+        assert [str(error) for error in raised] == [
+            "a warehouse call outside the loop's with block would never finish"
+        ]
+
+    def test_the_postgresql_warehouse_disposes_of_its_engine_while_a_call_blocks_the_loop(
+        self,
+    ) -> None:
+        # Arrange
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
         blocking, release = threading.Event(), threading.Event()
 
         async def block_the_loop() -> None:
             blocking.set()
             release.wait(timeout=10)
 
-        caller = threading.Thread(
-            target=event_loop_thread.run_until_complete, args=(block_the_loop(),), daemon=True
-        )
+        caller = _build_blocking_caller(event_loop_thread, block_the_loop())
         caller.start()
         assert blocking.wait(timeout=5)
         engine = build_engine("postgresql+asyncpg://localhost/never-opened")

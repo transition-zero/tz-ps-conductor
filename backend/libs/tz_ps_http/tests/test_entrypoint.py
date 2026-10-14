@@ -27,7 +27,7 @@ def test_the_runner_is_built_at_startup_and_released_at_shutdown(
     app_module = sys.modules["tz_ps_http.app"]
     events: list[str] = []
     monkeypatch.setattr(app_module, "get_runner", lambda: events.append("built"))
-    monkeypatch.setattr(app_module, "clear_runner", lambda: events.append("released"))
+    monkeypatch.setattr(app_module, "stop_runner", lambda: events.append("released"))
 
     with TestClient(app_module.build_app()):
         assert events == ["built"]
@@ -43,7 +43,7 @@ def test_the_warehouse_is_stopped_at_shutdown_after_the_runner_off_the_event_loo
     events: list[tuple[str, bool]] = []
     monkeypatch.setattr(app_module, "get_runner", lambda: None)
     monkeypatch.setattr(
-        app_module, "clear_runner", lambda: events.append(("released", _is_loop_running()))
+        app_module, "stop_runner", lambda: events.append(("released", _is_loop_running()))
     )
     monkeypatch.setattr(
         app_module, "stop_warehouse", lambda: events.append(("stopped", _is_loop_running()))
@@ -57,13 +57,94 @@ def test_the_warehouse_is_stopped_at_shutdown_after_the_runner_off_the_event_loo
     assert events == [("released", False), ("stopped", False)]
 
 
+def test_a_failed_startup_stops_the_runner_before_the_warehouse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    app_module = sys.modules["tz_ps_http.app"]
+    events: list[str] = []
+
+    def fail_after_the_durable_runtime_launched() -> None:
+        raise RuntimeError("the start-up sweep failed")
+
+    monkeypatch.setattr(app_module, "get_runner", fail_after_the_durable_runtime_launched)
+    monkeypatch.setattr(app_module, "stop_runner", lambda: events.append("released"))
+    monkeypatch.setattr(app_module, "stop_warehouse", lambda: events.append("stopped"))
+
+    # Act
+    with (
+        pytest.raises(RuntimeError, match="the start-up sweep failed"),
+        TestClient(app_module.build_app()),
+    ):
+        pass
+
+    # Assert
+    assert events == ["released", "stopped"]
+
+
+def test_a_failed_stop_after_a_failed_startup_keeps_the_startup_error_and_the_later_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    app_module = sys.modules["tz_ps_http.app"]
+    events: list[str] = []
+
+    def fail_after_the_durable_runtime_launched() -> None:
+        raise RuntimeError("the start-up sweep failed")
+
+    def fail_to_stop_the_runner() -> None:
+        raise RuntimeError("DBOS did not stop")
+
+    monkeypatch.setattr(app_module, "get_runner", fail_after_the_durable_runtime_launched)
+    monkeypatch.setattr(app_module, "stop_runner", fail_to_stop_the_runner)
+    monkeypatch.setattr(app_module, "stop_warehouse", lambda: events.append("stopped"))
+    monkeypatch.setattr(app_module, "stop_telemetry", lambda: events.append("flushed"))
+
+    # Act
+    with (
+        pytest.raises(RuntimeError, match="the start-up sweep failed"),
+        TestClient(app_module.build_app()),
+    ):
+        pass
+
+    # Assert
+    assert events == ["stopped", "flushed"]
+
+
+def test_a_failed_stop_at_shutdown_stops_each_dependency_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    app_module = sys.modules["tz_ps_http.app"]
+    events: list[str] = []
+
+    def fail_to_stop_the_runner() -> None:
+        events.append("released")
+        raise RuntimeError("DBOS did not stop")
+
+    monkeypatch.setattr(app_module, "get_runner", lambda: None)
+    monkeypatch.setattr(app_module, "stop_runner", fail_to_stop_the_runner)
+    monkeypatch.setattr(app_module, "stop_warehouse", lambda: events.append("stopped"))
+    monkeypatch.setattr(app_module, "stop_telemetry", lambda: events.append("flushed"))
+
+    # Act
+    with (
+        pytest.raises(RuntimeError, match="DBOS did not stop"),
+        TestClient(app_module.build_app()),
+    ):
+        pass
+
+    # Assert
+    assert events == ["released", "stopped", "flushed"]
+
+
 def test_the_runner_is_built_off_the_event_loop_thread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app_module = sys.modules["tz_ps_http.app"]
     loop_running: list[bool] = []
     monkeypatch.setattr(app_module, "get_runner", lambda: loop_running.append(_is_loop_running()))
-    monkeypatch.setattr(app_module, "clear_runner", lambda: loop_running.append(_is_loop_running()))
+    monkeypatch.setattr(app_module, "stop_runner", lambda: loop_running.append(_is_loop_running()))
 
     with TestClient(app_module.build_app()):
         pass
