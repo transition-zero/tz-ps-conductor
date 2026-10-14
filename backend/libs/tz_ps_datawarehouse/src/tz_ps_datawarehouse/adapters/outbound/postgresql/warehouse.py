@@ -9,7 +9,11 @@ from functools import partial
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
-from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
+from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
+    CALL_TIMEOUT_SECONDS,
+    build_engine,
+    migrate_to_head,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
@@ -31,7 +35,7 @@ def build_postgresql_warehouse(url: str, limits: DuckdbLimits) -> Warehouse:
     migrate_to_head(url)
     engine = build_engine(url)
     running = ExitStack()
-    loop_thread = running.enter_context(EventLoopThread())
+    loop_thread = running.enter_context(EventLoopThread(call_seconds=CALL_TIMEOUT_SECONDS))
     running.callback(_dispose_on_the_loop_thread, engine, loop_thread)
     return Warehouse(
         networks=SyncNetworkWarehouse(PostgresqlNetworkWarehouse(engine, limits), loop_thread),
