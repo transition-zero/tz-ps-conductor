@@ -1,4 +1,6 @@
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
 	getCopyNetworkMockHandler,
@@ -6,7 +8,16 @@ import {
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
-import { network, networkPage, version } from "#/test/fixtures";
+import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+import {
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	network,
+	networkPage,
+	run,
+	version,
+} from "#/test/fixtures";
 import {
 	renderWithRouter,
 	screen,
@@ -416,4 +427,330 @@ test("a storage that keeps only the current version offers save as new network o
 			name: "Save as new network…",
 		}),
 	).toBeVisible();
+});
+
+function hourly(count: number): string[] {
+	const start = Date.UTC(2030, 0, 1);
+	return Array.from({ length: count }, (_, hour) =>
+		new Date(start + hour * 3_600_000).toISOString().slice(0, 16),
+	);
+}
+
+const MONTHS = Array.from(
+	{ length: 12 },
+	(_, month) => `2030-${String(month + 1).padStart(2, "0")}-01T00:00`,
+);
+
+const BODIES: Record<string, Partial<Network>> = {
+	"v-1": {
+		timesteps: hourly(8760),
+		component_counts: { buses: 1, generators: 32, links: 0, carriers: 1 },
+	},
+	"v-2": {
+		timesteps: MONTHS,
+		component_counts: { buses: 2, generators: 32, carriers: 1 },
+	},
+	"v-3": {
+		timesteps: ["2030-01-01T00:00", "2030-01-01T01:00", "2030-01-01T03:00"],
+		component_counts: {},
+	},
+	"v-3-run": { component_counts: { generators: 1 } },
+	"v-4": {
+		timesteps: hourly(3),
+		component_counts: { buses: 2, generators: 32, links: 2, loads: 2 },
+	},
+};
+
+function serveBodies() {
+	const asked: (string | null)[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) => {
+			const asking = new URL(request.url).searchParams.get("version");
+			asked.push(asking);
+			const id = asking ?? "v-4";
+			return HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: id,
+					...BODIES[id],
+				}),
+			);
+		}),
+		getListNetworkVersionsMockHandler({ items: HISTORY, keeps_history: true }),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Link", "links"),
+				componentTypeSummary("Load", "loads"),
+				componentTypeSummary("Carrier", "carriers"),
+			]),
+		),
+	);
+	return asked;
+}
+
+function summaryToggle(row: HTMLElement, id: string) {
+	const shown = HISTORY.find((item) => item.version_id === id);
+	return within(row).getByRole("button", {
+		name: `Show v${shown?.version_number} ${shown?.title}`,
+	});
+}
+
+async function openSummary(id: string) {
+	await userEvent.click(summaryToggle(rowOf(await rows(), id), id));
+	return screen.findByRole("complementary", { name: "Version summary" });
+}
+
+test("selecting a version opens its summary: time axis and component counts in the framework's order", async () => {
+	// Arrange
+	const asked = serveBodies();
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-1");
+
+	// Assert
+	expect(await within(panel).findByText(/^8,760 timesteps/)).toHaveTextContent(
+		"8,760 timesteps, 2030-01-01T00:00 to 2030-12-31T23:00, hourly",
+	);
+	expect(
+		await within(panel).findByText("1 bus, 32 generators, 1 carrier"),
+	).toBeVisible();
+	expect(within(panel).getByRole("heading")).toHaveTextContent(
+		"v1 create network",
+	);
+	expect(asked).toContain("v-1");
+});
+
+test("selecting another version shows that version's axis and counts", async () => {
+	// Arrange
+	serveBodies();
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+	await openSummary("v-1");
+
+	// Act
+	const panel = await openSummary("v-2");
+
+	// Assert
+	expect(await within(panel).findByText(/^12 timesteps/)).toHaveTextContent(
+		"12 timesteps, 2030-01-01T00:00 to 2030-12-01T00:00, monthly",
+	);
+	expect(
+		await within(panel).findByText("2 buses, 32 generators, 1 carrier"),
+	).toBeVisible();
+	expect(within(panel).queryByText(/8,760/)).toBeNull();
+	expect(summaryToggle(rowOf(await rows(), "v-2"), "v-2")).toHaveAttribute(
+		"aria-expanded",
+		"true",
+	);
+});
+
+test("an irregular axis says irregular, and no components says so", async () => {
+	// Arrange
+	serveBodies();
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-3");
+
+	// Assert
+	expect(await within(panel).findByText(/^3 timesteps/)).toHaveTextContent(
+		"3 timesteps, 2030-01-01T00:00 to 2030-01-01T03:00, irregular",
+	);
+	expect(within(panel).getByText("No components")).toBeVisible();
+});
+
+test("a version with no time axis says so", async () => {
+	// Arrange
+	serveBodies();
+	server.use(getGetRunMockHandler(run(RUN_OVERTAKEN, { status: "failed" })));
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-3-run");
+
+	// Assert
+	expect(await within(panel).findByText("No time axis")).toBeVisible();
+	expect(await within(panel).findByText("1 generator")).toBeVisible();
+	expect(await within(panel).findByText("Failed")).toBeVisible();
+});
+
+test("a version a run wrote shows the run's status and objective", async () => {
+	// Arrange
+	serveBodies();
+	server.use(
+		getGetRunMockHandler(
+			run(RUN_CURRENT, { status: "succeeded", objective: 1234.5 }),
+		),
+	);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-4");
+
+	// Assert
+	expect(
+		await within(panel).findByText("Succeeded · objective 1,234.5"),
+	).toBeVisible();
+});
+
+test("a version a person saved shows no outcome", async () => {
+	// Arrange
+	serveBodies();
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-2");
+
+	// Assert
+	expect(await within(panel).findByText(/^12 timesteps/)).toBeVisible();
+	expect(within(panel).queryByText("Outcome")).toBeNull();
+});
+
+test.each([
+	[
+		"Close",
+		() => userEvent.click(screen.getByRole("button", { name: "Close" })),
+	],
+	["Escape", () => userEvent.keyboard("{Escape}")],
+])(
+	"%s closes the summary and returns focus to the version",
+	async (_, close) => {
+		// Arrange
+		serveBodies();
+		await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+		await openSummary("v-1");
+
+		// Act
+		await close();
+
+		// Assert
+		expect(
+			screen.queryByRole("complementary", { name: "Version summary" }),
+		).toBeNull();
+		const toggle = summaryToggle(rowOf(await rows(), "v-1"), "v-1");
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+		expect(toggle).toHaveFocus();
+	},
+);
+
+test("restore from the panel restores the shown version", async () => {
+	// Arrange
+	serveBodies();
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+	const panel = await openSummary("v-2");
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Restore…" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Restore v2?" }),
+	).toBeVisible();
+});
+
+test("with the type listing unavailable, counts fall back to the type tokens and leave out empty types", async () => {
+	// Arrange
+	serveBodies();
+	server.use(
+		http.get("*/frameworks/:framework/component-types", () =>
+			HttpResponse.json({}, { status: 500 }),
+		),
+	);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-1");
+
+	// Assert
+	expect(
+		await within(panel).findByText("buses: 1, generators: 32, carriers: 1"),
+	).toBeVisible();
+});
+
+test("a single-timestep axis says 1 timestep and its label", async () => {
+	// Arrange
+	serveBodies();
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: "v-2",
+					timesteps: ["2030-01-01T00:00"],
+				}),
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-2");
+
+	// Assert
+	expect(await within(panel).findByText(/^1 timestep/)).toHaveTextContent(
+		/^1 timestep, 2030-01-01T00:00$/,
+	);
+});
+
+test("a version that cannot be read says so", async () => {
+	// Arrange
+	serveBodies();
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) =>
+			new URL(request.url).searchParams.get("version") === "v-2"
+				? HttpResponse.json({}, { status: 500 })
+				: HttpResponse.json(network("Iberia 2035", "iberia-base")),
+		),
+	);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-2");
+
+	// Assert
+	expect(
+		await within(panel).findByText("Could not read this version."),
+	).toBeVisible();
+});
+
+test("a run that cannot be looked up shows its outcome as unavailable", async () => {
+	// Arrange
+	serveBodies();
+	server.use(
+		http.get("*/runs/:id", () => HttpResponse.json({}, { status: 500 })),
+	);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-4");
+
+	// Assert
+	expect(await within(panel).findByText("Unavailable")).toBeVisible();
+});
+
+test("with a summary open, the rows drop their actions and the panel offers the shown version's", async () => {
+	// Arrange
+	serveBodies();
+	const { router } = await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+	const panel = await openSummary("v-2");
+
+	// Assert
+	for (const row of await rows()) {
+		expect(
+			within(row).queryByRole("button", { name: "Compare with current" }),
+		).toBeNull();
+	}
+	expect(within(panel).getByRole("button", { name: "Restore…" })).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Compare with current" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ from: "v-2", to: "v-4" }),
+	);
 });
