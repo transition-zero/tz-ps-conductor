@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, 
 from fastapi import Body as RequestBody
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
+from pydantic import AfterValidator
 from starlette.background import BackgroundTask
 from starlette.convertors import PathConvertor, register_url_convertor
 from tz_ps_datawarehouse import (
@@ -59,6 +60,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     list_incoming_references,
+    validate_storable_text,
 )
 from tz_ps_models.values import CurvePoints, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason
@@ -199,7 +201,8 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 # The contract spells these path segments `type` and `id`; aliasing keeps that spelling
 # without shadowing the builtins here.
 ComponentTypeSegment = Annotated[str, Path(alias="type")]
-ComponentNameSegment = Annotated[str, Path(min_length=1)]
+ComponentNameSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
+SeriesAttributeSegment = Annotated[str, Path(), AfterValidator(validate_storable_text)]
 RunIdSegment = Annotated[str, Path(alias="id")]
 ImportIdSegment = Annotated[str, Path(alias="id")]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
@@ -749,7 +752,7 @@ def get_network_series_item(
     project: ProjectSegment,
     name: str,
     component_type: ComponentTypeSegment,
-    attribute: str,
+    attribute: SeriesAttributeSegment,
     component_name: ComponentNameSegment,
     request: Request,
     projects: ProjectsDep,
@@ -799,7 +802,7 @@ async def write_network_series_item(
     project: ProjectSegment,
     name: str,
     component_type: ComponentTypeSegment,
-    attribute: str,
+    attribute: SeriesAttributeSegment,
     component_name: ComponentNameSegment,
     request: Request,
     response: Response,
@@ -844,7 +847,7 @@ def delete_network_series_item(
     project: ProjectSegment,
     name: str,
     component_type: ComponentTypeSegment,
-    attribute: str,
+    attribute: SeriesAttributeSegment,
     component_name: ComponentNameSegment,
     request: Request,
     response: Response,

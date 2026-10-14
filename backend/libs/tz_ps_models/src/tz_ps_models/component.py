@@ -12,6 +12,7 @@ from pydantic import (
     ValidationError,
     ValidationInfo,
     field_serializer,
+    field_validator,
     model_validator,
 )
 
@@ -26,7 +27,7 @@ from tz_ps_models.parameter import (
     SeriesSupport,
     ValueKind,
 )
-from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.types import ExtendedFloat, NamedModel, StorableText
 from tz_ps_models.values import (
     MetadataValue,
     is_curve_value,
@@ -85,7 +86,7 @@ class ComponentModel(NamedModel):
 
     model_config = ConfigDict(extra="allow", validate_assignment=True)
 
-    component_type: str
+    component_type: StorableText
 
     unmapped: dict[str, MetadataValue] = Field(default_factory=dict)
     """Values the framework declares nothing about, carried verbatim.
@@ -96,9 +97,16 @@ class ComponentModel(NamedModel):
     cannot be loose attributes without giving that up. A declared field on this base
     is carried by a generated subclass regardless, so the component keeps its type.
 
-    Deliberately unvalidated and untyped beyond the scalar kinds: nothing here is
-    declared anywhere, so there is nothing to check it against.
+    Deliberately unvalidated and untyped beyond the scalar kinds and storable text:
+    nothing here is declared anywhere, so there is nothing to check it against.
     """
+
+    @field_validator("unmapped")
+    @classmethod
+    def _validate_unmapped(cls, unmapped: dict[str, MetadataValue]) -> dict[str, MetadataValue]:
+        for name, value in unmapped.items():
+            validate_storable_metadata(name, value)
+        return unmapped
 
     series_fields: ClassVar[frozenset[str]] = frozenset()
     """Attributes that may carry a per-timestep series (as well as a static

@@ -158,6 +158,26 @@ Feature: Reading, replacing and deleting one series
       | deleted                  |
       | put as [30.0, 20.0]      |
 
+  # No backend stores the NUL character, so no series is named by one.
+  Scenario Outline: A <method> naming a series with the NUL character is refused: "<path>"
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When the series item "<path>" is <method>
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "<location>"
+    And the network is still at the version that was remembered
+
+    Examples:
+      | method              | path                   | location            |
+      | read                | loads/p_set%00x/demand | path.attribute      |
+      | put as [30.0, 20.0] | loads/p_set%00x/demand | path.attribute      |
+      | deleted             | loads/p_set%00x/demand | path.attribute      |
+      | read                | loads/p_set/dem%00and  | path.component_name |
+      | put as [30.0, 20.0] | loads/p_set/dem%00and  | path.component_name |
+      | deleted             | loads/p_set/dem%00and  | path.component_name |
+
   Scenario Outline: A url token the framework does not declare is not found by a <method>
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps

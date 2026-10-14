@@ -67,6 +67,12 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
         pytest.param(lambda: _build_generator(**{f"p{NUL}": 1.0}), id="an attribute name"),
         pytest.param(lambda: _build_generator(carrier=f"gas{NUL}"), id="an attribute value"),
         pytest.param(_set_generator_carrier, id="an attribute value assigned"),
+        pytest.param(lambda: _build_generator(unmapped={f"col{NUL}": 1.0}), id="an unmapped key"),
+        pytest.param(lambda: _build_generator(unmapped={"col": f"a{NUL}"}), id="an unmapped value"),
+        pytest.param(
+            lambda: ComponentModel(name="gas", component_type=f"Generator{NUL}"),
+            id="a component type",
+        ),
         pytest.param(
             lambda: Parameter(attribute=f"p{NUL}", values=(1.0,)), id="a parameter attribute"
         ),
